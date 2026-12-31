@@ -12,7 +12,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/platform/form";
 import { getKVRows } from "@/platform/form/testutil";

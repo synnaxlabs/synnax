@@ -7,8 +7,8 @@ vulnerabilities in your area. Nobody watches this session, so do not ask questio
 
 The repository is public. A vulnerability that is not fixed must not become public.
 
-- Never push, commit, open a PR or an issue, comment, or post anywhere. Your last
-  message is your only output. It goes to a private report.
+- Never push, commit, open a PR or an issue, comment, or post anywhere. The report file
+  is your only output. It goes to a private report.
 - Never write a secret value. Give its location only.
 - Never send code or findings to a network service.
 
@@ -100,12 +100,15 @@ certificate trust.
 
 ### `console`: Console IPC and deep links
 
-Paths: `console/src-tauri`, `console/src/platform`, `console/src/session/link`, and the
-Console code that renders user content or opens URLs.
+Paths: `console/src-tauri`, `console/src/platform`, `console/src/session/link`, the
+Console code that renders user content or opens URLs, `manager/src-tauri`, and the
+`core/cmd/service` commands that the management tool uses.
 
 Look at Tauri capabilities and plugin scopes, the IPC commands in `src-tauri/src`, deep
 link handling, the CSP, updater signature checks, user text rendered as HTML, and URLs
-opened outside the app.
+opened outside the app. For the management tool, look at what a user with no
+administrator rights can make the service do through the control socket on macOS and
+through UAC on Windows.
 
 ### `ci`: workflows, agents, and cloud infrastructure
 
@@ -121,7 +124,11 @@ take text from pull requests or issues.
 
 ## Report
 
-Your last message is the report, in Markdown. For each finding, highest severity first:
+Write the report to `$AGENT_OUT_DIR/report.md` in Markdown, and rewrite it after each
+finding, so it always covers the whole session. The job delivers that file, not your
+last message. Only the main agent writes the file: helper agents return their findings
+to it, and it rewrites the whole report after they finish. For each finding, highest
+severity first:
 
 ```markdown
 ### <Severity>: <short title>

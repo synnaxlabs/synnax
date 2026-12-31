@@ -12,8 +12,7 @@
 package v6
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -22,6 +21,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Panel) EncodeOrc(w *orc.Writer) error {
 	w.Write(p.Key[:])
+	w.String(p.Handle)
 	w.String(p.Name)
 	if err := p.Root.EncodeOrc(w); err != nil {
 		return err
@@ -37,12 +37,6 @@ func (p Panel) EncodeOrc(w *orc.Writer) error {
 		if err := p.Color.EncodeOrc(w); err != nil {
 			return err
 		}
-	} else {
-		w.Bool(false)
-	}
-	if p.Group != nil {
-		w.Bool(true)
-		w.Write((*p.Group)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -65,6 +59,9 @@ func (p Panel) EncodeOrc(w *orc.Writer) error {
 func (p *Panel) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(p.Key[:]); err != nil {
+		return err
+	}
+	if p.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if p.Name, err = r.String(); err != nil {
@@ -97,19 +94,6 @@ func (p *Panel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			p.Color = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv group.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			p.Group = &hv
 		}
 	}
 	{

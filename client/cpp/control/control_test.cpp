@@ -21,15 +21,23 @@ TEST(ControlTests, testRetrieveHeld) {
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{ch.key},
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"philadelphia", "philadelphia"},
+            x::control::WriterSubject{
+                .name = "philadelphia",
+                .source = x::control::Reference{.type = "task", .key = "42"},
+            },
         }
     ));
     const auto states = ASSERT_NIL_P(client.control.retrieve(std::vector{ch.key}));
     ASSERT_EQ(states.size(), 1);
     ASSERT_EQ(states[0].resource, ch.key);
     ASSERT_EQ(states[0].subject.name, "philadelphia");
+    ASSERT_EQ(states[0].subject.key, "42");
+    ASSERT_EQ(writer.subject_key(), "42");
+    ASSERT_EQ(states[0].subject.source.value().type, "task");
+    ASSERT_EQ(states[0].subject.source.value().key, "42");
+    ASSERT_EQ(states[0].subject.owner.value().type, "user");
     ASSERT_EQ(states[0].authority, x::control::AUTHORITY_ABSOLUTE);
     ASSERT_NIL(writer.close());
 }
@@ -50,9 +58,9 @@ TEST(ControlTests, testRetrieveAll) {
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{ch.key},
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"denver", "denver"},
+            x::control::WriterSubject{"denver"},
         }
     ));
     const auto states = ASSERT_NIL_P(client.control.retrieve());
@@ -61,5 +69,13 @@ TEST(ControlTests, testRetrieveAll) {
         if (state.resource == ch.key) found = true;
     ASSERT_TRUE(found);
     ASSERT_NIL(writer.close());
+}
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(ControlTests, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(client.control.retrieve({1}, canceler), x::errors::CANCELLED);
 }
 }

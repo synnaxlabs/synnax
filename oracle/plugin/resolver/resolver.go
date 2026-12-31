@@ -95,14 +95,10 @@ func (r *Resolver) ResolveTypeRef(typeRef resolution.TypeRef, ctx *Context) stri
 	}
 
 	switch resolved.Form.(type) {
-	case resolution.StructForm:
-		return r.resolveStructType(resolved, typeRef.TypeArgs, ctx)
+	case resolution.StructForm, resolution.DistinctForm, resolution.AliasForm:
+		return r.resolveGenericType(resolved, typeRef.TypeArgs, ctx)
 	case resolution.EnumForm:
 		return r.resolveEnumType(resolved, ctx)
-	case resolution.DistinctForm:
-		return r.resolveNamedType(resolved, ctx)
-	case resolution.AliasForm:
-		return r.resolveAliasType(resolved, typeRef.TypeArgs, ctx)
 	case resolution.UnionForm:
 		return r.resolveNamedType(resolved, ctx)
 	default:
@@ -110,8 +106,7 @@ func (r *Resolver) ResolveTypeRef(typeRef resolution.TypeRef, ctx *Context) stri
 	}
 }
 
-// resolveNamedType resolves a union or distinct type, which is referenced by bare
-// name.
+// resolveNamedType resolves a union type, which is referenced by bare name.
 func (r *Resolver) resolveNamedType(resolved resolution.Type, ctx *Context) string {
 	return r.qualify(
 		ctx.GetTypeName(resolved), ctx.IsSameOutput(resolved),
@@ -128,38 +123,16 @@ func (r *Resolver) resolveEnumType(resolved resolution.Type, ctx *Context) strin
 	)
 }
 
-// resolveStructType resolves a struct type to a language-specific string.
-func (r *Resolver) resolveStructType(
+// resolveGenericType resolves a struct, distinct, or alias type by its own name, with
+// the type args that its own type params, not those of its target, expose.
+func (r *Resolver) resolveGenericType(
 	resolved resolution.Type,
 	typeArgs []resolution.TypeRef,
 	ctx *Context,
 ) string {
-	var params []resolution.TypeParam
-	if form, ok := resolved.Form.(resolution.StructForm); ok {
-		params = form.TypeParams
-	}
 	baseType := r.Formatter.FormatGeneric(
-		ctx.GetTypeName(resolved), r.resolveTypeArgs(params, typeArgs, ctx),
-	)
-	return r.qualify(
-		baseType, ctx.IsSameOutput(resolved), ctx.GetOutputPath(resolved), ctx,
-	)
-}
-
-// resolveAliasType resolves an alias type to a language-specific string. Unlike
-// expanding the target, this uses the alias name directly. The alias's own type params,
-// not the target's, determine which type args the output language exposes.
-func (r *Resolver) resolveAliasType(
-	resolved resolution.Type,
-	typeArgs []resolution.TypeRef,
-	ctx *Context,
-) string {
-	var params []resolution.TypeParam
-	if form, ok := resolved.Form.(resolution.AliasForm); ok {
-		params = form.TypeParams
-	}
-	baseType := r.Formatter.FormatGeneric(
-		ctx.GetTypeName(resolved), r.resolveTypeArgs(params, typeArgs, ctx),
+		ctx.GetTypeName(resolved),
+		r.resolveTypeArgs(resolution.TypeParams(resolved.Form), typeArgs, ctx),
 	)
 	return r.qualify(
 		baseType, ctx.IsSameOutput(resolved), ctx.GetOutputPath(resolved), ctx,

@@ -20,9 +20,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Resource", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Resource]()).To(Equal("Resource"))
+		Expect(types.Name[*v0.Resource]()).To(Equal("Resource"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the resource ID formatted as type:key", func() {
 			r := v0.Resource{ID: resource.ID{Type: "channel", Key: "qux"}}
@@ -51,15 +57,15 @@ var _ = Describe("ResourceNormalizeKeys", func() {
 			)
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[string, v0.Resource]{
+				gorp.TableConfig[string, *v0.Resource]{
 					DB:         db,
 					Migrations: []gorp.Migration{v0.ResourceNormalizeKeys},
 				},
 			))
 			var res v0.Resource
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, v0.Resource](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v0.Resource](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

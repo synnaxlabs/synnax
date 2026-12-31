@@ -7,10 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from abc import abstractmethod
 from collections.abc import Sequence
-from uuid import uuid4
+from typing import Protocol, override
 
-from synnax import device, rack as rack_, task
+from pydantic import BaseModel
+
+from synnax import task
 from synnax.exceptions import ValidationError
 from synnax.ni.types_gen import (
     AIChannel,
@@ -37,9 +40,90 @@ def _refuse_task_device(device_key: object) -> None:
         )
 
 
-class AnalogReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[AnalogReadConfig], task.Protocol
+class _Keyed(Protocol):
+    key: str
+
+
+class _ReadTask[C: BaseModel, Ch: _Keyed](
+    task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
 ):
+    """The base of an NI read task. A subclass sets ``TYPE``, ``_config_t``, its
+    config type, and ``_channels``, and documents the parameters.
+    """
+
+    _config_t: type[C]
+    _internal: task.Task
+
+    def __init__(
+        self,
+        internal: task.Task | None = None,
+        *,
+        device: object = None,
+        name: str = "",
+        sample_rate: CrudeRate | None = None,
+        stream_rate: CrudeRate | None = None,
+        data_saving_disabled: bool = False,
+        auto_start: bool = False,
+        channels: Sequence[Ch] | None = None,
+    ) -> None:
+        if self._wrap(internal, name, self._config_t):
+            return
+        _refuse_task_device(device)
+        self.config = self._config_t(
+            **task.given_rates(sample_rate, stream_rate),
+            data_saving_disabled=data_saving_disabled,
+            auto_start=auto_start,
+            channels=list(channels) if channels is not None else [],
+        )
+        task.assign_keys(self._channels())
+
+    @abstractmethod
+    def _channels(self) -> Sequence[Ch]:
+        """Returns the channels of the validated config."""
+        ...
+
+
+class _WriteTask[C: BaseModel, Ch: _Keyed](
+    task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
+):
+    """The base of an NI write task. A subclass sets ``TYPE``, ``_config_t``, its
+    config type, and ``_channels``, and documents the parameters.
+    """
+
+    _config_t: type[C]
+    _internal: task.Task
+
+    def __init__(
+        self,
+        internal: task.Task | None = None,
+        *,
+        device: object = None,
+        name: str = "",
+        state_rate: CrudeRate = 10,
+        execution_rate: CrudeRate = 0,
+        data_saving_disabled: bool = False,
+        auto_start: bool = False,
+        channels: Sequence[Ch] | None = None,
+    ) -> None:
+        if self._wrap(internal, name, self._config_t):
+            return
+        _refuse_task_device(device)
+        self.config = self._config_t(
+            state_rate=Rate(state_rate),
+            execution_rate=Rate(execution_rate),
+            data_saving_disabled=data_saving_disabled,
+            auto_start=auto_start,
+            channels=list(channels) if channels is not None else [],
+        )
+        task.assign_keys(self._channels())
+
+    @abstractmethod
+    def _channels(self) -> Sequence[Ch]:
+        """Returns the channels of the validated config."""
+        ...
+
+
+class AnalogReadTask(task.TareMixin, _ReadTask[AnalogReadConfig, AIChannel]):
     """A task for reading analog data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating an analog read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/analog-read-task
@@ -47,8 +131,11 @@ class AnalogReadTask(
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -57,39 +144,14 @@ class AnalogReadTask(
     """
 
     TYPE = "ni_analog_read"
-    _internal: task.Task
+    _config_t = AnalogReadConfig
 
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: object = None,
-        name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        channels: Sequence[AIChannel] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = AnalogReadConfig.model_validate(internal.config)
-            return
-        _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = AnalogReadConfig(
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            channels=list(channels) if channels is not None else [],
-        )
-        task.assign_keys(self.config.channels)
+    @override
+    def _channels(self) -> list[AIChannel]:
+        return self.config.channels
 
 
-class AnalogWriteTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[AnalogWriteConfig], task.Protocol
-):
+class AnalogWriteTask(_WriteTask[AnalogWriteConfig, AOChannel]):
     """A task for writing analog output data to NI devices. For detailed information
     on configuring and operating an analog write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/analog-write-task
@@ -98,6 +160,8 @@ class AnalogWriteTask(
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
+    :param execution_rate: The rate of the hardware clock that applies commands to the
+        outputs. 0 writes each command at once, with no clock.
     :param data_saving_disabled: Whether to only stream state data for real-time
         consumption instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -105,37 +169,14 @@ class AnalogWriteTask(
     """
 
     TYPE = "ni_analog_write"
-    _internal: task.Task
+    _config_t = AnalogWriteConfig
 
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: object = None,
-        name: str = "",
-        state_rate: CrudeRate = 10,
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        channels: Sequence[AOChannel] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = AnalogWriteConfig.model_validate(internal.config)
-            return
-        _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = AnalogWriteConfig(
-            state_rate=Rate(state_rate),
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            channels=list(channels) if channels is not None else [],
-        )
-        task.assign_keys(self.config.channels)
+    @override
+    def _channels(self) -> list[AOChannel]:
+        return self.config.channels
 
 
-class CounterReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[CounterReadConfig], task.Protocol
-):
+class CounterReadTask(task.TareMixin, _ReadTask[CounterReadConfig, CIChannel]):
     """A task for reading counter data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating a counter read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/counter-read-task
@@ -143,8 +184,11 @@ class CounterReadTask(
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -153,39 +197,14 @@ class CounterReadTask(
     """
 
     TYPE = "ni_counter_read"
-    _internal: task.Task
+    _config_t = CounterReadConfig
 
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: object = None,
-        name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        channels: Sequence[CIChannel] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = CounterReadConfig.model_validate(internal.config)
-            return
-        _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = CounterReadConfig(
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            channels=list(channels) if channels is not None else [],
-        )
-        task.assign_keys(self.config.channels)
+    @override
+    def _channels(self) -> list[CIChannel]:
+        return self.config.channels
 
 
-class DigitalReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[DigitalReadConfig], task.Protocol
-):
+class DigitalReadTask(_ReadTask[DigitalReadConfig, DIChannel]):
     """A task for reading digital data from NI devices and writing them to a Synnax
     cluster. For detailed information on configuring and operating a digital read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/digital-read-task
@@ -193,8 +212,11 @@ class DigitalReadTask(
     :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
+        Defaults to 10 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster.
+        Must be at most the sample rate. Defaults to 5 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -202,39 +224,14 @@ class DigitalReadTask(
     """
 
     TYPE = "ni_digital_read"
-    _internal: task.Task
+    _config_t = DigitalReadConfig
 
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: object = None,
-        name: str = "",
-        sample_rate: CrudeRate = 10,
-        stream_rate: CrudeRate = 5,
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        channels: Sequence[DIChannel] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = DigitalReadConfig.model_validate(internal.config)
-            return
-        _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = DigitalReadConfig(
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            channels=list(channels) if channels is not None else [],
-        )
-        task.assign_keys(self.config.channels)
+    @override
+    def _channels(self) -> list[DIChannel]:
+        return self.config.channels
 
 
-class DigitalWriteTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[DigitalWriteConfig], task.Protocol
-):
+class DigitalWriteTask(_WriteTask[DigitalWriteConfig, DOChannel]):
     """A task for writing digital output data to NI devices. For detailed information
     on configuring and operating a digital write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/digital-write-task
@@ -243,6 +240,8 @@ class DigitalWriteTask(
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
+    :param execution_rate: The rate of the hardware clock that applies commands to the
+        outputs. 0 writes each command at once, with no clock.
     :param data_saving_disabled: Whether to only stream state data for real-time
         consumption instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -250,66 +249,8 @@ class DigitalWriteTask(
     """
 
     TYPE = "ni_digital_write"
-    _internal: task.Task
+    _config_t = DigitalWriteConfig
 
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: object = None,
-        name: str = "",
-        state_rate: CrudeRate = 10,
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        channels: Sequence[DOChannel] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = DigitalWriteConfig.model_validate(internal.config)
-            return
-        _refuse_task_device(device)
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = DigitalWriteConfig(
-            state_rate=Rate(state_rate),
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            channels=list(channels) if channels is not None else [],
-        )
-        task.assign_keys(self.config.channels)
-
-
-class Device(device.Device):
-    """A National Instruments device.
-
-    :param identifier: Channel name prefix for all channels on this device.
-    :param name: Human-readable name for the device.
-    :param model: Device model (e.g. "NI 9205", "NI 9263").
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        identifier: str,
-        name: str = "",
-        model: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = False,
-    ):
-        if not key:
-            key = str(uuid4())
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=model,
-            configured=configured,
-            properties={"identifier": identifier},
-        )
+    @override
+    def _channels(self) -> list[DOChannel]:
+        return self.config.channels

@@ -15,10 +15,9 @@ import {
   type record,
   scheduler,
   TimeSpan,
-  unique,
   uuid,
 } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import type { batch } from "@/batch";
 import type { label } from "@/label";
@@ -32,6 +31,7 @@ import {
   remove,
   set,
 } from "@/status/actions.gen";
+import { labeling } from "@/status/labeling";
 import { DELETE_CHANNEL_NAME, SET_CHANNEL_NAME } from "@/status/payload";
 import {
   type Key,
@@ -110,6 +110,7 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Status>;
   private readonly cfg: ClientConfig;
   private readonly owners: query.LookupIndex<Key, Status, string>;
+  private readonly labelEdits: labeling.Edits;
   private readonly writeHandlers = new Set<
     (status: Status, origin: WriteOrigin) => void
   >();
@@ -153,6 +154,16 @@ export class Client extends query.Retriever<
     this.cfg = cfg;
     this.store = store;
     this.owners = owners;
+    this.labelEdits = new labeling.Edits({
+      store,
+      cache,
+      send: async (key, { added, removed }) =>
+        await this.dispatch(key, [
+          // An after key that no entry has puts the entry last, in the order of added.
+          ...added.map((value) => insert({ path: ["labels"], value, after: value })),
+          ...removed.map((k) => remove({ path: ["labels"], key: k })),
+        ]),
+    });
     cache.listen({
       channel: SET_CHANNEL_NAME,
       records: store.name,
@@ -298,7 +309,9 @@ export class Client extends query.Retriever<
 
   /**
    * Adds and removes labels on the status in one dispatch. The labels it holds that the
-   * edit does not name stay in place.
+   * edit does not name stay in place. The edits of one status reach the Core in the
+   * order they were made, and the cache shows each one until the Core holds it.
+   * @throws the error of the dispatch, after the edit leaves the cache.
    */
   async editLabels(
     key: Key,
@@ -306,21 +319,7 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions = {},
   ): Promise<void> {
     if (added.length === 0 && removed.length === 0) return;
-    const edit = () => [
-      this.relabel(key, (prev) =>
-        unique.unique([...prev, ...added]).filter((k) => !removed.includes(k)),
-      ),
-    ];
-    await query.optimistic({
-      rollbacks: edit(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.dispatch(key, [
-          ...added.map((value) => insert({ path: ["labels"], value })),
-          ...removed.map((k) => remove({ path: ["labels"], key: k })),
-        ]),
-    });
-    edit();
+    await this.labelEdits.edit(key, { added, removed }, opts.onOptimistic);
   }
 
   /** Builds a request that makes the labels the only labels of the status. */
@@ -409,15 +408,19 @@ export class Client extends query.Retriever<
 
   /**
    * Keeps the status of each held record in the table from the cache's trim.
-   * @param owner - Returns the resource that a record key names.
+   * @param owner - Returns the resource that owns the status of a record, or undefined
+   * when the record has no known owner.
    */
   holdOwned<K extends record.Key>(
     table: { held: () => Iterable<K> },
-    owner: (key: K) => resource.ID,
+    owner: (key: K) => resource.ID | undefined,
   ): void {
     this.store.hold({
       held: () =>
-        [...table.held()].flatMap((key) => this.ownedBy(owner(key))?.key ?? []),
+        [...table.held()].flatMap((key) => {
+          const id = owner(key);
+          return id == null ? [] : (this.ownedBy(id)?.key ?? []);
+        }),
     });
   }
 

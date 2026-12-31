@@ -145,6 +145,19 @@ class TestStatusClient:
         stored = client.statuses.retrieve(key=created.key).labels
         assert sorted(stored) == sorted(labels[n] for n in expected)
 
+    def test_edit_labels_order(self, client: sy.Synnax) -> None:
+        """Should keep labels in the order they were added."""
+        a, b, c = (
+            client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for _ in range(3)
+        )
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Ordered")
+        )
+        client.statuses.edit_labels(created.key, added=[a])
+        client.statuses.edit_labels(created.key, added=[b, c])
+        assert client.statuses.retrieve(key=created.key).labels == [a, b, c]
+
     def test_edit_labels_empty(self, client: sy.Synnax) -> None:
         """Should send nothing for an empty edit."""
         client.statuses.edit_labels(str(uuid4()))
@@ -154,7 +167,9 @@ class TestStatusClient:
         created = client.statuses.set(
             sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"\[message\]: the path names no editable field"
+        ):
             client.statuses.dispatch(
                 created.key,
                 sy.status.set(sy.status.SetPayload(path=["message"], value="New")),
@@ -204,6 +219,50 @@ class TestStatusClient:
 
         assert len(client.statuses.retrieve(keys=keys, limit=2)) == 2
 
+    def test_order_by_time(self, client: sy.Synnax) -> None:
+        """Should page through the statuses in order of time from a cursor."""
+        statuses: list[sy.Status[None]] = [
+            sy.Status(
+                variant=sy.status.VARIANT_INFO,
+                message=f"Status {seconds}",
+                time=sy.Timestamp(seconds * sy.TimeSpan.SECOND),
+            )
+            for seconds in (2, 3, 1)
+        ]
+        client.statuses.set(statuses)
+        keys = [s.key for s in statuses]
+        order = sy.status.Order(field="time", descending=True)
+        first = client.statuses.retrieve(key=keys, order=order, limit=2)
+        assert [s.message for s in first] == ["Status 3", "Status 2"]
+        after = sy.status.Cursor(key=first[-1].key, time=first[-1].time)
+        rest = client.statuses.retrieve(key=keys, order=order, after=after)
+        assert [s.message for s in rest] == ["Status 1"]
+
+    def test_order_by_variant(self, client: sy.Synnax) -> None:
+        """Should page through the statuses in order of severity, then of name."""
+        variants: list[tuple[str, sy.status.Variant]] = [
+            ("a", sy.status.VARIANT_DISABLED),
+            ("b", sy.status.VARIANT_SUCCESS),
+            ("A", sy.status.VARIANT_SUCCESS),
+            ("d", sy.status.VARIANT_INFO),
+            ("e", sy.status.VARIANT_LOADING),
+            ("f", sy.status.VARIANT_WARNING),
+            ("g", sy.status.VARIANT_ERROR),
+        ]
+        statuses: list[sy.Status[None]] = [
+            sy.Status(name=name, variant=variant, message="m")
+            for name, variant in variants
+        ]
+        client.statuses.set(statuses)
+        keys = [s.key for s in statuses]
+        order = sy.status.Order(field="variant")
+        first = client.statuses.retrieve(key=keys, order=order, limit=5)
+        assert [s.name for s in first] == ["g", "f", "e", "d", "A"]
+        last = first[-1]
+        after = sy.status.Cursor(key=last.key, variant=last.variant, name=last.name)
+        rest = client.statuses.retrieve(key=keys, order=order, after=after)
+        assert [s.name for s in rest] == ["b", "a"]
+
     def test_delete_single_status(self, client: sy.Synnax) -> None:
         """Should delete a status by key."""
         status: sy.Status[None] = sy.Status(
@@ -235,7 +294,6 @@ class TestStatusClient:
         """Should be idempotent - deleting non-existent status should not error."""
         non_existent_key = str(uuid4())
 
-        # Should not raise an error
         client.statuses.delete(non_existent_key)
 
     def test_all_variants(self, client: sy.Synnax) -> None:

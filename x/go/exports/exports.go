@@ -18,6 +18,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,6 +102,26 @@ func (p Pending) String() string {
 		name = p.Receiver + "." + name
 	}
 	return fmt.Sprintf("%s.%s (caller %s)", p.Package, name, p.Caller)
+}
+
+func validateGates(gates []Gate, known set.Set[string]) error {
+	for _, g := range gates {
+		if g.Usage != unused && g.Usage != testsOnly {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"exports: gate usage %q must be %q or %q",
+				g.Usage, unused, testsOnly,
+			)
+		}
+		if !known.Contains(g.Module) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"exports: gate module %s must be one of the modules or workspace",
+				g.Module,
+			)
+		}
+	}
+	return nil
 }
 
 func validatePending(pending []Pending, known set.Set[string]) error {
@@ -245,6 +266,9 @@ func module(modules []string, file string) (string, error) {
 //     holds a value of, or reaches through the API it uses;
 //   - a method that template data can reach;
 //   - a type that the API of a kept identifier carries;
+//   - an alias of such a type in the package of that identifier, when its users have
+//     no other name for the type: it is unexported or an internal folder hides it, and
+//     no other alias of it in that package is in use. Of several, the first one stays;
 //   - every constant of a const block when one of them is kept.
 //
 // Check skips generated files, test files, main packages, versions/vN packages, and
@@ -267,21 +291,8 @@ func Check(ctx context.Context, cfg Config) ([]Finding, error) {
 		)
 	}
 	known := set.New(slices.Concat(cfg.Modules, cfg.Workspace)...)
-	for _, g := range cfg.Gated {
-		if g.Usage != unused && g.Usage != testsOnly {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"exports: gate usage %q must be %q or %q",
-				g.Usage, unused, testsOnly,
-			)
-		}
-		if !known.Contains(g.Module) {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"exports: gate module %s must be one of the modules or workspace",
-				g.Module,
-			)
-		}
+	if err := validateGates(cfg.Gated, known); err != nil {
+		return nil, err
 	}
 	if err := validatePending(cfg.Pending, known); err != nil {
 		return nil, err
@@ -429,12 +440,17 @@ func (m merge) list(modules []string) ([]Finding, error) {
 		findings = append(findings, *f)
 	}
 	slices.SortFunc(findings, func(a, b Finding) int {
-		if c := strings.Compare(a.Position.Filename, b.Position.Filename); c != 0 {
-			return c
-		}
-		return a.Position.Line - b.Position.Line
+		return comparePositions(a.Position, b.Position)
 	})
 	return findings, nil
+}
+
+// comparePositions orders a and b by file, then by line.
+func comparePositions(a, b token.Position) int {
+	if c := strings.Compare(a.Filename, b.Filename); c != 0 {
+		return c
+	}
+	return a.Line - b.Line
 }
 
 func absolute(modules []string) ([]string, error) {
@@ -460,6 +476,12 @@ func writeWorkspace(dir string, modules []string) (string, error) {
 		}
 	}
 	b.WriteString(")\n")
+	// cockroachdb/errors requires a genproto from before its googleapis packages moved
+	// to their own modules. A workspace sees that module next to the new ones, and an
+	// import of a moved package is then ambiguous. A version after the move holds none
+	// of them.
+	b.WriteString("\nreplace google.golang.org/genproto => " +
+		"google.golang.org/genproto v0.0.0-20250324211829-b45e905df463\n")
 	work := filepath.Join(dir, "go.work")
 	if err := os.WriteFile(work, []byte(b.String()), 0o644); err != nil {
 		return "", errors.Wrap(err, "exports: write go.work")
@@ -523,20 +545,8 @@ func load(
 	if err != nil {
 		return nil, errors.Wrapf(err, "exports: load packages for %s", goos)
 	}
-	var loadErrs []string
-	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		for _, e := range p.Errors {
-			// The bodies that parseFile drops leave imports unused.
-			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
-				continue
-			}
-			loadErrs = append(loadErrs, e.Error())
-		}
-	})
-	if len(loadErrs) > 0 {
-		return nil, errors.Newf(
-			"exports: load packages for %s: %s", goos, strings.Join(loadErrs, "; "),
-		)
+	if err := loadErrors(pkgs, goos, root); err != nil {
+		return nil, err
 	}
 	syms := map[string]*symbol{}
 	generated := set.Set[string]{}
@@ -563,6 +573,27 @@ func load(
 	return syms, nil
 }
 
+// loadErrors joins the errors of pkgs and their dependencies, less the type errors in
+// files under root.
+func loadErrors(pkgs []*packages.Package, goos, root string) error {
+	var errs []string
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		for _, e := range p.Errors {
+			// The bodies that parseFile drops leave imports unused.
+			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
+				continue
+			}
+			errs = append(errs, e.Error())
+		}
+	})
+	if len(errs) == 0 {
+		return nil
+	}
+	return errors.Newf(
+		"exports: load packages for %s: %s", goos, strings.Join(errs, "; "),
+	)
+}
+
 // goroot returns the root of the Go toolchain that loads the packages of work.
 func goroot(ctx context.Context, work string) (string, error) {
 	var stderr strings.Builder
@@ -582,9 +613,9 @@ func inRoot(root, path string) bool {
 }
 
 // stdFiles holds the parsed files of the standard library for the life of the process,
-// so that each load after the first skips their parse. Each load uses fset, which
-// holds the positions of these files, and removes its other files from fset when it
-// ends. The files under GOROOT do not change while a process runs.
+// so that each load after the first skips their parse. Each load uses fset, which holds
+// the positions of these files, and removes its other files from fset when it ends. The
+// files under GOROOT do not change while a process runs.
 var stdFiles = struct {
 	sync.Mutex
 	fset  *token.FileSet
@@ -637,7 +668,6 @@ func (l *loadFiles) add(f *token.File) {
 	l.files = append(l.files, f)
 }
 
-// remove removes the files of l from fset.
 func (l *loadFiles) remove(fset *token.FileSet) {
 	for _, f := range l.files {
 		fset.RemoveFile(f)
@@ -795,7 +825,8 @@ func origin(obj types.Object) types.Object {
 }
 
 // keepRest keeps the identifiers that markUses did not see a use of but that must stay
-// exported: interface methods, const block siblings, and types that kept API carries.
+// exported: interface methods, const block siblings, and types that kept API carries,
+// with the aliases that users need to name them.
 func keepRest(fset *token.FileSet, pkgs []*packages.Package, syms map[string]*symbol) {
 	ifaces := collectInterfaces(fset, pkgs)
 	templated := templateTypes(pkgs)
@@ -820,15 +851,76 @@ func keepRest(fset *token.FileSet, pkgs []*packages.Package, syms map[string]*sy
 			pending = append(pending, s)
 		}
 	}
+	aliases := collectAliases(fset, syms)
 	for len(pending) > 0 {
 		s := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		reach(s.obj.Type(), set.Set[types.Type]{}, func(tn *types.TypeName) {
-			t, ok := syms[key(fset.Position(tn.Pos()), tn)]
-			if ok && !t.kept {
-				t.kept = true
-				pending = append(pending, t)
+			k := key(fset.Position(tn.Pos()), tn)
+			for _, t := range []*symbol{syms[k], aliases[aliased{s.pkg, k}]} {
+				if t != nil && !t.kept {
+					t.kept = true
+					pending = append(pending, t)
+				}
 			}
 		})
 	}
+}
+
+// aliased is a type, by its key, that the package pkg declares an alias of.
+type aliased struct{ pkg, target string }
+
+// collectAliases returns the alias that users need to name each type: the first one
+// whose right side they cannot name. It returns none for a type with an alias in use.
+func collectAliases(
+	fset *token.FileSet,
+	syms map[string]*symbol,
+) map[aliased]*symbol {
+	aliases, used := map[aliased]*symbol{}, set.Set[aliased]{}
+	for _, s := range syms {
+		alias, ok := s.obj.Type().(*types.Alias)
+		if !ok || alias.Obj() != s.obj {
+			continue
+		}
+		source, target := typeName(alias.Rhs()), typeName(types.Unalias(alias))
+		if target == nil {
+			continue
+		}
+		a := aliased{s.pkg, key(fset.Position(target.Pos()), target)}
+		if s.kept {
+			used.Add(a)
+		} else if first, ok := aliases[a]; !nameable(source, s.pkg) &&
+			(!ok || comparePositions(s.pos, first.pos) < 0) {
+			aliases[a] = s
+		}
+	}
+	maps.DeleteFunc(
+		aliases,
+		func(a aliased, _ *symbol) bool { return used.Contains(a) },
+	)
+	return aliases
+}
+
+// typeName returns the name of t, or nil for a type literal.
+func typeName(t types.Type) *types.TypeName {
+	switch t := t.(type) {
+	case *types.Alias:
+		return t.Origin().Obj()
+	case *types.Named:
+		return t.Origin().Obj()
+	}
+	return nil
+}
+
+// nameable reports whether every user of the package pkg, which uses tn, can name tn.
+func nameable(tn *types.TypeName, pkg string) bool {
+	return tn.Pkg() == nil ||
+		tn.Exported() && internalAt(tn.Pkg().Path()) <= internalAt(pkg)
+}
+
+// internalAt returns where the last internal element of path starts, or -1. Only
+// packages under the folder before it can import path. When one path imports another,
+// the later start is the folder with fewer users.
+func internalAt(path string) int {
+	return strings.LastIndex("/"+path+"/", "/internal/")
 }

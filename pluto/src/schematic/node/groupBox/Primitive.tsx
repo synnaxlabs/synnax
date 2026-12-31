@@ -9,15 +9,25 @@
 
 import "@/schematic/node/groupBox/groupBox.css";
 
+import type { schematic } from "@synnaxlabs/client";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { xy } from "@synnaxlabs/x";
 import { type NodesStore, useEqualSelector, useNodesStore } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { PADDING, TOP_PADDING } from "@/schematic/node/groupBox/config";
+import { Wall } from "@/schematic/node/groupBox/Wall";
 
 export interface PrimitiveProps {
   nodeKey: string;
   members: string[];
+  /** wall makes the box a container of the wall's size, which draws the wall. */
+  wall?: schematic.Wall;
+  /** name is the name of the group, which a container draws above its wall. */
+  name?: string;
+  /** position is where the group sits in its diagram. */
+  position?: xy.XY;
   className?: string;
 }
 
@@ -26,15 +36,12 @@ interface Size {
   height: number;
 }
 
-/**
- * Primitive renders the group's box, sized from the members' rendered bounds
- * rather than stored state.
- */
-export const Primitive = ({
+// Fitted renders the box of a group, sized from its members' rendered bounds.
+const Fitted = ({
   nodeKey,
   members,
   className,
-}: PrimitiveProps): ReactElement => {
+}: Omit<PrimitiveProps, "wall" | "name" | "position">): ReactElement => {
   const size = useNodesStore(
     useEqualSelector(
       (s: NodesStore): Size => {
@@ -63,3 +70,32 @@ export const Primitive = ({
     />
   );
 };
+
+/**
+ * Primitive renders the group's box. A group sizes it from the members' rendered
+ * bounds rather than stored state, and a container from its wall. A container draws
+ * its name above its wall, as a symbol draws its label.
+ */
+export const Primitive = ({
+  wall,
+  name = "",
+  position,
+  className,
+  nodeKey,
+  ...rest
+}: PrimitiveProps): ReactElement =>
+  wall == null ? (
+    <Fitted className={className} nodeKey={nodeKey} {...rest} />
+  ) : (
+    <div
+      className={CSS.cls(className, CSS.B("group-box"))}
+      style={{ width: wall.dimensions.width, height: wall.dimensions.height }}
+    >
+      <Wall wall={wall} nodeKey={nodeKey} position={position} />
+      {name !== "" && (
+        <Text.Text level="h5" className={CSS.BE("group-box", "name")}>
+          {name}
+        </Text.Text>
+      )}
+    </div>
+  );

@@ -63,7 +63,7 @@ var _ = Describe("Writer", func() {
 	}
 	createGroup := func(ctx SpecContext, scope resource.Type) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: "Series", Scope: scope}
+		g := group.Group{Name: "Coolants", Scope: scope}
 		Expect(groups.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 		return g
 	}
@@ -108,7 +108,8 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, &n)).To(Succeed())
 			Expect(w.Apply(ctx, n.Key, color.NewSetAction(
 				color.SetPayload{Path: []string{"position"}, Value: "a00"},
-			))).To(MatchError(ContainSubstring("position: invalid fractional index")))
+			))).Error().
+				To(MatchError(ContainSubstring("position: invalid fractional index")))
 		})
 	})
 
@@ -211,13 +212,14 @@ var _ = Describe("Writer", func() {
 					Path:  []string{"dark"},
 					Value: "#00ff00",
 				}),
-			)).To(Succeed())
+			)).To(BeEmpty())
 			green := MustSucceed(xcolor.Parse("#00ff00"))
 			Expect(retrieve(ctx, n.Key)).To(Equal(color.Named{
-				Key:   n.Key,
-				Name:  "Valve",
-				Light: red,
-				Dark:  &green,
+				Key:    n.Key,
+				Handle: "breaker",
+				Name:   "Valve",
+				Light:  red,
+				Dark:   &green,
 			}))
 		})
 		It("Should refuse a result that is not valid", func(ctx SpecContext) {
@@ -225,7 +227,7 @@ var _ = Describe("Writer", func() {
 				ctx,
 				n.Key,
 				color.NewSetAction(color.SetPayload{Path: []string{"name"}, Value: ""}),
-			)).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("name: required")),
 			))
@@ -233,14 +235,14 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should move a named color into a palette and out", func(ctx SpecContext) {
 			g := createGroup(ctx, resource.TypeColor)
-			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).To(Succeed())
+			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).To(BeEmpty())
 			Expect(retrieve(ctx, n.Key).Group).To(Equal(&g.Key))
-			Expect(w.Apply(ctx, n.Key, setGroup(nil))).To(Succeed())
+			Expect(w.Apply(ctx, n.Key, setGroup(nil))).To(BeEmpty())
 			Expect(retrieve(ctx, n.Key)).To(Equal(n))
 		})
 		It("Should refuse a move into a group of another scope", func(ctx SpecContext) {
 			g := createGroup(ctx, resource.TypeChannel)
-			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).To(SatisfyAll(
+			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"group: a color cannot sit in a channel group",
@@ -250,11 +252,11 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should keep a palette that holds a named color", func(ctx SpecContext) {
 			g := createGroup(ctx, resource.TypeColor)
-			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).To(Succeed())
+			Expect(w.Apply(ctx, n.Key, setGroup(g.Key))).To(BeEmpty())
 			Expect(groups.NewWriter(tx).Delete(ctx, g.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"cannot delete group Series because it is not empty",
+					"cannot delete group Coolants because it is not empty",
 				)),
 			))
 		})
@@ -263,7 +265,7 @@ var _ = Describe("Writer", func() {
 				ctx,
 				n.Key,
 				color.NewCreateAction(color.CreatePayload{Named: n}),
-			)).To(SatisfyAll(
+			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"only the Core dispatches a named color create",
@@ -279,7 +281,7 @@ var _ = Describe("Writer", func() {
 				color.NewSetAction(
 					color.SetPayload{Path: []string{"name"}, Value: "A"},
 				),
-			)).To(MatchError(query.ErrNotFound))
+			)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

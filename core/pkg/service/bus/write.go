@@ -19,20 +19,25 @@ import (
 )
 
 // writesOf returns the write of each enabled target of cfg, at targets.i of cfg.
-func (s *Service[R, W]) writesOf(cfg *W) []write.Write {
+func (s *Service[R, W, PR, PW]) writesOf(cfg PW) []write.Write {
 	var writes []write.Write
 	for i, t := range s.targets(cfg) {
 		if t.Disabled {
 			continue
 		}
-		writes = append(writes, write.Write{
-			Path:    []string{"targets", strconv.Itoa(i)},
-			ICD:     t.ICD,
-			Message: t.Message,
-			Framed:  s.framed,
-		})
+		writes = append(writes, s.writeOf(i, t))
 	}
 	return writes
+}
+
+// writeOf returns the write of t, the target at i of a config.
+func (s *Service[R, W, PR, PW]) writeOf(i int, t WriteTarget) write.Write {
+	return write.Write{
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
+		ICD:     t.ICD,
+		Message: t.Message,
+		Framed:  s.framed,
+	}
 }
 
 func detachTargets(

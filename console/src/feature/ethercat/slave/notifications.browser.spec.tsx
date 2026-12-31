@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -19,6 +26,9 @@ import { Notifications } from "@/platform/notifications";
 import { createConsoleWrapper, installPortalRoot } from "@/testutil";
 
 const client = createTestClient();
+// Writes slaves as the Driver does, so the client under test receives them from the
+// change stream.
+const driver = createTestClient();
 
 const Listener = (): null => {
   EtherCAT.Slave.useListenForChanges();
@@ -38,10 +48,20 @@ describe("EtherCAT.Slave.NOTIFICATIONS", () => {
       </>,
       { wrapper },
     );
-    const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
-    const slave = await createSlave(client, await createMaster(client, rack.key));
-    await screen.findByText("EtherCAT slave connected");
-    const configure = await screen.findByText("Configure");
+    await waitForStreamLive(client.connection);
+    const rack = await driver.racks.create({ name: uniqueName("ethercat_rack") });
+    const slave = await createSlave(driver, await createMaster(driver, rack.key));
+    // Other specs share the Core, and their slaves also give notices. These can push
+    // the notice of this slave past the cards that the feed shows.
+    const notice = await waitFor(() => {
+      const more = screen.queryByText(/^\+\d+ more$/);
+      if (more != null) fireEvent.click(more);
+      const card = screen.getByText(slave.name).closest<HTMLElement>("[role='status']");
+      if (card == null) throw new Error("no notice for the slave");
+      return card;
+    });
+    expect(within(notice).getByText("EtherCAT slave connected")).toBeTruthy();
+    const configure = within(notice).getByText("Configure");
     await act(async () => fireEvent.click(configure));
     expect(await screen.findByDisplayValue(slave.name)).toBeTruthy();
   });

@@ -52,7 +52,7 @@ type Engine interface {
 	// Recovered returns the commits that the engine holds, in commit order.
 	Recovered(ctx context.Context) ([]Record, error)
 	// Close stops the engine.
-	Close() error
+	Close(ctx context.Context) error
 }
 
 var errNoFault = errors.New("crash: no fault of the profile fired")
@@ -197,6 +197,9 @@ type Config struct {
 	// changes in the order they were made, as a metadata journal keeps them. Only
 	// Partial and Mixed lose directory changes, so it changes only those profiles.
 	EntriesOrdered bool
+	// SyncErrorsAfter is the ID of the commit after which SyncErrors starts to fail
+	// calls. Zero starts once the engine opens. Mixed sets its own start.
+	SyncErrorsAfter int
 	// Exhaustive checks each crash image past the first violation, and lists each
 	// violation in Result.Violations. Each image is a snapshot of one workload, so it
 	// gets its own verdict. The run then returns the violation of the earliest event.
@@ -204,13 +207,18 @@ type Config struct {
 }
 
 func (c Config) validate() error {
-	v := validate.New("crash.Config")
+	v := validate.New()
 	v.NotNil("open", c.Open)
 	v.Positive("commits", c.Commits)
 	v.Ternary(
 		"commits",
 		c.Profile == Mixed && c.Commits < 2,
 		"must be at least 2 under Mixed, which fills the disk and then syncs",
+	)
+	v.Ternary(
+		"sync_errors_after",
+		c.SyncErrorsAfter < 0 || c.SyncErrorsAfter >= max(c.Commits, 1),
+		"must be from 0 to under the count of commits",
 	)
 	v.Positive("stride", c.Stride)
 	v.Ternary(

@@ -9,6 +9,7 @@
 
 import type { Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { act, render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 
@@ -23,7 +24,7 @@ import {
 export const client = createTestClient();
 
 const ACTIVE_PROJECT = await client.projects.create({
-  name: "Ops",
+  name: `Ops ${id.create()}`,
 });
 
 // withActiveProject seeds an active project, which the top bars require to render (in
@@ -32,11 +33,8 @@ export const withActiveProject = (
   state: ConsolePreloadedState = {},
 ): ConsolePreloadedState => withSelectedProject(ACTIVE_PROJECT.key, state);
 
-// renderBar mounts ui against a real client so access-gated nav items and the user/
-// connection badges resolve through the production query path, and returns the render
-// result plus the Redux store for asserting dispatched navigation actions. The keys are
-// the Console's own. The app tree items wrap ui, as they wrap the nav drawers in
-// production.
+// renderBar mounts ui against a real client, and returns the render result and the
+// Redux store. The app tree items wrap ui, as they wrap the nav drawers in production.
 //
 // React holds a commit's passive effects while a sibling subtree is suspended, and the
 // panel selector suspends. A synchronous mount returns before they flush, so no bar

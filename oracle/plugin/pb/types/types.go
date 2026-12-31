@@ -13,7 +13,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -96,7 +95,12 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := p.generateEnumFiles(req, resp, structCollector); err != nil {
+	if err := p.generateEnumFiles(
+		req,
+		resp,
+		structCollector,
+		unionCollector,
+	); err != nil {
 		return nil, err
 	}
 	if err := p.generateUnionFiles(req, resp, unionCollector); err != nil {
@@ -116,15 +120,9 @@ func (p *Plugin) generateStructFiles(
 ) error {
 	return structCollector.ForEach(
 		func(outputPath string, structs []resolution.Type) error {
-			namespace := ""
-			if len(structs) > 0 {
-				namespace = structs[0].Namespace
-			}
+			namespace := structs[0].Namespace
 			enums := collectEnums(structs, namespace, outputPath, req.Resolutions)
-			var unions []resolution.Type
-			if unionCollector.Has(outputPath) {
-				unions = unionCollector.Remove(outputPath)
-			}
+			unions := unionCollector.Remove(outputPath)
 			if !hasEmittableType(structs, enums, unions) {
 				return nil
 			}
@@ -140,6 +138,7 @@ func (p *Plugin) generateEnumFiles(
 	req *plugin.Request,
 	resp *plugin.Response,
 	structCollector *framework.Collector,
+	unionCollector *framework.Collector,
 ) error {
 	enumCollector := framework.NewCollector("pb", req).
 		WithPathFunc(func(typ resolution.Type) string {
@@ -151,7 +150,7 @@ func (p *Plugin) generateEnumFiles(
 	}
 	return enumCollector.ForEach(
 		func(outputPath string, enums []resolution.Type) error {
-			if structCollector.Has(outputPath) {
+			if structCollector.Has(outputPath) || unionCollector.Has(outputPath) {
 				return nil
 			}
 			var kept []resolution.Type
@@ -265,7 +264,7 @@ func (p *Plugin) generateFile(
 
 	data := &templateData{
 		Package:    derivePackageName(outputPath, namespace),
-		GoPackage:  deriveGoPackage(outputPath, repoRoot),
+		GoPackage:  gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix),
 		OutputPath: outputPath,
 		Namespace:  namespace,
 		filePath:   filePath,
@@ -280,15 +279,11 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // addTypes adds to data the enums, structs, and unions that survive @pb omit filtering.
-// It keeps only the enums declared in the file that data generates.
+// It keeps only the enums that generate at the output of data.
 func (p *Plugin) addTypes(
 	data *templateData,
 	structs []resolution.Type,
@@ -296,7 +291,10 @@ func (p *Plugin) addTypes(
 	unions []resolution.Type,
 ) error {
 	for _, e := range enums {
-		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+		pbPath := enum.FindPBOutputPath(e, data.table)
+		if e.FilePath != data.filePath || (pbPath != "" && pbPath != data.OutputPath) ||
+			omit.IsSkipped(e, "pb") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
 		ed, err := processEnum(e)
@@ -347,10 +345,6 @@ func deriveLayerPrefix(outputPath string) string {
 		return parts[0]
 	}
 	return "synnax"
-}
-
-func deriveGoPackage(outputPath, repoRoot string) string {
-	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
 func processEnum(e resolution.Type) (enumData, error) {
@@ -596,65 +590,45 @@ func (p *Plugin) processField(
 	data *templateData,
 ) (fieldData, error) {
 	field.Type = protoShape(field.Type)
-	if arrays.IsFixedSizeUint8(field.Type, data.table) {
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       "bytes",
-			Number:     number,
-			IsOptional: field.Optional,
-			IsRepeated: false, // bytes is not repeated
-		}, nil
+	fd := fieldData{
+		Name:       casing.FieldSnake(field.Name),
+		Doc:        doc.Get(field.Domains),
+		Number:     number,
+		IsOptional: field.Optional,
 	}
-
+	if arrays.IsFixedSizeUint8(field.Type, data.table) {
+		// bytes is not repeated.
+		fd.Type = "bytes"
+		return fd, nil
+	}
 	isArray := arrays.IsArray(field.Type, data.table)
-
+	var err error
 	if arrays.IsNested(field.Type, data.table) {
-		wrapperName, err := p.generateNestedArrayWrapper(field.Type, data)
-		if err != nil {
+		if fd.Type, err = p.generateNestedArrayWrapper(field.Type, data); err != nil {
 			return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 		}
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       wrapperName,
-			Number:     number,
-			IsOptional: field.Optional,
-			IsRepeated: true,
-		}, nil
+		fd.IsRepeated = true
+		return fd, nil
 	}
-
 	// An optional list cannot be `optional repeated` in proto3, so wrap the repeated
 	// field in a message: an absent message is "not loaded" (null), a present message
 	// with an empty list is "loaded, empty". The message field is inherently nullable.
 	if field.Optional && isArray {
-		wrapperName, err := p.generateOptionalArrayWrapper(field.Type, data)
-		if err != nil {
+		if fd.Type, err = p.generateOptionalArrayWrapper(field.Type, data); err != nil {
 			return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 		}
-		return fieldData{
-			Name:       casing.FieldSnake(field.Name),
-			Doc:        doc.Get(field.Domains),
-			Type:       wrapperName,
-			Number:     number,
-			IsOptional: false,
-			IsRepeated: false,
-		}, nil
+		fd.IsOptional = false
+		return fd, nil
 	}
-
-	protoType, err := p.typeToProto(field.Type, data)
-	if err != nil {
+	if fd.Type, err = p.typeToProto(field.Type, data); err != nil {
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
-
-	return fieldData{
-		Name:       casing.FieldSnake(field.Name),
-		Doc:        doc.Get(field.Domains),
-		Type:       protoType,
-		Number:     number,
-		IsOptional: field.Optional,
-		IsRepeated: isArray,
-	}, nil
+	// Protobuf allows no label on a map field.
+	kind, _ := resolution.CollectionKind(field.Type, data.table)
+	isMap := kind == "Map" && !field.Type.IsTypeParam()
+	fd.IsOptional = field.Optional && !isMap
+	fd.IsRepeated = isArray
+	return fd, nil
 }
 
 // generateOptionalArrayWrapper registers (once) a wrapper message holding the
@@ -710,7 +684,7 @@ func (p *Plugin) generateNestedArrayWrapper(
 		return "", errors.Wrap(err, "could not convert inner element type to proto")
 	}
 
-	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
+	wrapperName := arrays.NestedWrapperName(typeRef, data.Namespace, data.table)
 
 	if data.wrapperMessages == nil {
 		data.wrapperMessages = make(set.Set[string])
@@ -768,6 +742,10 @@ func (p *Plugin) typeToProto(
 		return p.resolveStructType(resolved, data)
 
 	case resolution.EnumForm:
+		// A reader drops an unknown value, so protobuf holds the raw string.
+		if resolution.DropsUnknown(resolved) {
+			return "string", nil
+		}
 		return p.resolveEnumType(resolved, data), nil
 
 	case resolution.AliasForm:
@@ -976,11 +954,11 @@ func (p *Plugin) resolveStructType(
 }
 
 func (p *Plugin) resolveEnumType(resolved resolution.Type, data *templateData) string {
-	if resolved.FilePath == data.filePath {
+	targetOutputPath := enum.FindPBOutputPath(resolved, data.table)
+	if targetOutputPath == data.OutputPath ||
+		(targetOutputPath == "" && resolved.FilePath == data.filePath) {
 		return resolved.Name
 	}
-
-	targetOutputPath := enum.FindPBOutputPath(resolved, data.table)
 	if targetOutputPath == "" {
 		return "int32"
 	}

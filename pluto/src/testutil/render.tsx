@@ -16,17 +16,21 @@ import {
   type RenderOptions as RTLRenderOptions,
   type RenderResult as RTLRenderResult,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   type FC,
   type PropsWithChildren,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   useEffect,
 } from "react";
+import { expect } from "vitest";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
+import { Errors } from "@/errors";
 import {
   buildStack,
   type MountedProviders,
@@ -115,6 +119,35 @@ export const renderHookSuspended = async <Result, Props>(
   return rendered;
 };
 
+/** The hooks of a record that {@link expectRename} renames. */
+export interface Renameable<K> {
+  use: (params: { key: K }) => { name: string } | null | undefined;
+  useRename: () => {
+    updateAsync: (params: { key: K; name: string }) => Promise<unknown>;
+  };
+}
+
+/**
+ * Renames the record from the name from to the name to through useRename, and waits
+ * until the record that use reads holds the new name.
+ */
+export const expectRename = async <K,>(
+  { use, useRename }: Renameable<K>,
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  from: string,
+  to: string,
+): Promise<void> => {
+  const useRenamed = () => ({ retrieve: use({ key }), rename: useRename() });
+  const { result } = await renderHookSuspended(useRenamed, { wrapper });
+  await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+  expect(result.current.retrieve?.name).toEqual(from);
+  await act(async () => {
+    await result.current.rename.updateAsync({ key, name: to });
+  });
+  await waitFor(() => expect(result.current.retrieve?.name).toEqual(to));
+};
+
 /**
  * Render a React component with a Synnax provider stack already mounted on the worker
  * side, so the component's Aether hooks register under the stack without the test
@@ -126,6 +159,87 @@ export const render = (ui: ReactElement, options: RenderOptions = {}): RenderRes
   const { rtl, ...providerOptions } = options;
   const [Wrapper, mounted] = mount(providerOptions);
   return { ...rtlRender(ui, { ...(rtl ?? {}), wrapper: Wrapper }), ...mounted };
+};
+
+/**
+ * Renders ui in a suspense boundary that shows loading while ui suspends, and flushes
+ * the first render.
+ */
+export const renderSuspendable = async (
+  ui: ReactElement,
+  Wrapper: FC<PropsWithChildren>,
+  loading: ReactNode = null,
+): Promise<RTLRenderResult> => {
+  let utils!: RTLRenderResult;
+  await act(async () => {
+    utils = rtlRender(
+      <Wrapper>
+        <Errors.SuspenseBoundary loading={loading}>{ui}</Errors.SuspenseBoundary>
+      </Wrapper>,
+    );
+  });
+  return utils;
+};
+
+/**
+ * Warms the store through use, then expects a new render of use to show the name of
+ * the record at once, without suspending.
+ */
+export const expectCachedRender = async <K,>(
+  use: Renameable<K>["use"],
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  name: string,
+): Promise<void> => {
+  const useRecord = () => use({ key });
+  const warm = await renderHookSuspended(useRecord, { wrapper });
+  await waitFor(() => expect(warm.result.current).toBeDefined());
+  const Display = (): ReactElement => (
+    <span data-testid="name">{use({ key })?.name}</span>
+  );
+  const utils = await renderSuspendable(
+    <Display />,
+    wrapper,
+    <span data-testid="fallback" />,
+  );
+  expect(utils.queryByTestId("fallback")).toBeNull();
+  expect(utils.queryByTestId("name")?.textContent).toBe(name);
+};
+
+/**
+ * Renders a component that calls only useHook in a suspense boundary, and waits until
+ * the hook resolves. A suspending hook that other hooks follow trips a React 19
+ * concurrent replay warning, so the component calls no other hook.
+ */
+export const renderResolved = async (
+  useHook: () => void,
+  Wrapper: FC<PropsWithChildren>,
+): Promise<RTLRenderResult> => {
+  const Resolved = (): ReactElement => {
+    useHook();
+    return <div data-testid="resolved" />;
+  };
+  const utils = await renderSuspendable(<Resolved />, Wrapper);
+  await within(utils.container).findByTestId("resolved");
+  return utils;
+};
+
+/** Checks that a component that calls useHook renders without suspending. */
+export const expectNoSuspend = async (
+  useHook: () => void,
+  Wrapper: FC<PropsWithChildren>,
+): Promise<void> => {
+  const Probe = (): ReactElement => {
+    useHook();
+    return <div data-testid="ready" />;
+  };
+  const utils = await renderSuspendable(
+    <Probe />,
+    Wrapper,
+    <div data-testid="fallback" />,
+  );
+  expect(utils.queryByTestId("fallback")).toBeNull();
+  expect(utils.queryByTestId("ready")).toBeTruthy();
 };
 
 /** Renders a hook under the provider stack that {@link render} mounts. */

@@ -15,8 +15,17 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
 )
+
+// createTemp creates a new file in dir whose name starts with prefix. Only its owner
+// can read it.
+func createTemp(dir, prefix string) (*os.File, error) {
+	return os.CreateTemp(dir, prefix+"*.tmp")
+}
+
+func restrictToOwner(alamos.Instrumentation, string) {}
 
 func syncDir(path string) error {
 	d, err := os.Open(filepath.Clean(path))

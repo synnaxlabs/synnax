@@ -14,11 +14,14 @@ package wasm
 import (
 	"math"
 
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	stlseries "github.com/synnaxlabs/arc/stl/series"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -30,6 +33,10 @@ type Module struct {
 	Module  api.Module
 	Memory  api.Memory
 	Strings *stlstrings.ProgramState
+	// Series is the series state that the host functions use.
+	//
+	// [REQUIRED]
+	Series *stlseries.ProgramState
 	// Channels is the channel state that the host functions write to.
 	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
@@ -40,35 +47,37 @@ type Module struct {
 	//
 	// [REQUIRED]
 	BatchCapacity uint32
-	arena         *arena
+	// InputsJoined marks a module whose nodes take inputs that a join pairs by sample
+	// time. A node's outputs then take the alignment and time range of the input that
+	// gives their stamps, not the sum of its inputs' alignments.
+	//
+	// [OPTIONAL] - Defaults to false.
+	InputsJoined bool
+	// FaultGuard checks each panic that a node recovers, and each error of a guest call
+	// that wraps a panic that wazero recovered from a host function.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
+	arena      *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
-// error when Strings or Channels is nil or one sample of the node does not fit
+// error when Strings, Series, or Channels is nil or one sample of the node does not fit
 // BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
-	v := validate.New("arc.wasm")
+	v := validate.New()
 	v.NotNil("strings", w.Strings)
+	v.NotNil("series", w.Series)
 	v.NotNil("channels", w.Channels)
 	v.Positive("batch_capacity", w.BatchCapacity)
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
-	if !ok {
-		return nil, query.ErrNotFound
-	}
-	fn := w.Module.ExportedFunction(cfg.Node.Type)
-	if fn == nil {
-		return nil, query.ErrNotFound
+	irFn, fn, err := w.function(cfg)
+	if err != nil {
+		return nil, err
 	}
 	def := fn.Definition()
-	if len(irFn.Inputs) != len(def.ParamTypes()) {
-		return nil, errors.Newf(
-			"node %s declares %d inputs, but %q takes %d params",
-			cfg.Node.Key, len(irFn.Inputs), cfg.Node.Type, len(def.ParamTypes()),
-		)
-	}
 	params, varInputs, err := w.literalParams(cfg.Node.Inputs, len(irFn.Inputs))
 	if err != nil {
 		return nil, err
@@ -102,17 +111,45 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		offsets:       make([]int, len(irFn.Outputs)),
 		selIdx:        selIdx,
 		nodeKeySetter: w.NodeKeySetter,
-		stringInputs:  kindFlags(irFn.Inputs, types.KindString),
+		handleInputs:  handleFlags(irFn.Inputs),
+		elements:      elementTypes(irFn.Inputs),
+		samples:       make([][][]byte, len(irFn.Inputs)),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,
-		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
+		handleOutputs: handleFlags(irFn.Outputs),
+		seriesOutputs: kindFlags(irFn.Outputs, types.KindSeries),
+		packed:        make([][]byte, len(irFn.Outputs)),
 		strings:       w.Strings,
+		series:        w.Series,
 		channels:      w.Channels,
+		inputsJoined:  w.InputsJoined,
+		faultGuard:    w.FaultGuard,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err
 	}
 	return n, nil
+}
+
+// function returns the function that cfg names, in the program and in the module. It
+// returns query.ErrNotFound when one of them does not have it, and an error when their
+// inputs differ.
+func (w *Module) function(cfg node.Config) (ir.Function, api.Function, error) {
+	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
+	if !ok {
+		return ir.Function{}, nil, query.ErrNotFound
+	}
+	fn := w.Module.ExportedFunction(cfg.Node.Type)
+	if fn == nil {
+		return ir.Function{}, nil, query.ErrNotFound
+	}
+	if params := fn.Definition().ParamTypes(); len(irFn.Inputs) != len(params) {
+		return ir.Function{}, nil, errors.Newf(
+			"node %s declares %d inputs, but %q takes %d params",
+			cfg.Node.Key, len(irFn.Inputs), cfg.Node.Type, len(params),
+		)
+	}
+	return irFn, fn, nil
 }
 
 // literalParams fills the WASM param slot of each literal input with its constant
@@ -162,8 +199,8 @@ func outputMemOffsets(
 			)
 		}
 		memOffsets[i] = offset
-		if t.Type.Kind == types.KindString {
-			offset += 4 // strings are i32 handles in WASM
+		if t.Type.IsHandle() {
+			offset += 4
 		} else {
 			offset += uint32(t.Type.Density())
 		}
@@ -177,6 +214,26 @@ func kindFlags(params types.Params, kind types.Kind) []bool {
 		flags[i] = p.Type.Kind == kind
 	}
 	return flags
+}
+
+func handleFlags(params types.Params) []bool {
+	flags := make([]bool, len(params))
+	for i, p := range params {
+		flags[i] = p.Type.IsHandle()
+	}
+	return flags
+}
+
+// elementTypes returns the data type of the elements of each param that is a series,
+// and an empty data type for each other param.
+func elementTypes(params types.Params) []telem.DataType {
+	elements := make([]telem.DataType, len(params))
+	for i, p := range params {
+		if p.Type.Kind == types.KindSeries && p.Type.Elem != nil {
+			elements[i], _ = p.Type.Elem.ToTelem()
+		}
+	}
+	return elements
 }
 
 // ConvertLiteralValue converts a literal value to uint64 for WASM function calls.

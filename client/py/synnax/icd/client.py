@@ -15,6 +15,7 @@ from pydantic import BaseModel, field_serializer
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
+from synnax import project as project_
 from synnax.exceptions import PathError, UnexpectedError
 from synnax.icd import actions_gen
 from synnax.icd.types_gen import (
@@ -37,6 +38,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     icds: list[ICD]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -55,6 +57,7 @@ class _ImportRequest(BaseModel):
     name: str = ""
     format: ImportFormat
     data: bytes
+    rename_if_taken: bool = False
 
     # Pydantic's base64 is the URL-safe alphabet, which the Core does not decode.
     @field_serializer("data")
@@ -96,13 +99,25 @@ class Client:
         *,
         name: str,
         messages: list[Message] | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> ICD: ...
 
     @overload
-    def create(self, icds: ICD) -> ICD: ...
+    def create(
+        self,
+        icds: ICD,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> ICD: ...
 
     @overload
-    def create(self, icds: list[ICD]) -> list[ICD]: ...
+    def create(
+        self,
+        icds: list[ICD],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[ICD]: ...
 
     def create(
         self,
@@ -110,13 +125,20 @@ class Client:
         *,
         name: str = "",
         messages: list[Message] | None = None,
+        project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> ICD | list[ICD]:
         """Create one or more ICDs.
 
         :param icds: A single ICD or a list of them. When omitted, an ICD is created
-            from the ``name`` and ``messages`` keyword arguments.
+            from the ``name``, ``messages``, and ``project`` keyword arguments.
         :param name: The name of the ICD to create when ``icds`` is omitted.
         :param messages: The messages of the ICD to create when ``icds`` is omitted.
+        :param project: The key of the project that holds the ICD when ``icds`` is
+            omitted. When None, the ICD is global.
+        :param rename_if_taken: Whether an ICD whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created ICD, or a list of created ICDs when ``icds`` is a list.
         :raises ValidationError: If an ICD with the same key exists, or if an ICD or one
             of its messages breaks a rule of its schema. Problems that ``check`` finds
@@ -124,8 +146,14 @@ class Client:
         """
         is_single = not isinstance(icds, list)
         if icds is None:
-            icds = [ICD(name=name, messages=messages if messages is not None else [])]
-        req = _CreateRequest(icds=normalize(icds))
+            icds = [
+                ICD(
+                    name=name,
+                    messages=messages if messages is not None else [],
+                    project=project,
+                )
+            ]
+        req = _CreateRequest(icds=normalize(icds), rename_if_taken=rename_if_taken)
         res = self._client.send("/icd/create", req, _CreateResponse)
         return res.icds[0] if is_single else res.icds
 
@@ -160,11 +188,21 @@ class Client:
         :param key: The key of the ICD to rename.
         :param name: The new name for the ICD.
         """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to an ICD, in order, in one transaction.
+
+        :param key: The key of the ICD.
+        :param actions: The actions to apply, such as ``icd.set`` and ``icd.insert``.
+        :raises NotFoundError: If no ICD has the key.
+        :raises ValidationError: If an action is invalid.
+        """
         req = DispatchRequest[Key, actions_gen.Action](
-            key=key,
-            actions=[
-                actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-            ],
+            key=key, actions=normalize(actions)
         )
         self._client.send("/icd/dispatch", req, Empty)
 
@@ -175,16 +213,20 @@ class Client:
         *,
         key: Key | None = None,
         name: str | None = None,
+        rename_if_taken: bool = False,
     ) -> ICD:
         """Import an interface control document file into an ICD. Give exactly one of
         key and name.
 
         :param data: The contents of the file.
-        :param format: The format of the file: "dbc", "csv", or "xlsx".
+        :param format: The format of the file: "dbc", "csv", "xlsx", or "xtce".
         :param key: The key of an existing ICD, whose messages the import replaces.
             Messages and fields that match existing ones by name keep their keys.
         :param name: The name of a new ICD that the import creates to hold the
             messages. A file that fails to import creates no ICD.
+        :param rename_if_taken: Whether a new ICD whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The ICD after the import.
         :raises ValueError: If neither or both of key and name are given, or the name
             is empty.
@@ -199,6 +241,7 @@ class Client:
             name=name or "",
             format=format,
             data=data,
+            rename_if_taken=rename_if_taken,
         )
         return self._client.send("/icd/import", req, _ImportResponse).icd
 
@@ -207,6 +250,8 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -221,6 +266,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> ICD: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -236,6 +299,8 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -265,9 +330,11 @@ class Client:
         """Retrieves ICDs. With no arguments, retrieves every ICD.
 
         Each filter field takes a value, a list of values, or an operator, and an ICD
-        must match every field. A plain ``key`` returns one ICD.
+        must match every field. A plain ``key`` or ``handle`` returns one ICD.
 
         :param key: Keeps ICDs with this key.
+        :param handle: Keeps ICDs with this handle.
+        :param projects: Keeps the ICDs of any of these projects.
         :param and_: Keeps ICDs that match every filter in the list.
         :param or_: Keeps ICDs that match any filter in the list.
         :param not_: Keeps ICDs that do not match the filter.
@@ -283,8 +350,8 @@ class Client:
             the tasks that use it and that the caller can read. ICDs come back with no
             uses when false.
         :param one: Returns one ICD for any filter.
-        :returns: One ICD for a plain ``key`` or when ``one`` is set, otherwise a list
-            of ICDs. The list leaves out keys that do not exist.
+        :returns: One ICD for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of ICDs. The list leaves out keys that do not exist.
         :raises NotFoundError: If one ICD is wanted and none matches.
         :raises MultipleFoundError: If one ICD is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one ICD is wanted

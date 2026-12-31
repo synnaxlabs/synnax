@@ -19,11 +19,12 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Synnax, User } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
+import { Picture } from "@/feature/user/Picture";
 import { Core } from "@/platform/core";
 import { Credential } from "@/platform/credential";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
-import { Settings as PlatformSettings } from "@/platform/settings";
+import { Settings } from "@/platform/settings";
 import { Session } from "@/session";
 
 // Any user may change their own password and link or unlink their own accounts.
@@ -35,7 +36,7 @@ const SignIn = ({ userKey }: { userKey: user.Key }): ReactElement | null => {
   const subject = user.resourceID(userKey);
   return (
     <Page.Card title="Sign-in">
-      <PlatformSettings.Body>
+      <Settings.Body>
         <Flex.Box y gap="large">
           {password && (
             <Flex.Box y>
@@ -46,7 +47,7 @@ const SignIn = ({ userKey }: { userKey: user.Key }): ReactElement | null => {
           {oidc && <Credential.OIDC.Section subject={subject} onMessage={setMessage} />}
         </Flex.Box>
         {message != null && <Status.Summary variant="success" message={message} />}
-      </PlatformSettings.Body>
+      </Settings.Body>
     </Page.Card>
   );
 };
@@ -63,7 +64,7 @@ const Name = ({ current }: NameProps): ReactElement => {
     if (name !== current.name) rename({ key: current.key, name });
   };
   return (
-    <PlatformSettings.Entry label="Name" description="Other users see this name.">
+    <Settings.Entry label="Name" description="Other users see this name.">
       {canRename ? (
         <Input.Text
           aria-label="Name"
@@ -76,26 +77,26 @@ const Name = ({ current }: NameProps): ReactElement => {
       ) : (
         <Text.Text color={10}>{current.name}</Text.Text>
       )}
-    </PlatformSettings.Entry>
+    </Settings.Entry>
   );
 };
 
 const Logout = (): ReactElement => {
   const logOut = Core.useLogOut();
   return (
-    <PlatformSettings.Entry
-      label="Log out"
-      description="End your session on this Core."
-    >
+    <Settings.Entry label="Log out" description="End your session on this Core.">
       <Button.Button variant="outlined" status="error" onClick={logOut}>
         <Icon.Logout />
         Log out
       </Button.Button>
-    </PlatformSettings.Entry>
+    </Settings.Entry>
   );
 };
 
-/** The logged-in user's name, username, password, provider accounts, and Log out. */
+/**
+ * The logged-in user's picture, name, username, password, provider accounts, and Log
+ * out.
+ */
 export const ProfileSettings = (): ReactElement | null => {
   const { data: current } = User.useResult({});
   const core = Session.Core.useSelectSelected();
@@ -103,11 +104,12 @@ export const ProfileSettings = (): ReactElement | null => {
   return (
     <>
       <Page.Card>
+        <Picture current={current} />
         <Name current={current} />
         {core != null && core.username !== "" && (
-          <PlatformSettings.Entry label="Username" description="You log in with it.">
+          <Settings.Entry label="Username" description="You log in with it.">
             <Text.Text color={10}>{core.username}</Text.Text>
-          </PlatformSettings.Entry>
+          </Settings.Entry>
         )}
         {!Session.Runtime.CORE_EMBEDDED && <Logout />}
       </Page.Card>

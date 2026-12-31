@@ -10,20 +10,17 @@
 package slave_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -33,31 +30,22 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *slave.Service
 	)
 	v = MustSucceed(vectors.Read[slave.Slave, slave.Where]("ethercat_slaves"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		c slave.Slave,
-	) (slave.Key, string) {
-		return c.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c slave.Slave,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(c slave.Slave) rack.Key {
 			return c.Rack
-		}))...)
+		})...)
 		masters := lo.UniqBy(lo.MapToSlice(v.Records, func(
 			_ string,
 			c slave.Slave,
@@ -71,57 +59,19 @@ var _ = Describe("Where", Ordered, func() {
 		}), func(m master.Master) master.Key { return m.Key })
 		for _, m := range masters {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[master.Key, master.Master]().Entry(&m).
+				return gorp.NewCreate[master.Key, *master.Master]().Entry(&m).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		}
-		for _, c := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&c).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[slave.Where]) {
-			f := MustSucceed(slave.MatchWhere(c.Where))
-			var res []slave.Slave
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(sl slave.Slave, _ int) string {
-				return aliases[sl.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[slave.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		slave.MatchWhere,
+		func() slave.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w slave.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(slave.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(slave.MatchWhere(slave.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(slave.MatchWhere, "name")
 })

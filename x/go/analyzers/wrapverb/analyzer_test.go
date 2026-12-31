@@ -28,6 +28,18 @@ var _ = Describe("Analyzer", func() {
 		)
 	})
 
+	It(
+		"Should report each message of New and Wrap built with fmt.Sprintf or fmt.Sprint",
+		func() {
+			analysistest.RunWithSuggestedFixes(
+				GinkgoT(),
+				analysistest.TestData(),
+				wrapverb.Analyzer,
+				"sprint",
+			)
+		},
+	)
+
 	It("Should register a plugin that builds the analyzer", func() {
 		newPlugin := MustSucceed(register.GetPlugin("wrapverb"))
 		plugin := MustSucceed(newPlugin(nil))

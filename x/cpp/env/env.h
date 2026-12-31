@@ -9,8 +9,6 @@
 
 #pragma once
 
-#include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <concepts>
 #include <cstdlib>
@@ -35,15 +33,25 @@ class Parser {
     /// @brief the environment variable prefix.
     std::string prefix;
 
+    static constexpr auto BOOL_ERR = "must be true, false, yes, no, 1, or 0";
+
     template<typename T>
-    static T convert_value(const std::string &value, const T &default_value) {
+    static T convert_value(const std::string &value) {
         if constexpr (std::is_same_v<T, bool>) {
-            if (!default_value) return (value == "true" || value == "1");
-            return !(value == "false" || value == "0");
+            const auto parsed = strings::parse_bool(value);
+            if (!parsed) throw std::invalid_argument(BOOL_ERR);
+            return *parsed;
         } else if constexpr (std::is_same_v<T, std::string>) {
             return value;
         } else if constexpr (std::is_floating_point_v<T>) {
-            return static_cast<T>(std::stold(value));
+            std::size_t end = 0;
+            const auto parsed = std::stold(value, &end);
+            while (end < value.size() &&
+                   std::isspace(static_cast<unsigned char>(value[end])))
+                ++end;
+            if (end != value.size())
+                throw std::invalid_argument("value is not a number");
+            return static_cast<T>(parsed);
         } else if constexpr (std::is_integral_v<T>) {
             T parsed{};
             const char *end = value.data() + value.size();
@@ -69,10 +77,12 @@ public:
         auto screaming_name = caseconv::snake_to_scream(this->prefix + name);
         const char *value = std::getenv(screaming_name.c_str());
         if (value == nullptr) return default_value;
+        if constexpr (std::is_same_v<T, bool>)
+            if (strings::trim(value).empty()) return default_value;
 
         VLOG(1) << "Loaded " << screaming_name << " from environment variable.";
         try {
-            return convert_value(std::string(value), default_value);
+            return convert_value<T>(std::string(value));
         } catch (const std::exception &e) {
             LOG(WARNING) << "Failed to convert environment variable " << screaming_name
                          << " to type " << typeid(T).name() << ": " << e.what();
@@ -85,8 +95,8 @@ public:
     }
 
     /// @brief parses an optional field, so a caller can tell an unset variable from one
-    /// set to the default. A bool must be true, false, 1, or 0 in any case; any other
-    /// value binds a field error.
+    /// set to the default. A bool must be true, false, yes, no, 1, or 0 in any case;
+    /// any other value binds a field error, and an empty one is unset.
     /// @returns default_value when the variable is unset or its value is invalid.
     template<typename O>
         requires std::same_as<O, std::optional<typename O::value_type>>
@@ -96,13 +106,10 @@ public:
         if (value == nullptr) return default_value;
         using T = O::value_type;
         if constexpr (std::is_same_v<T, bool>) {
-            std::string lower(value);
-            std::ranges::transform(lower, lower.begin(), [](const unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            if (lower == "true" || lower == "1") return true;
-            if (lower == "false" || lower == "0") return false;
-            this->field_err(name, screaming_name + " must be true, false, 1, or 0");
+            if (strings::trim(value).empty()) return default_value;
+            const auto parsed = strings::parse_bool(value);
+            if (parsed) return parsed;
+            this->field_err(name, screaming_name + " " + BOOL_ERR);
             return default_value;
         } else
             return this->field<T>(name, T{});

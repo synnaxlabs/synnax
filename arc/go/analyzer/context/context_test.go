@@ -87,6 +87,38 @@ var _ = Describe("Context", func() {
 		})
 	})
 
+	Describe("RejectStruct", func() {
+		It("Should reject a struct and a variable that holds one", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			decl := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank", Kind: symbol.KindStruct,
+			}))
+			variable := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+			}))
+			Expect(ctx.RejectStruct(decl, "tank")).To(BeTrue())
+			Expect(ctx.RejectStruct(variable, "tank_a")).To(BeTrue())
+			Expect(*ctx.Diagnostics).To(HaveLen(2))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+				"invalid struct: 'tank' is a struct, and a struct is not a value",
+			))
+			Expect((*ctx.Diagnostics)[1].Message).To(Equal(
+				"invalid struct: 'tank_a' holds a struct, use one of its fields",
+			))
+		})
+
+		It("Should accept a variable that holds no struct", func(specCtx SpecContext) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			Expect(ctx.RejectStruct(x, "x")).To(BeFalse())
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
+	})
+
 	Describe("RejectTopLevel", func() {
 		It(
 			"Should reject a variable declared at the top level",
@@ -150,7 +182,7 @@ var _ = Describe("Context", func() {
 		DescribeTable("Should return the value",
 			func(specCtx SpecContext, code string, expected float64) {
 				ctx := newContext(specCtx, code)
-				Expect(MustBeOk(ctx.FloatConstant(ctx.AST))).To(Equal(expected))
+				Expect(MustBeOK(ctx.FloatConstant(ctx.AST))).To(Equal(expected))
 			},
 			Entry("a constant", "math.inf", math.Inf(1)),
 			Entry("a negated constant", "-math.inf", math.Inf(-1)),
@@ -162,7 +194,7 @@ var _ = Describe("Context", func() {
 
 		It("Should return NaN for math.nan", func(specCtx SpecContext) {
 			ctx := newContext(specCtx, "-(math.nan)")
-			Expect(math.IsNaN(MustBeOk(ctx.FloatConstant(ctx.AST)))).To(BeTrue())
+			Expect(math.IsNaN(MustBeOK(ctx.FloatConstant(ctx.AST)))).To(BeTrue())
 		})
 
 		DescribeTable("Should return false",
@@ -411,7 +443,7 @@ var _ = Describe("Context", func() {
 		It(
 			"Should resolve a named declaration by its identifier",
 			func(specCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`sequence main {}`))
+				ast := MustSucceed(parser.Parse(`sequence main() {}`))
 				ctx := analyzerContext.NewRoot(specCtx, ast, nil)
 				analyzer.AnalyzeProgram(ctx)
 				seqDecl := ast.AllTopLevelItem()[0].SequenceDeclaration()
@@ -427,7 +459,7 @@ var _ = Describe("Context", func() {
 			"Should resolve an anonymous declaration by its parser rule",
 			func(specCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-				sequence main {
+				sequence main() {
 					stage {}
 				}
 			`))
@@ -435,7 +467,7 @@ var _ = Describe("Context", func() {
 				analyzer.AnalyzeProgram(ctx)
 				seqDecl := ast.AllTopLevelItem()[0].SequenceDeclaration()
 				seqScope := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
-				stageDecl := seqDecl.AllSequenceItem()[0].StageDeclaration()
+				stageDecl := seqDecl.Body().AllBodyItem()[0].StageDeclaration()
 				scope := MustSucceed(analyzerContext.ResolveOwnScope(
 					ctx.Child(stageDecl).WithScope(seqScope),
 				))

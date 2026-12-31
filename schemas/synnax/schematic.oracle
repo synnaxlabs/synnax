@@ -13,10 +13,11 @@ import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/symbol"
+import "schemas/synnax/text"
+import "schemas/synnax/vis"
 import "schemas/x/border"
-import "schemas/x/color"
-import "schemas/x/control"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/spatial"
@@ -66,6 +67,13 @@ Node struct {
         """
         @patch
     }
+    name     string = "" {
+        @doc value """
+            is the name of the node. Its label draws the name unless the label has its
+            own text.
+        """
+        @patch
+    }
 
     @doc value  "is a diagram node representing a symbol in the schematic."
     @go marshal
@@ -106,6 +114,13 @@ Edge struct {
         """
         @patch
     }
+    name    string = "" {
+        @doc value """
+            is the name of the edge. Its label draws the name unless the label has its
+            own text.
+        """
+        @patch
+    }
     config  EdgeConfig {
         @doc value "is the style of the connection and the path it traces."
         @patch
@@ -127,11 +142,11 @@ Segment struct {
     @go marshal
 }
 
-SegmentedEdgeConfig struct {
-    stroke_color color.Ref?   {
+SegmentedEdgeConfig struct extends vis.StalenessConfig {
+    stroke_color color.Ref?     {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
     }
-    segments     Segment[]    {
+    segments     Segment[]      {
         @doc value """
             is a path dragged before bends existed, as orthogonal runs from the source
             handle to the target handle. It draws only when bends is empty.
@@ -142,7 +157,7 @@ SegmentedEdgeConfig struct {
         @validate max 20
         @validate min 1
     }
-    bends        spatial.XY[] {
+    bends        spatial.XY[]   {
         @doc value """
             are the corners of a path a person drew, in order, in schematic space. The
             legs from each handle to its nearest corner are routed. Empty means the edge
@@ -152,6 +167,9 @@ SegmentedEdgeConfig struct {
     }
     label        EdgeLabel = {} {
         @doc value "is the text written along the edge."
+    }
+    states       StateBinding[] = [] {
+        @doc value "binds the states of the line to channels."
     }
 
     @doc value  "is the configuration shared by every segmented edge variant."
@@ -193,6 +211,12 @@ EdgeConfig union on variant {
             is the configuration for capillary edges, the filled tubes that join a
             remote seal or thermal bulb to its instrument.
         """
+    }
+    vacuum     SegmentedEdgeConfig {
+        @doc value "is the configuration for vacuum lines."
+    }
+    power      SegmentedEdgeConfig {
+        @doc value "is the configuration for power lines."
     }
 
     @doc value  """
@@ -239,33 +263,7 @@ ComponentSize enum {
     @doc value "is a discrete size preset for interactive components."
 }
 
-ButtonMode enum {
-    fire      = "fire" {
-        @doc value "writes once on click."
-    }
-    momentary = "momentary" {
-        @doc value "writes on press and clears on release."
-    }
-    pulse     = "pulse" {
-        @doc value "writes a one-cycle pulse."
-    }
-
-    @doc value """
-        is the actuation behavior of a button: fire writes once on click, momentary
-        writes on press and clears on release, and pulse writes a one-cycle pulse.
-    """
-}
-
 LabelConfig struct {
-    label           string = "" {
-        @doc value "is the text content of the label."
-    }
-    level           text.Level = text.LevelH5 {
-        @doc value "is the typography level of the label text."
-    }
-    orientation     spatial.Location = spatial.LocationTop {
-        @doc value "is the placement of the label relative to the symbol."
-    }
     direction       spatial.Direction = spatial.DirectionX {
         @doc value "is the axis along which the label text flows."
     }
@@ -274,6 +272,27 @@ LabelConfig struct {
     }
     align           FlexAlignment = FlexAlignmentCenter {
         @doc value "is the alignment of the label text within its box."
+    }
+    text            string = "" {
+        @doc value """
+            is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        """
+    }
+    text_style      text.Ref = {
+        type = "named",
+        key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+    } {
+        @doc value "is the size and weight of the label text."
+    }
+    text_color      color.Ref?        {
+        @doc value """
+            is the color of the label text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
+        """
+    }
+    hidden          bool = false {
+        @doc value "hides the label."
     }
 
     @doc value  "is the text label configuration shared by schematic symbols."
@@ -287,35 +306,34 @@ LabeledConfig struct {
     orientation spatial.OuterLocation = spatial.OuterLocationLeft {
         @doc value "is the orientation of the symbol's primitive within the diagram."
     }
+    places      Places = {} {
+        @doc value "is where the items around the symbol sit."
+    }
 
     @doc value  "is the base configuration for any symbol that carries a label."
     @go marshal
 }
 
 ControlStateConfig struct {
-    authority        control.Authority? {
+    hidden bool = false {
+        @doc value "hides the control state of the symbol."
+    }
+
+    @doc value  "is the display configuration of the control state of a symbol."
+    @go marshal
+}
+
+ReadoutConfig struct {
+    hidden bool? {
         @doc value """
-            is the control authority requested when the symbol acquires its command
-            channel. Defaults to absolute authority when unset.
-        """
-    }
-    hidden           bool = false {
-        @doc value "hides the control state widget."
-    }
-    chip_hidden      bool = false {
-        @doc value "hides the authority chip."
-    }
-    indicator_hidden bool = false {
-        @doc value "hides the state indicator."
-    }
-    orientation      spatial.Location = spatial.LocationBottom {
-        @doc value """
-            is the placement of the control state widget relative to the symbol.
+            hides the readout. Absent follows the symbol: the readout of a valve state
+            or a rate shows, and every other readout hides.
         """
     }
 
     @doc value  """
-        is the control authority and state display configuration for actuated symbols.
+        is the configuration of the readout that shows a symbol's state, beside the
+        symbol. ReadoutNodeConfig is the readout that stands alone.
     """
     @go marshal
 }
@@ -342,36 +360,7 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for box annotation symbols."
     }
-    button extends LabeledConfig {
-        size            ComponentSize = ComponentSizeMedium {
-            @doc value "is the rendered size preset of the button."
-        }
-        on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
-            @ts type   telem.NumericTimeSpan
-        }
-        command_channel channel.Key = 0 {
-            @doc value     """
-                is the channel button presses are written to, or 0 when the symbol
-                writes to none.
-            """
-            @ref direction write
-            @ref kind      use
-            @ref on_delete weak
-        }
-        mode            ButtonMode = ButtonModeFire {
-            @doc value "is the actuation behavior of the button."
-        }
-        fill_color      color.Ref?         {
-            @doc value """
-                is the fill color of the button, which its border follows, a named color
-                or a fixed color.
-            """
-        }
-        control         ControlStateConfig = {} {
-            @doc value "is the control state display configuration."
-        }
-
+    button   ButtonSymbolConfig {
         @doc value "is the configuration for button symbols."
     }
     circle extends LabeledConfig {
@@ -394,84 +383,10 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for circle annotation symbols."
     }
-    gauge extends LabeledConfig, NumericTelemConfig, StalenessConfig {
-        position     spatial.XY = { x = 0, y = 0 } {
-            @doc value "is the offset of the gauge contents within the symbol."
-        }
-        stroke_color color.Ref?         {
-            @doc value "is the color of the gauge arc, a named color or a fixed color."
-        }
-        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-            @doc value "is the numeric range displayed by the gauge."
-        }
-        bar_width    uint16 = 10 {
-            @doc value "is the thickness of the gauge arc in pixels."
-        }
-        location     spatial.LocationXY = {
-            x = spatial.XCenterLocationLeft,
-            y = spatial.YCenterLocationCenter
-        } {
-            @doc value "is the anchor of the value within the gauge."
-        }
-        units        string = "" {
-            @doc value "is the unit suffix displayed after the value."
-        }
-        level        text.Level = text.LevelH5 {
-            @doc value "is the typography level of the displayed value."
-        }
-
+    gauge    GaugeSymbolConfig {
         @doc value "is the configuration for gauge symbols."
     }
-    input extends LabeledConfig, StalenessConfig {
-        size            ComponentSize = ComponentSizeMedium {
-            @doc value "is the rendered size preset of the input."
-        }
-        command_channel channel.Key = 0 {
-            @doc value     """
-                is the channel submitted values are written to, or 0 when the symbol
-                writes to none.
-            """
-            @ref direction write
-            @ref kind      use
-            @ref on_delete weak
-        }
-        state_channel   channel.Key = 0 {
-            @doc value     """
-                is the channel that reports the value the device holds, or 0 when none
-                does.
-            """
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
-        }
-        dimensions      spatial.Dimensions = { width = 0, height = 0 } {
-            @doc value """
-                is the rendered size of the input in pixels. Zero sizes it to its
-                content.
-            """
-        }
-        fill_color      color.Ref?         {
-            @doc value """
-                is the fill color of the Set button, which the input border follows, a
-                named color or a fixed color.
-            """
-        }
-        disabled        bool = false {
-            @doc value "indicates whether the input rejects interaction."
-        }
-        inline_size     uint16 = 150 {
-            @doc value """
-                is the width of the field in pixels, not counting the Set button.
-            """
-        }
-        on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
-            @ts type   telem.NumericTimeSpan
-        }
-        control         ControlStateConfig = {} {
-            @doc value "is the control state display configuration."
-        }
-
+    input    InputSymbolConfig {
         @doc value "is the configuration for free-form input symbols."
     }
     line {
@@ -542,55 +457,7 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for polygon annotation symbols."
     }
-    select extends LabeledConfig, StalenessConfig {
-        size            ComponentSize = ComponentSizeMedium {
-            @doc value "is the rendered size preset of the select."
-        }
-        command_channel channel.Key = 0 {
-            @doc value     """
-                is the channel the selected value is written to, or 0 when the symbol
-                writes to none.
-            """
-            @ref direction write
-            @ref kind      use
-            @ref on_delete weak
-        }
-        state_channel   channel.Key = 0 {
-            @doc value     """
-                is the channel that reports the state the device holds, or 0 when none
-                does.
-            """
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
-        }
-        fill_color      color.Ref?         {
-            @doc value """
-                is the fill color of the Set button, which the select border follows, a
-                named color or a fixed color.
-            """
-        }
-        enumeration     enumeration.Key?   {
-            @doc value     "is the enumeration whose entries the select offers."
-            @ref kind      use
-            @ref on_delete restrict
-        }
-        inline_size     uint16 = 100 {
-            @doc value """
-                is the width of the field in pixels, not counting the Set button.
-            """
-        }
-        disabled        bool = false {
-            @doc value "indicates whether the select rejects interaction."
-        }
-        on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
-            @ts type   telem.NumericTimeSpan
-        }
-        control         ControlStateConfig = {} {
-            @doc value "is the control state display configuration."
-        }
-
+    select   SelectSymbolConfig {
         @doc value "is the configuration for select symbols."
     }
     scale extends LabeledConfig, ScaleIndicatorConfig {
@@ -599,9 +466,6 @@ NodeConfig union on variant {
                 is the axis the bar fills along: top for vertical, right for horizontal.
                 Any other value reads as vertical.
             """
-        }
-        position    spatial.XY = { x = 0, y = 0 } {
-            @doc value "is the offset of the scale contents within the symbol."
         }
         dimensions  spatial.Dimensions = { width = 34, height = 160 } {
             @doc value """
@@ -612,125 +476,15 @@ NodeConfig union on variant {
 
         @doc value "is the configuration for standalone scale symbols."
     }
-    setpoint extends LabeledConfig, StalenessConfig {
-        size            ComponentSize = ComponentSizeMedium {
-            @doc value "is the rendered size preset of the setpoint."
-        }
-        command_channel channel.Key = 0 {
-            @doc value     """
-                is the channel submitted setpoints are written to, or 0 when the symbol
-                writes to none.
-            """
-            @ref direction write
-            @ref kind      use
-            @ref on_delete weak
-        }
-        state_channel   channel.Key = 0 {
-            @doc value     """
-                is the channel that reports the value the device holds, or 0 when none
-                does.
-            """
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
-        }
-        dimensions      spatial.Dimensions = { width = 0, height = 0 } {
-            @doc value """
-                is the rendered size of the setpoint in pixels. Zero sizes it to its
-                content.
-            """
-        }
-        fill_color      color.Ref?         {
-            @doc value """
-                is the fill color of the Set button, which the setpoint border follows,
-                a named color or a fixed color.
-            """
-        }
-        units           string = "" {
-            @doc value "is the unit suffix displayed after the value."
-        }
-        disabled        bool = false {
-            @doc value "indicates whether the setpoint rejects interaction."
-        }
-        inline_size     uint16 = 100 {
-            @doc value """
-                is the width of the field in pixels, not counting the Set button.
-            """
-        }
-        on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
-            @ts type   telem.NumericTimeSpan
-        }
-        control         ControlStateConfig = {} {
-            @doc value "is the control state display configuration."
-        }
-
+    setpoint SetpointSymbolConfig {
         @doc value "is the configuration for numeric setpoint symbols."
-    }
-    state_indicator extends LabeledConfig, StalenessConfig {
-        channel      channel.Key = 0 {
-            @doc value     """
-                is the channel whose value selects the displayed state, or 0 when none
-                does.
-            """
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
-        }
-        stroke_color color.Ref?       {
-            @doc value """
-                is the border color of the indicator, a named color or a fixed color.
-            """
-        }
-        enumeration  enumeration.Key? {
-            @doc value     "is the enumeration whose entries the indicator shows."
-            @ref kind      use
-            @ref on_delete restrict
-        }
-        inline_size  uint16 = 100 {
-            @doc value "is the inline size of the indicator in pixels."
-        }
-        size         ComponentSize = ComponentSizeMedium {
-            @doc value "is the rendered size preset of the indicator."
-        }
-
-        @doc value "is the configuration for multi-state indicator symbols."
-    }
-    string_display extends LabeledConfig, StalenessConfig {
-        stroke_color color.Ref?  {
-            @doc value """
-                is the border color of the display, a named color or a fixed color.
-            """
-        }
-        text_color   color.Ref?  {
-            @doc value """
-                is the color of the displayed text, a named color or a fixed color.
-            """
-        }
-        tooltip      string[] = [] {
-            @doc value "is the list of tooltip lines shown on hover."
-        }
-        inline_size  uint16 = 100 {
-            @doc value "is the inline size of the display in pixels."
-        }
-        channel      channel.Key = 0 {
-            @doc value     """
-                is the channel whose string value the symbol displays, or 0 when it
-                displays none.
-            """
-            @ref direction read
-            @ref kind      use
-            @ref on_delete weak
-        }
-        level        text.Level = text.LevelH4 {
-            @doc value "is the typography level of the displayed text."
-        }
-
-        @doc value "is the configuration for live string display symbols."
     }
     text_box extends LabeledConfig {
         text_color        color.Ref?    {
-            @doc value "is the text color, a named color or a fixed color."
+            @doc value """
+                is the text color, a named color or a fixed color. Absent uses the color
+                of the text style, or else the text color of the theme.
+            """
         }
         inline_size       uint16 = 75 {
             @doc value "is the rendered inline size of the text box in pixels."
@@ -741,59 +495,48 @@ NodeConfig union on variant {
         auto_fit_disabled bool = false {
             @doc value "stops the box from resizing to fit its content."
         }
-        level             text.Level = text.LevelP {
-            @doc value "is the typography level of the text."
-        }
         value             string = "" {
             @doc value "is the text content of the box."
+        }
+        text_style        text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the text."
         }
 
         @doc value "is the configuration for text box annotation symbols."
     }
-    value extends LabeledConfig, NumericTelemConfig, StalenessConfig {
-        position     spatial.XY = { x = 0, y = 0 } {
-            @doc value "is the offset of the value contents within the symbol."
-        }
-        stroke_color color.Ref?         {
+    readout extends LabeledConfig, vis.ReadoutConfig {
+        fill_color   color.Ref? {
             @doc value """
-                is the color of the value's border and units divider, a named color or a
-                fixed color.
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
             """
         }
-        text_color   color.Ref?         {
+        stroke_color color.Ref? {
             @doc value """
-                is the color of the displayed value, a named color or a fixed color.
+                is the color of the readout's border and units divider, a named color or
+                a fixed color.
             """
         }
-        fill_color   color.Ref?         {
+        inline_size  uint16?    {
             @doc value """
-                is the fill behind the value where no redline band paints, a named color
-                or a fixed color. When absent the value paints no fill.
+                is the width inside the border in pixels, units included. Absent takes
+                the width from the content and its format.
             """
         }
-        tooltip      string[] = [] {
-            @doc value "is the list of tooltip lines shown on hover."
-        }
-        redline      color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
-        }
-        units        string = "" {
-            @doc value "is the unit suffix displayed after the value."
-        }
-        inline_size  uint16 = 70 {
-            @doc value "is the inline size of the value in pixels."
-        }
-        level        text.Level = text.LevelH4 {
-            @doc value "is the typography level of the displayed value."
-        }
-        location     spatial.LocationXY = {
-            x = spatial.XCenterLocationLeft,
-            y = spatial.YCenterLocationCenter
+        text_style   text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
         } {
-            @doc value "is the anchor of the value within the symbol."
+            @doc value "is the size and weight of the displayed content."
         }
 
-        @doc value "is the configuration for live telemetry value symbols."
+        @doc value """
+            is the configuration for a symbol that shows a channel. ReadoutConfig is the
+            readout of a symbol node.
+        """
     }
     cylinder extends LabeledConfig, ScaledConfig {
         dimensions    spatial.Dimensions = { width = 66, height = 181 } {
@@ -818,42 +561,73 @@ NodeConfig union on variant {
     tank extends LabeledConfig, ScaleIndicatorConfig {
         -caret_hidden
         -scale_hidden
-        position      spatial.XY = { x = 0, y = 0 } {
-            @doc value "is the offset of the tank contents within the symbol."
-        }
-        stroke_color  color.Ref?            {
+        stroke_color    color.Ref?            {
             @doc value """
                 is the color of the tank's wall, a named color or a fixed color.
             """
         }
-        fill_color    color.Ref?            {
+        fill_color      color.Ref?            {
             @doc value """
                 is the fill color of the tank body, a named color or a fixed color.
             """
         }
-        dimensions    spatial.Dimensions = { width = 125, height = 200 } {
+        dimensions      spatial.Dimensions = { width = 125, height = 200 } {
             @doc value "is the rendered size of the tank in pixels."
         }
-        border_radius border.Radius?        {
+        border_radius   border.Radius?        {
             @doc value """
-                is the corner radius of the tank. Absent draws 50 by 10 percent.
+                is the corner radius of the tank, drawn while it has no heads. Absent
+                draws 50 by 10 percent.
             """
         }
-        caret_visible bool = false {
+        shape           VesselShape?          {
+            @doc value "is how the tank stands. Absent stands it up."
+        }
+        heads           VesselHeads?          {
+            @doc value """
+                is how the ends of the tank close. Absent draws its corners from its
+                border radius.
+            """
+        }
+        supports        VesselSupports?       {
+            @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
+        nozzles         map<string, Nozzle> = {} {
+            @doc value        """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
+            """
+            @ts preserve_keys
+        }
+        caret_visible   bool = false {
             @doc value "shows the caret marking the current level."
         }
-        scale_visible bool = false {
+        scale_visible   bool = false {
             @doc value "shows the axis and its tick labels."
         }
-        side          spatial.OuterLocation = spatial.OuterLocationLeft {
+        side            spatial.OuterLocation = spatial.OuterLocationLeft {
             @doc value "is the edge the axis is drawn along."
+        }
+        jacket_coverage float64?              {
+            @doc value "is the percent of the vessel height that this jacket covers."
+        }
+        ends            Ends?                 {
+            @doc value """
+                is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+            """
         }
 
         @doc value "is the configuration for tank vessel symbols."
     }
     group_box {
-        name string = "" {
-            @doc value "is the name of the group. Empty shows the default name."
+        assembly bool? {
+            @doc value "is true for a tank grouped with its accessories."
+        }
+        wall     Wall? {
+            @doc value """
+                is the wall that makes the group a container of a fixed size. Absent,
+                the box fits its members.
+            """
         }
 
         @doc value """
@@ -861,33 +635,82 @@ NodeConfig union on variant {
             grouped symbols. Groups nest: a member may itself be a group.
         """
     }
-    symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
-        spec            symbol.Ref          {
+    symbol extends LabeledConfig, ScaledConfig, vis.StalenessConfig {
+        shaft_length      float64?            {
+            @doc value "is the reach from the mount to the last impeller at unit scale."
+        }
+        impeller_diameter float64?            {
+            @doc value "is the impeller diameter in pixels at unit scale."
+        }
+        impeller_spacing  float64?            {
+            @doc value "is the distance between impeller centers at unit scale."
+        }
+        probe_depth       float64?            {
+            @doc value "is the probe insertion depth in pixels at unit scale."
+        }
+        impeller_height   float64?            {
+            @doc value "is the blade height in pixels at unit scale."
+        }
+        stack_height      float64?            {
+            @doc value "is the stack height above its inlet in pixels at unit scale."
+        }
+        port_spacing      float64?            {
+            @doc value """
+                is the distance between the two pressure ports in pixels at unit scale.
+            """
+        }
+        mounting_height   float64?            {
+            @doc value """
+                is the height from the mount to the sensor head in pixels at unit scale.
+            """
+        }
+        coil_depth        float64?            {
+            @doc value "is the depth of the coil winding in pixels at unit scale."
+        }
+        coil_span         float64?            {
+            @doc value "is the width of the coil winding in pixels at unit scale."
+        }
+        turns             uint8?              {
+            @doc value "is the number of turns of an immersion coil."
+        }
+        tube_size         uint8?              {
+            @doc value "is the pipe size of an immersion coil."
+        }
+        spec              symbol.Ref          {
             @doc value "is the symbol that the node draws."
         }
-        color           color.Ref?          {
+        ends              Ends?               {
+            @doc value """
+                is how pipes join the symbol's handles. Absent takes the schematic's
+                ends.
+            """
+        }
+        color             color.Ref?          {
             @doc value "is the color that node paint reads."
         }
-        disabled        bool = false {
+        disabled          bool = false {
             @doc value "is true when the node takes no clicks."
         }
-        motion_disabled bool = false {
+        motion_disabled   bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+        on_click_delay    telem.TimeSpan = 0s {
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
-        states          StateBinding[] = [] {
+        states            StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
         }
-        commands        CommandBinding[] = [] {
+        commands          CommandBinding[] = [] {
             @doc value "are the channels of the commands that have no state."
         }
-        control         ControlStateConfig? {
+        control           ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
-        mirrored        bool = false {
+        readout           ReadoutConfig = {} {
+            @doc value "is the configuration of the symbol's readout."
+        }
+        mirrored          bool = false {
             @doc value """
                 is true when the symbol draws flipped across its vertical axis, before
                 its orientation turns it.
@@ -909,12 +732,29 @@ Schematic struct {
         @doc value "is the unique identifier for this schematic."
         @key
     }
-    name    string       {
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the schematic in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name    string        {
         @doc value         "is a human-readable name for the schematic."
+        @index sibling     group project
         @index sorted
         @patch
         @search
         @validate required
+    }
+    ends    Ends?         {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+        @patch
     }
     nodes   Node[] = [] {
         @doc value "contains all diagram nodes in the schematic."
@@ -924,18 +764,19 @@ Schematic struct {
         @doc value "contains all connections between nodes."
         @patch
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @doc value     "is the group the schematic sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value     "is the project that holds the schematic."
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -1034,6 +875,7 @@ Schematic struct {
 
 Where filter Schematic {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the schematics in any of the given groups."
     }
@@ -1048,7 +890,7 @@ Where filter Schematic {
     @go request_output "core/pkg/api/schematic"
 }
 
-ScaleIndicatorConfig struct extends NumericTelemConfig, StalenessConfig {
+ScaleIndicatorConfig struct extends vis.NumericTelemConfig, vis.StalenessConfig {
     bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
     }
@@ -1084,8 +926,11 @@ ScaleIndicatorConfig struct extends NumericTelemConfig, StalenessConfig {
     caret_side   spatial.OuterLocation = spatial.OuterLocationRight {
         @doc value "is the edge the value readout sits on."
     }
-    level        text.Level = text.LevelSmall {
-        @doc value "is the typography level of the tick labels."
+    text_style   text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the tick labels."
     }
 
     @doc value  """
@@ -1124,46 +969,6 @@ Page struct {
     @go marshal
 }
 
-StalenessConfig struct {
-    staleness_timeout telem.TimeSpan = 5s {
-        @doc value "is the span after which the value is considered stale."
-        @ts type   telem.NumericTimeSpan
-    }
-
-    @doc value  """
-        is the staleness detection shared by every symbol that reads a channel.
-    """
-    @go marshal
-}
-
-NumericTelemConfig struct {
-    channel         channel.Key = 0 {
-        @doc value     """
-            is the channel whose value the symbol displays, or 0 when it displays none.
-        """
-        @ref direction read
-        @ref kind      use
-        @ref on_delete weak
-    }
-    rolling_average uint16 = 1 {
-        @doc value "is the number of samples in the rolling average."
-    }
-    precision       uint8?            {
-        @doc value """
-            is the number of decimal places shown, from 0 to 17. Absent shows 2.
-        """
-    }
-    notation        notation.Notation = "standard" {
-        @doc value "is the numeric notation used to format the value."
-    }
-
-    @doc value  """
-        is the numeric read and formatting shared by symbols that display a channel's
-        value as a number.
-    """
-    @go marshal
-}
-
 ScaledConfig struct {
     scale float64 = 1 {
         @doc value "is the rendered scale multiplier of the symbol."
@@ -1175,7 +980,10 @@ ScaledConfig struct {
 
 FormatConfig struct {
     units     string?            {
-        @doc value "is the unit suffix shown after the value. Absent shows none."
+        @doc value """
+            is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
+        """
     }
     precision uint8?             {
         @doc value """
@@ -1192,7 +1000,7 @@ FormatConfig struct {
 
 StateBinding struct extends FormatConfig {
     key         string                {
-        @doc value "is the key of the state of the symbol that the binding sets."
+        @doc value "is the key of the state that the binding sets."
     }
     source      Source?               {
         @doc value "is where the state reads its value, or nowhere."
@@ -1212,7 +1020,7 @@ StateBinding struct extends FormatConfig {
         @doc value "replaces the default of the state."
     }
 
-    @doc value  "is how one node reads one state of its symbol."
+    @doc value  "is how a node or line reads one state."
     @go marshal
 }
 
@@ -1261,13 +1069,28 @@ CommandBinding struct {
 }
 
 EdgeLabel struct {
-    text      string = "" {
-        @doc value "is the text of the label. Empty shows no label."
+    text       string = "" {
+        @doc value """
+            is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        """
     }
-    level     text.Level = text.LevelSmall {
-        @doc value "is the typography level, and so the size, of the label text."
+    hidden     bool = false {
+        @doc value "hides the label."
     }
-    positions EdgeLabelPosition[] = [] {
+    text_style text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label text."
+    }
+    text_color color.Ref?          {
+        @doc value """
+            is the color of the label text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the color of the line.
+        """
+    }
+    positions  EdgeLabelPosition[] = [] {
         @doc value """
             are the copies of the label that a person placed. Empty places one copy
             automatically.
@@ -1293,5 +1116,336 @@ EdgeLabelPosition struct {
     }
 
     @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+Ends enum {
+    plain       = "plain" {
+        @doc value "joins a pipe with no fitting drawn."
+    }
+    welded      = "welded" {
+        @doc value "joins a pipe with a weld bead."
+    }
+    flanged     = "flanged" {
+        @doc value "joins a pipe with a pair of flange rings."
+    }
+    socket_weld = "socket_weld" {
+        @doc value "joins a pipe that slides into a socket and is welded."
+    }
+    tri_clamp   = "tri_clamp" {
+        @doc value "joins a pipe with a sanitary clamp."
+    }
+    grooved     = "grooved" {
+        @doc value "joins a pipe with a grooved coupling."
+    }
+    compression = "compression" {
+        @doc value "joins a tube with a compression fitting."
+    }
+
+    @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+VesselShape enum {
+    vertical   = "vertical" {
+        @doc value "stands the vessel up, with its heads at the top and bottom."
+    }
+    horizontal = "horizontal" {
+        @doc value "lays the vessel down, with its heads at the left and right."
+    }
+    sphere     = "sphere" {
+        @doc value "draws the vessel as a sphere, which has no heads."
+    }
+
+    @doc value "is how a vessel stands."
+}
+
+VesselHeads enum {
+    flat   = "flat" {
+        @doc value "closes the vessel with flat plates."
+    }
+    dished = "dished" {
+        @doc value "closes the vessel with 2:1 elliptical heads."
+    }
+    round  = "round" {
+        @doc value "closes the vessel with hemispherical heads."
+    }
+    cone   = "cone" {
+        @doc value """
+            closes a vertical vessel with a cone at the bottom and a dished head at the
+            top. A horizontal vessel draws it as dished heads.
+        """
+    }
+
+    @doc value "is how the ends of a vessel close."
+}
+
+VesselSupports enum {
+    legs    = "legs" {
+        @doc value """
+            stands the vessel on braced legs. A horizontal vessel draws them as saddles.
+        """
+    }
+    skirt   = "skirt" {
+        @doc value """
+            stands the vessel on a skirt under its bottom head. A horizontal vessel
+            draws it as saddles.
+        """
+    }
+    saddles = "saddles" {
+        @doc value """
+            rests a horizontal vessel on two saddles. A vertical vessel or a sphere
+            draws them as legs.
+        """
+    }
+    lugs    = "lugs" {
+        @doc value """
+            hangs a vertical vessel from lugs on its sides. A sphere draws them as legs,
+            and a horizontal vessel as saddles.
+        """
+    }
+
+    @doc value "is what a vessel stands or hangs on."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
+    @go marshal
+}
+
+Wall struct {
+    kind       WallKind           {
+        @doc value "is what the wall is, which sets the mark where a line crosses it."
+    }
+    outline    symbol.Ref         {
+        @doc value "is the symbol that draws the wall around the container."
+    }
+    dimensions spatial.Dimensions {
+        @doc value "is the size of the container in pixels."
+    }
+
+    @doc value  "is the wall of a container: a group box that holds parts inside it."
+    @go marshal
+}
+
+WallKind enum {
+    sealed    = "sealed" {
+        @doc value """
+            is a vacuum or pressure wall. A pipe crosses it at a port, and wires at a
+            feedthrough.
+        """
+    }
+    shield    = "shield" {
+        @doc value """
+            is a thin wall, such as a thermal shield, that lines cross unmarked.
+        """
+    }
+    enclosure = "enclosure" {
+        @doc value "is a cabinet wall. Cables cross it at a gland."
+    }
+    scope     = "scope" {
+        @doc value """
+            is the limit of a skid, package, or room, with no wall. A line that crosses
+            it gets a flag that names the next system.
+        """
+    }
+
+    @doc value "is what the wall of a container is."
+}
+
+ItemKind enum {
+    label   = "label" {
+        @doc value "is the label."
+    }
+    readout = "readout" {
+        @doc value "is the readout of the symbol's state."
+    }
+    control = "control" {
+        @doc value "is the control state."
+    }
+
+    @doc value "names an item that sits around a symbol."
+}
+
+SideAlign enum of FlexAlignment {
+    start
+    center
+    end
+
+    @doc value "is where the items of a side line up along it."
+}
+
+PlacedItem struct {
+    item  ItemKind         {
+        @doc value "is the item that this entry places."
+    }
+    side  spatial.Location {
+        @doc value """
+            is the side of the symbol that the item sits on, before the symbol flips and
+            turns.
+        """
+    }
+    nudge spatial.XY = { x = 0, y = 0 } {
+        @doc value """
+            is how far the item sits from its place on the side in pixels, before the
+            symbol flips and turns.
+        """
+    }
+
+    @doc value  "places one item around a symbol."
+    @go marshal
+}
+
+SideLayout struct {
+    side      spatial.Location  {
+        @doc value """
+            is the side that this entry lays out, before the symbol flips and turns.
+        """
+    }
+    direction spatial.Direction {
+        @doc value "is y to stack the items, and x to set them side by side."
+    }
+    align     SideAlign = SideAlignCenter {
+        @doc value "is where the items line up along the side."
+    }
+
+    @doc value  "lays out the items on one side of a symbol."
+    @go marshal
+}
+
+Places struct {
+    items PlacedItem[] = [] {
+        @doc value """
+            are the items that a person moved, in the order they sit on their side. An
+            item with no entry sits at its default place.
+        """
+    }
+    sides SideLayout[] = [] {
+        @doc value """
+            are the sides that a person laid out. A side with no entry stacks its items
+            above and below the symbol, sets them side by side at its left and right,
+            and centers them.
+        """
+    }
+
+    @doc value  """
+        is where the label, the readout, and the control state of a symbol sit.
+    """
+    @go marshal
+}
+
+ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
+    size    ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the button."
+    }
+    control ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+
+    @doc value  "is a button on a schematic."
+    @go marshal
+}
+
+InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the input."
+    }
+    dimensions  spatial.Dimensions = { width = 0, height = 0 } {
+        @doc value """
+            is the rendered size of the input in pixels. Zero sizes it to its content.
+        """
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 150 {
+        @doc value "is the width of the field in pixels, not counting the Set button."
+    }
+
+    @doc value  "is a field on a schematic that sends the text a person types."
+    @go marshal
+}
+
+SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the select."
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 100 {
+        @doc value "is the width of the field in pixels, not counting the Set button."
+    }
+
+    @doc value  "is a list on a schematic to pick a value from."
+    @go marshal
+}
+
+SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
+    size        ComponentSize = ComponentSizeMedium {
+        @doc value "is the rendered size preset of the setpoint."
+    }
+    dimensions  spatial.Dimensions = { width = 0, height = 0 } {
+        @doc value """
+            is the rendered size of the setpoint in pixels. Zero sizes it to its
+            content.
+        """
+    }
+    control     ControlStateConfig = {} {
+        @doc value "is the control state display configuration."
+    }
+    inline_size uint16 = 100 {
+        @doc value "is the width of the field in pixels, not counting the Set button."
+    }
+
+    @doc value  "is a number on a schematic that a person sets."
+    @go marshal
+}
+
+GaugeSymbolConfig struct extends LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig {
+    stroke_color color.Ref?        {
+        @doc value "is the color of the gauge arc, a named color or a fixed color."
+    }
+    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value "is the numeric range displayed by the gauge."
+    }
+    bar_width    uint16 = 10 {
+        @doc value "is the thickness of the gauge arc in pixels."
+    }
+    units        string = "" {
+        @doc value "is the unit suffix displayed after the value."
+    }
+    level        text.Level = text.LevelH5 {
+        @doc value "is the typography level of the displayed value."
+    }
+
+    @doc value  "is a gauge on a schematic."
     @go marshal
 }

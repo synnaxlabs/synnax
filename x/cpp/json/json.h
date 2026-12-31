@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -30,6 +31,7 @@
 #include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/strings/strings.h"
 /// @brief general utilities for parsing configurations.
 namespace x::json {
 
@@ -42,6 +44,101 @@ using nlohmann::json;
     return std::ranges::count_if(s, [](const char c) {
         return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
     });
+}
+
+/// @brief describes why text is not valid JSON, without the text itself, which can hold
+/// a secret.
+/// @param e the exception that json::parse threw.
+/// @returns the reason, with the line and column of a syntax error and what the parser
+/// expected there.
+[[nodiscard]] inline std::string describe_parse_error(const json::exception &e) {
+    const std::string_view what = e.what();
+    // nlohmann gives the text it read only inside the message, after one of these.
+    const auto start = std::min(what.find("; last read: '"), what.find(" parsing '"));
+    if (start == std::string_view::npos) return std::string(what);
+    std::string reason(what.substr(0, start));
+    // The text can hold anything, so add only words from this list, never a slice.
+    for (const std::string_view expected:
+         {"'; expected string literal",
+          "'; expected ':'",
+          "'; expected '}'",
+          "'; expected ']'",
+          "'; expected end of input"})
+        if (what.ends_with(expected)) return reason.append(expected.substr(1));
+    return reason;
+}
+
+/// @brief the most containers inside one another that parse_shallow takes.
+inline constexpr std::size_t MAX_NESTING = 256;
+
+/// @returns whether JSON text nests deeper than MAX_NESTING.
+[[nodiscard]] inline bool nests_too_deep(const std::string_view text) {
+    std::size_t depth = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); i++) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\')
+                i++;
+            else if (c == '"')
+                quoted = false;
+        } else if (c == '"')
+            quoted = true;
+        else if (c == '[' || c == '{') {
+            if (++depth > MAX_NESTING) return true;
+        } else if ((c == ']' || c == '}') && depth > 0)
+            depth--;
+    }
+    return false;
+}
+
+/// @brief parses text from outside the cluster, such as the reply of a device. The
+/// copy, comparison, and dump of a value recurse once per level, so the limit on
+/// nesting bounds the stack that they use.
+/// @param text the text to parse.
+/// @returns the value, or VALIDATION when text is not JSON or nests deeper than
+/// MAX_NESTING. The error does not quote the text, which can hold a secret.
+[[nodiscard]] inline std::pair<json, errors::Error>
+parse_shallow(const std::string_view text) {
+    if (nests_too_deep(text))
+        return {
+            {},
+            errors::Error(
+                errors::VALIDATION,
+                "nests deeper than " + std::to_string(MAX_NESTING) + " levels"
+            )
+        };
+    try {
+        return {json::parse(text), errors::NIL};
+    } catch (const json::exception &e) {
+        return {{}, errors::Error(errors::VALIDATION, describe_parse_error(e))};
+    }
+}
+
+/// @brief writes JSON as text that keeps every string exact.
+/// @param j the JSON to write.
+/// @returns the text, or VALIDATION when a string in j is not valid UTF-8.
+[[nodiscard]] inline std::pair<std::string, errors::Error> encode(const json &j) {
+    try {
+        return {j.dump(), errors::NIL};
+    } catch (const json::type_error &e) {
+        return {{}, errors::Error(errors::VALIDATION, e.what())};
+    }
+}
+
+/// @brief writes JSON as text for display.
+/// @param j the JSON to write.
+/// @returns the text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string encode_display(const json &j) {
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+/// @brief makes text valid UTF-8 for display.
+/// @param text the text to convert.
+/// @returns text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string display_text(const std::string &text) {
+    if (strings::valid_utf8(text)) return text;
+    return json::parse(encode_display(text)).get<std::string>();
 }
 
 /// @brief Type trait to detect std::vector types
@@ -93,27 +190,21 @@ struct is_map : std::false_type {
     using value_type = T;
 };
 
+/// @brief the traits of a map with keys of type K and values of type V. JSON holds the
+/// map when a string can encode K.
 template<typename K, typename V>
-struct is_map<std::map<K, V>>
-    : std::conditional_t<
-          std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
-              is_string_parseable_v<K>,
-          std::true_type,
-          std::false_type> {
+struct map_traits : std::bool_constant<
+                        std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
+                        is_string_parseable_v<K>> {
     using key_type = K;
     using value_type = V;
 };
 
 template<typename K, typename V>
-struct is_map<std::unordered_map<K, V>>
-    : std::conditional_t<
-          std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
-              is_string_parseable_v<K>,
-          std::true_type,
-          std::false_type> {
-    using key_type = K;
-    using value_type = V;
-};
+struct is_map<std::map<K, V>> : map_traits<K, V> {};
+
+template<typename K, typename V>
+struct is_map<std::unordered_map<K, V>> : map_traits<K, V> {};
 
 template<typename T>
 inline constexpr bool is_map_v = is_map<T>::value;
@@ -226,7 +317,6 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
-    /// @brief Helper to convert JSON key to map key type
     template<typename K>
     std::pair<K, bool>
     convert_key(const std::string &json_key, const std::string &path) {
@@ -263,7 +353,6 @@ class Parser {
         return {K{}, false};
     }
 
-    /// @brief Helper to join path segments for error reporting
     [[nodiscard]] static std::string
     join_path(const std::string &parent, const std::string &child) {
         return parent.empty() ? child : parent + "." + child;
@@ -275,12 +364,12 @@ class Parser {
         return parse_value<T>(path, *iter);
     }
 
-    /// @brief Helper method to parse JSON and handle errors
+    /// @brief runs parser, and records a parse error as an error at the root.
     void parse_with_err_handling(const std::function<json()> &parser) {
         try {
             config = parser();
-        } catch (const nlohmann::json::parse_error &e) {
-            field_err("", e.what());
+        } catch (const nlohmann::json::exception &e) {
+            field_err("", describe_parse_error(e));
             noop = true;
         }
     }
@@ -315,16 +404,15 @@ public:
         parse_with_err_handling([&stream] { return nlohmann::json::parse(stream); });
     }
 
-    /// @brief default constructor constructs a parser that will fail fast.
+    /// @brief constructs a parser that fails fast.
     Parser(): noop(true), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief constructs a valid, empty parser {
+    /// @brief constructs an empty parser that fails fast when noop is true.
     explicit Parser(const bool noop):
         noop(noop), errors(std::make_shared<std::vector<json>>()) {}
 
-    /// @brief parses the parser's current value directly (when no path is specified).
-    /// This is used to parse root values or when you have a child parser and want
-    /// to parse its entire value.
+    /// @brief parses the whole current value of the parser, such as a root value or the
+    /// value of a child parser.
     /// @returns The parsed value of type T, or default-constructed T if parsing fails.
     template<typename T>
     T field() {
@@ -649,7 +737,6 @@ T Parser::parse_value(const std::string &path, const json &j) {
         using U = is_optional<T>::value_type;
         return std::make_optional(parse_value<U>(path, j));
     } else if constexpr (is_indirect_v<T>) {
-        // Parse the inner type and wrap in indirect
         using U = is_indirect<T>::value_type;
         return x::mem::indirect<U>(parse_value<U>(path, j));
     } else if constexpr (is_map_v<T>) {
@@ -826,6 +913,35 @@ void check_increasing(
         if (!key.empty()) item_path += "." + key;
         parser.field_err(item_path, "must be greater than the item before it");
     }
+}
+
+/// @brief binds message at path when one read holds more than limit samples. A read
+/// holds floor(sample_rate / stream_rate) samples of each item that counted accepts,
+/// or of one item when none does. It binds nothing while stream_rate is not positive.
+/// @param parser the parser to bind the error to.
+/// @param path the path of the sample rate field.
+/// @param sample_rate the sample rate, in Hz.
+/// @param stream_rate the stream rate, in Hz.
+/// @param items the items that a read samples.
+/// @param counted returns true for an item that a read samples.
+/// @param limit the most samples that one read may hold.
+/// @param message the error message.
+template<typename T, typename Counted>
+void check_samples_per_read(
+    const Parser &parser,
+    const std::string &path,
+    const double sample_rate,
+    const double stream_rate,
+    const std::vector<T> &items,
+    Counted counted,
+    const std::int64_t limit,
+    const std::string &message
+) {
+    if (stream_rate <= 0) return;
+    const auto n = std::count_if(items.begin(), items.end(), counted);
+    const double samples = std::floor(sample_rate / stream_rate) *
+                           static_cast<double>(std::max<std::ptrdiff_t>(n, 1));
+    if (!(samples <= static_cast<double>(limit))) parser.field_err(path, message);
 }
 
 /// @brief binds the error that error_of returns for each item i of items at path.i,

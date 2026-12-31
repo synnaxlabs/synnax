@@ -14,6 +14,7 @@ import {
   createTestClient,
   createTestClientWithRole,
   TEST_CREDENTIALS,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -55,6 +56,7 @@ describe("current", () => {
     const off = viewer.users.current.watch().onChange(handler);
     try {
       const { key } = await viewer.users.current.retrieve();
+      await waitForStreamLive(viewer.connection);
       await client.users.rename(key, "Abigail Adams");
       await expect
         .poll(() => {

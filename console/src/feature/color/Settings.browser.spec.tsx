@@ -73,13 +73,31 @@ const renderColors = async (as: Synnax = client): Promise<void> => {
   });
 };
 
-const deleted = async (retrieve: () => Promise<unknown>): Promise<boolean> => {
-  try {
-    await retrieve();
-    return false;
-  } catch (e) {
-    return NotFoundError.matches(e);
-  }
+const expectDeleted = async (retrieve: () => Promise<unknown>): Promise<void> =>
+  await expect
+    .poll(async () => {
+      try {
+        await retrieve();
+        return false;
+      } catch (e) {
+        return NotFoundError.matches(e);
+      }
+    })
+    .toBe(true);
+
+/** Deletes a palette of two colors through its context menu and the confirmation. */
+const deleteTwoColorPalette = async (palette: group.Group): Promise<void> => {
+  await openContextMenu(palette.name);
+  await clickAndSettle("Delete");
+  expect(
+    await screen.findByText(
+      "This also deletes its 2 colors. This action cannot be undone.",
+    ),
+  ).toBeTruthy();
+  const confirm = await screen.findByRole("button", { name: "Delete" });
+  await act(async () => {
+    fireEvent.click(confirm);
+  });
 };
 
 const findColor = async (name: string): Promise<HTMLElement> =>
@@ -108,8 +126,65 @@ describe("Color.Settings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     expect(await screen.findByText(name)).toBeTruthy();
-    expect(await screen.findByPlaceholderText("Color name")).toBeTruthy();
-    expect(screen.getAllByText("Auto").map(treatment)).not.toContain("code");
+    expect(await screen.findByLabelText("Color name")).toBeTruthy();
+    // Each color on the shared Core also shows Auto, and each treatment read restyles
+    // the page, so a search hides them and leaves the Auto of the form.
+    fireEvent.change(screen.getByPlaceholderText("Search colors"), {
+      target: { value: name },
+    });
+    await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
+    expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
+  });
+
+  it("should say under the name field that a palette needs a name", async () => {
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    const top = field.getBoundingClientRect().top;
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("Name is required");
+    expect(field.getBoundingClientRect().top).toBe(top);
+  });
+
+  it("should show a taken palette name under the name field until it changes", async () => {
+    const { name } = await createPalette();
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const text = `A palette named ${name} already exists`;
+    const help = await screen.findByText(text);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
+    fireEvent.change(field, { target: { value: uniqueName("palette") } });
+    expect(screen.queryByText(text)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("should keep the controls of a new color in place when it needs a name", async () => {
+    const palette = await createPalette();
+    await createColor(palette, "a0");
+    await renderColors();
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Create a color in ${palette.name}` }),
+    );
+    const field = await screen.findByLabelText("Color name");
+    const create = screen.getByRole("button", { name: "Create" });
+    const form = create.closest("[aria-live=polite]");
+    if (!(form instanceof HTMLElement)) throw new Error("The form is not live");
+    const controls = [field, within(form).getByText("Auto"), create];
+    const tops = (): number[] => controls.map((c) => c.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(create);
+    const help = await within(form).findByText("Name is required");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(tops()).toEqual(before);
   });
 
   it("should put new colors at the start of a palette in the order typed", async () => {
@@ -125,7 +200,7 @@ describe("Color.Settings", () => {
     const first = uniqueName("first");
     const second = uniqueName("second");
     for (const name of [first, second]) {
-      const field = await screen.findByPlaceholderText("Color name");
+      const field = await screen.findByLabelText("Color name");
       fireEvent.change(field, { target: { value: name } });
       await act(async () => {
         fireEvent.keyDown(field, { key: "Enter" });
@@ -157,28 +232,10 @@ describe("Color.Settings", () => {
     await renderColors();
     await screen.findByText(a.name);
     await screen.findByText(b.name);
-    await openContextMenu(palette.name);
-    await clickAndSettle("Delete");
-    expect(
-      await screen.findByText(
-        "This also deletes its 2 colors. This action cannot be undone.",
-      ),
-    ).toBeTruthy();
-    const confirm = await screen.findByRole("button", { name: "Delete" });
-    await act(async () => {
-      fireEvent.click(confirm);
-    });
-    await expect
-      .poll(
-        async () => await deleted(() => client.groups.retrieve({ key: palette.key })),
-      )
-      .toBe(true);
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(a.key)))
-      .toBe(true);
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(b.key)))
-      .toBe(true);
+    await deleteTwoColorPalette(palette);
+    await expectDeleted(() => client.groups.retrieve({ key: palette.key }));
+    await expectDeleted(() => client.colors.retrieve(a.key));
+    await expectDeleted(() => client.colors.retrieve(b.key));
   });
 
   it("should not offer to delete the palette of the built-in colors", async () => {
@@ -300,9 +357,7 @@ describe("Color.Settings", () => {
     await act(async () => {
       fireEvent.click(confirm);
     });
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(custom.key)))
-      .toBe(true);
+    await expectDeleted(() => client.colors.retrieve(custom.key));
     expect((await client.colors.retrieve(shipped.key)).key).toBe(shipped.key);
   });
 
@@ -320,20 +375,8 @@ describe("Color.Settings", () => {
     await waitFor(() =>
       expect(screen.queryByRole("option", { name: hidden.name })).toBeNull(),
     );
-    await openContextMenu(palette.name);
-    await clickAndSettle("Delete");
-    expect(
-      await screen.findByText(
-        "This also deletes its 2 colors. This action cannot be undone.",
-      ),
-    ).toBeTruthy();
-    const confirm = await screen.findByRole("button", { name: "Delete" });
-    await act(async () => {
-      fireEvent.click(confirm);
-    });
-    await expect
-      .poll(async () => await deleted(() => client.colors.retrieve(hidden.key)))
-      .toBe(true);
+    await deleteTwoColorPalette(palette);
+    await expectDeleted(() => client.colors.retrieve(hidden.key));
   });
 
   it("should keep a typed name when another color joins the palette", async () => {
@@ -343,13 +386,10 @@ describe("Color.Settings", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: `Create a color in ${palette.name}` }),
     );
-    const field = await screen.findByPlaceholderText("Color name");
+    const field = await screen.findByLabelText("Color name");
     fireEvent.change(field, { target: { value: "Coolant" } });
     const joined = await createColor(palette, "Zz");
     await findColor(joined.name);
-    expect(screen.getByPlaceholderText("Color name")).toHaveProperty(
-      "value",
-      "Coolant",
-    );
+    expect(screen.getByLabelText("Color name")).toHaveProperty("value", "Coolant");
   });
 });

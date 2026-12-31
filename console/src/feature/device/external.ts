@@ -11,36 +11,38 @@ import { CAN } from "@/feature/can";
 import { CONNECT_COMMANDS, CREATE_RACK_COMMAND } from "@/feature/device/commands";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
+import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 
+export * from "@/feature/device/ChangeSourceProvider";
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
-export * from "@/feature/device/link";
-export * from "@/feature/device/notifications";
 export * from "@/feature/device/Toolbar";
-export * from "@/feature/device/tree";
-export * from "@/feature/device/useListenForChanges";
 export * from "@/platform/device/external";
 
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
-  ...Kafka.Device.COMMANDS,
+  ...HTTP.Server.COMMANDS,
+  Kafka.Cluster.CONNECT_COMMAND,
+  ...Logix.Controller.COMMANDS,
   ...Modbus.Server.COMMANDS,
-  ...MQTT.Device.COMMANDS,
+  MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
-  ...Sift.Device.COMMANDS,
-  ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),
-  ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
-  ...CAN.Device.COMMANDS,
+  ...RTSP.Camera.COMMANDS,
+  Sift.Environment.CONNECT_COMMAND,
+  ...Serial.Port.COMMANDS,
+  ...TCP.Server.COMMANDS,
+  ...UDP.Socket.COMMANDS,
+  ...WebSocket.Server.COMMANDS,
+  ...CAN.Bus.COMMANDS,
 ];

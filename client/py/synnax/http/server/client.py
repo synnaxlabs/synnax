@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.http.server import actions_gen
 from synnax.http.server.types_gen import (
     Cursor,
@@ -31,6 +33,7 @@ DELETE_CHANNEL = "sy_http_server_delete"
 
 class _CreateRequest(BaseModel):
     servers: list[Server]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,22 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, servers: Server) -> Server: ...
+    def create(self, servers: Server, *, rename_if_taken: bool = ...) -> Server: ...
 
     @overload
-    def create(self, servers: list[Server]) -> list[Server]: ...
+    def create(
+        self, servers: list[Server], *, rename_if_taken: bool = ...
+    ) -> list[Server]: ...
 
-    def create(self, servers: Server | list[Server]) -> Server | list[Server]:
+    def create(
+        self, servers: Server | list[Server], *, rename_if_taken: bool = False
+    ) -> Server | list[Server]:
         """Creates HTTP servers. Use ``dispatch`` to edit a server that exists.
 
         :param servers: The server to create, or a list of servers.
+        :param rename_if_taken: Whether a server whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created server, or the list of created servers.
         :raises ValidationError: If a server is invalid, its key exists, or it names a
             rack or secret that does not exist.
         """
         res = self._client.send(
             "/http/server/create",
-            _CreateRequest(servers=normalize(servers)),
+            _CreateRequest(servers=normalize(servers), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.servers[0] if isinstance(servers, Server) else res.servers
@@ -74,6 +84,17 @@ class Client:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Server: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -120,8 +141,8 @@ class Client:
     ) -> Server | list[Server]:
         """Retrieves HTTP servers. With no arguments, retrieves every server.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and a server must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and a server must match every field.
 
         :param key: Retrieves the one server with this key.
         :param where: A filter tree that the servers must also match.
@@ -131,8 +152,8 @@ class Client:
         :param after: Retrieves the servers strictly past this position in their order.
         :param include_status: Whether to populate the status of each server.
         :param one: Returns one server for any filter.
-        :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of servers.
+        :returns: One server for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of servers.
         :raises NotFoundError: If one server is wanted and none matches.
         :raises MultipleFoundError: If one server is wanted and more than one matches.
         """
@@ -173,3 +194,12 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/http/server/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves HTTP servers into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the HTTP servers into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/http/server/dispatch", keys, group)

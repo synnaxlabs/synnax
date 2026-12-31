@@ -13,6 +13,7 @@ package symbol
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
@@ -158,6 +159,8 @@ const (
 	NodePaintType PaintType = versions.NodePaintType
 	// ColorPaintType is one color.
 	ColorPaintType PaintType = versions.ColorPaintType
+	// ThemePaintType is a gray of the theme, so the paint follows the theme.
+	ThemePaintType PaintType = versions.ThemePaintType
 )
 
 // EntryPaint is the color of the current entry of a state.
@@ -171,6 +174,9 @@ type NodePaint = versions.NodePaint
 
 // ColorPaint is one color.
 type ColorPaint = versions.ColorPaint
+
+// ThemePaint is a gray of the theme, so the paint follows the theme.
+type ThemePaint = versions.ThemePaint
 
 // Motion is motion on a part.
 type Motion = versions.Motion
@@ -271,6 +277,28 @@ type CustomRef = versions.CustomRef
 // MissingRef is a custom symbol that the Core does not have.
 type MissingRef = versions.MissingRef
 
+// GrayRole is a gray of the theme, named by its use on a schematic.
+type GrayRole = versions.GrayRole
+
+const (
+	// GrayRoleGround is the gray of the canvas.
+	GrayRoleGround GrayRole = versions.GrayRoleGround
+	// GrayRoleBox is the gray of the fill of a value box.
+	GrayRoleBox GrayRole = versions.GrayRoleBox
+	// GrayRoleWall is the gray of the edges of structure, such as a value box border.
+	GrayRoleWall GrayRole = versions.GrayRoleWall
+	// GrayRoleQuiet is the gray of the faintest marks.
+	GrayRoleQuiet GrayRole = versions.GrayRoleQuiet
+	// GrayRoleLine is the gray of dead or shut parts and of scale lines.
+	GrayRoleLine GrayRole = versions.GrayRoleLine
+	// GrayRoleRest is the gray of units, tags, and notes.
+	GrayRoleRest GrayRole = versions.GrayRoleRest
+	// GrayRoleText is the gray of the names of parts and readings.
+	GrayRoleText GrayRole = versions.GrayRoleText
+	// GrayRoleKey is the gray of values and of the brightest marks.
+	GrayRoleKey GrayRole = versions.GrayRoleKey
+)
+
 // Builtin is a symbol that the Core ships. Pluto holds its drawing.
 type Builtin struct {
 	// Name is the shipped name of the built-in, which never changes.
@@ -284,7 +312,7 @@ type Builtin struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Builtin) Validate() error {
-	v := validate.New("Builtin")
+	v := validate.New()
 	for i := range b.States {
 		v.Exec(func() error { return validate.PathedError(b.States[i].Validate(), "states", strconv.Itoa(i)) })
 	}
@@ -304,8 +332,12 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Groups matches the symbols in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the symbols in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the symbols in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

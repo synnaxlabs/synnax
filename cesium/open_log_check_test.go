@@ -15,29 +15,31 @@ import (
 	"math/rand/v2"
 	"os"
 	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openLog opens and runs Cesium on the pointer log in fs, with opts, and returns its
-// close.
+// openLog opens and runs Cesium on the pointer log in fs, with the smallest log and
+// opts, and returns its close. The smallest log keeps each crash image small: an open
+// writes its whole log file as zeros.
 func openLog(
 	ctx context.Context,
 	fs xfs.FS,
 	opts ...cesium.Option,
 ) (*cesium.DB, func() error, error) {
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
-		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
@@ -47,129 +49,96 @@ func openLog(
 		if err := stop(); err != nil {
 			return err
 		}
-		return db.Close()
+		return db.Close(ctx)
 	}, nil
 }
 
-// minLog keeps each crash image small: an open writes its whole log file as zeros.
-var minLog = cesium.WithLogFileSize(minLogFileSize)
-
-// durableFS calls onEvent after each call that changes what a crash keeps: a create, a
-// truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
-// set, after each write.
-type durableFS struct {
-	xfs.FS
-	onEvent func()
-	onWrite func()
-}
-
-func (f durableFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	if flag&os.O_CREATE != 0 {
-		f.onEvent()
-	}
-	return durableFile{File: file, onEvent: f.onEvent, onWrite: f.onWrite}, nil
-}
-
-func (f durableFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.onEvent()
-	return durableFS{FS: sub, onEvent: f.onEvent, onWrite: f.onWrite}, nil
-}
-
-func (f durableFS) Remove(name string) error {
-	defer f.onEvent()
-	return f.FS.Remove(name)
-}
-
-func (f durableFS) Rename(from, to string) error {
-	defer f.onEvent()
-	return f.FS.Rename(from, to)
-}
-
-func (f durableFS) SyncDir(name string) error {
-	defer f.onEvent()
-	return f.FS.SyncDir(name)
-}
-
-type durableFile struct {
-	xfs.File
-	onEvent func()
-	onWrite func()
-}
-
-func (f durableFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.onWrite != nil {
-		defer f.onWrite()
-	}
-	return f.File.WriteAt(p, off)
-}
-
-func (f durableFile) Truncate(size int64) error {
-	defer f.onEvent()
-	return f.File.Truncate(size)
-}
-
-func (f durableFile) Sync() error {
-	defer f.onEvent()
-	return f.File.Sync()
-}
-
-// images opens a crash image of disk at each call of take while taking holds, then lets
-// it go, so one image is alive at a time. The owners of a DB take them from their own
-// goroutines, so one lock orders the takes.
+// images hands a crash image of disk to its checker at each call of take while taking
+// holds. The checker opens and closes each image on the ctx of check. The channel holds
+// none, so a take waits while the checker has an image. The owners of a DB take them
+// from their own goroutines, so one lock orders the takes.
 type images struct {
-	mu     sync.Mutex
-	ctx    context.Context
 	disk   *fault.FS
 	runKey uint64
-	taking atomic.Bool
-	// taken counts the images, and failed holds a line for each image that does not
-	// open and close.
+	images chan *fault.FS
+	// mu guards taking, taken, and the close of images.
+	mu     sync.Mutex
+	taking bool
 	taken  int
-	failed []string
+}
+
+// check starts the checker of im on ctx and starts the takes. stop, which a cleanup of
+// the spec also calls, ends the takes, waits for the checker, and returns the number of
+// images and a line for each image that did not open and close.
+func (im *images) check(ctx context.Context) (stop func() (int, []string)) {
+	im.mu.Lock()
+	im.images = make(chan *fault.FS)
+	im.taking = true
+	im.mu.Unlock()
+	var (
+		checker sync.WaitGroup
+		checked int
+		failed  []string
+	)
+	checker.Go(func() {
+		for image := range im.images {
+			_, closeImage, err := openLog(ctx, image)
+			if err == nil {
+				err = closeImage()
+			}
+			if err != nil {
+				failed = append(
+					failed,
+					fmt.Sprintf("run key %d, image %d: %v", im.runKey, checked, err),
+				)
+			}
+			checked++
+		}
+	})
+	stop = sync.OnceValues(func() (int, []string) {
+		im.mu.Lock()
+		im.taking = false
+		close(im.images)
+		im.mu.Unlock()
+		checker.Wait()
+		return checked, failed
+	})
+	DeferCleanup(func() { stop() })
+	return stop
 }
 
 func (im *images) take() {
-	if !im.taking.Load() {
-		return
-	}
+	GinkgoHelper()
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	image := MustSucceed(im.disk.Crash(fault.CrashConfig{
+	if !im.taking {
+		return
+	}
+	im.images <- MustSucceed(im.disk.Crash(fault.CrashConfig{
 		RunKey:            im.runKey*1_000 + uint64(im.taken),
 		EntrySurvivalRate: 0.5,
 		DataSurvivalRate:  0.5,
 	}))
-	_, closeImage, err := openLog(im.ctx, image, minLog)
-	if err == nil {
-		err = closeImage()
-	}
-	if err != nil {
-		im.failed = append(
-			im.failed,
-			fmt.Sprintf("run key %d, image %d: %v", im.runKey, im.taken, err),
-		)
-	}
 	im.taken++
 }
 
-// failures returns the number of images, and a line for each image that failed.
-func (im *images) failures() (int, []string) {
-	im.mu.Lock()
-	defer im.mu.Unlock()
-	return im.taken, im.failed
+// writeLogStamp writes and commits one stamp of index channel 1 at 10 s, which puts the
+// first records in the log of db.
+func writeLogStamp(ctx context.Context, db *cesium.DB) {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{1},
+		Clock:    1,
+		Start:    10 * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+		),
+	}))
+	fr := telem.UnaryFrame(cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(10))
+	MustSucceed2(w.Write(ctx, fr, nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
 }
-
-// plainChannel prints each field of a channel, which the String of cesium.Channel does
-// not.
-type plainChannel cesium.Channel
 
 var _ = Describe("Pointer log open check", func() {
 	It("Should open each crash image of the first open of a database", func(
@@ -178,17 +147,18 @@ var _ = Describe("Pointer log open check", func() {
 		failures := make([]string, 0, 4)
 		for runKey := range uint64(4) {
 			im := &images{
-				ctx:    ctx,
 				disk:   MustSucceed(fault.New(fault.Config{})),
 				runKey: runKey,
 			}
-			im.taking.Store(true)
-			_, closeDB := MustSucceed2(
-				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}, minLog),
-			)
+			stop := im.check(ctx)
+			// A write alone adds nothing that a crash keeps, so it takes no image.
+			disk := Intercept(im.disk)
+			disk.After(func(c *Call) bool {
+				return Changes(c) && c.Op != OpWrite && c.Op != OpWriteAt
+			}, im.take)
+			_, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(closeDB()).To(Succeed())
-			im.taking.Store(false)
-			taken, failed := im.failures()
+			taken, failed := stop()
 			Expect(taken).To(BeNumerically(">", 0))
 			failures = append(failures, failed...)
 		}
@@ -199,37 +169,27 @@ var _ = Describe("Pointer log open check", func() {
 		failures := make([]string, 0, 4)
 		for runKey := range uint64(4) {
 			im := &images{
-				ctx:    ctx,
 				disk:   MustSucceed(fault.New(fault.Config{})),
 				runKey: runKey,
 			}
-			db, closeDB := MustSucceed2(openLog(ctx, durableFS{
-				FS:      im.disk,
-				onEvent: im.take,
-				onWrite: im.take,
-			}, minLog))
-			im.taking.Store(true)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 1, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
-			im.taking.Store(false)
+			disk := Intercept(im.disk)
+			disk.After(Changes, im.take)
+			db, closeDB := MustSucceed2(openLog(ctx, disk))
+			stop := im.check(ctx)
+			writeLogStamp(ctx, db)
+			taken, failed := stop()
 			Expect(closeDB()).To(Succeed())
-			taken, failed := im.failures()
 			Expect(taken).To(BeNumerically(">", 0))
 			failures = append(failures, failed...)
 		}
 		Expect(failures).To(BeEmpty())
 	})
 
-	It("Should open with the channel that it created after one bad read of each "+
+	It("Should open with the stamp that it wrote after one bad read of each "+
 		"block", func(ctx SpecContext) {
-		ch := cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db, closeDB := MustSucceed2(openLog(ctx, disk, minLog))
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
-		ch = MustSucceed(db.RetrieveChannel(ctx, 1))
+		db, closeDB := MustSucceed2(openLog(ctx, disk))
+		writeLogStamp(ctx, db)
 		Expect(closeDB()).To(Succeed())
 		syncAll(disk, "")
 		var failures []string
@@ -239,15 +199,21 @@ var _ = Describe("Pointer log open check", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))
-			db, closeImage, err := openLog(ctx, image, minLog)
+			db, closeImage, err := openLog(ctx, image)
 			if err != nil {
 				failures = append(failures, fmt.Sprintf("run key %d: %v", runKey, err))
 				continue
 			}
-			got, err := db.RetrieveChannel(ctx, 1)
-			if err != nil || got != ch {
+			fr, err := db.Read(ctx, telem.TimeRangeMax, 1)
+			var got []telem.TimeStamp
+			for _, s := range fr.Get(1).Series {
+				got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			// A read does not check the bytes of a segment, so only the count of the
+			// stamps comes from the records of the log.
+			if err != nil || len(got) != 1 {
 				failures = append(failures, fmt.Sprintf(
-					"run key %d: %+v: %v", runKey, plainChannel(got), err,
+					"run key %d: %v: %v", runKey, got, err,
 				))
 			}
 			Expect(closeImage()).To(Succeed())
@@ -260,10 +226,10 @@ var _ = Describe("Pointer log open check", func() {
 		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
-		end := &atomic.Int64{}
-		db, closeDB := MustSucceed2(
-			openLog(ctx, noNextLogFS{FS: disk, end: end}, small),
-		)
+		full := Intercept(disk)
+		failEach(full, createsLog2, errNoLog2)
+		end := syncedEnd(full)
+		db, closeDB := MustSucceed2(openLog(ctx, full, small))
 		// The open fills log 1 with zeros.
 		end.Store(0)
 		Expect(
@@ -273,18 +239,28 @@ var _ = Describe("Pointer log open check", func() {
 			Image: fault.Config{Capacity: size + 1<<20},
 		}))
 		Expect(closeDB()).To(Succeed())
-		_, closeImage := MustSucceed2(openLog(ctx, image, small))
+		re, closeImage := MustSucceed2(openLog(ctx, image, small))
+		// A Restart that finds no room stays pending, and then no writer opens.
+		Expect(commitOn(
+			ctx,
+			re,
+			9,
+			10*telem.SecondTS,
+			map[cesium.ChannelKey]telem.DataType{9: telem.TimestampT},
+			telem.UnaryFrame(cesium.ChannelKey(9), telem.NewSeriesSecondsTSV(10)),
+		)).To(Succeed())
 		Expect(closeImage()).To(Succeed())
 	})
 
-	It("Should create a channel on a disk with room for it but not for the next log",
+	It("Should commit a stamp on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
-			disk := MustSucceed(fault.New(fault.Config{Capacity: log.FileSize + 1<<20}))
+			disk := MustSucceed(
+				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
+			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 1, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			writeLogStamp(ctx, db)
 			Expect(closeDB()).To(Succeed())
+			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
 })

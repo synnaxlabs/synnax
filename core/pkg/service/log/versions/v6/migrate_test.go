@@ -18,6 +18,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v6"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -41,10 +42,15 @@ var _ = Describe("Migrate", func() {
 		Expect(e.Color).To(BeNil())
 	})
 
+	It("Should keep a stored timestamp precision of 0", func(ctx SpecContext) {
+		l := MustSucceed(v6.MigrateLog(ctx, v5.Log{Name: "L", TimestampPrecision: 0}))
+		Expect(l.TimestampPrecision).To(BeZero())
+	})
+
 	It("Should lift logs that v0.62 stored to v6", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Log]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Log]{DB: db}))
 		group, project := uuid.New(), uuid.New()
 		old := v5.Log{
 			Key:  uuid.New(),
@@ -65,17 +71,21 @@ var _ = Describe("Migrate", func() {
 			Group:              &group,
 			Project:            &project,
 		}
-		Expect(gorp.NewCreate[v5.Key, v5.Log]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v5.Key, *v5.Log]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, v6.Log]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, *v6.Log]{
 			DB:         db,
 			Migrations: []gorp.Migration{v6.Migration},
 		}))
 		var got v6.Log
-		Expect(gorp.NewRetrieve[v6.Key, v6.Log]().
-			Where(gorp.MatchKeys[v6.Key, v6.Log](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v6.Key, *v6.Log]().
+			Where(gorp.MatchKeys[v6.Key, *v6.Log](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
+		Expect(got.TextStyle).To(Equal(text.Ref{
+			Variant: text.FixedRef{Size: 13, Weight: 400},
+		}))
+		Expect(got.TextColor).To(BeNil())
 		Expect(got.TimestampPrecision).To(BeEquivalentTo(3))
 		Expect(got.ChannelNamesHidden).To(BeTrue())
 		Expect(got.TimeZone).To(BeEquivalentTo("UTC"))

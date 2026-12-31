@@ -1,6 +1,7 @@
 /*============================================================================*/
 /*                 National Instruments / Data Acquisition                    */
 /*----------------------------------------------------------------------------*/
+/*    Copyright (c) National Instruments 2003-2026.  All Rights Reserved.     */
 /*----------------------------------------------------------------------------*/
 /*                                                                            */
 /* Title:       NIDAQmx.h                                                     */
@@ -12,7 +13,7 @@
 #define ___nidaqmx_h___
 
 #ifdef __cplusplus
-extern "C" {
+	extern "C" {
 #endif
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -38,58 +39,58 @@ extern "C" {
 // NI-DAQmx Typedefs
 #ifndef _NI_int8_DEFINED_
 #define _NI_int8_DEFINED_
-typedef signed char        int8;
+	typedef signed char        int8;
 #endif
 #ifndef _NI_uInt8_DEFINED_
 #define _NI_uInt8_DEFINED_
-typedef unsigned char      uInt8;
+	typedef unsigned char      uInt8;
 #endif
 #ifndef _NI_int16_DEFINED_
 #define _NI_int16_DEFINED_
-typedef signed short       int16;
+	typedef signed short       int16;
 #endif
 #ifndef _NI_uInt16_DEFINED_
 #define _NI_uInt16_DEFINED_
-typedef unsigned short     uInt16;
+	typedef unsigned short     uInt16;
 #endif
 #ifndef _NI_int32_DEFINED_
 #define _NI_int32_DEFINED_
 #if ((defined(__GNUG__) || defined(__GNUC__)) && defined(__x86_64__))
-typedef signed int         int32;
+	typedef signed int         int32;
 #else
-typedef signed long        int32;
+	typedef signed long        int32;
 #endif
 #endif
 #ifndef _NI_uInt32_DEFINED_
 #define _NI_uInt32_DEFINED_
 #if ((defined(__GNUG__) || defined(__GNUC__)) && defined(__x86_64__))
-typedef unsigned int       uInt32;
+	typedef unsigned int       uInt32;
 #else
-typedef unsigned long      uInt32;
+	typedef unsigned long      uInt32;
 #endif
 #endif
 #ifndef _NI_float32_DEFINED_
 #define _NI_float32_DEFINED_
-typedef float              float32;
+	typedef float              float32;
 #endif
 #ifndef _NI_float64_DEFINED_
 #define _NI_float64_DEFINED_
-typedef double             float64;
+	typedef double             float64;
 #endif
 #ifndef _NI_int64_DEFINED_
 #define _NI_int64_DEFINED_
 #if defined(__linux__) || defined(__APPLE__)
-typedef long long int      int64;
+	typedef long long int      int64;
 #else
-typedef long long int            int64;
+	typedef __int64            int64;
 #endif
 #endif
 #ifndef _NI_uInt64_DEFINED_
 #define _NI_uInt64_DEFINED_
 #if defined(__linux__) || defined(__APPLE__)
-typedef unsigned long long uInt64;
+	typedef unsigned long long uInt64;
 #else
-typedef unsigned long long uInt64;
+	typedef unsigned __int64   uInt64;
 #endif
 #endif
 
@@ -99,13 +100,13 @@ typedef unsigned long long uInt64;
 
 #ifndef CVITime_DECLARED
 #define CVITime_DECLARED
-// Please visit ni.com/info and enter the Info Code NI_BTF for more information
-typedef struct CVITime { uInt64 lsb; int64 msb; } CVITime;
+	// Please visit ni.com/info and enter the Info Code NI_BTF for more information
+	typedef struct CVITime { uInt64 lsb; int64 msb; } CVITime;
 #endif
 #ifndef CVIAbsoluteTime_DECLARED
 #define CVIAbsoluteTime_DECLARED
-// Please visit ni.com/info and enter the Info Code NI_BTF for more information
-typedef union CVIAbsoluteTime { CVITime cviTime; uInt32 u32Data[4]; } CVIAbsoluteTime;
+	// Please visit ni.com/info and enter the Info Code NI_BTF for more information
+	typedef union CVIAbsoluteTime { CVITime cviTime; uInt32 u32Data[4]; } CVIAbsoluteTime;
 #endif
 
 #pragma pack(pop)
@@ -116,13 +117,13 @@ typedef void*              TaskHandle;
 typedef uInt32             CalHandle;
 
 #ifndef TRUE
-#define TRUE            (1L)
+ #define TRUE            (1L)
 #endif
 #ifndef FALSE
-#define FALSE           (0L)
+ #define FALSE           (0L)
 #endif
 #ifndef NULL
-#define NULL            (0L)
+ #define NULL            (0L)
 #endif
 
 
@@ -195,6 +196,11 @@ typedef uInt32             CalHandle;
 #define DAQmx_AI_EddyCurrentProxProbe_Units                              0x2AC0 // Specifies the units to use to return proximity measurements from the channel.
 #define DAQmx_AI_EddyCurrentProxProbe_Sensitivity                        0x2ABE // Specifies the sensitivity of the eddy current proximity probe . This value is in the units you specify with Sensitivity Units. Refer to the sensor documentation to determine this value.
 #define DAQmx_AI_EddyCurrentProxProbe_SensitivityUnits                   0x2ABF // Specifies the units of Sensitivity.
+#define DAQmx_AI_Power_Units                                             0x31EC // Specifies the units to use to return power measurements from the channel.
+#define DAQmx_AI_CalculatedPowerVoltage_Max                              0x31ED // Specifies the voltage maximum value you expect to measure. This value is in the units you specify with a units property. When you query this property, it returns the coerced voltage maximum value that the device can measure with the current settings.
+#define DAQmx_AI_CalculatedPowerVoltage_Min                              0x31EE // Specifies the voltage minimum value you expect to measure. This value is in the units you specify with a units property. When you query this property, it returns the coerced voltage minimum value that the device can measure with the current settings.
+#define DAQmx_AI_CalculatedPowerCurrent_Max                              0x31EF // Specifies the current maximum value you expect to measure. This value is in the units you specify with a units property. When you query this property, it returns the coerced current maximum value that the device can measure with the current settings.
+#define DAQmx_AI_CalculatedPowerCurrent_Min                              0x31F0 // Specifies the current minimum value you expect to measure. This value is in the units you specify with a units property. When you query this property, it returns the coerced current minimum value that the device can measure with the current settings.
 #define DAQmx_AI_SoundPressure_MaxSoundPressureLvl                       0x223A // Specifies the maximum instantaneous sound pressure level you expect to measure. This value is in decibels, referenced to 20 micropascals. NI-DAQmx uses the maximum sound pressure level to calculate values in pascals for Maximum Value and Minimum Value for the channel.
 #define DAQmx_AI_SoundPressure_Units                                     0x1528 // Specifies the units to use to return sound pressure measurements from the channel.
 #define DAQmx_AI_SoundPressure_dBRef                                     0x29B1 // Specifies the decibel reference level in the units of the channel. When you read samples as a waveform, the decibel reference level is included in the waveform attributes. NI-DAQmx also uses the decibel reference level when converting Maximum Sound Pressure Level to a voltage level.
@@ -264,7 +270,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_AI_Excit_IdleOutputBehavior                                0x30B8 // Specifies whether this channel will disable excitation after the task is uncommitted. Setting this to Zero Volts or Amps disables excitation after task uncommit. Setting this attribute to Maintain Existing Value leaves the excitation on after task uncommit.
 #define DAQmx_AI_ACExcit_Freq                                            0x0101 // Specifies the AC excitation frequency in Hertz.
 #define DAQmx_AI_ACExcit_SyncEnable                                      0x0102 // Specifies whether to synchronize the AC excitation source of the channel to that of another channel. Synchronize the excitation sources of multiple channels to use multichannel sensors. Set this property to FALSE for the master channel and to TRUE for the slave channels.
-#define DAQmx_AI_ACExcit_WireMode                                        0x18CD // Specifies the number of leads on the LVDT or RVDT. Some sensors require you to tie leads together to configure a four- or five- wire sensor. Refer to the sensor documentation for more information.
+#define DAQmx_AI_ACExcit_WireMode                                        0x18CD // Specifies the number of leads on the LVDT or RVDT. Some sensors require you to tie leads together to create a four- or five- wire sensor. Refer to the sensor documentation for more information.
 #define DAQmx_AI_SensorPower_Voltage                                     0x3169 // Specifies the voltage level for the sensor's power supply.
 #define DAQmx_AI_SensorPower_Cfg                                         0x316A // Specifies whether to turn on the sensor's power supply or to leave the configuration unchanged.
 #define DAQmx_AI_SensorPower_Type                                        0x316B // Specifies the type of power supplied to the sensor.
@@ -297,6 +303,9 @@ typedef uInt32             CalHandle;
 #define DAQmx_AI_FilterDelayUnits                                        0x3071 // Specifies the units of Filter Delay and Filter Delay Adjustment.
 #define DAQmx_AI_RemoveFilterDelay                                       0x2FBD // Specifies if filter delay removal is enabled on the device.
 #define DAQmx_AI_FilterDelayAdjustment                                   0x3074 // Specifies the amount of filter delay that gets removed if Remove Filter Delay is enabled. This delay adjustment is in addition to the value indicated by Filter Delay. This delay adjustment is in the units you specify with Filter Delay Units.
+#define DAQmx_AI_AnalogPathDelay                                         0x31F7 // Indicates the analog path delay for the channel's configuration. This value is in the units you specify with Analog Path Delay Units.
+#define DAQmx_AI_AnalogPathDelayUnits                                    0x31F8 // Specifies the units for Analog Path Delay.
+#define DAQmx_AI_RemoveAnalogPathDelay                                   0x31F6 // Specifies whether to remove the analog path delay from the timing path on the device.
 #define DAQmx_AI_AveragingWinSize                                        0x2FEE // Specifies the number of samples to average while acquiring data. Increasing the number of samples to average reduces noise in your measurement.
 #define DAQmx_AI_ResolutionUnits                                         0x1764 // Indicates the units of Resolution Value.
 #define DAQmx_AI_Resolution                                              0x1765 // Indicates the resolution of the analog-to-digital converter of the channel. This value is in the units you specify with Resolution Units.
@@ -324,7 +333,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_AI_SampAndHold_Enable                                      0x181A // Specifies whether to enable the sample and hold circuitry of the device. When you disable sample and hold circuitry, a small voltage offset might be introduced into the signal.  You can eliminate this offset by using Auto Zero Mode to perform an auto zero on the channel.
 #define DAQmx_AI_AutoZeroMode                                            0x1760 // Specifies how often to measure ground. NI-DAQmx subtracts the measured ground voltage from every sample.
 #define DAQmx_AI_ChopEnable                                              0x3143 // Specifies whether the device will chop its inputs. Chopping removes offset voltages and other low frequency errors.
-#define DAQmx_AI_DataXferMaxRate                                         0x3117 // Specifies the sample_rate in B/s to transfer data from the device. If this value is not set, then the device will transfer data at a sample_rate based on the bus detected. Modify this value to affect performance under different combinations of operating system, configuration, and device.
+#define DAQmx_AI_DataXferMaxRate                                         0x3117 // Specifies the rate in B/s to transfer data from the device. If this value is not set, then the device will transfer data at a rate based on the bus detected. Modify this value to affect performance under different combinations of operating system, configuration, and device.
 #define DAQmx_AI_DataXferMech                                            0x1821 // Specifies the data transfer mode for the device.
 #define DAQmx_AI_DataXferReqCond                                         0x188B // Specifies under what condition to transfer data from the onboard memory of the device to the buffer.
 #define DAQmx_AI_DataXferCustomThreshold                                 0x230C // Specifies the number of samples that must be in the FIFO to transfer data from the device if Data Transfer Request Condition is DAQmx_Val_OnbrdMemCustomThreshold.
@@ -352,6 +361,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_AO_FuncGen_Freq                                            0x2A19 // Specifies the frequency of the waveform to generate in hertz.
 #define DAQmx_AO_FuncGen_Amplitude                                       0x2A1A // Specifies the zero-to-peak amplitude of the waveform to generate in volts. Zero and negative values are valid.
 #define DAQmx_AO_FuncGen_Offset                                          0x2A1B // Specifies the voltage offset of the waveform to generate.
+#define DAQmx_AO_FuncGen_StartPhase                                      0x31C4 // Specifies the starting phase in degrees of the waveform to generate.
 #define DAQmx_AO_FuncGen_Square_DutyCycle                                0x2A1C // Specifies the square wave duty cycle of the waveform to generate.
 #define DAQmx_AO_FuncGen_ModulationType                                  0x2A22 // Specifies if the device generates a modulated version of the waveform using the original waveform as a carrier and input from an external terminal as the signal.
 #define DAQmx_AO_FuncGen_FMDeviation                                     0x2A23 // Specifies the FM deviation in hertz per volt when Type is DAQmx_Val_FM.
@@ -359,6 +369,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_AO_LoadImpedance                                           0x0121 // Specifies in ohms the load impedance connected to the analog output channel.
 #define DAQmx_AO_IdleOutputBehavior                                      0x2240 // Specifies the state of the channel when no generation is in progress.
 #define DAQmx_AO_TermCfg                                                 0x188E // Specifies the terminal configuration of the channel.
+#define DAQmx_AO_Common_Mode_Offset                                      0x31CC // Specifies the common-mode offset of the AO channel. Use the property only when Terminal Configuration is set to Differential.
 #define DAQmx_AO_ResolutionUnits                                         0x182B // Specifies the units of Resolution Value.
 #define DAQmx_AO_Resolution                                              0x182C // Indicates the resolution of the digital-to-analog converter of the channel. This value is in the units you specify with Resolution Units.
 #define DAQmx_AO_DAC_Rng_High                                            0x182E // Specifies the upper limit of the output range of the device. This value is in the native units of the device. On E Series devices, for example, the native units is volts.
@@ -390,7 +401,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_DI_DigFltr_MinPulseWidth                                   0x21D7 // Specifies in seconds the minimum pulse width the filter recognizes as a valid high or low state transition.
 #define DAQmx_DI_DigFltr_EnableBusMode                                   0x2EFE // Specifies whether to enable bus mode for digital filtering. If you set this property to TRUE, NI-DAQmx treats all lines that use common filtering settings as a bus. If any line in the bus has jitter, all lines in the bus hold state until the entire bus stabilizes, or until 2 times the minimum pulse width elapses. If you set this property to FALSE, NI-DAQmx filters all lines individually. Jitter in one line does no...
 #define DAQmx_DI_DigFltr_TimebaseSrc                                     0x2ED4 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_DI_DigFltr_TimebaseRate                                    0x2ED5 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_DI_DigFltr_TimebaseRate                                    0x2ED5 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_DI_DigSync_Enable                                          0x2ED6 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_DI_Tristate                                                0x1890 // Specifies whether to tristate the lines in the channel. If you set this property to TRUE, NI-DAQmx tristates the lines in the channel. If you set this property to FALSE, NI-DAQmx does not modify the configuration of the lines even if the lines were previously tristated. Set this property to FALSE to read lines in other tasks or to read output-only lines.
 #define DAQmx_DI_LogicFamily                                             0x296D // Specifies the logic family to use for acquisition. A logic family corresponds to voltage thresholds that are compatible with a group of voltage standards. Refer to the device documentation for information on the logic high and logic low voltages for these logic families.
@@ -426,10 +437,12 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Freq_Term                                               0x18A2 // Specifies the input terminal of the signal to measure.
 #define DAQmx_CI_Freq_TermCfg                                            0x3097 // Specifies the input terminal configuration.
 #define DAQmx_CI_Freq_LogicLvlBehavior                                   0x3098 // Specifies the logic level behavior on the input line.
+#define DAQmx_CI_Freq_ThreshVoltage                                      0x31AB // Specifies the voltage level at which to recognize waveform repetitions. Select a voltage level that occurs only once within the entire period of a waveform. You also can select a voltage that occurs only once while the voltage rises or falls.
+#define DAQmx_CI_Freq_Hyst                                               0x31AC // Specifies a hysteresis level to apply to Threshold Level. When Starting Edge is rising, the source signal must first fall below Threshold Level minus the hysteresis before a rising edge is detected at Threshold Level. When Starting Edge is falling, the source signal must first rise above Threshold Level plus the hysteresis before a falling edge is detected at Threshold Level.
 #define DAQmx_CI_Freq_DigFltr_Enable                                     0x21E7 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Freq_DigFltr_MinPulseWidth                              0x21E8 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Freq_DigFltr_TimebaseSrc                                0x21E9 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Freq_DigFltr_TimebaseRate                               0x21EA // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Freq_DigFltr_TimebaseRate                               0x21EA // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Freq_DigSync_Enable                                     0x21EB // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Freq_StartingEdge                                       0x0799 // Specifies between which edges to measure the frequency of the signal.
 #define DAQmx_CI_Freq_MeasMeth                                           0x0144 // Specifies the method to use to measure the frequency of the signal.
@@ -440,10 +453,12 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Period_Term                                             0x18A4 // Specifies the input terminal of the signal to measure.
 #define DAQmx_CI_Period_TermCfg                                          0x3099 // Specifies the input terminal configuration.
 #define DAQmx_CI_Period_LogicLvlBehavior                                 0x309A // Specifies the logic level behavior on the input line.
+#define DAQmx_CI_Period_ThreshVoltage                                    0x31AD // Specifies the voltage level at which to recognize waveform repetitions. Select a voltage level that occurs only once within the entire period of a waveform. You also can select a voltage that occurs only once while the voltage rises or falls.
+#define DAQmx_CI_Period_Hyst                                             0x31AE // Specifies a hysteresis level to apply to Threshold Level. When Starting Edge is rising, the source signal must first fall below Threshold Level minus the hysteresis before a rising edge is detected at Threshold Level. When Starting Edge is falling, the source signal must first rise above Threshold Level plus the hysteresis before a falling edge is detected at Threshold Level.
 #define DAQmx_CI_Period_DigFltr_Enable                                   0x21EC // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Period_DigFltr_MinPulseWidth                            0x21ED // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Period_DigFltr_TimebaseSrc                              0x21EE // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Period_DigFltr_TimebaseRate                             0x21EF // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Period_DigFltr_TimebaseRate                             0x21EF // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Period_DigSync_Enable                                   0x21F0 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Period_StartingEdge                                     0x0852 // Specifies between which edges to measure the period of the signal.
 #define DAQmx_CI_Period_MeasMeth                                         0x192C // Specifies the method to use to measure the period of the signal.
@@ -453,19 +468,23 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_CountEdges_Term                                         0x18C7 // Specifies the input terminal of the signal to measure.
 #define DAQmx_CI_CountEdges_TermCfg                                      0x309B // Specifies the input terminal configuration.
 #define DAQmx_CI_CountEdges_LogicLvlBehavior                             0x309C // Specifies the logic level behavior on the input line.
+#define DAQmx_CI_CountEdges_ThreshVoltage                                0x31AF // Specifies the voltage level at which to recognize waveform repetitions. Select a voltage level that occurs only once within the entire period of a waveform. You also can select a voltage that occurs only once while the voltage rises or falls.
+#define DAQmx_CI_CountEdges_Hyst                                         0x31B0 // Specifies a hysteresis level to apply to Threshold Level. When Active Edge is rising, the source signal must first fall below Threshold Level minus the hysteresis before a rising edge is detected at Threshold Level. When Active Edge is falling, the source signal must first rise above Threshold Level plus the hysteresis before a falling edge is detected at Threshold Level.
 #define DAQmx_CI_CountEdges_DigFltr_Enable                               0x21F6 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_CountEdges_DigFltr_MinPulseWidth                        0x21F7 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_CountEdges_DigFltr_TimebaseSrc                          0x21F8 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_CountEdges_DigFltr_TimebaseRate                         0x21F9 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_CountEdges_DigFltr_TimebaseRate                         0x21F9 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_CountEdges_DigSync_Enable                               0x21FA // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_CountEdges_Dir                                          0x0696 // Specifies whether to increment or decrement the counter on each edge.
 #define DAQmx_CI_CountEdges_DirTerm                                      0x21E1 // Specifies the source terminal of the digital signal that controls the count direction if Direction is DAQmx_Val_ExtControlled.
 #define DAQmx_CI_CountEdges_CountDir_TermCfg                             0x309D // Specifies the input terminal configuration.
 #define DAQmx_CI_CountEdges_CountDir_LogicLvlBehavior                    0x309E // Specifies the logic level behavior on the count reset line.
+#define DAQmx_CI_CountEdges_CountDir_ThreshVoltage                       0x31B1 // Specifies the voltage level applied to the Count Direction terminal. When the signal is above this threshold, the counter counts up. When the signal is below this threshold, the counter counts down.
+#define DAQmx_CI_CountEdges_CountDir_Hyst                                0x31B2 // Specifies a hysteresis level applied to the Threshold Level. The source signal must fall below Threshold Level minus the hysteresis before a change in count direction occurs.
 #define DAQmx_CI_CountEdges_CountDir_DigFltr_Enable                      0x21F1 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_CountEdges_CountDir_DigFltr_MinPulseWidth               0x21F2 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_CountEdges_CountDir_DigFltr_TimebaseSrc                 0x21F3 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_CountEdges_CountDir_DigFltr_TimebaseRate                0x21F4 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_CountEdges_CountDir_DigFltr_TimebaseRate                0x21F4 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_CountEdges_CountDir_DigSync_Enable                      0x21F5 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_CountEdges_InitialCnt                                   0x0698 // Specifies the starting value from which to count.
 #define DAQmx_CI_CountEdges_ActiveEdge                                   0x0697 // Specifies on which edges to increment or decrement the counter.
@@ -474,20 +493,24 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_CountEdges_CountReset_Term                              0x2FB1 // Specifies the input terminal of the signal to reset the count.
 #define DAQmx_CI_CountEdges_CountReset_TermCfg                           0x309F // Specifies the input terminal configuration.
 #define DAQmx_CI_CountEdges_CountReset_LogicLvlBehavior                  0x30A0 // Specifies the logic level behavior on the count reset line.
+#define DAQmx_CI_CountEdges_CountReset_ThreshVoltage                     0x31B3 // Specifies the voltage level at which to recognize the counter reset event.
+#define DAQmx_CI_CountEdges_CountReset_Hyst                              0x31B4 // Specifies a hysteresis level applied to Threshold Level. When Active Edge is rising, the source signal must first fall below Threshold Level minus the hysteresis before a rising edge is detected at Threshold Level. When Active Edge is falling, the source signal must first rise above Threshold Level plus the hysteresis before a falling edge is detected at Threshold Level.
 #define DAQmx_CI_CountEdges_CountReset_DigFltr_Enable                    0x2FB3 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_CountEdges_CountReset_DigFltr_MinPulseWidth             0x2FB4 // Specifies the minimum pulse width the filter recognizes.
 #define DAQmx_CI_CountEdges_CountReset_DigFltr_TimebaseSrc               0x2FB5 // Specifies the input of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_CountEdges_CountReset_DigFltr_TimebaseRate              0x2FB6 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_CountEdges_CountReset_DigFltr_TimebaseRate              0x2FB6 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_CountEdges_CountReset_DigSync_Enable                    0x2FB7 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_CountEdges_CountReset_ActiveEdge                        0x2FB2 // Specifies on which edge of the signal to reset the count.
 #define DAQmx_CI_CountEdges_Gate_Enable                                  0x30ED // Specifies whether to enable the functionality to gate the counter input signal for a count edges measurement.
 #define DAQmx_CI_CountEdges_Gate_Term                                    0x30EE // Specifies the gate terminal.
 #define DAQmx_CI_CountEdges_Gate_TermCfg                                 0x30EF // Specifies the gate terminal configuration.
 #define DAQmx_CI_CountEdges_Gate_LogicLvlBehavior                        0x30F0 // Specifies the logic level behavior on the gate input line.
+#define DAQmx_CI_CountEdges_Gate_ThreshVoltage                           0x31B5 // Specifies the voltage level at which to recognize the counter gate signal.
+#define DAQmx_CI_CountEdges_Gate_Hyst                                    0x31B6 // Specifies a hysteresis level applied to the Threshold Level. When Pause When is High, the source signal must fall below Threshold Level minus the hysteresis before the counter resumes counting. When Pause When is Low, the source signal must rise above Threshold Level plus the hysteresis before the counter resumes counting.
 #define DAQmx_CI_CountEdges_Gate_DigFltrEnable                           0x30F1 // Specifies whether to apply the pulse width filter to the gate input signal.
 #define DAQmx_CI_CountEdges_Gate_DigFltrMinPulseWidth                    0x30F2 // Specifies in seconds the minimum pulse width the digital filter recognizes.
 #define DAQmx_CI_CountEdges_Gate_DigFltrTimebaseSrc                      0x30F3 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_CountEdges_Gate_DigFltrTimebaseRate                     0x30F4 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_CountEdges_Gate_DigFltrTimebaseRate                     0x30F4 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_CountEdges_GateWhen                                     0x30F5 // Specifies whether the counter gates input pulses while the signal is high or low.
 #define DAQmx_CI_DutyCycle_Term                                          0x308D // Specifies the input terminal of the signal to measure.
 #define DAQmx_CI_DutyCycle_TermCfg                                       0x30A1 // Specifies the input terminal configuration.
@@ -495,7 +518,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_DutyCycle_DigFltr_Enable                                0x308E // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_DutyCycle_DigFltr_MinPulseWidth                         0x308F // Specifies in seconds the minimum pulse width the digital filter recognizes.
 #define DAQmx_CI_DutyCycle_DigFltr_TimebaseSrc                           0x3090 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_DutyCycle_DigFltr_TimebaseRate                          0x3091 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_DutyCycle_DigFltr_TimebaseRate                          0x3091 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_DutyCycle_StartingEdge                                  0x3092 // Specifies which edge of the input signal to begin the duty cycle measurement.
 #define DAQmx_CI_AngEncoder_Units                                        0x18A6 // Specifies the units to use to return angular position measurements from the channel.
 #define DAQmx_CI_AngEncoder_PulsesPerRev                                 0x0875 // Specifies the number of pulses the encoder generates per revolution. This value is the number of pulses on either signal A or signal B, not the total number of pulses on both signal A and signal B.
@@ -510,7 +533,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Encoder_AInput_DigFltr_Enable                           0x21FB // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Encoder_AInput_DigFltr_MinPulseWidth                    0x21FC // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Encoder_AInput_DigFltr_TimebaseSrc                      0x21FD // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Encoder_AInput_DigFltr_TimebaseRate                     0x21FE // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Encoder_AInput_DigFltr_TimebaseRate                     0x21FE // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Encoder_AInput_DigSync_Enable                           0x21FF // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Encoder_BInputTerm                                      0x219E // Specifies the terminal to which signal B is connected.
 #define DAQmx_CI_Encoder_BInputTermCfg                                   0x30A5 // Specifies the input terminal configuration.
@@ -518,7 +541,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Encoder_BInput_DigFltr_Enable                           0x2200 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Encoder_BInput_DigFltr_MinPulseWidth                    0x2201 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Encoder_BInput_DigFltr_TimebaseSrc                      0x2202 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Encoder_BInput_DigFltr_TimebaseRate                     0x2203 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Encoder_BInput_DigFltr_TimebaseRate                     0x2203 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Encoder_BInput_DigSync_Enable                           0x2204 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Encoder_ZInputTerm                                      0x219F // Specifies the terminal to which signal Z is connected.
 #define DAQmx_CI_Encoder_ZInputTermCfg                                   0x30A7 // Specifies the input terminal configuration.
@@ -526,7 +549,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Encoder_ZInput_DigFltr_Enable                           0x2205 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Encoder_ZInput_DigFltr_MinPulseWidth                    0x2206 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Encoder_ZInput_DigFltr_TimebaseSrc                      0x2207 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Encoder_ZInput_DigFltr_TimebaseRate                     0x2208 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Encoder_ZInput_DigFltr_TimebaseRate                     0x2208 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Encoder_ZInput_DigSync_Enable                           0x2209 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Encoder_ZIndexEnable                                    0x0890 // Specifies whether to use Z indexing for the channel.
 #define DAQmx_CI_Encoder_ZIndexVal                                       0x0888 // Specifies the value to which to reset the measurement when signal Z is high and signal A and signal B are at the states you specify with Z Index Phase. Specify this value in the units of the measurement.
@@ -538,7 +561,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_PulseWidth_DigFltr_Enable                               0x220A // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_PulseWidth_DigFltr_MinPulseWidth                        0x220B // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_PulseWidth_DigFltr_TimebaseSrc                          0x220C // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_PulseWidth_DigFltr_TimebaseRate                         0x220D // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_PulseWidth_DigFltr_TimebaseRate                         0x220D // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_PulseWidth_DigSync_Enable                               0x220E // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_PulseWidth_StartingEdge                                 0x0825 // Specifies on which edge of the input signal to begin each pulse width measurement.
 #define DAQmx_CI_Timestamp_Units                                         0x22B3 // Specifies the units to use to return timestamp measurements.
@@ -556,14 +579,14 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Velocity_Encoder_AInputDigFltr_Enable                   0x30E0 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Velocity_Encoder_AInputDigFltr_MinPulseWidth            0x30E1 // Specifies in seconds the minimum pulse width the digital filter recognizes.
 #define DAQmx_CI_Velocity_Encoder_AInputDigFltr_TimebaseSrc              0x30E2 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Velocity_Encoder_AInputDigFltr_TimebaseRate             0x30E3 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Velocity_Encoder_AInputDigFltr_TimebaseRate             0x30E3 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Velocity_Encoder_BInputTerm                             0x30E4 // Specifies the terminal to which signal B is connected.
 #define DAQmx_CI_Velocity_Encoder_BInputTermCfg                          0x30E5 // Specifies the input terminal configuration.
 #define DAQmx_CI_Velocity_Encoder_BInputLogicLvlBehavior                 0x30E6 // Specifies the logic level behavior of the input terminal.
 #define DAQmx_CI_Velocity_Encoder_BInputDigFltr_Enable                   0x30E7 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_Velocity_Encoder_BInputDigFltr_MinPulseWidth            0x30E8 // Specifies in seconds the minimum pulse width the digital filter recognizes.
 #define DAQmx_CI_Velocity_Encoder_BInputDigFltr_TimebaseSrc              0x30E9 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_Velocity_Encoder_BInputDigFltr_TimebaseRate             0x30EA // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Velocity_Encoder_BInputDigFltr_TimebaseRate             0x30EA // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Velocity_MeasTime                                       0x30EB // Specifies in seconds the length of time to measure the velocity of the signal.
 #define DAQmx_CI_Velocity_Div                                            0x30EC // Specifies the value by which to divide the input signal.
 #define DAQmx_CI_TwoEdgeSep_Units                                        0x18AC // Specifies the units to use to return two-edge separation measurements from the channel.
@@ -573,7 +596,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_TwoEdgeSep_First_DigFltr_Enable                         0x220F // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_TwoEdgeSep_First_DigFltr_MinPulseWidth                  0x2210 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_TwoEdgeSep_First_DigFltr_TimebaseSrc                    0x2211 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_TwoEdgeSep_First_DigFltr_TimebaseRate                   0x2212 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_TwoEdgeSep_First_DigFltr_TimebaseRate                   0x2212 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_TwoEdgeSep_First_DigSync_Enable                         0x2213 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_TwoEdgeSep_FirstEdge                                    0x0833 // Specifies on which edge of the first signal to start each measurement.
 #define DAQmx_CI_TwoEdgeSep_SecondTerm                                   0x18AE // Specifies the source terminal of the digital signal that stops each measurement.
@@ -582,7 +605,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_TwoEdgeSep_Second_DigFltr_Enable                        0x2214 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_TwoEdgeSep_Second_DigFltr_MinPulseWidth                 0x2215 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_TwoEdgeSep_Second_DigFltr_TimebaseSrc                   0x2216 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_TwoEdgeSep_Second_DigFltr_TimebaseRate                  0x2217 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_TwoEdgeSep_Second_DigFltr_TimebaseRate                  0x2217 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_TwoEdgeSep_Second_DigSync_Enable                        0x2218 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_TwoEdgeSep_SecondEdge                                   0x0834 // Specifies on which edge of the second signal to stop each measurement.
 #define DAQmx_CI_SemiPeriod_Units                                        0x18AF // Specifies the units to use to return semi-period measurements.
@@ -592,7 +615,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_SemiPeriod_DigFltr_Enable                               0x2219 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_SemiPeriod_DigFltr_MinPulseWidth                        0x221A // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_SemiPeriod_DigFltr_TimebaseSrc                          0x221B // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_SemiPeriod_DigFltr_TimebaseRate                         0x221C // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_SemiPeriod_DigFltr_TimebaseRate                         0x221C // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_SemiPeriod_DigSync_Enable                               0x221D // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_SemiPeriod_StartingEdge                                 0x22FE // Specifies on which edge of the input signal to begin semi-period measurement. Semi-period measurements alternate between high time and low time, starting on this edge.
 #define DAQmx_CI_Pulse_Freq_Units                                        0x2F0B // Specifies the units to use to return pulse specifications in terms of frequency.
@@ -602,7 +625,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Pulse_Freq_DigFltr_Enable                               0x2F06 // Specifies whether to apply a digital filter to the signal to measure.
 #define DAQmx_CI_Pulse_Freq_DigFltr_MinPulseWidth                        0x2F07 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Pulse_Freq_DigFltr_TimebaseSrc                          0x2F08 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_CI_Pulse_Freq_DigFltr_TimebaseRate                         0x2F09 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Pulse_Freq_DigFltr_TimebaseRate                         0x2F09 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Pulse_Freq_DigSync_Enable                               0x2F0A // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Pulse_Freq_Start_Edge                                   0x2F05 // Specifies on which edge of the input signal to begin pulse measurement.
 #define DAQmx_CI_Pulse_Time_Units                                        0x2F13 // Specifies the units to use to return pulse specifications in terms of high time and low time.
@@ -612,7 +635,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Pulse_Time_DigFltr_Enable                               0x2F0E // Specifies whether to apply a digital filter to the signal to measure.
 #define DAQmx_CI_Pulse_Time_DigFltr_MinPulseWidth                        0x2F0F // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Pulse_Time_DigFltr_TimebaseSrc                          0x2F10 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_CI_Pulse_Time_DigFltr_TimebaseRate                         0x2F11 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Pulse_Time_DigFltr_TimebaseRate                         0x2F11 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Pulse_Time_DigSync_Enable                               0x2F12 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Pulse_Time_StartEdge                                    0x2F0D // Specifies on which edge of the input signal to begin pulse measurement.
 #define DAQmx_CI_Pulse_Ticks_Term                                        0x2F14 // Specifies the input terminal of the signal to measure.
@@ -621,18 +644,24 @@ typedef uInt32             CalHandle;
 #define DAQmx_CI_Pulse_Ticks_DigFltr_Enable                              0x2F16 // Specifies whether to apply a digital filter to the signal to measure.
 #define DAQmx_CI_Pulse_Ticks_DigFltr_MinPulseWidth                       0x2F17 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_Pulse_Ticks_DigFltr_TimebaseSrc                         0x2F18 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_CI_Pulse_Ticks_DigFltr_TimebaseRate                        0x2F19 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_Pulse_Ticks_DigFltr_TimebaseRate                        0x2F19 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_Pulse_Ticks_DigSync_Enable                              0x2F1A // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_Pulse_Ticks_StartEdge                                   0x2F15 // Specifies on which edge of the input signal to begin pulse measurement.
 #define DAQmx_CI_CtrTimebaseSrc                                          0x0143 // Specifies the terminal of the timebase to use for the counter.
-#define DAQmx_CI_CtrTimebaseRate                                         0x18B2 // Specifies in Hertz the frequency of the counter timebase. Specifying the sample_rate of a counter timebase allows you to take measurements in terms of time or frequency rather than in ticks of the timebase. If you use an external timebase and do not specify the sample_rate, you can take measurements only in terms of ticks of the timebase.
+#define DAQmx_CI_CtrTimebaseRate                                         0x18B2 // Specifies in Hertz the frequency of the counter timebase. Specifying the rate of a counter timebase allows you to take measurements in terms of time or frequency rather than in ticks of the timebase. If you use an external timebase and do not specify the rate, you can take measurements only in terms of ticks of the timebase.
 #define DAQmx_CI_CtrTimebaseActiveEdge                                   0x0142 // Specifies whether a timebase cycle is from rising edge to rising edge or from falling edge to falling edge.
 #define DAQmx_CI_CtrTimebase_DigFltr_Enable                              0x2271 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CI_CtrTimebase_DigFltr_MinPulseWidth                       0x2272 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CI_CtrTimebase_DigFltr_TimebaseSrc                         0x2273 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CI_CtrTimebase_DigFltr_TimebaseRate                        0x2274 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CI_CtrTimebase_DigFltr_TimebaseRate                        0x2274 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CI_CtrTimebase_DigSync_Enable                              0x2275 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CI_ThreshVoltage                                           0x30B7 // Specifies the digital threshold value in Volts for high and low input transitions. Some devices do not support this for differential channels.
+#define DAQmx_CI_Filter_Enable                                           0x31B7 // Specifies the corresponding filter enable/disable state.
+#define DAQmx_CI_Filter_Freq                                             0x31B8 // Specifies the corresponding filter frequency (cutoff or center) of the filter response.
+#define DAQmx_CI_Filter_Response                                         0x31B9 // Specifies the corresponding filter response and defines the shape of the filter response.
+#define DAQmx_CI_Filter_Order                                            0x31BA // Specifies the corresponding filter order and defines the slope of the filter response.
+#define DAQmx_CI_FilterDelay                                             0x31BB // Indicates the amount of time between when the input signal transitions and when the filtered sample is read by the host device. This value is in the units specified with Filter Delay Units.
+#define DAQmx_CI_FilterDelayUnits                                        0x31BC // Specifies the units of Filter Delay.
 #define DAQmx_CI_Count                                                   0x0148 // Indicates the current value of the count register.
 #define DAQmx_CI_OutputState                                             0x0149 // Indicates the current state of the out terminal of the counter.
 #define DAQmx_CI_TCReached                                               0x0150 // Indicates whether the counter rolled over. When you query this property, NI-DAQmx resets it to FALSE.
@@ -652,23 +681,23 @@ typedef uInt32             CalHandle;
 #define DAQmx_CO_Pulse_IdleState                                         0x1170 // Specifies the resting state of the output terminal.
 #define DAQmx_CO_Pulse_Term                                              0x18E1 // Specifies on which terminal to generate pulses.
 #define DAQmx_CO_Pulse_Time_Units                                        0x18D6 // Specifies the units in which to define high and low pulse time.
-#define DAQmx_CO_Pulse_HighTime                                          0x18BA // Specifies the amount of time that the pulse is at a high voltage. This value is in the units you specify with Units or when you configure the channel.
-#define DAQmx_CO_Pulse_LowTime                                           0x18BB // Specifies the amount of time that the pulse is at a low voltage. This value is in the units you specify with Units or when you configure the channel.
+#define DAQmx_CO_Pulse_HighTime                                          0x18BA // Specifies the amount of time that the pulse is at a high voltage. This value is in the units you specify with Units or when you create the channel.
+#define DAQmx_CO_Pulse_LowTime                                           0x18BB // Specifies the amount of time that the pulse is at a low voltage. This value is in the units you specify with Units or when you create the channel.
 #define DAQmx_CO_Pulse_Time_InitialDelay                                 0x18BC // Specifies in seconds the amount of time to wait before generating the first pulse.
 #define DAQmx_CO_Pulse_DutyCyc                                           0x1176 // Specifies the duty cycle of the pulses. The duty cycle of a signal is the width of the pulse divided by period. NI-DAQmx uses this ratio and the pulse frequency to determine the width of the pulses and the delay between pulses.
 #define DAQmx_CO_Pulse_Freq_Units                                        0x18D5 // Specifies the units in which to define pulse frequency.
-#define DAQmx_CO_Pulse_Freq                                              0x1178 // Specifies the frequency of the pulses to generate. This value is in the units you specify with Units or when you configure the channel.
+#define DAQmx_CO_Pulse_Freq                                              0x1178 // Specifies the frequency of the pulses to generate. This value is in the units you specify with Units or when you create the channel.
 #define DAQmx_CO_Pulse_Freq_InitialDelay                                 0x0299 // Specifies in seconds the amount of time to wait before generating the first pulse.
 #define DAQmx_CO_Pulse_HighTicks                                         0x1169 // Specifies the number of ticks the pulse is high.
 #define DAQmx_CO_Pulse_LowTicks                                          0x1171 // Specifies the number of ticks the pulse is low.
 #define DAQmx_CO_Pulse_Ticks_InitialDelay                                0x0298 // Specifies the number of ticks to wait before generating the first pulse.
 #define DAQmx_CO_CtrTimebaseSrc                                          0x0339 // Specifies the terminal of the timebase to use for the counter. Typically, NI-DAQmx uses one of the internal counter timebases when generating pulses. Use this property to specify an external timebase and produce custom pulse widths that are not possible using the internal timebases.
-#define DAQmx_CO_CtrTimebaseRate                                         0x18C2 // Specifies in Hertz the frequency of the counter timebase. Specifying the sample_rate of a counter timebase allows you to define output pulses in seconds rather than in ticks of the timebase. If you use an external timebase and do not specify the sample_rate, you can define output pulses only in ticks of the timebase.
+#define DAQmx_CO_CtrTimebaseRate                                         0x18C2 // Specifies in Hertz the frequency of the counter timebase. Specifying the rate of a counter timebase allows you to define output pulses in seconds rather than in ticks of the timebase. If you use an external timebase and do not specify the rate, you can define output pulses only in ticks of the timebase.
 #define DAQmx_CO_CtrTimebaseActiveEdge                                   0x0341 // Specifies whether a timebase cycle is from rising edge to rising edge or from falling edge to falling edge.
 #define DAQmx_CO_CtrTimebase_DigFltr_Enable                              0x2276 // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_CO_CtrTimebase_DigFltr_MinPulseWidth                       0x2277 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_CO_CtrTimebase_DigFltr_TimebaseSrc                         0x2278 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_CO_CtrTimebase_DigFltr_TimebaseRate                        0x2279 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_CO_CtrTimebase_DigFltr_TimebaseRate                        0x2279 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_CO_CtrTimebase_DigSync_Enable                              0x227A // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_CO_Count                                                   0x0293 // Indicates the current value of the count register.
 #define DAQmx_CO_OutputState                                             0x0294 // Indicates the current state of the output terminal of the counter.
@@ -685,6 +714,14 @@ typedef uInt32             CalHandle;
 #define DAQmx_CO_MemMapEnable                                            0x2ED3 // Specifies for NI-DAQmx to map hardware registers to the memory space of the application, if possible. Normally, NI-DAQmx maps hardware registers to memory accessible only to the kernel. Mapping the registers to the memory space of the application increases performance. However, if the application accesses the memory space mapped to the registers, it can adversely affect the operation of the device and possibly res...
 #define DAQmx_CO_Prescaler                                               0x226D // Specifies the divisor to apply to the signal you connect to the counter source terminal. Pulse generations defined by frequency or time take this setting into account, but pulse generations defined by ticks do not. You should use a prescaler only when you connect an external signal to the counter source terminal and when that signal has a higher frequency than the fastest onboard timebase.
 #define DAQmx_CO_RdyForNewVal                                            0x22FF // Indicates whether the counter is ready for new continuous pulse train values.
+#define DAQmx_Pwr_Voltage_Setpoint                                       0x31D4 // Specifies the constant output voltage, in volts. Can be set while a task is running. Can be read at any time during a task.
+#define DAQmx_Pwr_Voltage_DevScalingCoeff                                0x31D9 // Indicates the coefficients of the polynomial equation that NI-DAQmx uses to scale values from the native format of the device to volts. Can be read at any time during a task.
+#define DAQmx_Pwr_Current_Setpoint                                       0x31D5 // Specifies the output current, in amperes. If the load draws current greater than the specified value, the device will operate in Constant Current mode.
+#define DAQmx_Pwr_Current_DevScalingCoeff                                0x31DA // Indicates the coefficients of the polynomial equation that NI-DAQmx uses to scale values from the native format of the device to amperes. Can be read at any time during a task.
+#define DAQmx_Pwr_OutputEnable                                           0x31D6 // Specifies whether to enable or disable power module output. Can be set while a task is running. Can be read at any time during a task. When a task is running, the output is enabled immediately. Otherwise, the output is not enabled until the task enters the Committed state.
+#define DAQmx_Pwr_OutputState                                            0x31D7 // Indicates power channel operating state. Can be read at any time during a task.
+#define DAQmx_Pwr_IdleOutputBehavior                                     0x31D8 // Specifies whether to disable the output or maintain the existing value after the task is uncommitted.
+#define DAQmx_Pwr_RemoteSense                                            0x31DB // Specifies whether to use local or remote sense to sense the output voltage. DAQmx Read (Power Supply) will return remote or local voltage based on the Remote Sense attribute value. Reading this property will return the user-defined value.
 #define DAQmx_ChanType                                                   0x187F // Indicates the type of the virtual channel.
 #define DAQmx_PhysicalChanName                                           0x18F5 // Specifies the name of the physical channel upon which this virtual channel is based.
 #define DAQmx_ChanDescr                                                  0x1926 // Specifies a user-defined description for the channel.
@@ -703,15 +740,20 @@ typedef uInt32             CalHandle;
 #define DAQmx_Carrier_SerialNum                                          0x2A8A // Indicates the serial number of the device carrier. This value is zero if the carrier does not have a serial number.
 #define DAQmx_FieldDAQ_DevName                                           0x3171 // Indicates the parent device which this bank is located in.
 #define DAQmx_FieldDAQ_BankDevNames                                      0x3178 // Indicates an array containing the names of the banks in the FieldDAQ.
+#define DAQmx_Dev_IDPin_PinNames                                         0x31F1 // Indicates the names of all the ID Pins on this device.
+#define DAQmx_Dev_IDPin_PinStatuses                                      0x31F2 // Indicates status of each ID Pin.
+#define DAQmx_Dev_IDPin_MemFamilyCodes                                   0x31F3 // Indicates the family code of the memory connected to each ID Pin. Each array element corresponds to an ID Pin. The array contains 0 for each ID Pin with no memory connected.
+#define DAQmx_Dev_IDPin_MemSerialNums                                    0x31F4 // Indicates the serial number of the memory connected to each ID Pin. Each array element corresponds to an ID Pin. The array contains an empty string for each ID Pin with no memory connected.
+#define DAQmx_Dev_IDPin_MemSizes                                         0x31F5 // Indicates the size in bytes of the memory connected to each ID Pin. Each array element corresponds to an ID Pin. The array contains 0 for each ID Pin with no memory connected.
 #define DAQmx_Dev_Chassis_ModuleDevNames                                 0x29B6 // Indicates an array containing the names of the modules in the chassis.
 #define DAQmx_Dev_AnlgTrigSupported                                      0x2984 // Indicates if the device supports analog triggering.
 #define DAQmx_Dev_DigTrigSupported                                       0x2985 // Indicates if the device supports digital triggering.
 #define DAQmx_Dev_TimeTrigSupported                                      0x301F // Indicates whether the device supports time triggering.
 #define DAQmx_Dev_AI_PhysicalChans                                       0x231E // Indicates an array containing the names of the analog input physical channels available on the device.
 #define DAQmx_Dev_AI_SupportedMeasTypes                                  0x2FD2 // Indicates the measurement types supported by the physical channels of the device. Refer to Measurement Types for information on specific channels.
-#define DAQmx_Dev_AI_MaxSingleChanRate                                   0x298C // Indicates the maximum sample_rate for an analog input task if the task contains only a single channel from this device.
-#define DAQmx_Dev_AI_MaxMultiChanRate                                    0x298D // Indicates the maximum sampling sample_rate for an analog input task from this device. To find the maximum sample_rate for the task, take the minimum of Maximum Single Channel Rate or the indicated sampling sample_rate of this device divided by the number of channels to acquire data from (including cold-junction compensation and autozero channels).
-#define DAQmx_Dev_AI_MinRate                                             0x298E // Indicates the minimum sample_rate for an analog input task on this device. NI-DAQmx returns a warning or error if you attempt to sample at a slower sample_rate.
+#define DAQmx_Dev_AI_MaxSingleChanRate                                   0x298C // Indicates the maximum rate for an analog input task if the task contains only a single channel from this device.
+#define DAQmx_Dev_AI_MaxMultiChanRate                                    0x298D // Indicates the maximum sampling rate for an analog input task from this device. To find the maximum rate for the task, take the minimum of Maximum Single Channel Rate or the indicated sampling rate of this device divided by the number of channels to acquire data from (including cold-junction compensation and autozero channels).
+#define DAQmx_Dev_AI_MinRate                                             0x298E // Indicates the minimum rate for an analog input task on this device. NI-DAQmx returns a warning or error if you attempt to sample at a slower rate.
 #define DAQmx_Dev_AI_SimultaneousSamplingSupported                       0x298F // Indicates if the device supports simultaneous sampling.
 #define DAQmx_Dev_AI_NumSampTimingEngines                                0x3163 // Indicates the number of Analog Input sample timing engines supported by the device.
 #define DAQmx_Dev_AI_SampModes                                           0x2FDC // Indicates sample modes supported by devices that support sample clocked analog input.
@@ -735,8 +777,8 @@ typedef uInt32             CalHandle;
 #define DAQmx_Dev_AI_DigFltr_LowpassCutoffFreqRangeVals                  0x30C9 // Indicates pairs of lowpass cutoff frequency ranges supported by this device. Each pair consists of the low value, followed by the high value. If the device supports a set of discrete lowpass cutoff frequencies, use AI.DigFltr.Lowpass.CutoffFreq.DiscreteVals to determine the supported frequencies.
 #define DAQmx_Dev_AO_PhysicalChans                                       0x231F // Indicates an array containing the names of the analog output physical channels available on the device.
 #define DAQmx_Dev_AO_SupportedOutputTypes                                0x2FD3 // Indicates the generation types supported by the physical channels of the device. Refer to Output Types for information on specific channels.
-#define DAQmx_Dev_AO_MaxRate                                             0x2997 // Indicates the maximum analog output sample_rate of the device.
-#define DAQmx_Dev_AO_MinRate                                             0x2998 // Indicates the minimum analog output sample_rate of the device.
+#define DAQmx_Dev_AO_MaxRate                                             0x2997 // Indicates the maximum analog output rate of the device.
+#define DAQmx_Dev_AO_MinRate                                             0x2998 // Indicates the minimum analog output rate of the device.
 #define DAQmx_Dev_AO_SampClkSupported                                    0x2996 // Indicates if the device supports the sample clock timing  type for analog output tasks.
 #define DAQmx_Dev_AO_NumSampTimingEngines                                0x3165 // Indicates the number of Analog Output sample timing engines supported by the device.
 #define DAQmx_Dev_AO_SampModes                                           0x2FDD // Indicates sample modes supported by devices that support sample clocked analog output.
@@ -747,12 +789,12 @@ typedef uInt32             CalHandle;
 #define DAQmx_Dev_AO_Gains                                               0x299D // Indicates the output gain settings supported by this device.
 #define DAQmx_Dev_DI_Lines                                               0x2320 // Indicates an array containing the names of the digital input lines available on the device.
 #define DAQmx_Dev_DI_Ports                                               0x2321 // Indicates an array containing the names of the digital input ports available on the device.
-#define DAQmx_Dev_DI_MaxRate                                             0x2999 // Indicates the maximum digital input sample_rate of the device.
+#define DAQmx_Dev_DI_MaxRate                                             0x2999 // Indicates the maximum digital input rate of the device.
 #define DAQmx_Dev_DI_NumSampTimingEngines                                0x3167 // Indicates the number of Digital Input sample timing engines supported by the device.
 #define DAQmx_Dev_DI_TrigUsage                                           0x2988 // Indicates the triggers supported by this device for digital input tasks.
 #define DAQmx_Dev_DO_Lines                                               0x2322 // Indicates an array containing the names of the digital output lines available on the device.
 #define DAQmx_Dev_DO_Ports                                               0x2323 // Indicates an array containing the names of the digital output ports available on the device.
-#define DAQmx_Dev_DO_MaxRate                                             0x299A // Indicates the maximum digital output sample_rate of the device.
+#define DAQmx_Dev_DO_MaxRate                                             0x299A // Indicates the maximum digital output rate of the device.
 #define DAQmx_Dev_DO_NumSampTimingEngines                                0x3168 // Indicates the number of Digital Output synchronization pulse sources supported by the device.
 #define DAQmx_Dev_DO_TrigUsage                                           0x2989 // Indicates the triggers supported by this device for digital output tasks.
 #define DAQmx_Dev_CI_PhysicalChans                                       0x2324 // Indicates an array containing the names of the counter input physical channels available on the device.
@@ -886,6 +928,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_PhysicalChan_DO_SampModes                                  0x2FE1 // Indicates the sample modes supported by devices that support sample clocked digital output.
 #define DAQmx_PhysicalChan_CI_SupportedMeasTypes                         0x2FDA // Indicates the measurement types supported by the channel.
 #define DAQmx_PhysicalChan_CO_SupportedOutputTypes                       0x2FDB // Indicates the output types supported by the channel.
+#define DAQmx_PhysicalChan_Dig_PortLogicFamily                           0x31EB // Specifies the digital port logic family to use for acquisition and generation. A logic family corresponds to voltage thresholds that are compatible with a group of voltage standards. Refer to the device documentation for information on the logic high and logic low voltages for these logic families.
 #define DAQmx_PhysicalChan_TEDS_MfgID                                    0x21DA // Indicates the manufacturer ID of the sensor.
 #define DAQmx_PhysicalChan_TEDS_ModelNum                                 0x21DB // Indicates the model number of the sensor.
 #define DAQmx_PhysicalChan_TEDS_SerialNum                                0x21DC // Indicates the serial number of the sensor.
@@ -903,7 +946,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_Read_OverWrite                                             0x1211 // Specifies whether to overwrite samples in the buffer that you have not yet read.
 #define DAQmx_Logging_FilePath                                           0x2EC4 // Specifies the path to the TDMS file to which you want to log data.  If the file path is changed while the task is running, this takes effect on the next sample interval (if Logging.SampsPerFile has been set) or when DAQmx Start New File is called. New file paths can be specified by ending with "\" or "/". Files created after specifying a new file path retain the same name and numbering sequence.
 #define DAQmx_Logging_Mode                                               0x2EC5 // Specifies whether to enable logging and whether to allow reading data while logging. Log mode allows for the best performance. However, you cannot read data while logging if you specify this mode. If you want to read data while logging, specify Log and Read mode.
-#define DAQmx_Logging_TDMS_GroupName                                     0x2EC6 // Specifies the name of the group to configure within the TDMS file for data from this task. If you append data to an existing file and the specified group already exists, NI-DAQmx appends a number symbol and a number to the group name, incrementing that number until finding a group name that does not exist. For example, if you specify a group name of Voltage Task, and that group already exists, NI-DAQmx assigns the gr...
+#define DAQmx_Logging_TDMS_GroupName                                     0x2EC6 // Specifies the name of the group to create within the TDMS file for data from this task. If you append data to an existing file and the specified group already exists, NI-DAQmx appends a number symbol and a number to the group name, incrementing that number until finding a group name that does not exist. For example, if you specify a group name of Voltage Task, and that group already exists, NI-DAQmx assigns the gr...
 #define DAQmx_Logging_TDMS_Operation                                     0x2EC7 // Specifies how to open the TDMS file.
 #define DAQmx_Logging_Pause                                              0x2FE3 // Specifies whether logging is paused while a task is executing. If Mode is set to Log and Read mode, this value is taken into consideration on the next call to DAQmx Read, where data is written to disk. If Mode is set to Log Only mode, this value is taken into consideration the next time that data is written to disk. A new TDMS group is written when logging is resumed from a paused state.
 #define DAQmx_Logging_SampsPerFile                                       0x2FE4 // Specifies how many samples to write to each file. When the file reaches the number of samples specified, a new file is created with the naming convention of &#60;filename&#62;_####.tdms, where #### starts at 0001 and increments automatically with each new file. For example, if the file specified is C:\data.tdms, the next file name used is C:\data_0001.tdms. To disable file spanning behavior, set this attribute to ...
@@ -926,7 +969,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_Read_OpenCurrentLoopChansExist                             0x2A09 // Indicates if the device(s) detected an open current loop for any virtual channel in the task. Reading this property clears the open current loop status for all channels in the task. You must read this property before you read Open Current Loop Channels. Otherwise, you will receive an error.
 #define DAQmx_Read_OpenCurrentLoopChans                                  0x2A0A // Indicates a list of names of any virtual channels in the task for which the device(s) detected an open current loop. You must read Open Current Loop Channels Exist before you read this property. Otherwise, you will receive an error.
 #define DAQmx_Read_OpenThrmcplChansExist                                 0x2A96 // Indicates if the device(s) detected an open thermocouple connected to any virtual channel in the task. Reading this property clears the open thermocouple status for all channels in the task. You must read this property before you read Open Thermocouple Channels. Otherwise, you will receive an error.
-#define DAQmx_Read_OpenThrmcplChans                                      0x2A97 // Indicates a list of names of any virtual channels in the task for which the device(s) detected an open thermcouple. You must read Open Thermocouple Channels Exist before you read this property. Otherwise, you will receive an error.
+#define DAQmx_Read_OpenThrmcplChans                                      0x2A97 // Indicates a list of names of any virtual channels in the task for which the device(s) detected an open thermocouple. You must read Open Thermocouple Channels Exist before you read this property. Otherwise, you will receive an error.
 #define DAQmx_Read_OverloadedChansExist                                  0x2174 // Indicates if the device(s) detected an overload in any virtual channel in the task. Reading this property clears the overload status for all channels in the task. You must read this property before you read Overloaded Channels. Otherwise, you will receive an error.
 #define DAQmx_Read_OverloadedChans                                       0x2175 // Indicates a list of names of any overloaded virtual channels in the task. You must read Overloaded Channels Exist before you read this property. Otherwise, you will receive an error.
 #define DAQmx_Read_InputLimitsFaultChansExist                            0x318F // Indicates if the device or devices detected a sample that was outside the upper or lower limits configured for each channel in the task. Reading this property clears the input limits fault channel status for all channels in the task. You must read this property before you read Input Limits Fault Channels. Otherwise, you will receive an error. Note: Fault detection applies to both positive and negative inputs. For ...
@@ -939,6 +982,12 @@ typedef uInt32             CalHandle;
 #define DAQmx_Read_Sync_UnlockedChans                                    0x313E // Indicates the channels from devices in an unlocked target.
 #define DAQmx_Read_AccessoryInsertionOrRemovalDetected                   0x2F70 // Indicates if any device(s) in the task detected the insertion or removal of an accessory since the task started. Reading this property clears the accessory change status for all channels in the task. You must read this property before you read Devices with Inserted or Removed Accessories. Otherwise, you will receive an error.
 #define DAQmx_Read_DevsWithInsertedOrRemovedAccessories                  0x2F71 // Indicates the names of any devices that detected the insertion or removal of an accessory since the task started. You must read Accessory Insertion or Removal Detected before you read this property. Otherwise, you will receive an error.
+#define DAQmx_RemoteSenseErrorChansExist                                 0x31DD // Indicates if the device(s) detected an error condition of the remote sense connection for any channel in the task. You must disable the output and resolve the hardware connection issue to clear the error condition. You must read this property before you read the Remote Sense Error Channels property. Otherwise, you will receive an error.
+#define DAQmx_RemoteSenseErrorChans                                      0x31DE // Indicates a list of names of any virtual channels in the task for which a remote sense connection error condition has been detected. You must read Remote Sense Error Channels Exist before you read this property. Otherwise, you will receive an error.
+#define DAQmx_AuxPowerErrorChansExist                                    0x31DF // Indicates if the device(s) detected an auxiliary power supply error condition for any channel in the task. Reading this property clears the error condition status for all channels in the task. You must read this property before you read the Aux Power Error Channels property. Otherwise, you will receive an error.
+#define DAQmx_AuxPowerErrorChans                                         0x31E0 // Indicates a list of names of any virtual channels in the task for which an auxiliary power supply error condition has been detected. You must read the Aux Power Error Channels Exist property before you read this property. Otherwise, you will receive an error.
+#define DAQmx_ReverseVoltageErrorChansExist                              0x31E6 // Indicates if the device(s) detected reverse voltage error for any of the channels in the task. Reverse voltage error occurs if the local voltage is equal to the negative saturated voltage. Reading this property clears the error condition status for all channels in the task. You must read this property before you read the Reverse Voltage Error Channels property. Otherwise, you will receive an error.
+#define DAQmx_ReverseVoltageErrorChans                                   0x31E7 // Indicates a list of names of all virtual channels in the task for which reverse voltage error condition has been detected. You must read the Reverse Voltage Error Channels Exist property before you read this property. Otherwise, you will receive an error.
 #define DAQmx_Read_ChangeDetect_HasOverflowed                            0x2194 // Indicates if samples were missed because change detection events occurred faster than the device could handle them. Some devices detect overflows differently than others.
 #define DAQmx_Read_RawDataWidth                                          0x217A // Indicates in bytes the size of a raw sample from the task.
 #define DAQmx_Read_NumChans                                              0x217B // Indicates the number of channels that an NI-DAQmx Read function reads from the task. This value is the number of channels in the task or the number of channels you specify with Channels to Read.
@@ -947,7 +996,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_Read_SleepTime                                             0x22B0 // Specifies in seconds the amount of time to sleep after checking for available samples if Wait Mode is DAQmx_Val_Sleep.
 
 //********** Real-Time Attributes **********
-#define DAQmx_RealTime_ConvLateErrorsToWarnings                          0x22EE // Specifies if DAQmxWaitForNextSampleClock(), an NI-DAQmx Read function, and an NI-DAQmx Write function convert late errors to warnings. NI-DAQmx returns no late warnings or errors until the number of warmup iterations you specify with Number Of Warmup Iterations run.
+#define DAQmx_RealTime_ConvLateErrorsToWarnings                          0x22EE // Specifies if DAQmxWaitForNextSampleClock(), an NI-DAQmx Read function, and an NI-DAQmx Write function convert late errors to warnings. NI-DAQmx returns no late warnings or errors until the number of warmup iterations you specify with Number Of Warmup Iterations execute.
 #define DAQmx_RealTime_NumOfWarmupIters                                  0x22ED // Specifies the number of loop iterations that must occur before DAQmxWaitForNextSampleClock() and an NI-DAQmx Read function return any late warnings or errors. The system needs a number of iterations to stabilize. During this period, a large amount of jitter occurs, potentially causing reads and writes to be late. The default number of warmup iterations is 100. Specify a larger number if needed to stabilize the sys...
 #define DAQmx_RealTime_WaitForNextSampClkWaitMode                        0x22EF // Specifies how DAQmxWaitForNextSampleClock() waits for the next Sample Clock pulse.
 #define DAQmx_RealTime_ReportMissedSamp                                  0x2319 // Specifies whether an NI-DAQmx Read function returns lateness errors or warnings when it detects missed Sample Clock pulses. This setting does not affect DAQmxWaitForNextSampleClock(). Set this property to TRUE for applications that need to detect lateness without using DAQmxWaitForNextSampleClock().
@@ -1026,15 +1075,15 @@ typedef uInt32             CalHandle;
 #define DAQmx_SampQuant_SampMode                                         0x1300 // Specifies if a task acquires or generates a finite number of samples or if it continuously acquires or generates samples.
 #define DAQmx_SampQuant_SampPerChan                                      0x1310 // Specifies the number of samples to acquire or generate for each channel if Sample Mode is DAQmx_Val_FiniteSamps. If Sample Mode is DAQmx_Val_ContSamps, NI-DAQmx uses this value to determine the buffer size.
 #define DAQmx_SampTimingType                                             0x1347 // Specifies the type of sample timing to use for the task.
-#define DAQmx_SampClk_Rate                                               0x1344 // Specifies the sampling sample_rate in samples per channel per second. If you use an external source for the Sample Clock, set this input to the maximum expected sample_rate of that clock.
-#define DAQmx_SampClk_MaxRate                                            0x22C8 // Indicates the maximum Sample Clock sample_rate supported by the task, based on other timing settings. For output tasks, the maximum Sample Clock sample_rate is the maximum sample_rate of the DAC. For input tasks, NI-DAQmx calculates the maximum sampling sample_rate differently for multiplexed devices than simultaneous sampling devices.
+#define DAQmx_SampClk_Rate                                               0x1344 // Specifies the sampling rate in samples per channel per second. If you use an external source for the Sample Clock, set this input to the maximum expected rate of that clock.
+#define DAQmx_SampClk_MaxRate                                            0x22C8 // Indicates the maximum Sample Clock rate supported by the task, based on other timing settings. For output tasks, the maximum Sample Clock rate is the maximum rate of the DAC. For input tasks, NI-DAQmx calculates the maximum sampling rate differently for multiplexed devices than simultaneous sampling devices.
 #define DAQmx_SampClk_Src                                                0x1852 // Specifies the terminal of the signal to use as the Sample Clock.
 #define DAQmx_SampClk_ActiveEdge                                         0x1301 // Specifies on which edge of a clock pulse sampling takes place. This property is useful primarily when the signal you use as the Sample Clock is not a periodic clock.
 #define DAQmx_SampClk_OverrunBehavior                                    0x2EFC // Specifies the action to take if Sample Clock edges occur faster than the device can handle them.
 #define DAQmx_SampClk_UnderflowBehavior                                  0x2961 // Specifies the action to take when the onboard memory of the device becomes empty. In either case, the sample clock does not stop.
 #define DAQmx_SampClk_TimebaseDiv                                        0x18EB // Specifies the number of Sample Clock Timebase pulses needed to produce a single Sample Clock pulse.
 #define DAQmx_SampClk_Term                                               0x2F1B // Indicates the name of the internal Sample Clock terminal for the task. This property does not return the name of the Sample Clock source terminal specified with Source.
-#define DAQmx_SampClk_Timebase_Rate                                      0x1303 // Specifies the sample_rate of the Sample Clock Timebase. Some applications require that you specify a sample_rate when you use any signal other than the onboard Sample Clock Timebase. NI-DAQmx requires this sample_rate to calculate other timing parameters.
+#define DAQmx_SampClk_Timebase_Rate                                      0x1303 // Specifies the rate of the Sample Clock Timebase. Some applications require that you specify a rate when you use any signal other than the onboard Sample Clock Timebase. NI-DAQmx requires this rate to calculate other timing parameters.
 #define DAQmx_SampClk_Timebase_Src                                       0x1308 // Specifies the terminal of the signal to use as the Sample Clock Timebase.
 #define DAQmx_SampClk_Timebase_ActiveEdge                                0x18EC // Specifies on which edge to recognize a Sample Clock Timebase pulse. This property is useful primarily when the signal you use as the Sample Clock Timebase is not a periodic clock.
 #define DAQmx_SampClk_Timebase_MasterTimebaseDiv                         0x1305 // Specifies the number of pulses of the Master Timebase needed to produce a single pulse of the Sample Clock Timebase.
@@ -1042,7 +1091,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_SampClk_DigFltr_Enable                                     0x221E // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_SampClk_DigFltr_MinPulseWidth                              0x221F // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_SampClk_DigFltr_TimebaseSrc                                0x2220 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_SampClk_DigFltr_TimebaseRate                               0x2221 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_SampClk_DigFltr_TimebaseRate                               0x2221 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_SampClk_DigSync_Enable                                     0x2222 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_SampClk_WriteWfm_UseInitialWfmDT                           0x30FC // Specifies that the value of Rate will be determined by the dt component of the initial DAQmx Write waveform input for Output tasks.
 #define DAQmx_Hshk_DelayAfterXfer                                        0x22C2 // Specifies the number of seconds to wait after a handshake cycle before starting a new handshake cycle.
@@ -1053,8 +1102,8 @@ typedef uInt32             CalHandle;
 #define DAQmx_ChangeDetect_DI_Tristate                                   0x2EFA // Specifies whether to tristate lines specified with Rising Edge Physical Channels and Falling Edge Physical Channels that are not in a virtual channel in the task. If you set this property to TRUE, NI-DAQmx tristates rising/falling edge lines that are not in a virtual channel in the task. If you set this property to FALSE, NI-DAQmx does not modify the configuration of rising/falling edge lines that are not in a vir...
 #define DAQmx_OnDemand_SimultaneousAOEnable                              0x21A0 // Specifies whether to update all channels in the task simultaneously, rather than updating channels independently when you write a sample to that channel.
 #define DAQmx_Implicit_UnderflowBehavior                                 0x2EFD // Specifies the action to take when the onboard memory of the device becomes empty.
-#define DAQmx_AIConv_Rate                                                0x1848 // Specifies in Hertz the sample_rate at which to clock the analog-to-digital converter. This clock is specific to the analog input section of multiplexed devices.
-#define DAQmx_AIConv_MaxRate                                             0x22C9 // Indicates the maximum convert sample_rate supported by the task, given the current devices and channel count.
+#define DAQmx_AIConv_Rate                                                0x1848 // Specifies in Hertz the rate at which to clock the analog-to-digital converter. This clock is specific to the analog input section of multiplexed devices.
+#define DAQmx_AIConv_MaxRate                                             0x22C9 // Indicates the maximum convert rate supported by the task, given the current devices and channel count.
 #define DAQmx_AIConv_Src                                                 0x1502 // Specifies the terminal of the signal to use as the AI Convert Clock.
 #define DAQmx_AIConv_ActiveEdge                                          0x1853 // Specifies on which edge of the clock pulse an analog-to-digital conversion takes place.
 #define DAQmx_AIConv_TimebaseDiv                                         0x1335 // Specifies the number of AI Convert Clock Timebase pulses needed to produce a single AI Convert Clock pulse.
@@ -1064,9 +1113,9 @@ typedef uInt32             CalHandle;
 #define DAQmx_AIConv_DigFltr_Enable                                      0x2EDC // Specifies whether to apply a digital filter to the AI Convert Clock.
 #define DAQmx_AIConv_DigFltr_MinPulseWidth                               0x2EDD // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AIConv_DigFltr_TimebaseSrc                                 0x2EDE // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AIConv_DigFltr_TimebaseRate                                0x2EDF // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AIConv_DigFltr_TimebaseRate                                0x2EDF // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AIConv_DigSync_Enable                                      0x2EE0 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
-#define DAQmx_MasterTimebase_Rate                                        0x1495 // Specifies the sample_rate of the Master Timebase.
+#define DAQmx_MasterTimebase_Rate                                        0x1495 // Specifies the rate of the Master Timebase.
 #define DAQmx_MasterTimebase_Src                                         0x1343 // Specifies the terminal of the signal to use as the Master Timebase. On an E Series device, you can choose only between the onboard 20MHz Timebase or the RTSI7 terminal.
 #define DAQmx_RefClk_Rate                                                0x1315 // Specifies the frequency of the Reference Clock.
 #define DAQmx_RefClk_Src                                                 0x1316 // Specifies the terminal of the signal to use as the Reference Clock.
@@ -1096,7 +1145,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_DigEdge_StartTrig_DigFltr_Enable                           0x2223 // Specifies whether to apply a digital filter to the trigger signal.
 #define DAQmx_DigEdge_StartTrig_DigFltr_MinPulseWidth                    0x2224 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_DigEdge_StartTrig_DigFltr_TimebaseSrc                      0x2225 // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_DigEdge_StartTrig_DigFltr_TimebaseRate                     0x2226 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_DigEdge_StartTrig_DigFltr_TimebaseRate                     0x2226 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_DigEdge_StartTrig_DigSync_Enable                           0x2227 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device. If you set this property to TRUE, the device does not recognize and act upon the trigger until the next pulse of the internal timebase.
 #define DAQmx_DigPattern_StartTrig_Src                                   0x1410 // Specifies the physical channels to use for pattern matching. The order of the physical channels determines the order of the pattern. If a port is included, the order of the physical channels within the port is in ascending order.
 #define DAQmx_DigPattern_StartTrig_Pattern                               0x2186 // Specifies the digital pattern that must be met for the Start Trigger to occur.
@@ -1106,10 +1155,10 @@ typedef uInt32             CalHandle;
 #define DAQmx_AnlgEdge_StartTrig_Lvl                                     0x1396 // Specifies at what threshold in the units of the measurement or generation to start acquiring or generating samples. Use Slope to specify on which slope to trigger on this threshold.
 #define DAQmx_AnlgEdge_StartTrig_Hyst                                    0x1395 // Specifies a hysteresis level in the units of the measurement or generation. If Slope is DAQmx_Val_RisingSlope, the trigger does not deassert until the source signal passes below  Level minus the hysteresis. If Slope is DAQmx_Val_FallingSlope, the trigger does not deassert until the source signal passes above Level plus the hysteresis. Hysteresis is always enabled. Set this property to a non-zero value to use hyste...
 #define DAQmx_AnlgEdge_StartTrig_Coupling                                0x2233 // Specifies the coupling for the source signal of the trigger if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgEdge_StartTrig_DigFltr_Enable                          0x2EE1 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window raschematicly.
+#define DAQmx_AnlgEdge_StartTrig_DigFltr_Enable                          0x2EE1 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window rapidly.
 #define DAQmx_AnlgEdge_StartTrig_DigFltr_MinPulseWidth                   0x2EE2 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgEdge_StartTrig_DigFltr_TimebaseSrc                     0x2EE3 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgEdge_StartTrig_DigFltr_TimebaseRate                    0x2EE4 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgEdge_StartTrig_DigFltr_TimebaseRate                    0x2EE4 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgEdge_StartTrig_DigSync_Enable                          0x2EE5 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_AnlgMultiEdge_StartTrig_Srcs                               0x3121 // Specifies a list and/or range of analog sources that are going to be used for Analog triggering. Each source corresponds to an element in each of the Analog Multi Edge property arrays, if they are not empty.
 #define DAQmx_AnlgMultiEdge_StartTrig_Slopes                             0x3122 // Specifies an array of slopes on which to trigger task to start generating or acquiring samples. Each element of the array corresponds to a source in Start.AnlgMultiEdge.Srcs and an element in each of the other Analog Multi Edge property arrays, if they are not empty.
@@ -1121,10 +1170,10 @@ typedef uInt32             CalHandle;
 #define DAQmx_AnlgWin_StartTrig_Top                                      0x1403 // Specifies the upper limit of the window. Specify this value in the units of the measurement or generation.
 #define DAQmx_AnlgWin_StartTrig_Btm                                      0x1402 // Specifies the lower limit of the window. Specify this value in the units of the measurement or generation.
 #define DAQmx_AnlgWin_StartTrig_Coupling                                 0x2234 // Specifies the coupling for the source signal of the trigger if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgWin_StartTrig_DigFltr_Enable                           0x2EFF // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window raschematicly.
+#define DAQmx_AnlgWin_StartTrig_DigFltr_Enable                           0x2EFF // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window rapidly.
 #define DAQmx_AnlgWin_StartTrig_DigFltr_MinPulseWidth                    0x2F00 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgWin_StartTrig_DigFltr_TimebaseSrc                      0x2F01 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgWin_StartTrig_DigFltr_TimebaseRate                     0x2F02 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgWin_StartTrig_DigFltr_TimebaseRate                     0x2F02 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgWin_StartTrig_DigSync_Enable                           0x2F03 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_StartTrig_TrigWhen                                         0x304D // Specifies when to trigger the start trigger.
 #define DAQmx_StartTrig_Timescale                                        0x3036 // Specifies the timescale to be used for timestamps used in a time trigger.
@@ -1145,7 +1194,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_DigEdge_RefTrig_DigFltr_Enable                             0x2ED7 // Specifies whether to apply a digital filter to the trigger signal.
 #define DAQmx_DigEdge_RefTrig_DigFltr_MinPulseWidth                      0x2ED8 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_DigEdge_RefTrig_DigFltr_TimebaseSrc                        0x2ED9 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_DigEdge_RefTrig_DigFltr_TimebaseRate                       0x2EDA // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_DigEdge_RefTrig_DigFltr_TimebaseRate                       0x2EDA // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_DigEdge_RefTrig_DigSync_Enable                             0x2EDB // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_DigPattern_RefTrig_Src                                     0x1437 // Specifies the physical channels to use for pattern matching. The order of the physical channels determines the order of the pattern. If a port is included, the order of the physical channels within the port is in ascending order.
 #define DAQmx_DigPattern_RefTrig_Pattern                                 0x2187 // Specifies the digital pattern that must be met for the Reference Trigger to occur.
@@ -1155,10 +1204,10 @@ typedef uInt32             CalHandle;
 #define DAQmx_AnlgEdge_RefTrig_Lvl                                       0x1422 // Specifies in the units of the measurement the threshold at which the Reference Trigger occurs.  Use Slope to specify on which slope to trigger at this threshold.
 #define DAQmx_AnlgEdge_RefTrig_Hyst                                      0x1421 // Specifies a hysteresis level in the units of the measurement. If Slope is DAQmx_Val_RisingSlope, the trigger does not deassert until the source signal passes below Level minus the hysteresis. If Slope is DAQmx_Val_FallingSlope, the trigger does not deassert until the source signal passes above Level plus the hysteresis. Hysteresis is always enabled. Set this property to a non-zero value to use hysteresis.
 #define DAQmx_AnlgEdge_RefTrig_Coupling                                  0x2235 // Specifies the coupling for the source signal of the trigger if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgEdge_RefTrig_DigFltr_Enable                            0x2EE6 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window raschematicly.
-#define DAQmx_AnlgEdge_RefTrig_DigFltr_MinPulseWidth                     0x2EE7 // Specifies in seconds the minimum pulse width thefilter recognizes.
+#define DAQmx_AnlgEdge_RefTrig_DigFltr_Enable                            0x2EE6 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window rapidly.
+#define DAQmx_AnlgEdge_RefTrig_DigFltr_MinPulseWidth                     0x2EE7 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgEdge_RefTrig_DigFltr_TimebaseSrc                       0x2EE8 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgEdge_RefTrig_DigFltr_TimebaseRate                      0x2EE9 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgEdge_RefTrig_DigFltr_TimebaseRate                      0x2EE9 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgEdge_RefTrig_DigSync_Enable                            0x2EEA // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_AnlgMultiEdge_RefTrig_Srcs                                 0x3126 // Specifies a List and/or range of analog sources that are going to be used for Analog triggering. Each source corresponds to an element in each of the Analog Multi Edge property arrays, if they are not empty.
 #define DAQmx_AnlgMultiEdge_RefTrig_Slopes                               0x3127 // Specifies an array of slopes on which to trigger task to start generating or acquiring samples. Each element of the array corresponds to a source in Ref.AnlgMultiEdge.Srcs and an element in each of the other Analog Multi Edge property arrays, if they are not empty.
@@ -1170,10 +1219,10 @@ typedef uInt32             CalHandle;
 #define DAQmx_AnlgWin_RefTrig_Top                                        0x1429 // Specifies the upper limit of the window. Specify this value in the units of the measurement.
 #define DAQmx_AnlgWin_RefTrig_Btm                                        0x1428 // Specifies the lower limit of the window. Specify this value in the units of the measurement.
 #define DAQmx_AnlgWin_RefTrig_Coupling                                   0x1857 // Specifies the coupling for the source signal of the trigger if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgWin_RefTrig_DigFltr_Enable                             0x2EEB // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window raschematicly.
+#define DAQmx_AnlgWin_RefTrig_DigFltr_Enable                             0x2EEB // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window rapidly.
 #define DAQmx_AnlgWin_RefTrig_DigFltr_MinPulseWidth                      0x2EEC // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgWin_RefTrig_DigFltr_TimebaseSrc                        0x2EED // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgWin_RefTrig_DigFltr_TimebaseRate                       0x2EEE // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgWin_RefTrig_DigFltr_TimebaseRate                       0x2EEE // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgWin_RefTrig_DigSync_Enable                             0x2EEF // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_RefTrig_AutoTrigEnable                                     0x2EC1 // Specifies whether to send a software trigger to the device when a hardware trigger is no longer active in order to prevent a timeout.
 #define DAQmx_RefTrig_AutoTriggered                                      0x2EC2 // Indicates whether a completed acquisition was triggered by the auto trigger. If an acquisition has not completed after the task starts, this property returns FALSE. This property is only applicable when Enable  is TRUE.
@@ -1199,27 +1248,27 @@ typedef uInt32             CalHandle;
 #define DAQmx_AnlgLvl_PauseTrig_Lvl                                      0x1369 // Specifies the threshold at which to pause the task. Specify this value in the units of the measurement or generation. Use Pause When to specify whether the task pauses above or below this threshold.
 #define DAQmx_AnlgLvl_PauseTrig_Hyst                                     0x1368 // Specifies a hysteresis level in the units of the measurement or generation. If Pause When is DAQmx_Val_AboveLvl, the trigger does not deassert until the source signal passes below Level minus the hysteresis. If Pause When is DAQmx_Val_BelowLvl, the trigger does not deassert until the source signal passes above Level plus the hysteresis. Hysteresis is always enabled. Set this property to a non-zero value to use hys...
 #define DAQmx_AnlgLvl_PauseTrig_Coupling                                 0x2236 // Specifies the coupling for the source signal of the trigger if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgLvl_PauseTrig_DigFltr_Enable                           0x2EF0 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window raschematicly.
+#define DAQmx_AnlgLvl_PauseTrig_DigFltr_Enable                           0x2EF0 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay above or below the trigger level for the minimum pulse width before being recognized. Use filtering  for noisy trigger signals that transition in and out of the hysteresis window rapidly.
 #define DAQmx_AnlgLvl_PauseTrig_DigFltr_MinPulseWidth                    0x2EF1 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgLvl_PauseTrig_DigFltr_TimebaseSrc                      0x2EF2 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgLvl_PauseTrig_DigFltr_TimebaseRate                     0x2EF3 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgLvl_PauseTrig_DigFltr_TimebaseRate                     0x2EF3 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgLvl_PauseTrig_DigSync_Enable                           0x2EF4 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_AnlgWin_PauseTrig_Src                                      0x1373 // Specifies the name of a virtual channel or terminal where there is an analog signal to use as the source of the trigger.
 #define DAQmx_AnlgWin_PauseTrig_When                                     0x1374 // Specifies whether the task pauses while the trigger signal is inside or outside the window you specify with Bottom and Top.
 #define DAQmx_AnlgWin_PauseTrig_Top                                      0x1376 // Specifies the upper limit of the window. Specify this value in the units of the measurement or generation.
 #define DAQmx_AnlgWin_PauseTrig_Btm                                      0x1375 // Specifies the lower limit of the window. Specify this value in the units of the measurement or generation.
 #define DAQmx_AnlgWin_PauseTrig_Coupling                                 0x2237 // Specifies the coupling for the source signal of the terminal if the source is a terminal rather than a virtual channel.
-#define DAQmx_AnlgWin_PauseTrig_DigFltr_Enable                           0x2EF5 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window raschematicly.
+#define DAQmx_AnlgWin_PauseTrig_DigFltr_Enable                           0x2EF5 // Specifies whether to apply a digital filter to the digital output of the analog triggering circuitry (the Analog Comparison Event). When enabled, the analog signal must stay within the trigger window for the minimum pulse width before being recognized. Use filtering for noisy trigger signals that transition in and out of the window rapidly.
 #define DAQmx_AnlgWin_PauseTrig_DigFltr_MinPulseWidth                    0x2EF6 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_AnlgWin_PauseTrig_DigFltr_TimebaseSrc                      0x2EF7 // Specifies the terminal of the signal to use as the timebase of the digital filter.
-#define DAQmx_AnlgWin_PauseTrig_DigFltr_TimebaseRate                     0x2EF8 // Specifies in hertz the sample_rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_AnlgWin_PauseTrig_DigFltr_TimebaseRate                     0x2EF8 // Specifies in hertz the rate of the digital filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_AnlgWin_PauseTrig_DigSync_Enable                           0x2EF9 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_DigLvl_PauseTrig_Src                                       0x1379 // Specifies the name of a terminal where there is a digital signal to use as the source of the Pause Trigger.
 #define DAQmx_DigLvl_PauseTrig_When                                      0x1380 // Specifies whether the task pauses while the signal is high or low.
 #define DAQmx_DigLvl_PauseTrig_DigFltr_Enable                            0x2228 // Specifies whether to apply a digital filter to the trigger signal.
 #define DAQmx_DigLvl_PauseTrig_DigFltr_MinPulseWidth                     0x2229 // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_DigLvl_PauseTrig_DigFltr_TimebaseSrc                       0x222A // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_DigLvl_PauseTrig_DigFltr_TimebaseRate                      0x222B // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_DigLvl_PauseTrig_DigFltr_TimebaseRate                      0x222B // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_DigLvl_PauseTrig_DigSync_Enable                            0x222C // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_DigPattern_PauseTrig_Src                                   0x216F // Specifies the physical channels to use for pattern matching. The order of the physical channels determines the order of the pattern. If a port is included, the lines within the port are in ascending order.
 #define DAQmx_DigPattern_PauseTrig_Pattern                               0x2188 // Specifies the digital pattern that must be met for the Pause Trigger to occur.
@@ -1231,7 +1280,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_DigEdge_ArmStartTrig_DigFltr_Enable                        0x222D // Specifies whether to apply the pulse width filter to the signal.
 #define DAQmx_DigEdge_ArmStartTrig_DigFltr_MinPulseWidth                 0x222E // Specifies in seconds the minimum pulse width the filter recognizes.
 #define DAQmx_DigEdge_ArmStartTrig_DigFltr_TimebaseSrc                   0x222F // Specifies the input terminal of the signal to use as the timebase of the pulse width filter.
-#define DAQmx_DigEdge_ArmStartTrig_DigFltr_TimebaseRate                  0x2230 // Specifies in hertz the sample_rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
+#define DAQmx_DigEdge_ArmStartTrig_DigFltr_TimebaseRate                  0x2230 // Specifies in hertz the rate of the pulse width filter timebase. NI-DAQmx uses this value to compute settings for the filter.
 #define DAQmx_DigEdge_ArmStartTrig_DigSync_Enable                        0x2231 // Specifies whether to synchronize recognition of transitions in the signal to the internal timebase of the device.
 #define DAQmx_ArmStartTrig_TrigWhen                                      0x3131 // Specifies when to trigger the arm start trigger.
 #define DAQmx_ArmStartTrig_Timescale                                     0x3132 // Specifies the timescale to be used for timestamps used in an arm start time trigger.
@@ -1396,6 +1445,11 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_Voltage                                                 10322 // Voltage
 #define DAQmx_Val_Charge                                                  16105 // Charge
 
+//*** Value set for the calibration type for the 15200 Calibration functions ***
+#define DAQmx_Val_PowerCalibrationType_RemoteVoltage                      15100 // Remote Voltage
+#define DAQmx_Val_PowerCalibrationType_LocalVoltage                       15101 // Local Voltage
+#define DAQmx_Val_PowerCalibrationType_Current                            15102 // Current
+
 //*** Value set for shunt resistor select for Strain and Bridge Shunt Calibration functions ***
 #define DAQmx_Val_A                                                       12513 // A
 #define DAQmx_Val_B                                                       12514 // B
@@ -1410,6 +1464,12 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_ReferenceTrigger                                        12490 // Reference Trigger
 #define DAQmx_Val_ArmStartTrigger                                         14641 // Arm Start Trigger
 #define DAQmx_Val_FirstSampleTimestamp                                    16130 // First Sample Timestamp
+
+//*** Value set for bridge configuration for 11637 calibration functions ***
+#define DAQmx_Val_FullBridge                                              10182 // Full Bridge
+#define DAQmx_Val_HalfBridge                                              10187 // Half Bridge
+#define DAQmx_Val_QuarterBridge120OhmCompletionResistor                   16163 // Quarter Bridge 120 Ohm Completion Resistor
+#define DAQmx_Val_QuarterBridge350OhmCompletionResistor                   16164 // Quarter Bridge 350 Ohm Completion Resistor
 
 //*** Value for the Terminal Config parameter of DAQmxCreateAIVoltageChan, DAQmxCreateAICurrentChan and DAQmxCreateAIVoltageChanWithExcit ***
 #define DAQmx_Val_Cfg_Default                                             -1 // Default
@@ -1506,6 +1566,8 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_Torque_Bridge                                           15905 // Torque:Bridge
 #define DAQmx_Val_TEDS_Sensor                                             12531 // TEDS Sensor
 #define DAQmx_Val_Charge                                                  16105 // Charge
+#define DAQmx_Val_Power                                                   16201 // Power
+#define DAQmx_Val_Calculated_Power                                        16204 // CalculatedPower
 
 //*** Values for DAQmx_AO_IdleOutputBehavior ***
 //*** Value set AOIdleOutputBehavior ***
@@ -1521,6 +1583,11 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_Current                                                 10134 // Current
 #define DAQmx_Val_FuncGen                                                 14750 // Function Generation
 
+//*** Values for DAQmx_PhysicalChan_AO_SupportedPowerUpOutputTypes ***
+//*** Value set AOPowerUpOutputBehavior ***
+#define DAQmx_Val_Voltage                                                 10322 // Voltage
+#define DAQmx_Val_Current                                                 10134 // Current
+#define DAQmx_Val_HighImpedance                                           12527 // High-Impedance
 
 //*** Values for DAQmx_AI_Accel_Charge_SensitivityUnits ***
 //*** Value set AccelChargeSensitivityUnits ***
@@ -1808,7 +1875,9 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_Seconds                                                 10364 // Seconds
 
 //*** Values for DAQmx_AI_FilterDelayUnits ***
+//*** Values for DAQmx_AI_AnalogPathDelayUnits ***
 //*** Values for DAQmx_AO_FilterDelayUnits ***
+//*** Values for DAQmx_CI_FilterDelayUnits ***
 //*** Value set DigitalWidthUnits4 ***
 #define DAQmx_Val_Seconds                                                 10364 // Seconds
 #define DAQmx_Val_SampleClkPeriods                                        10286 // Sample Clock Periods
@@ -1910,6 +1979,7 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_HardwareDefined                                         10191 // Hardware Defined
 
 //*** Values for DAQmx_AI_Filter_Response ***
+//*** Values for DAQmx_CI_Filter_Response ***
 //*** Value set FilterResponse1 ***
 #define DAQmx_Val_Comb                                                    16152 // Comb
 #define DAQmx_Val_Bessel                                                  16153 // Bessel
@@ -1962,6 +2032,11 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_Immediate                                               10198 // Immediate
 #define DAQmx_Val_WaitForHandshakeTriggerAssert                           12550 // Wait For Handshake Trigger Assert
 #define DAQmx_Val_WaitForHandshakeTriggerDeassert                         12551 // Wait For Handshake Trigger Deassert
+
+//*** Values for DAQmx_Dev_IDPin_PinStatuses ***
+//*** Value set IDPinStatus ***
+#define DAQmx_Val_MemoryNotPresent                                        16205 // Memory Not Present
+#define DAQmx_Val_MemoryPresent                                           16206 // Memory Present
 
 
 //*** Values for DAQmx_AI_DataXferReqCond ***
@@ -2049,7 +2124,9 @@ typedef uInt32             CalHandle;
 
 //*** Values for DAQmx_DI_LogicFamily ***
 //*** Values for DAQmx_DO_LogicFamily ***
+//*** Values for DAQmx_PhysicalChan_Dig_PortLogicFamily ***
 //*** Value set LogicFamily ***
+#define DAQmx_Val_1point8V                                                16184 // 1.8 V
 #define DAQmx_Val_2point5V                                                14620 // 2.5 V
 #define DAQmx_Val_3point3V                                                14621 // 3.3 V
 #define DAQmx_Val_5V                                                      14619 // 5.0 V
@@ -2111,6 +2188,23 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_ActiveHigh                                              10095 // Active High
 #define DAQmx_Val_ActiveLow                                               10096 // Active Low
 
+//*** Values for DAQmx_Pwr_IdleOutputBehavior ***
+//*** Value set PowerIdleOutputBehavior ***
+#define DAQmx_Val_OutputDisabled                                          15503 // Output Disabled
+#define DAQmx_Val_MaintainExistingValue                                   12528 // Maintain Existing Value
+
+//*** Values for DAQmx_Pwr_OutputState ***
+//*** Value set PowerOutputState ***
+#define DAQmx_Val_ConstantVoltage                                         15500 // Constant Voltage
+#define DAQmx_Val_ConstantCurrent                                         15501 // Constant Current
+#define DAQmx_Val_Overvoltage                                             15502 // Overvoltage
+#define DAQmx_Val_OutputDisabled                                          15503 // Output Disabled
+
+//*** Values for DAQmx_AI_Power_Units ***
+//*** Value set PowerUnits ***
+#define DAQmx_Val_Watts                                                   16203 // Watts
+#define DAQmx_Val_FromCustomScale                                         10065 // From Custom Scale
+
 //*** Values for DAQmx_AI_Pressure_Units ***
 //*** Value set PressureUnits ***
 #define DAQmx_Val_Pascals                                                 10081 // Pascals
@@ -2142,6 +2236,9 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_NetworkDAQ                                              14829 // Network DAQ
 #define DAQmx_Val_SCExpress                                               15886 // SC Express
 #define DAQmx_Val_FieldDAQ                                                16151 // FieldDAQ
+#define DAQmx_Val_TestScaleChassis                                        16180 // TestScale Chassis
+#define DAQmx_Val_TestScaleModule                                         16181 // TestScale Module
+#define DAQmx_Val_mioDAQ                                                  16182 // mioDAQ
 #define DAQmx_Val_Unknown                                                 12588 // Unknown
 
 //*** Values for DAQmx_AI_RTD_Type ***
@@ -2403,6 +2500,8 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_T_Type_TC                                               10086 // T
 #define DAQmx_Val_B_Type_TC                                               10047 // B
 #define DAQmx_Val_E_Type_TC                                               10055 // E
+#define DAQmx_Val_A_Type_TC                                               16208 // A
+#define DAQmx_Val_C_Type_TC                                               16209 // C
 
 //*** Values for DAQmx_SyncPulse_Time_Timescale ***
 //*** Values for DAQmx_FirstSampTimestamp_Timescale ***
@@ -2503,6 +2602,7 @@ typedef uInt32             CalHandle;
 //*** Value set UnitsPreScaled ***
 #define DAQmx_Val_Volts                                                   10348 // Volts
 #define DAQmx_Val_Amps                                                    10342 // Amps
+#define DAQmx_Val_Watts                                                   16203 // Watts
 #define DAQmx_Val_DegF                                                    10144 // Deg F
 #define DAQmx_Val_DegC                                                    10143 // Deg C
 #define DAQmx_Val_DegR                                                    10145 // Deg R
@@ -2654,9 +2754,14 @@ typedef uInt32             CalHandle;
 #define DAQmx_Val_None                                                    10230 // None
 
 //*** Values for DAQmx_AI_Excit_Sense ***
+//*** Values for DAQmx_Pwr_RemoteSense ***
 //*** Value set Sense ***
 #define DAQmx_Val_Local                                                   16095 // Local
 #define DAQmx_Val_Remote                                                  16096 // Remote
+
+
+
+
 
 
 /******************************************************************************
@@ -2696,6 +2801,7 @@ typedef int32 (CVICALLBACK *DAQmxSignalEventCallbackPtr)(TaskHandle taskHandle, 
 
 int32 __CFUNC     DAQmxRegisterEveryNSamplesEvent(TaskHandle task, int32 everyNsamplesEventType, uInt32 nSamples, uInt32 options, DAQmxEveryNSamplesEventCallbackPtr callbackFunction, void *callbackData);
 int32 __CFUNC     DAQmxRegisterDoneEvent         (TaskHandle task, uInt32 options, DAQmxDoneEventCallbackPtr callbackFunction, void *callbackData);
+// For possible values for parameter signalID see value set Signal2 in Values section above.
 int32 __CFUNC     DAQmxRegisterSignalEvent       (TaskHandle task, int32 signalID, uInt32 options, DAQmxSignalEventCallbackPtr callbackFunction, void *callbackData);
 
 /******************************************************/
@@ -2796,6 +2902,10 @@ int32 __CFUNC     DAQmxCreateCOPulseChanFreq     (TaskHandle taskHandle, const c
 int32 __CFUNC     DAQmxCreateCOPulseChanTime     (TaskHandle taskHandle, const char counter[], const char nameToAssignToChannel[], int32 units, int32 idleState, float64 initialDelay, float64 lowTime, float64 highTime);
 int32 __CFUNC     DAQmxCreateCOPulseChanTicks    (TaskHandle taskHandle, const char counter[], const char nameToAssignToChannel[], const char sourceTerminal[], int32 idleState, int32 initialDelay, int32 lowTicks, int32 highTicks);
 
+int32 __CFUNC     DAQmxCreateAIPowerChan       (TaskHandle taskHandle, const char physicalChannel[], const char nameToAssignToChannel[], float64 voltageSetpoint, float64 currentSetpoint, bool32 outputEnable);
+
+int32 __CFUNC     DAQmxCreateAICalculatedPowerChan       (TaskHandle taskHandle, const char voltagePhysicalChannel[], const char currentPhysicalChannel[], const char nameToAssignToChannel[], int32 terminalConfig, float64 voltageMinVal, float64 voltageMaxVal, float64 currentMinVal, float64 currentMaxVal, int32 units, int32 shuntResistorLoc, float64 extShuntResistorVal, const char customScaleName[]);
+
 int32 __CFUNC     DAQmxGetAIChanCalCalDate       (TaskHandle taskHandle, const char channelName[], uInt32 *year, uInt32 *month, uInt32 *day, uInt32 *hour, uInt32 *minute);
 int32 __CFUNC     DAQmxSetAIChanCalCalDate       (TaskHandle taskHandle, const char channelName[], uInt32 year, uInt32 month, uInt32 day, uInt32 hour, uInt32 minute);
 int32 __CFUNC     DAQmxGetAIChanCalExpDate       (TaskHandle taskHandle, const char channelName[], uInt32 *year, uInt32 *month, uInt32 *day, uInt32 *hour, uInt32 *minute);
@@ -2842,7 +2952,7 @@ int32 __CFUNC     DAQmxResetTimingAttributeEx    (TaskHandle taskHandle, const c
 int32 __CFUNC     DAQmxDisableStartTrig          (TaskHandle taskHandle);
 int32 __CFUNC     DAQmxCfgDigEdgeStartTrig       (TaskHandle taskHandle, const char triggerSource[], int32 triggerEdge);
 int32 __CFUNC     DAQmxCfgAnlgEdgeStartTrig      (TaskHandle taskHandle, const char triggerSource[], int32 triggerSlope, float64 triggerLevel);
-int32 __CFUNC     DAQmxCfgAnlgMultiEdgeStartTrig (TaskHandle taskHandle, const char triggerSources[], int32 triggerSlopeArray[], float64 triggerLevelArray[], uInt32 arraySize);
+int32 __CFUNC     DAQmxCfgAnlgMultiEdgeStartTrig (TaskHandle taskHandle, const char triggerSources[], const int32 triggerSlopeArray[], const float64 triggerLevelArray[], uInt32 arraySize);
 int32 __CFUNC     DAQmxCfgAnlgWindowStartTrig    (TaskHandle taskHandle, const char triggerSource[], int32 triggerWhen, float64 windowTop, float64 windowBottom);
 int32 __CFUNC     DAQmxCfgTimeStartTrig          (TaskHandle taskHandle, CVIAbsoluteTime when, int32 timescale);
 int32 __CFUNC     DAQmxCfgDigPatternStartTrig    (TaskHandle taskHandle, const char triggerSource[], const char triggerPattern[], int32 triggerWhen);
@@ -2850,7 +2960,9 @@ int32 __CFUNC     DAQmxCfgDigPatternStartTrig    (TaskHandle taskHandle, const c
 int32 __CFUNC     DAQmxDisableRefTrig            (TaskHandle taskHandle);
 int32 __CFUNC     DAQmxCfgDigEdgeRefTrig         (TaskHandle taskHandle, const char triggerSource[], int32 triggerEdge, uInt32 pretriggerSamples);
 int32 __CFUNC     DAQmxCfgAnlgEdgeRefTrig        (TaskHandle taskHandle, const char triggerSource[], int32 triggerSlope, float64 triggerLevel, uInt32 pretriggerSamples);
-int32 __CFUNC     DAQmxCfgAnlgMultiEdgeRefTrig   (TaskHandle taskHandle, const char triggerSources[], int32 triggerSlopeArray[], float64 triggerLevelArray[], uInt32 pretriggerSamples, uInt32 arraySize);
+// Note: This function is deprecated.  Use DAQmxCfgAnlgMultiEdgeRefTrigEx instead.
+int32 __CFUNC     DAQmxCfgAnlgMultiEdgeRefTrig   (TaskHandle taskHandle, const char triggerSources[], const int32 triggerSlopeArray[], const float64 triggerLevelArray[], uInt32 pretriggerSamples, uInt32 arraySize);
+int32 __CFUNC     DAQmxCfgAnlgMultiEdgeRefTrigEx (TaskHandle taskHandle, const char triggerSources[], const int32 triggerSlopeArray[], const float64 triggerLevelArray[], uInt32 arraySize, uInt32 pretriggerSamples);
 int32 __CFUNC     DAQmxCfgAnlgWindowRefTrig      (TaskHandle taskHandle, const char triggerSource[], int32 triggerWhen, float64 windowTop, float64 windowBottom, uInt32 pretriggerSamples);
 int32 __CFUNC     DAQmxCfgDigPatternRefTrig      (TaskHandle taskHandle, const char triggerSource[], const char triggerPattern[], int32 triggerWhen, uInt32 pretriggerSamples);
 
@@ -2887,8 +2999,9 @@ int32 __CFUNC     DAQmxReadCounterF64Ex          (TaskHandle taskHandle, int32 n
 int32 __CFUNC     DAQmxReadCounterU32Ex          (TaskHandle taskHandle, int32 numSampsPerChan, float64 timeout, bool32 fillMode, uInt32 readArray[], uInt32 arraySizeInSamps, int32 *sampsPerChanRead, bool32 *reserved);
 int32 __CFUNC     DAQmxReadCounterScalarF64      (TaskHandle taskHandle, float64 timeout, float64 *value, bool32 *reserved);
 int32 __CFUNC     DAQmxReadCounterScalarU32      (TaskHandle taskHandle, float64 timeout, uInt32 *value, bool32 *reserved);
-
-
+int32 __CFUNC     DAQmxReadPowerF64              (TaskHandle taskHandle, int32 numSampsPerChan, float64 timeout, bool32 fillMode, float64 readArrayVoltage[], float64 readArrayCurrent[], uInt32 arraySizeInSamps, int32 *sampsPerChanRead, bool32 *reserved);
+int32 __CFUNC     DAQmxReadPowerBinaryI16        (TaskHandle taskHandle, int32 numSampsPerChan, float64 timeout, bool32 fillMode, int16 readArrayVoltage[], int16 readArrayCurrent[], uInt32 arraySizeInSamps, int32 *sampsPerChanRead, bool32 *reserved);
+int32 __CFUNC     DAQmxReadPowerScalarF64        (TaskHandle taskHandle, float64 timeout, float64 *voltage, float64 *current, bool32 *reserved);
 
 int32 __CFUNC     DAQmxReadCtrFreq               (TaskHandle taskHandle, int32 numSampsPerChan, float64 timeout, bool32 interleaved, float64 readArrayFrequency[], float64 readArrayDutyCycle[], uInt32 arraySizeInSamps, int32 *sampsPerChanRead, bool32 *reserved);
 int32 __CFUNC     DAQmxReadCtrTime               (TaskHandle taskHandle, int32 numSampsPerChan, float64 timeout, bool32 interleaved, float64 readArrayHighTime[], float64 readArrayLowTime[], uInt32 arraySizeInSamps, int32 *sampsPerChanRead, bool32 *reserved);
@@ -2996,6 +3109,8 @@ int32 __CFUNC     DAQmxResetBufferAttribute      (TaskHandle taskHandle, int32 a
 
 
 int32 __CFUNC     DAQmxSwitchCreateScanList      (const char scanList[], TaskHandle *taskHandle);
+
+int32 __CFUNC     DAQmxSwitchCreateScanListEx(const char taskName[], const char scanList[], TaskHandle *taskHandle);
 
 int32 __CFUNC     DAQmxSwitchConnect             (const char switchChannel1[], const char switchChannel2[], bool32 waitForSettling);
 int32 __CFUNC     DAQmxSwitchConnectMulti        (const char connectionList[], bool32 waitForSettling);
@@ -3106,6 +3221,7 @@ int32 __CFUNC     DAQmxSwitchDisconnectAll       (const char deviceName[], bool3
 #define DAQmx_Val_Switch_Topology_2531_1_Wire_8x64_Matrix         "2531/1-Wire 8x64 Matrix"           // 2531/1-Wire 8x64 Matrix
 #define DAQmx_Val_Switch_Topology_2531_1_Wire_Dual_4x64_Matrix    "2531/1-Wire Dual 4x64 Matrix"      // 2531/1-Wire Dual 4x64 Matrix
 #define DAQmx_Val_Switch_Topology_2531_1_Wire_Dual_8x32_Matrix    "2531/1-Wire Dual 8x32 Matrix"      // 2531/1-Wire Dual 8x32 Matrix
+#define DAQmx_Val_Switch_Topology_2531_1_Wire_Sixteen_2x16_Matrix "2531/1-Wire Sixteen 2x16 Matrix"   // 2531/1-Wire Sixteen 2x16 Matrix
 #define DAQmx_Val_Switch_Topology_2532_1_Wire_16x32_Matrix        "2532/1-Wire 16x32 Matrix"          // 2532/1-Wire 16x32 Matrix
 #define DAQmx_Val_Switch_Topology_2532_1_Wire_4x128_Matrix        "2532/1-Wire 4x128 Matrix"          // 2532/1-Wire 4x128 Matrix
 #define DAQmx_Val_Switch_Topology_2532_1_Wire_8x64_Matrix         "2532/1-Wire 8x64 Matrix"           // 2532/1-Wire 8x64 Matrix
@@ -3149,7 +3265,7 @@ int32 __CFUNC     DAQmxSwitchDisconnectAll       (const char deviceName[], bool3
 #define DAQmx_Val_Switch_Topology_2569_100_SPST                   "2569/100-SPST"                     // 2569/100-SPST
 #define DAQmx_Val_Switch_Topology_2569_50_DPST                    "2569/50-DPST"                      // 2569/50-DPST
 #define DAQmx_Val_Switch_Topology_2570_40_SPDT                    "2570/40-SPDT"                      // 2570/40-SPDT
-#define DAQmx_Val_Switch_Topology_2570_20_DPDT                    "2570/20-DPDT"                      // 2570/20-DPDT
+#define DAQmx_Val_Switch_Topology_2570_20_DPDT                    "2570/20-DPDT"                      // 2570/20-DPDT 
 #define DAQmx_Val_Switch_Topology_2571_66_SPDT                    "2571/66-SPDT"                      // 2571/66-SPDT
 #define DAQmx_Val_Switch_Topology_2575_1_Wire_196x1_Mux           "2575/1-Wire 196x1 Mux"             // 2575/1-Wire 196x1 Mux
 #define DAQmx_Val_Switch_Topology_2575_2_Wire_98x1_Mux            "2575/2-Wire 98x1 Mux"              // 2575/2-Wire 98x1 Mux
@@ -3278,7 +3394,9 @@ int32 __CFUNC     DAQmxPerformStrainShuntCalEx   (TaskHandle taskHandle, const c
 int32 __CFUNC     DAQmxPerformBridgeShuntCal     (TaskHandle taskHandle, const char channel[], float64 shuntResistorValue, int32 shuntResistorLocation, float64 bridgeResistance, bool32 skipUnsupportedChannels);
 int32 __CFUNC     DAQmxPerformBridgeShuntCalEx   (TaskHandle taskHandle, const char channel[], float64 shuntResistorValue, int32 shuntResistorLocation, int32 shuntResistorSelect, int32 shuntResistorSource, float64 bridgeResistance, bool32 skipUnsupportedChannels);
 int32 __CFUNC     DAQmxGetSelfCalLastDateAndTime (const char deviceName[], uInt32 *year, uInt32 *month, uInt32 *day, uInt32 *hour, uInt32 *minute);
+int32 __CFUNC     DAQmxGetSelfCalLastDateAndTimeEx (const char deviceName[], CVIAbsoluteTime *timestamp);
 int32 __CFUNC     DAQmxGetExtCalLastDateAndTime  (const char deviceName[], uInt32 *year, uInt32 *month, uInt32 *day, uInt32 *hour, uInt32 *minute);
+int32 __CFUNC     DAQmxGetExtCalLastDateAndTimeEx  (const char deviceName[], CVIAbsoluteTime *timestamp);
 int32 __CFUNC     DAQmxRestoreLastExtCalConst    (const char deviceName[]);
 
 int32 __CFUNC     DAQmxESeriesCalAdjust          (CalHandle calHandle, float64 referenceVoltage);
@@ -3287,6 +3405,7 @@ int32 __CFUNC     DAQmxSSeriesCalAdjust          (CalHandle calHandle, float64 r
 int32 __CFUNC     DAQmxSCBaseboardCalAdjust      (CalHandle calHandle, float64 referenceVoltage);
 int32 __CFUNC     DAQmxAOSeriesCalAdjust         (CalHandle calHandle, float64 referenceVoltage);
 int32 __CFUNC     DAQmxXSeriesCalAdjust          (CalHandle calHandle, float64 referenceVoltage);
+int32 __CFUNC     DAQmxAdjust64xxCal             (CalHandle calHandle, float64 referenceVoltage);
 
 int32 __CFUNC     DAQmxDeviceSupportsCal         (const char deviceName[], bool32 *calSupported);
 
@@ -3342,6 +3461,7 @@ int32 __CFUNC     DAQmxGet4305CalAdjustPoints    (CalHandle calHandle, float64* 
 int32 __CFUNC     DAQmxAdjust4305Cal             (CalHandle calHandle, float64 refVoltage);
 int32 __CFUNC     DAQmxAdjust4309Cal             (CalHandle calHandle, float64 refVoltage);
 int32 __CFUNC     DAQmxAdjust4310Cal             (CalHandle calHandle, float64 refVoltage);
+int32 __CFUNC     DAQmxAdjust4311Cal             (CalHandle calHandle, float64 rangeMax, float64 rangeMin, float64 refVoltage);
 int32 __CFUNC     DAQmxAdjust4353Cal             (CalHandle calHandle, const char channelNames[], float64 refVal);
 int32 __CFUNC     DAQmxAdjust4357Cal             (CalHandle calHandle, const char channelNames[], const float64 refVals[], int32 numRefVals);
 int32 __CFUNC     DAQmxSetup4322Cal              (CalHandle calHandle, const char channelNames[], int32 outputType, float64 outputVal);
@@ -3379,6 +3499,7 @@ int32 __CFUNC     DAQmxAdjust9202Cal(CalHandle calHandle, const char channelName
 int32 __CFUNC     DAQmxGet9203CalAdjustPoints(CalHandle calHandle, float64 rangeMin, float64 rangeMax, float64* adjustmentPoints, uInt32 bufferSize);
 int32 __CFUNC     DAQmxAdjust9203GainCal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax, float64 value);
 int32 __CFUNC     DAQmxAdjust9203OffsetCal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax);
+int32 __CFUNC     DAQmxAdjust9204Cal(CalHandle calHandle, float64 value);
 int32 __CFUNC     DAQmxAdjust9205Cal(CalHandle calHandle, float64 value);
 int32 __CFUNC     DAQmxAdjust9206Cal(CalHandle calHandle, float64 value);
 int32 __CFUNC     DAQmxGet9207CalAdjustPoints(CalHandle calHandle, const char channelNames[], float64* adjustmentPoints, uInt32 bufferSize);
@@ -3482,8 +3603,34 @@ int32 __CFUNC     DAQmxAdjust9266Cal(CalHandle calHandle, const char channelName
 int32 __CFUNC     DAQmxGet9269CalAdjustPoints(CalHandle calHandle, int32* adjustmentPoints, uInt32 bufferSize);
 int32 __CFUNC     DAQmxSetup9269Cal(CalHandle calHandle, const char channelNames[], int32 value);
 int32 __CFUNC     DAQmxAdjust9269Cal(CalHandle calHandle, const char channelNames[], float64 value);
+int32 __CFUNC     DAQmxGet9313CalAdjustPoints(CalHandle calHandle, float64 rangeMin, float64 rangeMax, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxAdjust9313Cal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax, float64 value);
+int32 __CFUNC     DAQmxGet9320CalAdjustPoints(CalHandle calHandle, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxAdjust9320Cal(CalHandle calHandle, const char channelNames[], float64 value);
+int32 __CFUNC     DAQmxGet9628AICalAdjustPoints(CalHandle calHandle, float64 rangeMin, float64 rangeMax, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxAdjust9628AICal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax, float64 value);
+int32 __CFUNC     DAQmxGet9629AICalAdjustPoints(CalHandle calHandle, float64 rangeMin, float64 rangeMax, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxAdjust9629AICal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax, float64 value);
+int32 __CFUNC     DAQmxGet9638AICalAdjustPoints(CalHandle calHandle, float64 rangeMin, float64 rangeMax, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxAdjust9638AICal(CalHandle calHandle, const char channelNames[], float64 rangeMin, float64 rangeMax, float64 value);
+int32 __CFUNC     DAQmxGet9628AOCalAdjustPoints(CalHandle calHandle, int32* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxSetup9628AOCal(CalHandle calHandle, const char channelNames[], int32 value);
+int32 __CFUNC     DAQmxAdjust9628AOCal(CalHandle calHandle, const char channelNames[], float64 value);
+int32 __CFUNC     DAQmxGet9629AOCalAdjustPoints(CalHandle calHandle, int32* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxSetup9629AOCal(CalHandle calHandle, const char channelNames[], int32 value);
+int32 __CFUNC     DAQmxAdjust9629AOCal(CalHandle calHandle, const char channelNames[], float64 value);
+int32 __CFUNC     DAQmxGet9638AOCalAdjustPoints(CalHandle calHandle, int32* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxSetup9638AOCal(CalHandle calHandle, const char channelNames[], int32 value);
+int32 __CFUNC     DAQmxAdjust9638AOCal(CalHandle calHandle, const char channelNames[], float64 value);
 int32 __CFUNC     DAQmxGet9775CalAdjustPoints(CalHandle calHandle, uInt32 coupling, float64* adjustmentPoints, uInt32 bufferSize);
-int32 __CFUNC 		DAQmxAdjust9775Cal(CalHandle calHandle, const char channelNames[], float64 value, uInt32 coupling);
+int32 __CFUNC     DAQmxAdjust9775Cal(CalHandle calHandle, const char channelNames[], float64 value, uInt32 coupling);
+int32 __CFUNC     DAQmxGet15110CalAdjustPoints(CalHandle calHandle, int32* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxSetup15110Cal(CalHandle calHandle, const char channelNames[], int32 value);
+int32 __CFUNC     DAQmxAdjust15110Cal(CalHandle calHandle, const char channelNames[], float64 value);
+int32 __CFUNC     DAQmxAdjust15100Cal(CalHandle calHandle, float64 value);
+int32 __CFUNC     DAQmxGet15200CalAdjustPoints(CalHandle calHandle, int32 powerCalibrationType, float64* adjustmentPoints, uInt32 bufferSize);
+int32 __CFUNC     DAQmxSetup15200Cal(CalHandle calHandle, const char channelNames[], float64 adjustmentPoint, int32 powerCalibrationType);
+int32 __CFUNC     DAQmxAdjust15200Cal(CalHandle calHandle, const char channelNames[], float64 referenceValue, int32 powerCalibrationType);
 
 int32 __CFUNC     DAQmxSetup1102Cal              (CalHandle calHandle, const char channelName[], float64 gain);
 int32 __CFUNC     DAQmxAdjust1102Cal             (CalHandle calHandle, float64 refVoltage, float64 measOutput);
@@ -3546,6 +3693,13 @@ int32 __CFUNC_C   DAQmxGetPhysicalChanAttribute  (const char physicalChannel[], 
 
 
 /******************************************************/
+/***                    ID Pin                      ***/
+/******************************************************/
+
+int32 __CFUNC     DAQmxWriteIDPinMemory (const char deviceName[], const char idPinName[], const uInt8 data[], uInt32 arraySize, uInt32 formatCode);
+int32 __CFUNC     DAQmxReadIDPinMemory (const char deviceName[], const char idPinName[], uInt8 data[], uInt32 arraySize, uInt32* dataLengthRead, uInt32* formatCode);
+
+/******************************************************/
 /***                  Real-Time                     ***/
 /******************************************************/
 
@@ -3580,9 +3734,13 @@ int32 __CFUNC_C   DAQmxGetPersistedScaleAttribute(const char scaleName[], int32 
 
 int32 __CFUNC_C   DAQmxGetSystemInfoAttribute    (int32 attribute, void *value, ...);
 int32 __CFUNC_C   DAQmxSetDigitalPowerUpStates   (const char deviceName[], const char channelNames[], int32 state, ...);
+int32 __CFUNC     DAQmxSetDigitalPowerUpStatesEx (const char channelNames[], const int32 stateArray[], uInt32 arraySize);
 int32 __CFUNC_C   DAQmxGetDigitalPowerUpStates   (const char deviceName[], const char channelName[], int32* state, ...);
+int32 __CFUNC     DAQmxGetDigitalPowerUpStatesEx (const char channelNames[], int32 stateArray[], uInt32 *arraySizePtr);
 int32 __CFUNC_C   DAQmxSetDigitalPullUpPullDownStates   (const char deviceName[], const char channelName[], int32 state, ...);
+int32 __CFUNC     DAQmxSetDigitalPullUpPullDownStatesEx (const char channelNames[], const int32 stateArray[], uInt32 arraySize);
 int32 __CFUNC_C   DAQmxGetDigitalPullUpPullDownStates   (const char deviceName[], const char channelName[], int32* state, ...);
+int32 __CFUNC     DAQmxGetDigitalPullUpPullDownStatesEx (const char channelNames[], int32 stateArray[], uInt32 *arraySizePtr);
 int32 __CFUNC_C   DAQmxSetAnalogPowerUpStates    (const char deviceName[], const char channelNames[], float64 state, int32 channelType, ...);
 int32 __CFUNC_C   DAQmxSetAnalogPowerUpStatesWithOutputType (const char channelNames[], const float64 stateArray[], const int32 channelTypeArray[], uInt32 arraySize);
 int32 __CFUNC_C   DAQmxGetAnalogPowerUpStates    (const char deviceName[], const char channelName[], float64* state, int32 channelType, ...);
@@ -3860,6 +4018,27 @@ int32 __CFUNC DAQmxResetAIEddyCurrentProxProbeSensitivity(TaskHandle taskHandle,
 int32 __CFUNC DAQmxGetAIEddyCurrentProxProbeSensitivityUnits(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetAIEddyCurrentProxProbeSensitivityUnits(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetAIEddyCurrentProxProbeSensitivityUnits(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_Power_Units ***
+// Uses value set PowerUnits
+int32 __CFUNC DAQmxGetAIPowerUnits(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetAIPowerUnits(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetAIPowerUnits(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_CalculatedPowerVoltage_Max ***
+int32 __CFUNC DAQmxGetAICalculatedPowerVoltageMax(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAICalculatedPowerVoltageMax(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAICalculatedPowerVoltageMax(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_CalculatedPowerVoltage_Min ***
+int32 __CFUNC DAQmxGetAICalculatedPowerVoltageMin(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAICalculatedPowerVoltageMin(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAICalculatedPowerVoltageMin(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_CalculatedPowerCurrent_Max ***
+int32 __CFUNC DAQmxGetAICalculatedPowerCurrentMax(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAICalculatedPowerCurrentMax(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAICalculatedPowerCurrentMax(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_CalculatedPowerCurrent_Min ***
+int32 __CFUNC DAQmxGetAICalculatedPowerCurrentMin(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAICalculatedPowerCurrentMin(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAICalculatedPowerCurrentMin(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_AI_SoundPressure_MaxSoundPressureLvl ***
 int32 __CFUNC DAQmxGetAISoundPressureMaxSoundPressureLvl(TaskHandle taskHandle, const char channel[], float64 *data);
 int32 __CFUNC DAQmxSetAISoundPressureMaxSoundPressureLvl(TaskHandle taskHandle, const char channel[], float64 data);
@@ -4299,6 +4478,17 @@ int32 __CFUNC DAQmxResetAIRemoveFilterDelay(TaskHandle taskHandle, const char ch
 int32 __CFUNC DAQmxGetAIFilterDelayAdjustment(TaskHandle taskHandle, const char channel[], float64 *data);
 int32 __CFUNC DAQmxSetAIFilterDelayAdjustment(TaskHandle taskHandle, const char channel[], float64 data);
 int32 __CFUNC DAQmxResetAIFilterDelayAdjustment(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_AnalogPathDelay ***
+int32 __CFUNC DAQmxGetAIAnalogPathDelay(TaskHandle taskHandle, const char channel[], float64 *data);
+//*** Set/Get functions for DAQmx_AI_AnalogPathDelayUnits ***
+// Uses value set DigitalWidthUnits4
+int32 __CFUNC DAQmxGetAIAnalogPathDelayUnits(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetAIAnalogPathDelayUnits(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetAIAnalogPathDelayUnits(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AI_RemoveAnalogPathDelay ***
+int32 __CFUNC DAQmxGetAIRemoveAnalogPathDelay(TaskHandle taskHandle, const char channel[], bool32 *data);
+int32 __CFUNC DAQmxSetAIRemoveAnalogPathDelay(TaskHandle taskHandle, const char channel[], bool32 data);
+int32 __CFUNC DAQmxResetAIRemoveAnalogPathDelay(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_AI_AveragingWinSize ***
 int32 __CFUNC DAQmxGetAIAveragingWinSize(TaskHandle taskHandle, const char channel[], uInt32 *data);
 int32 __CFUNC DAQmxSetAIAveragingWinSize(TaskHandle taskHandle, const char channel[], uInt32 data);
@@ -4517,6 +4707,10 @@ int32 __CFUNC DAQmxResetAOFuncGenAmplitude(TaskHandle taskHandle, const char cha
 int32 __CFUNC DAQmxGetAOFuncGenOffset(TaskHandle taskHandle, const char channel[], float64 *data);
 int32 __CFUNC DAQmxSetAOFuncGenOffset(TaskHandle taskHandle, const char channel[], float64 data);
 int32 __CFUNC DAQmxResetAOFuncGenOffset(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AO_FuncGen_StartPhase ***
+int32 __CFUNC DAQmxGetAOFuncGenStartPhase(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAOFuncGenStartPhase(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAOFuncGenStartPhase(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_AO_FuncGen_Square_DutyCycle ***
 int32 __CFUNC DAQmxGetAOFuncGenSquareDutyCycle(TaskHandle taskHandle, const char channel[], float64 *data);
 int32 __CFUNC DAQmxSetAOFuncGenSquareDutyCycle(TaskHandle taskHandle, const char channel[], float64 data);
@@ -4548,6 +4742,10 @@ int32 __CFUNC DAQmxResetAOIdleOutputBehavior(TaskHandle taskHandle, const char c
 int32 __CFUNC DAQmxGetAOTermCfg(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetAOTermCfg(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetAOTermCfg(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_AO_Common_Mode_Offset ***
+int32 __CFUNC DAQmxGetAOCommonModeOffset(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetAOCommonModeOffset(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetAOCommonModeOffset(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_AO_ResolutionUnits ***
 // Uses value set ResolutionType1
 int32 __CFUNC DAQmxGetAOResolutionUnits(TaskHandle taskHandle, const char channel[], int32 *data);
@@ -4828,6 +5026,14 @@ int32 __CFUNC DAQmxResetCIFreqTermCfg(TaskHandle taskHandle, const char channel[
 int32 __CFUNC DAQmxGetCIFreqLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCIFreqLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCIFreqLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Freq_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCIFreqThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCIFreqThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCIFreqThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Freq_Hyst ***
+int32 __CFUNC DAQmxGetCIFreqHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCIFreqHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCIFreqHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_Freq_DigFltr_Enable ***
 int32 __CFUNC DAQmxGetCIFreqDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCIFreqDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -4889,6 +5095,14 @@ int32 __CFUNC DAQmxResetCIPeriodTermCfg(TaskHandle taskHandle, const char channe
 int32 __CFUNC DAQmxGetCIPeriodLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCIPeriodLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCIPeriodLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Period_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCIPeriodThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCIPeriodThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCIPeriodThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Period_Hyst ***
+int32 __CFUNC DAQmxGetCIPeriodHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCIPeriodHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCIPeriodHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_Period_DigFltr_Enable ***
 int32 __CFUNC DAQmxGetCIPeriodDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCIPeriodDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -4945,6 +5159,14 @@ int32 __CFUNC DAQmxResetCICountEdgesTermCfg(TaskHandle taskHandle, const char ch
 int32 __CFUNC DAQmxGetCICountEdgesLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCICountEdgesLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCICountEdgesThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_Hyst ***
+int32 __CFUNC DAQmxGetCICountEdgesHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_CountEdges_DigFltr_Enable ***
 int32 __CFUNC DAQmxGetCICountEdgesDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -4984,6 +5206,14 @@ int32 __CFUNC DAQmxResetCICountEdgesCountDirTermCfg(TaskHandle taskHandle, const
 int32 __CFUNC DAQmxGetCICountEdgesCountDirLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesCountDirLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCICountEdgesCountDirLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_CountDir_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCICountEdgesCountDirThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesCountDirThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesCountDirThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_CountDir_Hyst ***
+int32 __CFUNC DAQmxGetCICountEdgesCountDirHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesCountDirHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesCountDirHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_CountEdges_CountDir_DigFltr_Enable ***
 int32 __CFUNC DAQmxGetCICountEdgesCountDirDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesCountDirDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -5035,6 +5265,14 @@ int32 __CFUNC DAQmxResetCICountEdgesCountResetTermCfg(TaskHandle taskHandle, con
 int32 __CFUNC DAQmxGetCICountEdgesCountResetLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesCountResetLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCICountEdgesCountResetLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_CountReset_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCICountEdgesCountResetThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesCountResetThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesCountResetThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_CountReset_Hyst ***
+int32 __CFUNC DAQmxGetCICountEdgesCountResetHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesCountResetHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesCountResetHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_CountEdges_CountReset_DigFltr_Enable ***
 int32 __CFUNC DAQmxGetCICountEdgesCountResetDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesCountResetDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -5078,6 +5316,14 @@ int32 __CFUNC DAQmxResetCICountEdgesGateTermCfg(TaskHandle taskHandle, const cha
 int32 __CFUNC DAQmxGetCICountEdgesGateLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesGateLogicLvlBehavior(TaskHandle taskHandle, const char channel[], int32 data);
 int32 __CFUNC DAQmxResetCICountEdgesGateLogicLvlBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_Gate_ThreshVoltage ***
+int32 __CFUNC DAQmxGetCICountEdgesGateThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesGateThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesGateThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_CountEdges_Gate_Hyst ***
+int32 __CFUNC DAQmxGetCICountEdgesGateHyst(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCICountEdgesGateHyst(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCICountEdgesGateHyst(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_CountEdges_Gate_DigFltrEnable ***
 int32 __CFUNC DAQmxGetCICountEdgesGateDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
 int32 __CFUNC DAQmxSetCICountEdgesGateDigFltrEnable(TaskHandle taskHandle, const char channel[], bool32 data);
@@ -5724,6 +5970,30 @@ int32 __CFUNC DAQmxResetCICtrTimebaseDigSyncEnable(TaskHandle taskHandle, const 
 int32 __CFUNC DAQmxGetCIThreshVoltage(TaskHandle taskHandle, const char channel[], float64 *data);
 int32 __CFUNC DAQmxSetCIThreshVoltage(TaskHandle taskHandle, const char channel[], float64 data);
 int32 __CFUNC DAQmxResetCIThreshVoltage(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Filter_Enable ***
+int32 __CFUNC DAQmxGetCIFilterEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
+int32 __CFUNC DAQmxSetCIFilterEnable(TaskHandle taskHandle, const char channel[], bool32 data);
+int32 __CFUNC DAQmxResetCIFilterEnable(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Filter_Freq ***
+int32 __CFUNC DAQmxGetCIFilterFreq(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetCIFilterFreq(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetCIFilterFreq(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Filter_Response ***
+// Uses value set FilterResponse1
+int32 __CFUNC DAQmxGetCIFilterResponse(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetCIFilterResponse(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetCIFilterResponse(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_Filter_Order ***
+int32 __CFUNC DAQmxGetCIFilterOrder(TaskHandle taskHandle, const char channel[], uInt32 *data);
+int32 __CFUNC DAQmxSetCIFilterOrder(TaskHandle taskHandle, const char channel[], uInt32 data);
+int32 __CFUNC DAQmxResetCIFilterOrder(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_CI_FilterDelay ***
+int32 __CFUNC DAQmxGetCIFilterDelay(TaskHandle taskHandle, const char channel[], float64 *data);
+//*** Set/Get functions for DAQmx_CI_FilterDelayUnits ***
+// Uses value set DigitalWidthUnits4
+int32 __CFUNC DAQmxGetCIFilterDelayUnits(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetCIFilterDelayUnits(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetCIFilterDelayUnits(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CI_Count ***
 int32 __CFUNC DAQmxGetCICount(TaskHandle taskHandle, const char channel[], uInt32 *data);
 //*** Set/Get functions for DAQmx_CI_OutputState ***
@@ -5927,6 +6197,35 @@ int32 __CFUNC DAQmxSetCOPrescaler(TaskHandle taskHandle, const char channel[], u
 int32 __CFUNC DAQmxResetCOPrescaler(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_CO_RdyForNewVal ***
 int32 __CFUNC DAQmxGetCORdyForNewVal(TaskHandle taskHandle, const char channel[], bool32 *data);
+//*** Set/Get functions for DAQmx_Pwr_Voltage_Setpoint ***
+int32 __CFUNC DAQmxGetPwrVoltageSetpoint(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetPwrVoltageSetpoint(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetPwrVoltageSetpoint(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_Pwr_Voltage_DevScalingCoeff ***
+int32 __CFUNC DAQmxGetPwrVoltageDevScalingCoeff(TaskHandle taskHandle, const char channel[], float64 *data, uInt32 arraySizeInElements);
+//*** Set/Get functions for DAQmx_Pwr_Current_Setpoint ***
+int32 __CFUNC DAQmxGetPwrCurrentSetpoint(TaskHandle taskHandle, const char channel[], float64 *data);
+int32 __CFUNC DAQmxSetPwrCurrentSetpoint(TaskHandle taskHandle, const char channel[], float64 data);
+int32 __CFUNC DAQmxResetPwrCurrentSetpoint(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_Pwr_Current_DevScalingCoeff ***
+int32 __CFUNC DAQmxGetPwrCurrentDevScalingCoeff(TaskHandle taskHandle, const char channel[], float64 *data, uInt32 arraySizeInElements);
+//*** Set/Get functions for DAQmx_Pwr_OutputEnable ***
+int32 __CFUNC DAQmxGetPwrOutputEnable(TaskHandle taskHandle, const char channel[], bool32 *data);
+int32 __CFUNC DAQmxSetPwrOutputEnable(TaskHandle taskHandle, const char channel[], bool32 data);
+int32 __CFUNC DAQmxResetPwrOutputEnable(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_Pwr_OutputState ***
+// Uses value set PowerOutputState
+int32 __CFUNC DAQmxGetPwrOutputState(TaskHandle taskHandle, const char channel[], int32 *data);
+//*** Set/Get functions for DAQmx_Pwr_IdleOutputBehavior ***
+// Uses value set PowerIdleOutputBehavior
+int32 __CFUNC DAQmxGetPwrIdleOutputBehavior(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetPwrIdleOutputBehavior(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetPwrIdleOutputBehavior(TaskHandle taskHandle, const char channel[]);
+//*** Set/Get functions for DAQmx_Pwr_RemoteSense ***
+// Uses value set Sense
+int32 __CFUNC DAQmxGetPwrRemoteSense(TaskHandle taskHandle, const char channel[], int32 *data);
+int32 __CFUNC DAQmxSetPwrRemoteSense(TaskHandle taskHandle, const char channel[], int32 data);
+int32 __CFUNC DAQmxResetPwrRemoteSense(TaskHandle taskHandle, const char channel[]);
 //*** Set/Get functions for DAQmx_ChanType ***
 // Uses value set ChannelType
 int32 __CFUNC DAQmxGetChanType(TaskHandle taskHandle, const char channel[], int32 *data);
@@ -5969,6 +6268,17 @@ int32 __CFUNC DAQmxGetCarrierSerialNum(const char device[], uInt32 *data);
 int32 __CFUNC DAQmxGetFieldDAQDevName(const char device[], char *data, uInt32 bufferSize);
 //*** Set/Get functions for DAQmx_FieldDAQ_BankDevNames ***
 int32 __CFUNC DAQmxGetFieldDAQBankDevNames(const char device[], char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_Dev_IDPin_PinNames ***
+int32 __CFUNC DAQmxGetDevIDPinPinNames(const char device[], char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_Dev_IDPin_PinStatuses ***
+// Uses value set IDPinStatus
+int32 __CFUNC DAQmxGetDevIDPinPinStatuses(const char device[], int32 *data, uInt32 arraySizeInElements);
+//*** Set/Get functions for DAQmx_Dev_IDPin_MemFamilyCodes ***
+int32 __CFUNC DAQmxGetDevIDPinMemFamilyCodes(const char device[], uInt32 *data, uInt32 arraySizeInElements);
+//*** Set/Get functions for DAQmx_Dev_IDPin_MemSerialNums ***
+int32 __CFUNC DAQmxGetDevIDPinMemSerialNums(const char device[], char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_Dev_IDPin_MemSizes ***
+int32 __CFUNC DAQmxGetDevIDPinMemSizes(const char device[], uInt32 *data, uInt32 arraySizeInElements);
 //*** Set/Get functions for DAQmx_Dev_Chassis_ModuleDevNames ***
 int32 __CFUNC DAQmxGetDevChassisModuleDevNames(const char device[], char *data, uInt32 bufferSize);
 //*** Set/Get functions for DAQmx_Dev_AnlgTrigSupported ***
@@ -6480,6 +6790,11 @@ int32 __CFUNC DAQmxGetPhysicalChanCISupportedMeasTypes(const char physicalChanne
 //*** Set/Get functions for DAQmx_PhysicalChan_CO_SupportedOutputTypes ***
 // Uses value set COOutputType
 int32 __CFUNC DAQmxGetPhysicalChanCOSupportedOutputTypes(const char physicalChannel[], int32 *data, uInt32 arraySizeInElements);
+//*** Set/Get functions for DAQmx_PhysicalChan_Dig_PortLogicFamily ***
+// Uses value set LogicFamily
+int32 __CFUNC DAQmxGetPhysicalChanDigPortLogicFamily(const char physicalChannel[], int32 *data);
+int32 __CFUNC DAQmxSetPhysicalChanDigPortLogicFamily(const char physicalChannel[], int32 data);
+int32 __CFUNC DAQmxResetPhysicalChanDigPortLogicFamily(const char physicalChannel[]);
 //*** Set/Get functions for DAQmx_PhysicalChan_TEDS_MfgID ***
 int32 __CFUNC DAQmxGetPhysicalChanTEDSMfgID(const char physicalChannel[], uInt32 *data);
 //*** Set/Get functions for DAQmx_PhysicalChan_TEDS_ModelNum ***
@@ -6616,6 +6931,18 @@ int32 __CFUNC DAQmxGetReadSyncUnlockedChans(TaskHandle taskHandle, char *data, u
 int32 __CFUNC DAQmxGetReadAccessoryInsertionOrRemovalDetected(TaskHandle taskHandle, bool32 *data);
 //*** Set/Get functions for DAQmx_Read_DevsWithInsertedOrRemovedAccessories ***
 int32 __CFUNC DAQmxGetReadDevsWithInsertedOrRemovedAccessories(TaskHandle taskHandle, char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_RemoteSenseErrorChansExist ***
+int32 __CFUNC DAQmxGetRemoteSenseErrorChansExist(TaskHandle taskHandle, bool32 *data);
+//*** Set/Get functions for DAQmx_RemoteSenseErrorChans ***
+int32 __CFUNC DAQmxGetRemoteSenseErrorChans(TaskHandle taskHandle, char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_AuxPowerErrorChansExist ***
+int32 __CFUNC DAQmxGetAuxPowerErrorChansExist(TaskHandle taskHandle, bool32 *data);
+//*** Set/Get functions for DAQmx_AuxPowerErrorChans ***
+int32 __CFUNC DAQmxGetAuxPowerErrorChans(TaskHandle taskHandle, char *data, uInt32 bufferSize);
+//*** Set/Get functions for DAQmx_ReverseVoltageErrorChansExist ***
+int32 __CFUNC DAQmxGetReverseVoltageErrorChansExist(TaskHandle taskHandle, bool32 *data);
+//*** Set/Get functions for DAQmx_ReverseVoltageErrorChans ***
+int32 __CFUNC DAQmxGetReverseVoltageErrorChans(TaskHandle taskHandle, char *data, uInt32 bufferSize);
 //*** Set/Get functions for DAQmx_Read_ChangeDetect_HasOverflowed ***
 int32 __CFUNC DAQmxGetReadChangeDetectHasOverflowed(TaskHandle taskHandle, bool32 *data);
 //*** Set/Get functions for DAQmx_Read_RawDataWidth ***
@@ -7860,6 +8187,31 @@ int32 __CFUNC DAQmxResetSampClkTimingResponseMode(TaskHandle taskHandle);
 #define DAQmxFailed(error)                            ((error)<0)
 
 // Error and Warning Codes
+#define DAQmxError58WPowerAndCoolingChassisRequired                                     (-209905)
+#define DAQmxErrorIDPinNoEEPROM                                                         (-209904)
+#define DAQmxErrorIDPinNameInvalid                                                      (-209903)
+#define DAQmxErrorIDPinDataWriteError                                                   (-209902)
+#define DAQmxErrorIDPinUnsupportedFormatCode                                            (-209901)
+#define DAQmxErrorIDPinDataTooLarge                                                     (-209900)
+#define DAQmxErrorIDPinUnsupportedFamilyCode                                            (-209899)
+#define DAQmxErrorPropertyNotSpecdForEntirePort                                         (-209898)
+#define DAQmxErrorCannotSetPropertyWhenDAQmxTaskRunning                                 (-209897)
+#define DAQmxErrorAttrNotSupportedUsePhysicalChannelProperty                            (-209896)
+#define DAQmxErrorAICalculatedPowerMinMaxAttrNotSupported                               (-209895)
+#define DAQmxErrorAIMinMaxAttrWriteNotSupportedForCalcPower                             (-209894)
+#define DAQmxErrorPowerVoltageAndCurrentConfigurationMismatch                           (-209893)
+#define DAQmxErrorVoltageAndCurrentChannelsNotSameDevice                                (-209892)
+#define DAQmxErrorVoltageAndCurrentChannelCountMismatch                                 (-209891)
+#define DAQmxErrorBreakpointModesInconsistent                                           (-209890)
+#define DAQmxErrorNeedsUsbSuperSpeed                                                    (-209889)
+#define DAQmxErrorRemoteSense                                                           (-209888)
+#define DAQmxErrorOverTemperatureProtectionActivated                                    (-209887)
+#define DAQmxErrorMultiTaskCfgSampRateNotSupportedWithPropSet                           (-209886)
+#define DAQmxErrorMultiTaskCfgSampRateConflictingProp                                   (-209885)
+#define DAQmxErrorNoCommonSampRateFoundNoRepeatSamps                                    (-209884)
+#define DAQmxErrorNoCommonSampRateFound                                                 (-209883)
+#define DAQmxErrorMultiTaskCfgDoesNotSupportMultiDevTask                                (-209882)
+#define DAQmxErrorMultiTaskSampRateCfgNotSupported                                      (-209881)
 #define DAQmxErrorDebugSessionNotAllowedTimingSourceRegistered                          (-209880)
 #define DAQmxErrorDebugSessionNotAllowedWhenLogging                                     (-209879)
 #define DAQmxErrorDebugSessionNotAllowedEventRegistered                                 (-209878)
@@ -8321,7 +8673,7 @@ int32 __CFUNC DAQmxResetSampClkTimingResponseMode(TaskHandle taskHandle);
 #define DAQmxErrorRefAndStartTriggerSrcCantBeSame                                       (-201131)
 #define DAQmxErrorMemMappingIncompatibleWithPhysChansInTask                             (-201130)
 #define DAQmxErrorOutputDriveTypeMemMappingConflict                                     (-201129)
-#define DAQmxErrorCASchematiceviceIndexInvalid                                                (-201128)
+#define DAQmxErrorCAPIDeviceIndexInvalid                                                (-201128)
 #define DAQmxErrorRatiometricDevicesMustUseExcitationForScaling                         (-201127)
 #define DAQmxErrorPropertyRequiresPerDeviceCfg                                          (-201126)
 #define DAQmxErrorAICouplingAndAIInputSourceConflict                                    (-201125)
@@ -9725,7 +10077,7 @@ int32 __CFUNC DAQmxResetSampClkTimingResponseMode(TaskHandle taskHandle);
 
 
 #ifdef __cplusplus
-}
+	}
 #endif
 
 #endif // __nidaqmx_h__

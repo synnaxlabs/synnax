@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -37,9 +37,6 @@ const createFolder = async (
 
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(600);
-
-const settle = async () =>
-  await new Promise((resolve) => setTimeout(resolve, SETTLE.milliseconds));
 
 /**
  * Connects a client that the change stream told of no folder made before, and waits
@@ -88,11 +85,11 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
-    await settle();
+    await sleep.sleep(SETTLE);
     const count = await countRequests(client);
     const outside = await createChannel(folder);
     await expect.poll(() => client.channels.store.has(outside.key)).toBe(true);
-    await settle();
+    await sleep.sleep(SETTLE);
     expect(retrievesOf(count, [watched.key, outside.key])).toEqual([]);
   });
 
@@ -108,7 +105,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
-    await settle();
+    await sleep.sleep(SETTLE);
     const count = await countRequests(client);
     for (let i = 0; i < 3; i++) {
       const name = `path_${id.create()}`;
@@ -116,7 +113,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       await expect
         .poll(() => client.channels.store.get(outside.key)?.name)
         .toEqual(name);
-      await settle();
+      await sleep.sleep(SETTLE);
     }
     expect(retrievesOf(count, [watched.key, outside.key])).toEqual([]);
   });
@@ -138,7 +135,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     await live.retrieve();
     onTestFinished(live.onChange(() => {}));
-    await settle();
+    await sleep.sleep(SETTLE);
     expect(retrievesOf(count, [ch.key])).toHaveLength(1);
   });
 
@@ -158,11 +155,11 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
-    await settle();
+    await sleep.sleep(SETTLE);
     const count = await countRequests(client);
     await remote.groups.delete(other.key);
     await expect.poll(() => client.groups.store.has(other.key)).toBe(false);
-    await settle();
+    await sleep.sleep(SETTLE);
     expect(count.to("/channel/retrieve")).toEqual([]);
   });
 
@@ -180,11 +177,11 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
-    await settle();
+    await sleep.sleep(SETTLE);
     const count = await countRequests(client);
     const created = await createFolder("channel", createdKey);
     await expect.poll(() => client.groups.store.has(created.key)).toBe(true);
-    await settle();
+    await sleep.sleep(SETTLE);
     // A new folder and a rename of a folder that the client never read reach the group
     // table alike, and the rename can change what the path matches.
     expect(count.to("/channel/retrieve")).toHaveLength(1);

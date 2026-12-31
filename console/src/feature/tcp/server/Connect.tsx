@@ -10,11 +10,9 @@
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Device } from "@/feature/tcp/device";
 import {
   formPath,
   type formSchema,
@@ -22,9 +20,9 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/tcp/server/queries";
-import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
+import { Address } from "@/platform/address";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -33,91 +31,61 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "TCP",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-export const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
-    name: "TCP",
-    rack: rackKey,
-  });
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Network />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
+    <Device.ConnectForm
+      {...result}
+      icon={<Icon.Network />}
+      title={TITLE}
+      namePlaceholder="Device name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <Flex.Box x>
           <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
+            path={formPath.address.host}
+            label="Host"
+            padHelpText={false}
+            required
+            grow
           />
-          <Form.Sections>
-            <Form.Section title="Server">
-              <Flex.Box x>
-                <Form.TextField
-                  path={formPath.address.host}
-                  label="Host"
-                  padHelpText={false}
-                  required
-                  inputProps={HOST_INPUT_PROPS}
-                />
-                <Form.NumericField
-                  path={formPath.address.port}
-                  label="Port"
-                  padHelpText={false}
-                />
-              </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+          <Form.Field<number>
+            path={formPath.address.port}
+            label="Port"
+            padHelpText={false}
+            required
+          >
+            {(p) => <Address.PortInput {...p} emptyValue={0} />}
+          </Form.Field>
+        </Flex.Box>
+      </Form.Section>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
+
+const TITLE = "TCP device";
+
+export const NETWORK: Device.Network = {
+  key: INTEGRATION_KEY,
+  name: "TCP",
+  title: TITLE,
+  description: "Read and write ICD messages on a TCP connection.",
+  icon: <Icon.Network />,
+  make: MAKE,
+  location: { shape: "address" },
   Connect,
-  Device.INTEGRATION_KEY,
-);
-
-const HEADER = ["Device", "Connect", "TCP device"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Device name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
-
-const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
+};

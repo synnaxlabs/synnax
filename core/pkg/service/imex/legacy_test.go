@@ -50,7 +50,7 @@ var _ = Describe("RequireFields", func() {
 
 	It("Should scope the error to the first missing field", func() {
 		err := imex.RequireFields(msgpack.EncodedJSON{}, "a table", "layout", "cells")
-		pathed := MustBeOk(errors.AsType[validate.PathError](err))
+		pathed := MustBeOK(errors.AsType[validate.PathError](err))
 		Expect(pathed.Path).To(Equal([]string{"layout"}))
 	})
 
@@ -126,6 +126,12 @@ var _ = Describe("DecodeBlob", func() {
 		blob := msgpack.EncodedJSON{"name": "n"}
 		Expect(imex.DecodeBlob[payload](blob, "test data", 1)).
 			To(Equal(payload{Name: "n"}))
+	})
+
+	It("Should decode the blob with the options", func() {
+		blob := msgpack.EncodedJSON{"name": "n", "tag": "tag-3"}
+		Expect(imex.DecodeBlob[tagged](blob, "test data", 1, tagReader)).
+			To(Equal(tagged{Name: "n", Tag: 3}))
 	})
 
 	It("Should error on a shape mismatch, naming the version and resource", func() {

@@ -140,6 +140,13 @@ var _ = Describe("Pluralize", func() {
 		It("Should change fe to ves", func() {
 			Expect(pluralize.String("knife")).To(Equal("knives"))
 			Expect(pluralize.String("life")).To(Equal("lives"))
+			Expect(pluralize.String("PocketKnife")).To(Equal("PocketKnives"))
+		})
+		It("Should add s to other words ending in fe", func() {
+			Expect(pluralize.String("Safe")).To(Equal("Safes"))
+			Expect(pluralize.String("cafe")).To(Equal("cafes"))
+			Expect(pluralize.String("giraffe")).To(Equal("giraffes"))
+			Expect(pluralize.String("fe")).To(Equal("fes"))
 		})
 	})
 

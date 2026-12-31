@@ -8,11 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.mqtt import broker
+from synnax.mqtt.client import Client
 from synnax.mqtt.types import (
     INTEGRATION,
-    MAKE,
-    MODEL,
-    Device,
     EdgeTask,
     ReadTask,
     WriteTask,
@@ -20,8 +18,15 @@ from synnax.mqtt.types import (
 from synnax.mqtt.types_gen import (
     BaseReadEntry,
     BaseWriteTarget,
+    ChannelEdgeCommand,
+    ChannelWriteCommand,
+    CreateEdgeCommand,
+    CreateWriteCommand,
+    EdgeCommand,
     EdgeConfig,
     EdgeTag,
+    NoneEdgeCommand,
+    NoneWriteCommand,
     PlainReadEntry,
     PlainWriteTarget,
     QoS,
@@ -31,20 +36,26 @@ from synnax.mqtt.types_gen import (
     SparkplugDataType,
     SparkplugReadEntry,
     SparkplugWriteTarget,
+    WriteCommand,
     WriteConfig,
     WriteTarget,
 )
 
 __all__ = [
     "INTEGRATION",
-    "MAKE",
-    "MODEL",
     "BaseReadEntry",
     "BaseWriteTarget",
-    "Device",
+    "ChannelEdgeCommand",
+    "ChannelWriteCommand",
+    "Client",
+    "CreateEdgeCommand",
+    "CreateWriteCommand",
+    "EdgeCommand",
     "EdgeConfig",
     "EdgeTag",
     "EdgeTask",
+    "NoneEdgeCommand",
+    "NoneWriteCommand",
     "PlainReadEntry",
     "PlainWriteTarget",
     "QoS",
@@ -55,6 +66,7 @@ __all__ = [
     "SparkplugDataType",
     "SparkplugReadEntry",
     "SparkplugWriteTarget",
+    "WriteCommand",
     "WriteConfig",
     "WriteTarget",
     "WriteTask",

@@ -11,6 +11,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/status/proto.gen.h"
 #include "client/cpp/status/status.h"
 #include "x/cpp/testutil/testutil.h"
 

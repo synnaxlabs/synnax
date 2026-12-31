@@ -14,13 +14,11 @@ The NPort runs in Real COM mode, so port 1 is COM1 on server-1. A jumper ties pi
 (RxD) and 3 (TxD) of the port, so the port reads each byte that it sends.
 """
 
-from uuid import uuid4
-
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
+from framework.utils import create_channel
 from synnax import serial
-from tests.driver.task import create_channel, create_index
 
 PORT = "COM1"
 _SETPOINTS = [12.5, 37.25, -4.125, 1000.0625, 0.0]
@@ -32,49 +30,44 @@ _TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
 class NPortSerialLoopback(HardwareCase):
-    """Sends each setpoint as a line such as "SET,12.5" on COM1 through a write task,
-    and checks through a read task on the same port that the line comes back with its
-    value, and that nothing else comes back."""
+    """Checks that the Driver finds COM1. Then sends each setpoint as a line such as
+    "SET,12.5" on COM1 through a write task, and checks through a read task on the same
+    port that the line comes back with its value, and that nothing else comes back."""
 
     @classmethod
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.NPORT}
 
     def run(self) -> None:
-        [device] = self.create_test_devices(
-            [
-                sy.Device(
-                    key=str(uuid4()),
-                    rack=self.client.racks.retrieve_embedded_rack().key,
-                    location=PORT,
-                    make="serial",
-                    model="serial",
-                    name="HITL NPort Port 1",
-                    configured=True,
-                    properties=serial.Properties(port=PORT).model_dump(mode="json"),
-                )
-            ]
+        rack = self.client.racks.retrieve_embedded()
+        found = [p.path for p in self.client.serial.list_ports(rack.key)]
+        assert PORT in found, f"The Driver did not find {PORT}, only {found}"
+        device = self.client.serial.ports.create(
+            serial.port.Port(
+                rack=rack.key,
+                name="HITL NPort Port 1",
+                path=PORT,
+                line=serial.port.Line(),
+            ),
+            rename_if_taken=True,
         )
+        self.track_test_serial_ports([device.key])
         field = sy.icd.DelimitedTextField(name="setpoint", position=1)
         message = sy.icd.Message(
             name="setpoint",
             payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
         )
         ic = self.create_test_line_icd(device.name, message)
-        cmd_idx = create_index(self.client, "hitl_nport_setpoint_cmd_time")
         cmd = create_channel(
             self.client,
             name="hitl_nport_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=cmd_idx.key,
-        )
-        readback_idx = create_index(self.client, "hitl_nport_setpoint_time")
+        ).key
         readback = create_channel(
             self.client,
             name="hitl_nport_setpoint",
             data_type=sy.DataType.FLOAT64,
-            index=readback_idx.key,
-        )
+        ).key
         write = serial.WriteTask(
             name="HITL NPort Write",
             device=device.key,
@@ -115,13 +108,13 @@ class NPortSerialLoopback(HardwareCase):
             write.run(timeout=_TASK_TIMEOUT),
             self.client.open_streamer(readback) as streamer,
             self.client.open_writer(
-                sy.Timestamp.now(), [cmd, cmd_idx.key], enable_auto_commit=True
+                sy.Timestamp.now(), cmd, enable_auto_commit=True
             ) as writer,
         ):
             for value in _SETPOINTS:
                 self.log(f"Testing: {value} comes back through the jumper")
                 timer = sy.Timer()
-                writer.write({cmd: value, cmd_idx.key: sy.Timestamp.now()})
+                writer.write({"time": sy.Timestamp.now(), cmd: value})
                 self._wait_for_readback(streamer, readback, value)
                 self.log(f"Read {value} back in {timer.elapsed()}")
             frame = streamer.read(timeout=_QUIET_WINDOW)

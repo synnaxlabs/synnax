@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/cespare/xxhash/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -87,8 +88,7 @@ func hashConfig(config msgpack.EncodedJSON) (string, error) {
 // transaction, so it commits atomically.
 func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) error {
 	var stale []v1.Task
-	err := gorp.NewRetrieve[v1.Key, v1.Task]().
-		Entries(&stale).
+	err := gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Task](), &stale).
 		Exec(ctx, tx)
 	if err != nil || len(stale) == 0 {
 		return err
@@ -100,29 +100,22 @@ func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) err
 		key := uuid.New()
 		keys[old.Key] = key
 		oldKeys[i] = old.Key
-		configHash, err := hashConfig(old.Config)
-		if err != nil {
+		if tasks[i], err = migrateTask(old, key); err != nil {
 			return err
-		}
-		tasks[i] = Task{
-			Key:        key,
-			Rack:       rack.Key(old.Key >> 32),
-			Name:       old.Name,
-			Type:       old.Type,
-			Config:     old.Config,
-			ConfigHash: configHash,
-			Internal:   old.Internal,
-			Snapshot:   old.Snapshot,
 		}
 	}
 	byKey := make(map[Key]Task, len(tasks))
 	for _, t := range tasks {
 		byKey[t.Key] = t
 	}
-	if err := gorp.WrapWriter[Key, Task](tx).Set(ctx, tasks...); err != nil {
+	if err := gorp.WrapWriter[Key, *Task](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(tasks)...); err != nil {
 		return err
 	}
-	if err := gorp.WrapWriter[v1.Key, v1.Task](tx).Delete(ctx, oldKeys...); err != nil {
+	if err := gorp.WrapWriter[v1.Key, *v1.Task](
+		tx,
+	).Delete(ctx, oldKeys...); err != nil {
 		return err
 	}
 	if err := rewriteStatuses(
@@ -148,6 +141,24 @@ func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) err
 	return nil
 }
 
+// migrateTask returns old as a task with key.
+func migrateTask(old v1.Task, key Key) (Task, error) {
+	configHash, err := hashConfig(old.Config)
+	if err != nil {
+		return Task{}, err
+	}
+	return Task{
+		Key:        key,
+		Rack:       rack.Key(old.Key >> 32),
+		Name:       old.Name,
+		Type:       old.Type,
+		Config:     old.Config,
+		ConfigHash: configHash,
+		Internal:   old.Internal,
+		Snapshot:   old.Snapshot,
+	}, nil
+}
+
 // parseLegacyKey parses a legacy uint64 task key out of a resource ID key, returning
 // false when the string is not a legacy key.
 func parseLegacyKey(key string) (v1.Key, bool) {
@@ -163,20 +174,19 @@ func parseLegacyKey(key string) (v1.Key, bool) {
 // record (already deleted pre-migration) is deleted.
 func rewriteStatuses(
 	ctx context.Context,
-	w *gorp.Writer[status.Key, status.Status[any]],
+	w *gorp.Writer[status.Key, *status.Status[any]],
 	tx gorp.Tx,
 	keys map[v1.Key]Key,
 	byKey map[Key]Task,
 ) error {
 	var stale []status.Status[v1.StatusDetails]
-	if err := gorp.NewRetrieve[string, status.Status[v1.StatusDetails]]().
+	if err := gorp.BindValues(gorp.NewRetrieve[string, *status.Status[v1.StatusDetails]]().
 		Where(gorp.Match(func(
 			_ gorp.Context,
 			s *status.Status[v1.StatusDetails],
 		) (bool, error) {
 			return s.Owner != nil && s.Owner.Type == resource.TypeTask, nil
-		})).
-		Entries(&stale).
+		})), &stale).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -192,7 +202,7 @@ func rewriteStatuses(
 			}
 			continue
 		}
-		if err := w.Set(ctx, status.Status[any]{
+		if err := w.Set(ctx, &status.Status[any]{
 			Key:         s.Key,
 			Owner:       new(resourceID(key)),
 			Name:        s.Name,
@@ -219,17 +229,16 @@ func rewriteStatuses(
 func rewriteResources(ctx context.Context, tx gorp.Tx, keys map[v1.Key]Key) error {
 	statusKeyPrefix := string(resource.TypeTask) + ":"
 	var stale []ontology.Resource
-	if err := gorp.NewRetrieve[string, ontology.Resource]().
+	if err := gorp.BindValues(gorp.NewRetrieve[string, *ontology.Resource]().
 		Where(gorp.Match(func(_ gorp.Context, r *ontology.Resource) (bool, error) {
 			return r.ID.Type == resource.TypeTask ||
 				r.ID.Type == resource.TypeStatus &&
 					strings.HasPrefix(r.ID.Key, statusKeyPrefix), nil
-		})).
-		Entries(&stale).
+		})), &stale).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := gorp.WrapWriter[string, ontology.Resource](tx)
+	w := gorp.WrapWriter[string, *ontology.Resource](tx)
 	for _, r := range stale {
 		var (
 			oldKey    = r.GorpKey()
@@ -248,7 +257,7 @@ func rewriteResources(ctx context.Context, tx gorp.Tx, keys map[v1.Key]Key) erro
 		} else {
 			r.ID.Key = resourceID(key).String()
 		}
-		if err := w.Set(ctx, r); err != nil {
+		if err := w.Set(ctx, &r); err != nil {
 			return err
 		}
 		if err := w.Delete(ctx, oldKey); err != nil {
@@ -300,12 +309,12 @@ func rewriteRelationships(ctx context.Context, tx gorp.Tx, keys map[v1.Key]Key) 
 	if err != nil {
 		return err
 	}
-	w := gorp.WrapWriter[string, ontology.Relationship](tx)
+	w := gorp.WrapWriter[string, *ontology.Relationship](tx)
 	for _, rel := range stale {
 		oldKey := rel.GorpKey()
 		rel.From, _ = rewriteEndpoint(rel.From)
 		rel.To, _ = rewriteEndpoint(rel.To)
-		if err := w.Set(ctx, rel); err != nil {
+		if err := w.Set(ctx, &rel); err != nil {
 			return err
 		}
 		if err := w.Delete(ctx, oldKey); err != nil {

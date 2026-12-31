@@ -19,12 +19,13 @@ import {
   deep,
   destructor,
   primitive,
+  stringTimeRangeZ,
   TimeRange,
   unique,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -33,8 +34,8 @@ import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "range";
 const PLURAL_RESOURCE_NAME = "ranges";
-const KV_RESOURCE_NAME = "metadata";
-const PLURAL_KV_RESOURCE_NAME = "metadata";
+const METADATA_RESOURCE_NAME = "metadata";
+const PLURAL_METADATA_RESOURCE_NAME = "metadata";
 const PARENT_RESOURCE_NAME = "parent range";
 const PLURAL_PARENT_RESOURCE_NAME = "parent ranges";
 
@@ -128,6 +129,15 @@ export const { use, useEnsure, useTombstone, createSelector, useResult } =
     getCached: ({ client, query: { key } }) => client.ranges.watch(key).getCached(),
   });
 
+/**
+ * @returns the text to show in place of a range that the Core deleted or that does not
+ * load, as when the user cannot read it.
+ */
+export const missingText = (result: Flux.Result<ranger.Range>): string | undefined => {
+  if (Flux.isDeleted(result)) return "Deleted range";
+  return result.variant === "error" ? "Unavailable range" : undefined;
+};
+
 export type RetrieveMultipleQuery = {
   keys: ranger.Key[];
 };
@@ -153,14 +163,14 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.ranges.watch(query)),
 });
 
-const timeRangeZ = z
-  .object({ start: z.number(), end: z.number() })
-  .refine(({ start, end }) => end >= start, {
-    error: "End time must be after start time",
-  });
+const timeRangeZ = stringTimeRangeZ.refine(
+  ({ start, end }) => BigInt(end) >= BigInt(start),
+  { error: "End time must be after start time" },
+);
 
 export const createFormSchema = z.object({
   ...ranger.newZ.omit({ timeRange: true }).shape,
+  name: z.string().trim().min(1, "Name is required"),
   labels: z.array(label.keyZ),
   parent: z.string().optional(),
   timeRange: timeRangeZ,
@@ -172,7 +182,7 @@ const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
   name: "",
   labels: [],
   parent: "",
-  timeRange: { start: 0, end: 0 },
+  timeRange: { start: "0", end: "0" },
 };
 
 /** A form that creates a range when the caller saves it. */
@@ -184,12 +194,13 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
     const value = getValue();
     const rng = await client.ranges.create({
       ...value,
+      name: value.name.trim(),
       parent: primitive.isNonZero(value.parent) ? value.parent : undefined,
     });
     reset({
       ...value,
       ...rng.payload,
-      timeRange: rng.timeRange.numeric,
+      timeRange: rng.timeRange.string,
       parent: value.parent,
     });
   },
@@ -212,7 +223,7 @@ export const useForm = Flux.createDocumentForm<
   schema: formSchema,
   domain: (client) => client.ranges,
   useEnsure,
-  toValues: ({ name, timeRange }) => ({ name, timeRange: timeRange.numeric }),
+  toValues: ({ name, timeRange }) => ({ name, timeRange: timeRange.string }),
 });
 
 export const useLabels = (key: ranger.Key | null): label.Label[] | undefined => {
@@ -220,75 +231,78 @@ export const useLabels = (key: ranger.Key | null): label.Label[] | undefined => 
   return Label.useResultMultiple(labels == null ? null : { keys: labels }).data;
 };
 
-export const metaDataFormSchema = z.object({
-  pairs: z.array(z.object({ key: z.string(), value: z.string() })),
-});
-
-export type MetaDataQuery = {
+export type MetadataQuery = {
   rangeKey: ranger.Key;
 };
 
-export const { useResult: useResultMetaData } = Flux.createRetrieve<
-  MetaDataQuery,
-  ranger.kv.Pair[]
+export const { useResult: useResultMetadata } = Flux.createRetrieve<
+  MetadataQuery,
+  ranger.metadata.Pair[]
 >({
-  name: PLURAL_KV_RESOURCE_NAME,
+  name: PLURAL_METADATA_RESOURCE_NAME,
   retrieve: async ({ client, query: { rangeKey } }) =>
-    await client.ranges.kv.retrieve(rangeKey),
+    await client.ranges.metadata.retrieve(rangeKey),
   onChange: ({ client, query: { rangeKey } }, handler) =>
-    client.ranges.kv.watch(rangeKey).onChange(handler),
+    client.ranges.metadata.watch(rangeKey).onChange(handler),
   getCached: ({ client, query: { rangeKey } }) =>
-    client.ranges.kv.watch(rangeKey).getCached(),
+    client.ranges.metadata.watch(rangeKey).getCached(),
 });
 
-export const kvPairFormSchema = ranger.kv.pairZ.extend({
+export const metadataFormSchema = ranger.metadata.pairZ.extend({
   key: z.string().trim().min(1, "Key is required"),
 });
 
-export const kvPairFormPath = deep.path<z.infer<typeof kvPairFormSchema>>();
+export const metadataFormPath = deep.path<z.infer<typeof metadataFormSchema>>();
 
-const ZERO_KV_PAIR_FORM_VALUES: z.infer<typeof kvPairFormSchema> = {
+const ZERO_METADATA_FORM_VALUES: z.infer<typeof metadataFormSchema> = {
   key: "",
   value: "",
   range: "",
 };
 
 /** A form that creates a metadata pair on a range when it saves. */
-export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema>({
-  name: KV_RESOURCE_NAME,
-  schema: kvPairFormSchema,
-  initialValues: ZERO_KV_PAIR_FORM_VALUES,
+export const useCreateMetadataForm = Flux.createForm<null, typeof metadataFormSchema>({
+  name: METADATA_RESOURCE_NAME,
+  schema: metadataFormSchema,
+  initialValues: ZERO_METADATA_FORM_VALUES,
+  // The refusal of a taken key starts with the key, which shows as the user typed it.
+  refusalText: (path, message) =>
+    path === String(metadataFormPath.key) && message.endsWith(" already exists")
+      ? message
+      : null,
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
-    const { key, value, range } = kvPairFormSchema.parse(getPair());
-    await client.ranges.getKV(range).create(key, value);
+    const { key, value, range } = metadataFormSchema.parse(getPair());
+    await client.ranges.getMetadata(range).create(key, value);
   },
 });
 
-export interface DeleteKVParams extends MetaDataQuery {
+export interface DeleteMetadataParams extends MetadataQuery {
   key: string;
 }
 
-export const { useUpdate: useDeleteKV } = Flux.createUpdate<DeleteKVParams>({
-  name: KV_RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    const { key, rangeKey } = data;
-    await client.ranges.getKV(rangeKey).delete(key, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
+export const { useUpdate: useDeleteMetadata } = Flux.createUpdate<DeleteMetadataParams>(
+  {
+    name: METADATA_RESOURCE_NAME,
+    verbs: verbs.DELETE,
+    update: async ({ client, data, onOptimisticComplete }) => {
+      const { key, rangeKey } = data;
+      await client.ranges.getMetadata(rangeKey).delete(key, {
+        onOptimistic: async () => await onOptimisticComplete(data),
+      });
+      return data;
+    },
   },
-});
+);
 
-export interface SetKVParams extends MetaDataQuery, ranger.kv.Pair {}
+export interface SetMetadataParams extends MetadataQuery, ranger.metadata.Pair {}
 
-export const { useUpdate: useUpdateKV } = Flux.createUpdate<SetKVParams>({
-  name: KV_RESOURCE_NAME,
+export const { useUpdate: useUpdateMetadata } = Flux.createUpdate<SetMetadataParams>({
+  name: METADATA_RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data, onOptimisticComplete }) => {
     const { range, key, value } = data;
-    await client.ranges.getKV(range).set(key, value, {
+    await client.ranges.getMetadata(range).set(key, value, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;

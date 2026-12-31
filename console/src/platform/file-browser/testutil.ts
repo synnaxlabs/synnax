@@ -8,14 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, type Synnax, task } from "@synnaxlabs/client";
-import { errors } from "@synnaxlabs/x";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
+import { caseconv, errors } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import type { Listing } from "@/platform/file-browser/list";
 import { answerCommand } from "@/platform/task/testutil";
+
+export type { Entry } from "@/platform/file-browser/list";
 
 /** A running rack and its file browser task. */
 export interface FileRack {
@@ -61,14 +63,15 @@ export interface Served {
 
 /**
  * Answers each list command to the browser as a Driver does, with the listing of its
- * path. A path with no listing gets the error of a missing folder. It reads the
- * listings when it answers, so a spec can change them between answers. Answers until
- * the test ends or it stops.
+ * path. A path with no listing gets the error of a missing folder, with the description
+ * that missing gives. It reads the listings when it answers, so a spec can change them
+ * between answers. Answers until the test ends or it stops.
  */
 export const serveListings = async (
   client: Synnax,
   { browser }: FileRack,
   listings: Listing[],
+  missing: (path: string) => string = (path) => `The folder ${path} does not exist.`,
 ): Promise<Served> => {
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   const paths: string[] = [];
@@ -90,7 +93,7 @@ export const serveListings = async (
         ? {
             variant: "error",
             message: "Failed to list files",
-            description: `${path} does not exist.`,
+            description: missing(path),
           }
         : { data: listing },
     );
@@ -99,7 +102,7 @@ export const serveListings = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         if (cmd.task !== browser.key || cmd.type !== "list") continue;
         paths.push(listArgsZ.parse(cmd.args).path);
         if (held != null) held.push(cmd);

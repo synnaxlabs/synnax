@@ -25,11 +25,14 @@ import { Haul } from "@/haul";
 import type { Icon } from "@/icon";
 import { Input } from "@/input";
 import { List } from "@/list";
+import type { Menu } from "@/menu";
+import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext, useSelected } from "@/select/Context";
 import { Label } from "@/select/Label";
 import { staticCanDrop } from "@/select/MultipleTrigger";
 import { useIsFixed, useText } from "@/select/registry";
 import { TriggerClear, useTriggerClear } from "@/select/TriggerClear";
+import { useTriggerMenu } from "@/select/TriggerMenu";
 import { preventEnterWhileOpen } from "@/select/use";
 
 export interface SingleTriggerEntry<K extends record.Key> extends record.KeyedNamed<K> {
@@ -37,7 +40,10 @@ export interface SingleTriggerEntry<K extends record.Key> extends record.KeyedNa
 }
 
 /** Props for {@link SingleTrigger}. */
-export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant"> {
+export interface SingleTriggerProps extends Omit<
+  Dialog.TriggerProps,
+  "variant" | "onDrop"
+> {
   /**
    * The trigger's chassis. A shadow trigger reads as its value: no box at rest, a
    * border on hover, and a box while open. Its caret shows on hover, on focus, and
@@ -63,6 +69,16 @@ export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant">
   /** Renders the drag preview of the selected entry. Defaults to its icon and name. */
   renderHaulPreview?: (entry: unknown) => ReactNode;
   /**
+   * Decides which drags the trigger takes. Defaults to a drag with an entry of
+   * `haulType` that is not selected.
+   */
+  canDrop?: Haul.CanDrop;
+  /**
+   * Takes a drop and returns the items it used. Defaults to selecting the first dropped
+   * entry that is not selected.
+   */
+  onDrop?: Haul.OnDrop;
+  /**
    * Renders content from the selected entry at the trailing edge, before the caret. An
    * icon-only trigger shows none.
    */
@@ -73,6 +89,11 @@ export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant">
    * trigger's width no longer depends on the name.
    */
   collapsible?: boolean;
+  /**
+   * The context menu of a chosen item. A right click on the item in the trigger opens
+   * it with the key of that item. A fixed item and an icon-only trigger have none.
+   */
+  menu?: Menu.ContextMenuProps["menu"];
 }
 
 const LABEL_SELECTOR = `:scope > .${CSS.BE("select", "label")}`;
@@ -97,6 +118,8 @@ export const SingleTrigger = <K extends record.Key>({
   variant: triggerVariant = "outlined",
   renderIcon,
   renderHaulPreview,
+  canDrop: canDropProp,
+  onDrop,
   renderEndContent,
   collapsible = false,
   clearable = false,
@@ -107,6 +130,7 @@ export const SingleTrigger = <K extends record.Key>({
   hideTooltip,
   id: idProp,
   onKeyDown,
+  menu,
   ...rest
 }: SingleTriggerProps): ReactElement => {
   const allSelected = useSelected<K>();
@@ -118,18 +142,24 @@ export const SingleTrigger = <K extends record.Key>({
   const { name, icon } = item ?? {};
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
-  const canDrop = (hauled: Haul.DraggingState) =>
-    staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem);
+  const canDrop: Haul.CanDrop = (hauled) => {
+    if (disabled === true || preview === true) return false;
+    return canDropProp == null
+      ? staticCanDrop(hauled, haulType, allSelected, canDropItem)
+      : canDropProp(hauled);
+  };
+  const selectDropped: Haul.OnDrop = ({ items }) => {
+    const dropped = Haul.filterByType(haulType, items).filter(
+      (h) => canDropItem?.(h) !== false,
+    );
+    const next = dropped.find((h) => !allSelected.includes(h.key as K));
+    if (next != null) setSelected([next.key as K]);
+    return dropped;
+  };
   const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
-    onDrop: ({ items }) => {
-      const dropped = Haul.filterByType(haulType, items).filter(
-        (h) => canDropItem?.(h) !== false,
-      );
-      if (dropped.length !== 0) setSelected([dropped[0].key as K]);
-      return dropped;
-    },
+    onDrop: onDrop ?? selectDropped,
   });
   // A drag copies the selection: a single select must keep its value. Only a key that
   // resolves to an entry drags, so an empty sentinel such as 0 never does.
@@ -145,7 +175,6 @@ export const SingleTrigger = <K extends record.Key>({
       ),
     });
   };
-  const dragging = Haul.useDraggingState();
   const baseId = useId();
   const id = idProp ?? baseId;
   const labelId = `${baseId}-label`;
@@ -163,30 +192,38 @@ export const SingleTrigger = <K extends record.Key>({
     preventEnterWhileOpen(e, visible);
     clear.handleKeyDown(e);
   };
-  const itemStatus = Input.useItemStatus({
-    status,
-    tooltip: tooltip ?? (collapsible ? shown : undefined),
-    hideTooltip: hideTooltip ?? (collapsible ? nameReadable : undefined),
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = Input.useItemStatus(
+    {
+      status,
+      tooltip: tooltip ?? (collapsible ? shown : undefined),
+      hideTooltip: hideTooltip ?? (collapsible ? nameReadable : undefined),
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    triggerVariant === "outlined" && preview !== true,
+  );
   const labelledBySelection =
     rest["aria-label"] != null &&
     !iconOnly &&
     selected != null &&
     (name != null || fixed);
-  return (
+  const triggerMenu = useTriggerMenu(menu);
+  const hasMenu = menu != null && item != null && !fixed && !iconOnly;
+  const trigger = (
     <Dialog.Trigger
       id={id}
+      field
       variant={triggerVariant}
       gap="small"
       className={CSS.cls(
-        CSS.dropRegion(canDrop(dragging)),
         name == null && !fixed ? CSS.BM("select-single-trigger", "empty") : null,
         collapsible && CSS.BM("select-single-trigger", "collapsible"),
         clearShown && clear.className,
+        hasMenu && CONTEXT_TARGET,
         className,
       )}
+      data-menu-key={hasMenu ? selected : undefined}
+      onContextMenu={triggerMenu.onContextMenu}
       disabled={disabled}
       draggable={draggable}
       onDragStart={draggable ? handleDragStart : undefined}
@@ -224,5 +261,11 @@ export const SingleTrigger = <K extends record.Key>({
         </TriggerClear>
       )}
     </Dialog.Trigger>
+  );
+  return (
+    <>
+      {trigger}
+      {triggerMenu.menu}
+    </>
   );
 };

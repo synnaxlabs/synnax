@@ -15,12 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -33,6 +32,7 @@ var (
 	groupSvc   *group.Service
 	framerSvc  *framer.Service
 	channelSvc *channel.Service
+	calcSvc    *calculation.Service
 )
 
 func TestMetrics(t *testing.T) {
@@ -46,37 +46,12 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        dist.DB,
-	}))
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: dist.DB,
-	}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: dist.DB,
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: dist.Channel,
-		TS:      dist.Storage.TS,
-		Framer:  dist.Framer,
-		DB:      dist.DB,
-		HostKey: dist.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      dist.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           dist.DB,
-		Framer:       dist.Framer,
-		Channel:      channelSvc,
-		ChannelGraph: channelGraph,
-	}))
+	svcs := framertestutil.OpenServices(ctx, dist)
+	groupSvc = svcs.Group
+	statusSvc = svcs.Status
+	channelSvc = svcs.Channel
+	calcSvc = svcs.Calculation
+	framerSvc = svcs.OpenFramer(ctx, dist)
 	StartRun(framerSvc.Run)
 })
 

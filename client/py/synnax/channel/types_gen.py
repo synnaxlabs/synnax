@@ -11,29 +11,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, node, resource, status as status_
+from synnax import group as group_, node, project as project_, resource
 from synnax.resource import ID
 from x import control, filter, telem
 from x.filter import shorthand
 
 Key: TypeAlias = int
 
-OPERATION_TYPE_MIN: Literal["min"] = "min"
-
-OPERATION_TYPE_MAX: Literal["max"] = "max"
-
-OPERATION_TYPE_AVG: Literal["avg"] = "avg"
-
-OPERATION_TYPE_NONE: Literal["none"] = "none"
-
-OPERATION_TYPE_DERIVATIVE: Literal["derivative"] = "derivative"
-
-
-OperationType = Literal["min", "max", "avg", "none", "derivative"]
+UnitKey: TypeAlias = int
 
 DIRECTION_READ: Literal["read"] = "read"
 
@@ -49,51 +38,49 @@ OrderField = Literal["name"]
 
 Name: TypeAlias = str
 
-Status: TypeAlias = status_.Status
 
-
-class Operation(BaseModel):
-    """Defines an aggregation operation applied to channel data. Operations calculate
-    min, max, average, or derivative values over a time duration or triggered by a reset
-    channel.
+class UnitUse(BaseModel):
+    """Is the unit that a program reads and writes a channel in.
 
     Attributes:
-        type: Is the aggregation operation type: min, max, avg, derivative, or none.
-        reset_channel: Is the key of a channel that resets the aggregation when it
-            receives a sample. If 0, no reset channel is used.
-        duration: Is the interval at which the aggregation resets. If 0, the aggregation
-            is not reset on a timer.
+        channel: Is the channel.
+        unit: Is the unit, as its key in the units of the channel.
     """
 
-    type: OperationType
-    reset_channel: Key = Field(default=Key(0), ge=0, le=4294967295)
-    duration: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807
-    )
+    channel: Key = Field(ge=0, le=4294967295)
+    unit: UnitKey = Field(ge=0, le=65535)
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
+class UnitChange(BaseModel):
+    """Is one place where a program takes other numbers when the unit of a channel
+    changes.
 
     Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
+        line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
+            a calculation, or the program as a whole.
+        message: Is what changes, such as that 50psi is 3.44738 bar.
+        refused: Is true when the program does not compile with the change.
     """
 
-    command: Key = Field(gt=0, le=4294967295)
-    state: Key | None = Field(default=None, ge=0, le=4294967295)
+    line: int = Field(default=0, ge=0, le=4294967295)
+    message: str
+    refused: bool = False
 
 
-class Use(BaseModel):
-    """Is a record that reads or writes a channel.
+class Point(BaseModel):
+    """Is a place where a task reads or writes a channel.
 
     Attributes:
-        id: Is the record that uses the channel.
-        direction: Is how the record uses the channel.
+        device: Is the device. Absent when the task names none, or when the caller
+            cannot retrieve it.
+        address: Names the place on the device, such as a port, a register, or a topic.
+            Empty when the task names only the device.
+        disabled: Is whether the task skips the point.
     """
 
-    id: resource.ID
-    direction: Direction
+    device: resource.ID | None = None
+    address: str = ""
+    disabled: bool = False
 
 
 class CountLimitedResponse(BaseModel):
@@ -116,16 +103,29 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        leaseholder: Selects by leaseholder.
+        leaseholder: Matches the channels that any of the given nodes holds the lease
+            of.
         data_type: Selects by data_type.
-        is_index: Selects by is_index.
         builtin: Matches the built-in channels, or every other channel when false.
-        virtual: Matches virtual channels that are not calculated, or every other
-            channel when false.
+        virtual: Matches virtual channels, or every other channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
+        within: Matches the channels in any of the given groups or in any group under
+            them.
         grouped: Matches the channels in a group, or in no group when false.
+        calculated: Matches the channels that calculations write, or every other channel
+            when false. It counts every calculation, also one that the subject cannot
+            retrieve.
+        used: Matches channels that a record reads or writes through a stored link, or
+            channels with no such link when false. Records the caller cannot retrieve
+            count.
+        projects: Matches the channels in any of the given projects.
+        devices: Matches the channels that tasks read or write on any of the given
+            devices. Tasks the caller cannot retrieve count. A device the caller cannot
+            retrieve matches no channel.
+        global_: Matches the channels in no project, or the channels in a project when
+            false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -137,14 +137,19 @@ class Where(BaseModel):
     name: filter.String | None = None
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
-    is_index: filter.Bool | None = None
     builtin: filter.Bool | None = None
     virtual: bool | None = None
     path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
+    within: list[group_.Key] | None = None
     grouped: bool | None = None
+    calculated: bool | None = None
+    used: filter.Bool | None = None
+    projects: list[project_.Key] | None = None
+    devices: list[resource.ID] | None = None
+    global_: bool | None = Field(default=None, alias="global")
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -162,12 +167,17 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
-        "is_index": filter.BoolInput,
         "builtin": filter.BoolInput,
         "virtual": bool,
         "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
+        "within": group_.Key | list[group_.Key],
         "grouped": bool,
+        "calculated": bool,
+        "used": filter.BoolInput,
+        "projects": project_.Key | list[project_.Key],
+        "devices": resource.ID | list[resource.ID],
+        "global": bool,
     },
     total=False,
 )
@@ -185,6 +195,28 @@ class Order(BaseModel):
     descending: bool = False
 
 
+class UnitSelection(BaseModel):
+    """Names the unit that a reader gets each channel in. A channel that it does not
+    name comes in the unit that the channel has when the reader opens.
+
+    Attributes:
+        stored: Is true to get each sample in the unit that it was recorded in.
+        texts: Are the units of channels as text, such as psi.
+        keys: Are the units of channels as keys of the units of each channel. A reader
+            that opens again names the keys that it got, so a new unit or a new label of
+            a channel does not change its numbers.
+    """
+
+    stored: bool = False
+    texts: dict[Annotated[Key, Field(ge=0, le=4294967295)], str] = Field(
+        default_factory=dict
+    )
+    keys: dict[
+        Annotated[Key, Field(ge=0, le=4294967295)],
+        Annotated[UnitKey, Field(ge=0, le=65535)],
+    ] = Field(default_factory=dict)
+
+
 class Cursor(BaseModel):
     """Is a position in an order of channels: the sort value and the key of a channel.
 
@@ -195,6 +227,71 @@ class Cursor(BaseModel):
 
     key: Key = Field(ge=0, le=4294967295)
     name: Name | None = None
+
+
+class UnitEffect(BaseModel):
+    """Is a record whose program takes other numbers when the unit of a channel changes.
+
+    Attributes:
+        record: Is the Arc, or the channel that the calculation writes.
+        name: Is the name of the record.
+        changes: Is each change in the program of the record, in the order of its text.
+    """
+
+    record: resource.ID
+    name: str
+    changes: list[UnitChange] = Field(default_factory=list)
+
+
+class Use(BaseModel):
+    """Is a record that reads or writes a channel.
+
+    Attributes:
+        id: Is the record that uses the channel.
+        direction: Is how the record uses the channel.
+        points: Are the places where the record, a task, uses the channel, in the order
+            of its config. Empty for a record that names no place, such as a line plot.
+    """
+
+    id: resource.ID
+    direction: Direction
+    points: list[Point] = Field(default_factory=list)
+
+
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve channels.
+
+    Attributes:
+        where: Selects the channels to retrieve. An absent where selects all of them.
+        search_term: Keeps the channels that match the term, closest match first.
+        order: Sorts the channels. An absent order returns them in no set order.
+        after: Starts the channels strictly past this position in their order.
+        limit: Is the most channels to return.
+        include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
+        project: Is the project to read each path of the where in, and each name of a
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit. A name or path at which several projects hold a
+            channel fails.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
+    include_path: bool = False
+    project: project_.Key | None = None
+    strict: bool = False
 
 
 class Payload(BaseModel):
@@ -210,21 +307,11 @@ class Payload(BaseModel):
             internal use.
         data_type: Is the data type of samples stored in this channel (e.g., float64,
             int32, timestamp).
-        is_index: Is true if this is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        index: Is the channel used to index this channel's values, associating each
-            value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
         builtin: Is true for a channel that a Core service makes for its own work.
-        expression: Is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        operations: Contains optional aggregation operations (min, max, avg, derivative)
-            applied to channel data over time or triggered by a reset channel.
         concurrency: Sets the policy for concurrent writes to the channel's data. Only
             virtual channels can have a policy of shared concurrency.
-        status: Is the current operational status of the channel.
         group: Is the group the channel sits in, if any.
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
@@ -233,114 +320,64 @@ class Payload(BaseModel):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         description: Is free text that says what the channel holds.
+        calculated: Is true if a calculation writes the channel, whether or not the
+            caller can retrieve the calculation.
+        project: Is the project that holds the channel. Absent when global.
+        unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
     name: Name = Field(min_length=1)
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
-    is_index: bool = False
-    index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
     builtin: bool = False
-    expression: str = ""
-    operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
-    status: Status | None = None
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
     description: str = Field(max_length=1024, default="")
+    calculated: bool = False
+    project: project_.Key | None = None
+    unit: str = ""
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
 
 
-class RetrieveRequest(BaseModel):
-    """Is a request to retrieve channels.
-
-    Attributes:
-        where: Selects the channels to retrieve. An absent where selects all of them.
-        search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order returns them in no set order.
-        after: Starts the channels strictly past this position in their order.
-        limit: Is the most channels to return.
-        include_status: Includes the status of each record.
-        include_uses: Includes the uses of each record.
-        include_path: Includes the path of each record.
-        strict: Looks up each key, name, and path of the where as the Core does: a name
-            is the channel of that name at the top level, and a missing one fails as not
-            found. A strict where holds only key, name, and path matches, at the top
-            level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    where: Where | None = None
-    search_term: str = ""
-    order: Order | None = None
-    after: Cursor | None = None
-    limit: int | None = Field(default=None, ge=0, le=4294967295)
-    include_status: bool = False
-    include_uses: bool = False
-    include_path: bool = False
-    strict: bool = False
-
-
-class New(BaseModel):
+class New(Payload):
     """Contains parameters for creating a new channel.
 
     Attributes:
-        key: Is the unique identifier for this channel, automatically assigned by
-            Synnax.
-        name: Is the human-readable channel name.
-        leaseholder: Is the node that holds the lease for this channel. Mostly for
-            internal use.
-        data_type: Is the data type of samples stored in this channel. A calculated
-            channel leaves it out, and the Core derives it from the expression.
-        is_index: Is true if this is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        index: Is the channel used to index this channel's values, associating each
-            value with a timestamp.
-        virtual: Is true if this channel does not store data in the database but can
-            still be used for streaming purposes.
-        builtin: Is true for a channel that a Core service makes for its own work.
-        expression: Is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        operations: Contains optional aggregation operations (min, max, avg, derivative)
-            applied to channel data over time or triggered by a reset channel.
-        concurrency: Sets the policy for concurrent writes to the channel's data. Only
-            virtual channels can have a policy of shared concurrency.
-        status: Is the current operational status of the channel.
-        group: Is the group the channel sits in, if any.
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
+        builtin: Is true for a channel that a Core service makes for its own work.
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
-        description: Is free text that says what the channel holds.
+        units: Is the text of each unit that the channel has had. Key 0 is for the
+            samples from before the channel had a unit. Samples whose unit a repair lost
+            have key 65535, which never has an entry.
+        unit_key: Is the entry of units that new samples are in. Its text is unit. Two
+            entries can have one text, so the text alone does not name the entry.
     """
 
-    key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name = Field(min_length=1)
-    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
-    data_type: telem.DataType | None = None
-    is_index: bool = False
-    index: Key = Field(default=Key(0), ge=0, le=4294967295)
-    virtual: bool = False
-    builtin: bool = Field(default=False, exclude=True)
-    expression: str = ""
-    operations: list[Operation] = Field(default_factory=list)
-    concurrency: control.Concurrency = control.Concurrency.exclusive
-    status: Status | None = Field(default=None, exclude=True)
-    group: group_.Key | None = None
     uses: list[Use] | None = Field(default=None, exclude=True)
+    builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
-    description: str = Field(max_length=1024, default="")
+    units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
+        default=None, exclude=True
+    )
+    unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535, exclude=True)
 
     @_override
     def __hash__(self) -> int:

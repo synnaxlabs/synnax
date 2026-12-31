@@ -8,14 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { commands, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Icon } from "@/icon";
 import { List } from "@/list";
 import { Menu } from "@/menu";
-import { height, renderThemed, resolve } from "@/styletest";
+import { computed, height, renderThemed, resolve } from "@/styletest";
 import { Tree } from "@/tree";
 
 const NODES: Tree.Node[] = [
@@ -29,14 +29,14 @@ const getItem = List.createGetItem(
 );
 
 interface ComponentProps {
-  showRules?: boolean;
   selected?: string[];
+  useMargin?: boolean;
   onDoubleClick?: (key: string) => void;
 }
 
 const Component = ({
-  showRules,
   selected,
+  useMargin,
   onDoubleClick,
 }: ComponentProps): ReactElement => {
   const props = Tree.use({
@@ -45,9 +45,14 @@ const Component = ({
     selected,
   });
   return (
-    <Tree.Tree {...props} getItem={getItem} showRules={showRules}>
+    <Tree.Tree {...props} getItem={getItem}>
       {({ key, ...rest }) => (
-        <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+        <Tree.Item
+          key={key}
+          {...rest}
+          useMargin={useMargin}
+          onDoubleClick={() => onDoubleClick?.(key)}
+        >
           {key}
         </Tree.Item>
       )}
@@ -64,6 +69,24 @@ const LevelComponent = (): ReactElement => {
       {({ key, ...rest }) => (
         <Tree.Item key={key} {...rest} level={key === "small" ? "small" : "p"}>
           <Icon.Add />
+          {key}
+        </Tree.Item>
+      )}
+    </Tree.Tree>
+  );
+};
+
+const CARET_NODES: Tree.Node[] = [
+  { key: "p", children: [{ key: "a" }] },
+  { key: "small", children: [{ key: "b" }] },
+];
+
+const CaretComponent = (): ReactElement => {
+  const props = Tree.use({ nodes: CARET_NODES });
+  return (
+    <Tree.Tree {...props} getItem={getItem}>
+      {({ key, ...rest }) => (
+        <Tree.Item key={key} {...rest} level={key === "small" ? "small" : "p"}>
           {key}
         </Tree.Item>
       )}
@@ -145,26 +168,61 @@ describe("Tree", () => {
     expect(icon("row-icon")).toBeGreaterThan(icon("nested-icon"));
   });
 
-  it("should draw a rule under each ancestor's caret on hover", async () => {
-    const { container } = await renderThemed(<Component showRules />);
+  it("should keep the caret at one size and color at every text level", async () => {
+    await renderThemed(<CaretComponent />);
+    const [p, small] = ["p", "small"].map((key) =>
+      document.getElementById(key)!.querySelector(".lyra-caret-disclosure")!,
+    );
+    expect(computed(small, "width")).toBe(computed(p, "width"));
+    for (const caret of [p, small])
+      expect(computed(caret, "color")).toBe(resolve("var(--pluto-gray-l9)"));
+  });
+
+  describe("rules", () => {
     const row = (key: string): HTMLElement => document.getElementById(key)!;
     const caretCenter = (key: string): number => {
       const caret = row(key).querySelector(".lyra-tree__expansion-indicator")!;
       const { left, width } = caret.getBoundingClientRect();
       return left + width / 2;
     };
-    const rules = (key: string): { start: number; end: number; opacity: string } => {
-      const after = getComputedStyle(row(key), "::after");
-      const start = row(key).getBoundingClientRect().left + parseFloat(after.left);
-      return { start, end: start + parseFloat(after.width), opacity: after.opacity };
+    const rules = (key: string): HTMLElement =>
+      row(key).querySelector(".lyra-tree-rules")!;
+    // Where the first line of an item starts, and where its last step ends.
+    const span = (key: string): { first: number; end: number } => {
+      const { left, right } = rules(key).getBoundingClientRect();
+      const start = resolve(
+        `calc(${computed(rules(key), "--pluto-tree-rules-center")} - 0.5px)`,
+        "width",
+      );
+      return { first: left + parseFloat(start), end: right };
     };
-    expect(rules("grandchild").opacity).toBe("0");
-    await userEvent.hover(container.querySelector(".lyra-tree")!);
-    const grandchild = rules("grandchild");
-    expect(grandchild.opacity).toBe("1");
-    expect(grandchild.start + 0.5).toBe(caretCenter("parent"));
-    expect(grandchild.end).toBeGreaterThan(caretCenter("child"));
-    expect(rules("child").end).toBeLessThan(caretCenter("child"));
+
+    it("should draw one line under the caret of each ancestor", async () => {
+      await renderThemed(<Component />);
+      expect(rules("parent")).toBeNull();
+      const grandchild = span("grandchild");
+      expect(grandchild.first + 0.5).toBeCloseTo(caretCenter("parent"), 1);
+      expect(grandchild.end).toBeGreaterThan(caretCenter("child") - 1);
+      expect(span("child").end).toBeLessThan(caretCenter("child"));
+    });
+
+    it("should draw the lines at the same place for items with a margin", async () => {
+      await renderThemed(<Component useMargin />);
+      expect(span("grandchild").first + 0.5).toBeCloseTo(caretCenter("parent"), 1);
+    });
+
+    it("should show the lines only while the pointer is in the tree", async () => {
+      const { container } = await renderThemed(<Component />);
+      expect(computed(rules("grandchild"), "opacity")).toBe("0");
+      await userEvent.hover(container.querySelector(".lyra-tree")!);
+      expect(computed(rules("grandchild"), "opacity")).toBe("1");
+    });
+
+    it("should show the lines while the keyboard focus is in the tree", async () => {
+      await renderThemed(<Component />);
+      await userEvent.tab();
+      expect(computed(rules("grandchild"), "opacity")).toBe("1");
+    });
   });
 });
 
@@ -243,15 +301,38 @@ describe("Tree keys", () => {
     expect(selected("node-199")).toBe(true);
   });
 
-  it("should bring the selection into view in a tree that mounts every item", async () => {
-    await renderThemed(<ManyComponent virtual={false} />);
-    await userEvent.click(document.getElementById("node-0")!);
-    await userEvent.keyboard("{End}");
-    await expect.poll(() => selected("node-199")).toBe(true);
-    const last = document.getElementById("node-199")!;
-    await expect
-      .poll(() => last.getBoundingClientRect().bottom, { timeout: 5000 })
-      .toBeLessThanOrEqual(tree().getBoundingClientRect().bottom);
+  describe("tree that mounts every item", () => {
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await commands.emulateReducedMotion(false);
+    });
+
+    it("should scroll the selection into view at once under Reduce motion", async () => {
+      await commands.emulateReducedMotion(true);
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      await renderThemed(<ManyComponent virtual={false} />);
+      await userEvent.click(document.getElementById("node-0")!);
+      await userEvent.keyboard("{End}");
+      await expect.poll(() => selected("node-199")).toBe(true);
+      const last = document.getElementById("node-199")!;
+      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        tree().getBoundingClientRect().bottom,
+      );
+      expect(scroll).toHaveBeenLastCalledWith(
+        expect.objectContaining({ behavior: "instant" }),
+      );
+    });
+
+    it("should scroll the selection into view smoothly", async () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      await renderThemed(<ManyComponent virtual={false} />);
+      await userEvent.click(document.getElementById("node-0")!);
+      await userEvent.keyboard("{End}");
+      await expect.poll(() => selected("node-199")).toBe(true);
+      expect(scroll).toHaveBeenLastCalledWith(
+        expect.objectContaining({ behavior: "smooth" }),
+      );
+    });
   });
 
   it("should ring the tree when it takes keyboard focus with nothing selected", async () => {

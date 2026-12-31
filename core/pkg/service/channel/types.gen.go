@@ -13,65 +13,83 @@ package channel
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/validate"
 )
 
-// Key is a unique identifier for a channel in the Synnax database. Composed of a node
-// key (first 12 bits) and a local key (last 20 bits), enabling distributed assignment
-// while maintaining global uniqueness.
+// Key is a unique identifier for a channel in the Synnax database. Only a free key, or
+// a key of v0.62, holds a node in its first 12 bits.
 type Key = versions.Key
 
-// LocalKey is a 20-bit unsigned integer representing the locally-unique portion of a
-// channel key within a node. Combined with a node.Key to form the global channel Key.
+// LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
+// it is the number of the channel on the node in the first 12 bits.
 type LocalKey = versions.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = versions.UnitKey
+
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = versions.UnitUse
+
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = versions.Name
-
-// OperationType is the type of aggregation operation to apply to channel data over
-// time.
-type OperationType = versions.OperationType
-
-const (
-	// OperationTypeMin keeps the lowest sample since the last reset.
-	OperationTypeMin OperationType = versions.OperationTypeMin
-	// OperationTypeMax keeps the highest sample since the last reset.
-	OperationTypeMax OperationType = versions.OperationTypeMax
-	// OperationTypeAvg keeps the mean of the samples since the last reset.
-	OperationTypeAvg OperationType = versions.OperationTypeAvg
-	// OperationTypeNone applies no aggregation.
-	OperationTypeNone OperationType = versions.OperationTypeNone
-	// OperationTypeDerivative computes the rate of change of the samples.
-	OperationTypeDerivative OperationType = versions.OperationTypeDerivative
-)
-
-// Operation defines an aggregation operation applied to channel data. Operations
-// calculate min, max, average, or derivative values over a time duration or triggered
-// by a reset channel.
-type Operation = versions.Operation
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
 
-// Channel is an internal representation of a channel containing all storage and
-// cluster-routing metadata. This type is used internally by the server; clients should
-// use APIChannel instead.
+// Channel is a channel as the Core stores it. This type is used internally by the
+// server; clients should use APIChannel instead.
 type Channel = versions.Channel
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
+// Where is a filter that selects channels.
+type Where = versions.Where
 
 // PendingDrop is a channel delete whose storage drop has not finished. The delete saves
 // it in the transaction that removes the records, and the drop clears it once the
 // storage is gone. Each start drops the storage of every pending drop left, then clears
 // it.
 type PendingDrop = versions.PendingDrop
+
+// RetiredClock is an index channel of v0.62 that no longer times its channels. The
+// upgrade removed its record, unless something else still needs the channel. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
+type RetiredClock = versions.RetiredClock
+
+// UnitChange is one place where a program takes other numbers when the unit of a
+// channel changes.
+type UnitChange struct {
+	// Line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+	// calculation, or the program as a whole.
+	Line uint32 `json:"line" msgpack:"line"`
+	// Message is what changes, such as that 50psi is 3.44738 bar.
+	Message string `json:"message" msgpack:"message"`
+	// Refused is true when the program does not compile with the change.
+	Refused bool `json:"refused" msgpack:"refused"`
+}
+
+// UnitEffect is a record whose program takes other numbers when the unit of a channel
+// changes.
+type UnitEffect struct {
+	// Record is the Arc, or the channel that the calculation writes.
+	Record resource.ID `json:"record" msgpack:"record"`
+	// Name is the name of the record.
+	Name string `json:"name" msgpack:"name"`
+	// Changes is each change in the program of the record, in the order of its text.
+	Changes []UnitChange `json:"changes" msgpack:"changes"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitEffect) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
+	return v.Error()
+}
 
 // Direction is how a record uses a channel.
 type Direction string
@@ -116,36 +134,4 @@ func DirectionOfTag(tag uint8) (d Direction, ok bool) {
 		return DirectionWrite, true
 	}
 	return d, false
-}
-
-// Where is a filter that selects channels.
-type Where struct {
-	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
-	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
-	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
-	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
-	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
-	// Leaseholder selects by leaseholder.
-	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
-	// DataType selects by data_type.
-	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
-	// IsIndex selects by is_index.
-	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
-	// Builtin matches the built-in channels, or every other channel when false.
-	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
-	// Virtual matches virtual channels that are not calculated, or every other channel
-	// when false.
-	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
-	// Path matches the channels at full paths: the names of the folders from the top,
-	// then the channel's name, joined by '.'.
-	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
-	// Groups matches the channels in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
-	// Grouped matches the channels in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
 }

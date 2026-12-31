@@ -15,8 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,6 +26,8 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -62,7 +66,12 @@ func createUser(ctx SpecContext, username string) user.User {
 	))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "p"))
+			Set(
+				ctx,
+				u.ResourceID(),
+				username,
+				hash(ctx, passwordSvc, "synnax-password"),
+			)
 	})).To(Succeed())
 	return u
 }
@@ -91,7 +100,12 @@ func grantRoleChange(ctx SpecContext, u user.User, roles ...role.Key) {
 		userSvc,
 		u.Key,
 		[]access.Action{access.ActionUpdate},
-		append([]resource.ID{{Type: resource.TypeUser}}, role.ResourceIDs(roles)...)...,
+		append(
+			[]resource.ID{{Type: resource.TypeUser}},
+			lo.Map(roles, func(k role.Key, _ int) resource.ID {
+				return role.ResourceID(k)
+			})...,
+		)...,
 	))
 }
 
@@ -135,6 +149,37 @@ func roleOf(ctx SpecContext, key user.Key) role.Key {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should replay a user create that carries an idempotency key", func(
+			ctx SpecContext,
+		) {
+			idemKey := uuid.New().String()
+			req := apiuser.CreateRequest{Users: []user.User{
+				{Name: "Keyed", Role: rbacSvc.Builtin.ViewerKey},
+			}}
+			res := MustSucceed(create(KeyedCtx(rootCtx(ctx), idemKey), req))
+			again := MustSucceed(create(KeyedCtx(rootCtx(ctx), idemKey), req))
+			Expect(again.Users).To(HaveLen(1))
+			Expect(again.Users[0].Key).To(Equal(res.Users[0].Key))
+			Expect(
+				create(KeyedCtx(rootCtx(ctx), idemKey), apiuser.CreateRequest{}),
+			).Error().
+				To(MatchError(idempotency.ErrMismatch))
+		})
+
+		It("Should fail a replay of a user that no longer exists", func(
+			ctx SpecContext,
+		) {
+			keyed := KeyedCtx(rootCtx(ctx), uuid.New().String())
+			req := apiuser.CreateRequest{Users: []user.User{
+				{Name: "Deleted", Role: rbacSvc.Builtin.ViewerKey},
+			}}
+			res := MustSucceed(create(keyed, req))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return userSvc.NewWriter(tx).Delete(ctx, res.Users[0].Key)
+			})).To(Succeed())
+			Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should create users and give each a new key", func(ctx SpecContext) {
 			viewer := rbacSvc.Builtin.ViewerKey
 			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{
@@ -561,6 +606,106 @@ var _ = Describe("Service", func() {
 			))
 			Expect(roleOf(ctx, u.Key)).To(Equal(engineer))
 		})
+
+		Describe("of the disabled flag", func() {
+			var (
+				u     user.User
+				proof auth.Proof
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = createUser(ctx, "disable-"+uuid.New().String())
+				proof = auth.Proof{Variant: auth.PasswordProof{
+					Username: u.Name, Password: "synnax-password",
+				}}
+			})
+			setDisabled := func(ctx SpecContext, value bool) {
+				GinkgoHelper()
+				MustSucceed(dispatch(
+					rootCtx(ctx),
+					request(u.Key, set("disabled", value)),
+				))
+			}
+			It("Should end the sessions and streams of the user", func(
+				ctx SpecContext,
+			) {
+				session, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				ended, release := MustSucceed2(authSvc.Hold(ctx, session.Key))
+				defer release()
+				setDisabled(ctx, true)
+				Eventually(ended).Should(BeClosed())
+				Expect(authSvc.Authenticate(ctx, token)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+			})
+			It("Should refuse a login with a password or an API key", func(
+				ctx SpecContext,
+			) {
+				var key string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					_, key, err = apiKeySvc.NewWriter(tx).
+						Create(ctx, u.ResourceID(), "script", apikey.Expiry{})
+					return err
+				})).To(Succeed())
+				keyProof := auth.Proof{Variant: auth.APIKeyProof{
+					APIKeyCredentials: auth.APIKeyCredentials{Key: key},
+				}}
+				setDisabled(ctx, true)
+				for _, p := range []auth.Proof{proof, keyProof} {
+					Expect(authSvc.LogIn(ctx, p)).Error().
+						To(HaveWireType("sy.auth.user_disabled"))
+				}
+				setDisabled(ctx, false)
+				for _, p := range []auth.Proof{proof, keyProof} {
+					MustSucceed2(authSvc.LogIn(ctx, p))
+				}
+			})
+			It("Should not tell a caller with a wrong password", func(
+				ctx SpecContext,
+			) {
+				setDisabled(ctx, true)
+				Expect(authSvc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
+					Username: u.Name, Password: "wrong-long-password",
+				}})).Error().To(MatchError(auth.ErrInvalidCredentials))
+			})
+			It("Should keep the sessions of a user that stays enabled", func(
+				ctx SpecContext,
+			) {
+				_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				MustSucceed(dispatch(
+					rootCtx(ctx),
+					request(u.Key, set("name", "Still enabled")),
+				))
+				MustSucceed(authSvc.Authenticate(ctx, token))
+			})
+			It("Should refuse to disable the root user", func(ctx SpecContext) {
+				Expect(dispatch(
+					rootCtx(ctx),
+					request(root.Key, set("disabled", true)),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("cannot disable root user")),
+				))
+			})
+			It("Should need delete on the user to end its sessions", func(
+				ctx SpecContext,
+			) {
+				_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				fctx, subject := nonRootCtx(ctx)
+				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))
+				Expect(dispatch(fctx, request(u.Key, set("disabled", true)))).
+					Error().
+					To(Denied(subject, access.ActionDelete, u.ResourceID()))
+				MustSucceed(authSvc.Authenticate(ctx, token))
+			})
+			It("Should need only update to change a user that is disabled", func(
+				ctx SpecContext,
+			) {
+				MustSucceed2(authSvc.LogIn(ctx, proof))
+				setDisabled(ctx, true)
+				fctx, subject := nonRootCtx(ctx)
+				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))
+				MustSucceed(dispatch(fctx, request(u.Key, set("name", "Renamed"))))
+			})
+		})
 	})
 
 	Describe("Delete", func() {
@@ -595,7 +740,7 @@ var _ = Describe("Service", func() {
 						ctx,
 						created.ResourceID(),
 						username,
-						hash(passwordSvc, "password"),
+						hash(ctx, passwordSvc, "synnax-password"),
 					)
 				})).To(Succeed())
 				Expect(del(
@@ -608,7 +753,7 @@ var _ = Describe("Service", func() {
 						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(logIn(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "synnax-password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -658,7 +803,7 @@ var _ = Describe("Service", func() {
 				role.ResourceID(roleOf(ctx, u.Key)),
 			))
 			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
-			Expect(logIn(ctx, u.Name, "p")).Error().
+			Expect(logIn(ctx, u.Name, "synnax-password")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse to delete the root user", func(ctx SpecContext) {
@@ -666,7 +811,10 @@ var _ = Describe("Service", func() {
 			grantOnUsers(ctx, u, access.ActionDelete)
 			Expect(del(fctx, apiuser.DeleteRequest{
 				Keys: []user.Key{root.Key},
-			})).Error().To(MatchError(ContainSubstring("cannot delete root user")))
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot delete root user")),
+			))
 			Expect(
 				userSvc.NewRetrieve().Where(user.MatchKeys(root.Key)).Exists(ctx, db),
 			).To(BeTrue())

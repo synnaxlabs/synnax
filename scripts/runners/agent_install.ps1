@@ -10,7 +10,8 @@
 # Installs agent_boot.py at $Commit on a Windows runner and restarts the agent. Also
 # installs start-runner.ps1 and the GitHubActionsRunner task for the runner name prefix
 # $Prefix and the $Labels of the runner's pool, in the first of the $Runners folders
-# that holds a GitHub runner, registered or not.
+# that holds a GitHub runner, registered or not. On a build bot it also installs
+# nvme-scratch.ps1 and registers the image's NVMeScratch task to run it at boot.
 
 param($Commit, $CoreHost, $Ca, $Prefix, $Labels, [string[]]$Runners)
 
@@ -21,6 +22,8 @@ $ProgressPreference = 'SilentlyContinue'
 $Dir = 'C:\runner-telemetry'
 $Task = 'RunnerAgent'
 $Uv = 'https://github.com/astral-sh/uv/releases/download/0.12.5'
+# From the uv release. Change it with the version, here and in agent_install.sh.
+$UvSha256 = '4c4d49d8738847d9b71ba319e49a5688c93eac0fe6204b1df24e98528dddf39a'
 $Source = "https://raw.githubusercontent.com/synnaxlabs/synnax/$Commit/scripts/runners"
 
 $Runner = $Runners | Where-Object { Test-Path (Join-Path $_ 'config.cmd') } |
@@ -33,6 +36,8 @@ New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 if (-not (Test-Path (Join-Path $Dir 'uv.exe'))) {
     $zip = Join-Path $Dir 'uv.zip'
     Invoke-WebRequest "$Uv/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -UseBasicParsing
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+    if ($hash -ne $UvSha256) { throw "The SHA-256 of the uv download is $hash" }
     Expand-Archive -Path $zip -DestinationPath $Dir -Force
     Remove-Item $zip
 }
@@ -45,8 +50,41 @@ foreach ($file in 'agent_boot.py', 'pyproject.toml', 'uv.lock', 'start-runner.ps
     $out = Join-Path $staging $file
     Invoke-WebRequest "$Source/$file" -OutFile $out -UseBasicParsing
 }
+# Only a build bot image has the NVMeScratch boot task.
+$scratchTask = Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore
+if ($scratchTask) {
+    Invoke-WebRequest "$Source/nvme-scratch.ps1" -UseBasicParsing `
+        -OutFile (Join-Path $staging 'nvme-scratch.ps1')
+}
 # A running runner already read its script, so the copy does not disturb it.
 Move-Item (Join-Path $staging 'start-runner.ps1') $Runner -Force
+if ($scratchTask) {
+    $provision = 'C:\provision'
+    New-Item -ItemType Directory -Force -Path $provision | Out-Null
+    $scratch = Join-Path $provision 'nvme-scratch.ps1'
+    Move-Item (Join-Path $staging 'nvme-scratch.ps1') $scratch -Force
+    $scratchArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$scratch`" " +
+        "-Runner `"$Runner`""
+    # A task registered again loses its run history, and -Force stops a boot run.
+    if ($scratchTask.Actions[0].Arguments -ne $scratchArgs) {
+        $deadline = (Get-Date).AddMinutes(10)
+        while ((Get-ScheduledTask -TaskName 'NVMeScratch').State -eq 'Running') {
+            if ((Get-Date) -gt $deadline) { throw 'NVMeScratch ran for 10 minutes' }
+            Start-Sleep -Seconds 5
+        }
+        $scratchAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
+            -Argument $scratchArgs
+        $scratchPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' `
+            -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName 'NVMeScratch' -Action $scratchAction `
+            -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+            -Principal $scratchPrincipal -Force | Out-Null
+    }
+}
+# Each job's cleanup keeps the Bazel output base in bounds. This weekly task restarted
+# the host with no drain, under a running job.
+Unregister-ScheduledTask -TaskName 'CleanBazelCache' -Confirm:$false -ErrorAction Ignore
+Remove-Item 'C:\Scripts\CleanBazelCache.ps1' -Force -ErrorAction Ignore
 # The agent starts the GitHub runner, so the task has no trigger.
 $start = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
     "-ExecutionPolicy Bypass -NoProfile -File `"$Runner\start-runner.ps1`" " +

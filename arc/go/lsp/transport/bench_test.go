@@ -25,7 +25,7 @@ import (
 
 // benchProgram is a representative arc sequence exercising variables, channel
 // reads/writes, and multiple stages.
-const benchProgram = "sequence main {\n" +
+const benchProgram = "sequence main() {\n" +
 	"    counter i64 := 0\n" +
 	"    stage fill {\n" +
 	"        press_ch -> counter\n" +

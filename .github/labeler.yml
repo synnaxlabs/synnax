@@ -33,6 +33,7 @@ core:
           - core/**
           - freighter/go/**
           - gorp/**
+          - manager/**
           - x/go/**
 
 arc:

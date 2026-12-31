@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Driver connects to [LabJack](https://labjack.com/) T4, T7, and T8 devices over USB,
@@ -38,12 +38,12 @@ The Driver looks for LabJack devices every few seconds. A USB device shows in th
 device on the network can take about a minute.
 
 - **Name** -> the model and the last four digits of the serial number, such as
-  `LJM_dtT7-8422`.
+  `T7-8422`.
 - **Connection** -> how the device is connected, such as `LJM_ctUSB` or
   `LJM_ctETHERNET`.
 
 If the Console is open when the Driver finds the device, it also shows the notification
-"LJM_dtT7 connected", with a **Configure** button.
+"LabJack T7 connected", with a **Configure** button.
 
 If the Driver does not find a device on the network, for example because the device is
 on another subnet, add the IP address of the device to the LJM

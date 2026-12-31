@@ -7,20 +7,73 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, box, direction, location, scale, xy } from "@synnaxlabs/x";
+import { bounds, box, direction, location, scale, type TimeStamp } from "@synnaxlabs/x";
 
-import { type AxisRenderProps, BaseAxis, baseAxisStateZ } from "@/lineplot/aether/axis";
-import type { Layout, Trace } from "@/lineplot/aether/layout";
+import {
+  AXES,
+  type AxisLayoutContext,
+  BaseAxis,
+  baseAxisStateZ,
+  inUnits,
+  type KeptY,
+  type SegmentSnapshot,
+} from "@/lineplot/aether/axis";
+import type { Coordinates, Trace } from "@/lineplot/aether/coordinates";
+import type { HeldY } from "@/lineplot/aether/persistedView";
 import { rule } from "@/lineplot/rule/aether";
+import type { axis } from "@/vis/axis";
 import { line } from "@/vis/line/aether";
+import { render } from "@/vis/render";
 
 export const yAxisStateZ = baseAxisStateZ.extend({
   location: location.xZ.default("left"),
 });
 
-export interface YAxisProps extends AxisRenderProps {
-  /** The layout of the parent x axis. Y bounds cover only samples inside its bounds. */
-  layout: Layout;
+export interface YAxisLayoutContext extends AxisLayoutContext {
+  /** The coordinates of the parent x axis. Y bounds cover only samples inside them. */
+  coordinates: Coordinates;
+  /** Set while the view keeps its times, so the axis keeps its bounds too. */
+  held: boolean;
+  /** Set when the view of the last frame was held. */
+  wasHeld: boolean;
+}
+
+/** The plot state that sets the values of a y axis in a held view. */
+export type HeldProps = Pick<
+  YAxisLayoutContext,
+  "viewport" | "resets" | "open" | "yFrame"
+>;
+
+// Fit is the bounds that the viewport counts from in a frame, with what the axis keeps
+// of them once the frame draws.
+interface Fit {
+  bounds: bounds.Bounds;
+  error: Error | null;
+  segmentSnapshot: SegmentSnapshot | null;
+  kept: KeptY;
+}
+
+/** What a y axis draws in a frame. */
+export interface YAxisLayout {
+  coordinates: Coordinates;
+  plot: box.Box;
+  /** Maps the values of the axis to decimal positions across the viewport. */
+  scale: scale.Transform;
+  /** The ticks of the axis, or null when the frame does not draw them. */
+  axis: axis.Layout | null;
+  /** The lines and the rules of the axis, in that order. */
+  children: render.Entry<never>[];
+  /** The layout of each line in children, by key. */
+  lines: Map<string, line.Layout>;
+  /** The first error that the bounds of the axis or a child met. */
+  error: Error | null;
+  /**
+   * The bounds for a hold, or null to keep the last. `afterDraw` keeps them only
+   * when the frame drew the ticks.
+   */
+  segmentSnapshot: SegmentSnapshot | null;
+  /** The bounds that `afterDraw` keeps, on the same condition. */
+  kept: KeptY;
 }
 
 type Children = line.Line | rule.Rule;
@@ -35,19 +88,49 @@ const invalidArea = (region: box.Box): boolean =>
 // lineProps returns the props of the line of key, which draws with the scale of its
 // segment.
 const lineProps = (
-  layout: Layout,
-  region: box.Box,
-  yScale: scale.Transform,
+  { coordinates, plot, scale: yScale }: YAxisLayout,
   key: string,
 ): line.LineProps => ({
-  region,
-  dataToDecimalScale: new scale.XY(layout.segment(key).scale, yScale),
-  span: layout.span(key),
+  region: plot,
+  dataToDecimalScale: new scale.XY(coordinates.segment(key).scale, yScale),
+  span: coordinates.span(key),
 });
 
-export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
+// lineKeys returns the keys of the stored lines that lines draw. A line draws once for
+// each range, in one group.
+const lineKeys = (lines: readonly line.Line[]): string[] => [
+  ...new Set(lines.map(({ key, state: s }) => s.group ?? s.tooltipGroup ?? key)),
+];
+
+// isOf returns whether y holds for lines, which can mount one by one after their axis.
+const isOf = (y: HeldY, lines: readonly line.Line[]): boolean =>
+  lineKeys(lines).every((key) => y.lines.includes(key));
+
+const isLoaded = (data: line.DataBounds[]): boolean =>
+  data.some((d) => bounds.isFinite(d.bounds)) && !data.some((d) => d.loading);
+
+// withFrame returns frames with y as the frame of key, or with none for null.
+const withFrame = (
+  frames: KeptY["frames"],
+  key: number,
+  y: HeldY | null,
+): KeptY["frames"] => {
+  if (y == null && !frames.has(key)) return frames;
+  const next = new Map(frames);
+  if (y == null) next.delete(key);
+  else next.set(key, y);
+  return next;
+};
+
+const PASSES = [AXES];
+
+export class YAxis
+  extends BaseAxis<typeof baseAxisStateZ, Children>
+  implements render.Element<YAxisLayoutContext, YAxisLayout>
+{
   static readonly TYPE = "YAxis";
   override schema = baseAxisStateZ;
+  readonly passes = PASSES;
 
   /** @returns the window of each visible line. */
   traces(): Trace[] {
@@ -58,106 +141,220 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     }));
   }
 
-  bounds(hold: boolean, layout: Layout): bounds.Bounds {
-    const [bound, err] = this.iBounds(hold, () => this.dataBounds(layout));
+  bounds(hold: boolean, coordinates: Coordinates): bounds.Bounds {
+    const [bound, err] = this.iBounds(hold, () =>
+      this.dataBounds(coordinates, coordinates.bounds),
+    );
     if (err != null) throw err;
     return bound;
   }
 
   /**
-   * Draws the axis, its rules, and its lines that are not raised. Adds a draw of each
-   * raised line to raised, for the plot to run after every axis draws.
+   * Lays out the ticks of the axis, and each line and rule that draws in the frame of
+   * ctx. An error does not stop the layout, so the axis still shows.
    */
-  render(props: YAxisProps, raised: Array<() => void>): void {
-    if (this.deleted) return;
-    const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
+  layout(ctx: YAxisLayoutContext): YAxisLayout {
+    const { coordinates, plot, container, canvases } = ctx;
+    const { error, segmentSnapshot, kept, ...fit } = this.fit(ctx);
+    const dataToDecimalScale = this.dataToDecimalScale(fit.bounds, ctx.viewport);
     // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
-    this.renderAxis(props, decimalToDataScale);
-    this.renderLines(props, dataToDecimalScale, raised);
-    this.renderRules(props, decimalToDataScale);
-
-    // Throw after the render so that the user still has a visible axis.
-    if (error != null) throw error;
-  }
-
-  private renderLines(
-    { layout, plot, canvases }: YAxisProps,
-    yScale: scale.Transform,
-    raised: Array<() => void>,
-  ): void {
-    if (!canvases.includes("gl") || invalidArea(plot)) return;
-    this.lines.forEach((el) => {
-      const props = lineProps(layout, plot, yScale, el.key);
-      if (el.raised) raised.push(() => el.render(props));
-      else el.render(props);
-    });
-  }
-
-  private renderRules(
-    { container, plot, canvases }: YAxisProps,
-    decimalToDataScale: scale.Transform,
-  ): void {
-    if (!canvases.includes("upper2d")) return;
+    const layout: YAxisLayout = {
+      coordinates,
+      plot,
+      scale: dataToDecimalScale,
+      axis: this.layoutAxis(ctx, decimalToDataScale),
+      children: [],
+      lines: new Map(),
+      error,
+      segmentSnapshot,
+      kept,
+    };
+    const add = <C extends render.LayoutContext, L>(
+      el: render.Element<C, L>,
+      childCtx: C,
+    ): L | null => {
+      if (!render.drawsOn(el.passes, canvases)) return null;
+      try {
+        const childLayout = el.layout(childCtx);
+        layout.children.push(render.entry(el, childLayout));
+        return childLayout;
+      } catch (e) {
+        layout.error ??= e as Error;
+        return null;
+      }
+    };
+    if (!invalidArea(plot))
+      this.lines.forEach((el) => {
+        const lineLayout = add(el, { ...ctx, ...lineProps(layout, el.key) });
+        if (lineLayout != null) layout.lines.set(el.key, lineLayout);
+      });
     const { location } = this.state;
-    const { render } = this.internal;
-    const scissor = box.construct(
-      box.left(container),
-      box.top(plot),
-      box.width(container),
-      box.height(plot),
+    this.rules.forEach((el) =>
+      add(el, { ...ctx, container, plot, decimalToDataScale, location }),
     );
-    const clearScissor = render.scissor(scissor, xy.ZERO, ["upper2d"]);
-    const props = { container, plot, decimalToDataScale, location };
-    this.rules.map((el) => el.render(props));
-    clearScissor();
+    return layout;
   }
 
-  findByXValue(props: Omit<YAxisProps, "canvases">, target: number): line.FindResult[] {
-    const yScale = this.yScale(props);
+  /** Keeps the bounds of layout when its frame drew the ticks, as BaseAxis does. */
+  override afterDraw(layout: YAxisLayout): void {
+    super.afterDraw(layout);
+    if (layout.axis != null) this.internal.kept = layout.kept;
+  }
+
+  /** The key that names the axis on its x axis, on each mount. */
+  get axisKey(): string {
+    return this.state.axisKey ?? this.key;
+  }
+
+  /**
+   * @returns the values that the axis shows in the viewport of a held view, or null
+   * before its data loads.
+   */
+  heldValues(props: HeldProps): HeldY | null {
+    const { drawn, frames } = this.kept(props);
+    const { lines } = this;
+    const frame = [frames.get(props.yFrame), drawn]
+      .map((y) => this.inOwnUnits(y))
+      .find((y) => y != null && isOf(y, lines));
+    if (frame == null) return null;
+    const { lower, upper } = bounds.construct(box.yBounds(props.viewport));
+    const span = bounds.span(frame);
+    return {
+      lower: frame.lower + lower * span,
+      upper: frame.lower + upper * span,
+      lines: frame.lines,
+      units: frame.units,
+    };
+  }
+
+  draw(layout: YAxisLayout): void {
+    this.drawAxis(layout.axis);
+  }
+
+  findByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
-      ...el.findByXValue(lineProps(props.layout, props.plot, yScale, el.key), target),
-      units: this.state.label,
+      ...el.findByXValue(lineProps(layout, el.key), target),
+      axisLabel: this.state.label,
     }));
   }
 
-  /** @returns the point each line drew at its last render whose x is nearest target. */
-  findDrawnByXValue(
-    props: Omit<YAxisProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    const yScale = this.yScale(props);
+  /**
+   * @returns the point each line draws whose x is nearest target: in the frame of
+   * layout when the line lays out in it, else in its last frame.
+   */
+  findDrawnByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
       ...el.findDrawnByXValue(
-        lineProps(props.layout, props.plot, yScale, el.key),
+        lineProps(layout, el.key),
         target,
+        layout.lines.get(el.key),
       ),
-      units: this.state.label,
+      axisLabel: this.state.label,
     }));
-  }
-
-  private yScale(props: Omit<YAxisProps, "canvases">): scale.Transform {
-    const [s, error] = this.dataToDecimalScale(props);
-    if (error != null) throw error;
-    return s;
   }
 
   // dataToDecimalScale returns the scale from the axis values to decimal positions
-  // across the viewport, with the error that the bounds of the axis met.
-  private dataToDecimalScale({
-    hold,
-    layout,
-    viewport,
-  }: Omit<YAxisProps, "canvases">): [scale.Transform, Error | null] {
-    const [b, err] = this.iBounds(hold, () => this.dataBounds(layout));
+  // across the viewport, which counts from b.
+  private dataToDecimalScale(b: bounds.Bounds, viewport: box.Box): scale.Transform {
     const dir = direction.swap(direction.construct(this.state.location));
-    return [
-      scale.Transform.scale<number>(b)
-        .scale(1)
-        .translate(-box.root(viewport)[dir])
-        .magnify(1 / box.dim(viewport, dir)),
-      err,
-    ];
+    return scale.Transform.scale<number>(b)
+      .scale(1)
+      .translate(-box.root(viewport)[dir])
+      .magnify(1 / box.dim(viewport, dir));
+  }
+
+  // inOwnUnits returns the values y in the unit of the axis, or null when they mean
+  // nothing in it.
+  private inOwnUnits(y: HeldY | null | undefined): HeldY | null {
+    const { units } = this.state;
+    if (y == null || y.units === units) return y ?? null;
+    const b = inUnits(y, y.units, units);
+    return b == null ? null : { ...y, lower: b.lower, upper: b.upper, units };
+  }
+
+  // kept returns the bounds that the axis keeps since the last reset, which start as
+  // the values that the reset opens on. added is set for an axis that joins a held
+  // view.
+  private kept({ resets, open, yFrame }: HeldProps, added: boolean = false): KeptY {
+    const { kept } = this.internal;
+    if (kept?.resets === resets) return kept;
+    const values = open?.y[this.axisKey];
+    const frames = new Map(values == null ? [] : [[yFrame, values]]);
+    return { resets, drawn: null, frames, fits: open != null || added };
+  }
+
+  // fit returns the bounds that the viewport counts from. A held view keeps those that
+  // the user last saw, or the values it opens on. Any other view takes the normal
+  // bounds of the axis.
+  private fit(ctx: YAxisLayoutContext): Fit {
+    const { hold, coordinates, held, wasHeld, yFrame, viewport } = ctx;
+    const { lines } = this;
+    const prev = this.kept(ctx, wasHeld && this.internal.kept == null);
+    const { frames, fits } = prev;
+    const drawn = this.inOwnUnits(prev.drawn);
+    const stored = frames.get(yFrame);
+    const frame = this.inOwnUnits(stored);
+    // keep returns what the axis keeps of the bounds b that a frame draws. Bounds of
+    // data that still loads are not final, so the axis keeps the last ones.
+    const keep = (b: bounds.Bounds, loaded: boolean): KeptY => {
+      const { lower, upper } = b;
+      const y = { lower, upper, lines: lineKeys(lines), units: this.state.units };
+      if (!held)
+        return {
+          ...prev,
+          drawn: loaded ? y : drawn,
+          frames: withFrame(frames, yFrame, null),
+        };
+      if (!loaded) return prev;
+      return { ...prev, drawn: null, frames: withFrame(frames, yFrame, y) };
+    };
+    let loaded = true;
+    // normalIn returns the normal bounds of the data at the times shown, with the error
+    // that reading them met.
+    const normalIn = (shown: bounds.Bounds, hold: boolean) =>
+      this.iBounds(hold, () => {
+        const data = this.dataBounds(coordinates, shown);
+        loaded = isLoaded(data);
+        return data;
+      });
+    const still = { error: null, segmentSnapshot: null };
+    if (held) {
+      if (frame != null && isOf(frame, lines))
+        return {
+          ...still,
+          bounds: frame,
+          kept:
+            frame === stored
+              ? prev
+              : { ...prev, frames: withFrame(frames, yFrame, frame) },
+        };
+      if (frame == null && drawn != null && isOf(drawn, lines))
+        return { ...still, bounds: drawn, kept: keep(drawn, true) };
+      if (stored != null || fits) {
+        // The normal bounds of the data at the times in view fill the viewport.
+        const shown = bounds.construct(coordinates.reverse(0), coordinates.reverse(1));
+        const [normal, error] = normalIn(shown, false);
+        const y = bounds.construct(box.yBounds(viewport));
+        const span = bounds.span(normal) / bounds.span(y);
+        const lower = normal.lower - y.lower * span;
+        const b = { lower, upper: lower + span };
+        return {
+          bounds: b,
+          error,
+          segmentSnapshot: null,
+          kept: keep(b, error == null && loaded),
+        };
+      }
+    }
+    // A held view keeps its own bounds, so it takes none from before the pause.
+    const [b, error, segmentSnapshot] = normalIn(coordinates.bounds, hold && !held);
+    return {
+      bounds: b,
+      error,
+      segmentSnapshot,
+      kept: keep(b, error == null && loaded),
+    };
   }
 
   get loading(): boolean {
@@ -168,11 +365,22 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     return this.lines.some((el) => el.fetching);
   }
 
-  // dataBounds returns the y bounds of each visible line over its span inside the
-  // bounds of the x axis. A line with no time there gives none.
-  private dataBounds(layout: Layout): line.DataBounds[] {
+  /** Has each line tell the page what it lost at now. */
+  checkLost(now: TimeStamp): void {
+    // The lines of a group draw one signal, so the first that takes samples answers for
+    // all of them. Each line still checks, as only a check ends its read of the stamps.
+    Map.groupBy(this.lines, (l) => l.state.group ?? l.key).forEach((lines) => {
+      const answers = lines.map((l) => l.findLost(now));
+      const lost = answers.find((answer) => answer != null) ?? line.NOT_LOST;
+      lines.forEach((l) => l.reportLost(lost));
+    });
+  }
+
+  // dataBounds returns the y bounds of each visible line over its span inside x. A line
+  // with no time there gives none.
+  private dataBounds(coordinates: Coordinates, x: bounds.Bounds): line.DataBounds[] {
     return this.visibleLines.flatMap((el) => {
-      const window = bounds.intersection([layout.span(el.key), layout.bounds]);
+      const window = bounds.intersection([coordinates.span(el.key), x]);
       return window.lower < window.upper ? [el.yBounds(window)] : [];
     });
   }

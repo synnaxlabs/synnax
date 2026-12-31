@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pydantic
@@ -57,7 +58,7 @@ class TestColorClient:
 
     @pytest.mark.parametrize("kwargs", [{"name": "Nominal"}, {"light": "#FF0000"}])
     def test_create_requires_name_and_light(
-        self, client: sy.Synnax, kwargs: dict[str, str]
+        self, client: sy.Synnax, kwargs: dict[str, Any]
     ) -> None:
         """Should reject a keyword create that leaves out the name or the light
         color."""
@@ -65,9 +66,12 @@ class TestColorClient:
             client.colors.create(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
-        """Should create a single named color and return it."""
-        named = color.Named(name=str(uuid4()), light=sy.Color("#00FF00"))
-        assert client.colors.create(named) == named
+        """Should create a single named color and return it with a handle from its
+        name."""
+        named = color.Named(name=f"Nominal {uuid4()}", light=sy.Color("#00FF00"))
+        handle = named.name.lower().replace(" ", "_").replace("-", "_")
+        created = client.colors.create(named)
+        assert created == named.model_copy(update={"handle": handle})
 
     def test_create_many(self, client: sy.Synnax) -> None:
         """Should create a list of named colors and return a list."""
@@ -85,6 +89,13 @@ class TestColorClient:
         ):
             client.colors.create(named.model_copy(update={"name": str(uuid4())}))
         assert client.colors.retrieve(key=named.key).name == named.name
+
+    def test_retrieve_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the shipped values of the built-in colors."""
+        builtins = client.colors.retrieve_builtins()
+        assert len(builtins) == 16
+        assert builtins[0].name == "Series 1"
+        assert builtins[0].light.hex() == "#dc136c"
 
     def test_retrieve_by_key(self, client: sy.Synnax) -> None:
         """Should retrieve a named color by its key."""
@@ -145,11 +156,12 @@ class TestColorClient:
             untyped(client.colors.retrieve)(name={"starts_with": "a"}, one=True, **page)
 
     def test_retrieve_name_multiple_found(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError when several named colors share the
+        """Should raise MultipleFoundError when colors of two projects share the
         name."""
         name = str(uuid4())
-        client.colors.create(name=name, light="#FF0000")
-        client.colors.create(name=name, light="#00FF00")
+        for light in ("#FF0000", "#00FF00"):
+            project = client.projects.create(name=f"Stand {uuid4()}").key
+            client.colors.create(name=name, light=light, project=project)
         with pytest.raises(sy.MultipleFoundError):
             client.colors.retrieve(name=name)
 
@@ -189,6 +201,15 @@ class TestColorClient:
             key=[in_palette.key, loose.key], grouped=False
         )
         assert ungrouped == [loose]
+
+    def test_retrieve_by_project(self, client: sy.Synnax) -> None:
+        """Should create a named color in a project and retrieve it by that project."""
+        project = client.projects.create(name=str(uuid4()))
+        named = client.colors.create(
+            name=f"Helium {uuid4()}", light="#0000FF", project=project.key
+        )
+        assert named.project == project.key
+        assert client.colors.retrieve(projects=project.key) == [named]
 
     def test_retrieve_every(self, client: sy.Synnax) -> None:
         """Should retrieve every named color when given no arguments."""

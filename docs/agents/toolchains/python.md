@@ -11,6 +11,26 @@ The workspace and CI run the Python in `.python-version`. Published packages sup
 3.13+ (SPEC 0): Ruff `target-version` and mypy `python_version` reject newer syntax and
 APIs.
 
+## Dependency floors
+
+The runtime floor of each dependency of `synnax`, `synnax-freighter`, `synnax-x`, and
+`alamos` is the newest release that is at least 7 days old. NumPy and pandas are the
+exceptions: their floors follow SPEC 0, the oldest minor release of the last 24 months.
+The client docs promise users that window.
+
+- A dependency upgrade raises each floor except NumPy and pandas, together with
+  `uv.lock`.
+- `.github/scripts/check_spec0_py.py` fails a floor that has no wheel for a supported
+  Python and platform, and a NumPy or pandas floor above the window. It runs nightly and
+  when a `pyproject.toml` floor changes.
+- Do not add an upper cap to a runtime dependency.
+- When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
+  with the first release that has one.
+- Free-threaded builds are out of this rule: no marker can select them, so CI tests them
+  on the locked versions only.
+- Another workspace member must not set a higher floor for the same dependency, because
+  that lifts the `*-lowest` CI jobs above the floors. Those jobs fail when it does.
+
 ## Commands
 
 ```bash
@@ -34,7 +54,8 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `ASYNC` (not in the client and Freighter `tests/**`), `EXE`, `FURB`, `PGH`, `PLW1508`,
   `T10`, `TID252`, `W605`, `YTT`, and `PT` (not in `integration`). The published
   packages also select the preview rule `PLW1514`: pass `encoding="utf-8"` to every text
-  file open.
+  file open. `.github/scripts` selects the preview rule `ASYNC401`: expect an exception
+  group with `pytest.RaisesGroup`, which checks what the group holds.
 - mypy strict with the Pydantic plugin. Fix type issues early.
 - Type hints on every function signature.
 - Pydantic models for validation at API boundaries (they validate at runtime).
@@ -48,8 +69,10 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `framer.Streamer` (see the root namespace rule). The core type may share the package
   name: `channel.Channel`.
 - The top-level `synnax/__init__.py` flattens the public SDK surface; name collisions
-  resolve with import aliases (`from synnax.task import Status as TaskStatus`), never by
-  renaming the source class.
+  resolve with import aliases, never by renaming the source class.
+- A public function takes the `Crude*` form of a value, such as `CrudeTimeSpan`, and
+  converts it inside. It returns the specific type, such as `TimeSpan`, never the crude
+  form.
 - Never use `TYPE_CHECKING`; `scripts/check_suppressions_py.py` fails CI on any use.
   Break an import cycle by moving the shared type into a module both sides import, or by
   importing the module instead of names from it.

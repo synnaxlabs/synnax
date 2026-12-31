@@ -15,17 +15,23 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"uuid"
 
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key uniquely identifies a Sift environment.
 type Key = uuid.UUID
@@ -66,7 +72,7 @@ func (t *TLSTransport) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLSTransport) Validate() error {
-	v := validate.New("TLSTransport")
+	v := validate.New()
 	v.Exec(t.TLS.Validate)
 	return v.Error()
 }
@@ -159,7 +165,7 @@ func (u Transport) Type() TransportType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Transport) Validate() error {
-	v := validate.New("Transport")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case TLSTransport:
@@ -185,6 +191,9 @@ type Status = status.Status[StatusDetails]
 type Environment struct {
 	// Key uniquely identifies the environment.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the environment in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the environment.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the environment.
@@ -193,10 +202,15 @@ type Environment struct {
 	Address net.Address `json:"address" msgpack:"address"`
 	// Transport is the transport that the Core connects to the Sift API over.
 	Transport Transport `json:"transport" msgpack:"transport"`
-	// APIKey is the secret that holds the Sift API key.
-	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
+	// APIKey is the secret that holds the Sift API key, if any.
+	APIKey *secret.Key `json:"api_key,omitzero" msgpack:"api_key,omitempty"`
 	// Status is the current connection status of the environment.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the environment sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the environment. Absent when the environment is
+	// global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -230,9 +244,10 @@ func (e *Environment) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Environment) Validate() error {
-	v := validate.New("Environment")
+	v := validate.New()
+	v.MaxLength("handle", e.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", e.Name)
-	v.NonZero("api_key", e.APIKey)
 	v.Exec(func() error { return validate.PathedError(e.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(e.Transport.Validate(), "transport") })
 	return v.Error()

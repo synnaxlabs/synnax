@@ -11,10 +11,10 @@ package symbol_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/x/compare"
@@ -48,6 +48,18 @@ func (s *searchTracker) Search(
 ) ([]*symbol.Symbol, error) {
 	s.searchCalled = true
 	return s.inner.Search(ctx, term)
+}
+
+// wordResolver is a StaticResolver whose Search returns every entry, as a search by
+// word does for a term that shares one word with each.
+type wordResolver struct{ StaticResolver }
+
+func (r wordResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	results := make([]*symbol.Symbol, len(r.StaticResolver))
+	for i := range r.StaticResolver {
+		results[i] = &r.StaticResolver[i]
+	}
+	return results, nil
 }
 
 func resolveErr(bCtx SpecContext, scope *symbol.Symbol, name string) error {
@@ -172,6 +184,64 @@ var _ = Describe("Symbol Suggestions", func() {
 			Expect(suggestions[0]).To(Equal("test"))
 		})
 
+		DescribeTable(
+			"should suggest only the search results that are close to the name",
+			func(bCtx SpecContext, name, candidate string, similar bool) {
+				root := symbol.NewRoot(wordResolver{StaticResolver{
+					{Name: candidate, Kind: symbol.KindChannel},
+				}}, nil)
+				expected := BeEmpty()
+				if similar {
+					expected = Equal([]string{candidate})
+				}
+				Expect(root.SuggestSimilar(bCtx, name, 2)).To(expected)
+			},
+			Entry(
+				"a long name that shares a word",
+				"nope_channel", "Metrics.sy_node_1_metrics_time", false,
+			),
+			Entry("a short name with no letter in common", "ox", "pump", false),
+			Entry("a name 2 edits away", "tnak", "tank", true),
+			Entry("a short name with one letter in common", "tank", "tubes", false),
+			Entry(
+				"a name 3 edits from a long name",
+				"presure_sensr",
+				"pressure_sensor1",
+				true,
+			),
+			Entry("a name that starts with it", "tank", "tank_pressure_upper", true),
+			Entry("a last segment 1 edit away", "presure", "Stand A.pressure", true),
+			Entry(
+				"a last segment that starts with it",
+				"tank",
+				"rig.tank_pressure",
+				true,
+			),
+			Entry("a name in another letter case", "OX_PRESS", "ox_press", true),
+			Entry(
+				"a path whose folder has a space before it",
+				"Stand.pt_01", "Test Stand.pt_01", true,
+			),
+			Entry(
+				"a path whose folder has a dash before it",
+				"Stand.pt_01", "Test-Stand.pt_01", true,
+			),
+			Entry(
+				"a long name that ends with it inside a word",
+				"time", "Metrics.sy_node_1_metrics_time", false,
+			),
+			Entry("a path that starts with it", "tank", "tanks.valve_position", true),
+		)
+
+		It("should put a name in another letter case first", func(bCtx SpecContext) {
+			root := symbol.NewRoot(wordResolver{StaticResolver{
+				{Name: "OX_PRESS_2", Kind: symbol.KindChannel},
+				{Name: "ox_press", Kind: symbol.KindChannel},
+			}}, nil)
+			Expect(root.SuggestSimilar(bCtx, "OX_PRESS", 1)).
+				To(Equal([]string{"ox_press"}))
+		})
+
 		It("should not include exact matches", func(bCtx SpecContext) {
 			root := symbol.NewRoot(nil, nil)
 			MustSucceed(
@@ -199,7 +269,7 @@ var _ = Describe("Symbol Suggestions", func() {
 			Expect(root.Resolve(bCtx, "temperatur")).Error().
 				To(MatchError(ContainSubstring("undefined symbol: temperatur")))
 
-			undefinedErr := MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			undefinedErr := MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, root, "temperatur"),
 			))
 			Expect(
@@ -218,7 +288,7 @@ var _ = Describe("Symbol Suggestions", func() {
 				Expect(root.Resolve(bCtx, "unknownSymbol")).Error().
 					To(MatchError("undefined symbol: unknownSymbol"))
 
-				undefinedErr := MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				undefinedErr := MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 					resolveErr(bCtx, root, "unknownSymbol"),
 				))
 				Expect(undefinedErr.GetHint()).To(BeEmpty())
@@ -226,7 +296,7 @@ var _ = Describe("Symbol Suggestions", func() {
 		)
 	})
 
-	Describe("Channels that Arc cannot read by path", func() {
+	Describe("Channels in folders", func() {
 		hint := func(
 			bCtx SpecContext,
 			name string,
@@ -239,40 +309,116 @@ var _ = Describe("Symbol Suggestions", func() {
 				resolver[i] = symbol.Symbol{Name: ch, Kind: symbol.KindChannel}
 			}
 			root := symbol.NewRoot(resolver, nil, options...)
-			return MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+			return MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
 				resolveErr(bCtx, root, name),
 			)).GetHint()
 		}
 
-		It("Should offer a folder rename when the closest channel is unreadable",
+		It("Should quote the closest channel when Arc does not read its path as it is",
 			func(bCtx SpecContext) {
 				Expect(hint(bCtx, "Stand A.pressur", []string{"Stand A.pressure"})).
-					To(Equal(
-						`folder "Stand A" cannot be read in Arc yet. rename the folder`,
-					))
+					To(Equal("did you mean: 'Stand A.pressure'?"))
 			})
 
-		It("Should drop an unreadable channel that is not the closest",
+		DescribeTable("Should list the text of each path of a bare name that "+
+			"channels in folders hold, in any key order", func(
+			bCtx SpecContext,
+			channels []string,
+			expected string,
+		) {
+			reversed := slices.Clone(channels)
+			slices.Reverse(reversed)
+			Expect(hint(bCtx, "pressure", channels)).To(Equal(expected))
+			Expect(hint(bCtx, "pressure", reversed)).To(Equal(expected))
+		},
+			Entry(
+				"folders with and without spaces",
+				[]string{
+					"Stand B.pressure",
+					"rig.pressure",
+					"Stand A.pressure",
+					"plant.pressure",
+					"Stand A.sub.pressure",
+					"plant.mypressure",
+					"pressures",
+				},
+				"did you mean: 'Stand A.pressure', 'Stand A.sub.pressure', "+
+					"'Stand B.pressure', plant.pressure, rig.pressure?",
+			),
+			Entry(
+				"only a folder with a space",
+				[]string{"pressures", "Stand A.pressure"},
+				"did you mean: 'Stand A.pressure'?",
+			),
+			Entry(
+				"only folders with no spaces",
+				[]string{"rig.pressure", "plant.pressure"},
+				"did you mean: plant.pressure, rig.pressure?",
+			),
+		)
+
+		DescribeTable("Should name no channel when the root hides channel names", func(
+			bCtx SpecContext,
+			name string,
+			channels []string,
+			expected string,
+		) {
+			hidden := symbol.WithChannelNamesHidden(true)
+			Expect(hint(bCtx, name, channels, hidden)).To(Equal(expected))
+		},
+			Entry(
+				"a bare name that channels in folders have",
+				"pressure",
+				[]string{"rig.pressure", "Stand A.pressure", "pressures"},
+				`channels in folders have the name "pressure". read one by its path`,
+			),
+			Entry(
+				"a similar channel",
+				"pressur",
+				[]string{"pressure"},
+				`no channel has the name "pressur". open it in the editor to see `+
+					`similar names`,
+			),
+			Entry(
+				"a similar path",
+				"stand.pressur",
+				[]string{"stand.pressure"},
+				`no channel has the name "stand.pressur". open it in the editor to `+
+					`see similar names`,
+			),
+			Entry(
+				"a similar path with a space",
+				"Stand A.pressur",
+				[]string{"Stand A.pressure"},
+				`no channel has the name "Stand A.pressur". open it in the editor to `+
+					`see similar names`,
+			),
+			Entry("no similar channel", "pressur", []string{"temperature"}, ""),
+		)
+
+		It("Should suggest a symbol that is not a channel when the root hides channel "+
+			"names", func(bCtx SpecContext) {
+			root := symbol.NewRoot(
+				StaticResolver{{Name: "temperatures", Kind: symbol.KindChannel}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			MustSucceed(root.Add(
+				bCtx,
+				symbol.Symbol{Name: "temperature", Kind: symbol.KindVariable},
+			))
+			Expect(MustBeOK(errors.AsType[*symbol.UndefinedSymbolError](
+				resolveErr(bCtx, root, "temperatur"),
+			)).GetHint()).To(Equal("did you mean: temperature?"))
+		})
+
+		It("Should suggest a channel that needs quotes after a closer channel",
 			func(bCtx SpecContext) {
 				Expect(hint(
 					bCtx,
 					"stand.pressur",
 					[]string{"stand.pressure", "stand.pressure x"},
-				)).To(Equal("did you mean: stand.pressure?"))
-			})
-
-		It("Should read a dashed folder by the parser config of the root",
-			func(bCtx SpecContext) {
-				channels := []string{"stand-b.pressure"}
-				Expect(hint(bCtx, "stand-b.pressur", channels)).To(Equal(
-					`folder "stand-b" cannot be read in Arc yet. rename the folder`,
-				))
-				Expect(hint(
-					bCtx,
-					"stand-b.pressur",
-					channels,
-					symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
-				)).To(Equal("did you mean: stand-b.pressure?"))
+				)).To(Equal("did you mean: stand.pressure, 'stand.pressure x'?"))
 			})
 	})
 

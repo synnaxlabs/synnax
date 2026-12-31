@@ -71,7 +71,6 @@ const (
 	TypeNIChassis      Type = "ni_chassis"
 	TypeNIDevice       Type = "ni_device"
 	TypeOPCUAServer    Type = "opcua_server"
-	TypeArcDirectory   Type = "arc_directory"
 	// TypeSecret identifies a secret.
 	TypeSecret Type = "secret"
 	// TypeCertificate identifies a certificate.
@@ -94,13 +93,37 @@ const (
 	TypeUDPSocket Type = "udp_socket"
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = "serial_port"
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = "can_bus"
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = "calculation"
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = "websocket_server"
+	// TypeRTSPCamera identifies an RTSP camera.
+	TypeRTSPCamera Type = "rtsp_camera"
+	// TypeVideo identifies a video view.
+	TypeVideo Type = "video"
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = "logix_controller"
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = "commit"
+	// TypeScale identifies a scale.
+	TypeScale Type = "scale"
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = "git_remote"
+	// TypeRetentionRule identifies a retention rule.
+	TypeRetentionRule Type = "retention_rule"
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = "text_style"
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = "arc_folder"
 )
 
 // IsValid reports whether t is one of the defined Type
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit, TypeScale, TypeGitRemote, TypeRetentionRule, TypeTextStyle, TypeArcFolder:
 		return true
 	default:
 		return false
@@ -126,7 +149,7 @@ type ID struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i ID) Validate() error {
-	v := validate.New("ID")
+	v := validate.New()
 	v.Ternaryf("type", !i.Type.IsValid(), "invalid type: %v", i.Type)
 	return v.Error()
 }

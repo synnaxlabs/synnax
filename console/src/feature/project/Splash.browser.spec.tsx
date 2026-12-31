@@ -12,7 +12,6 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -28,6 +27,7 @@ import {
   interceptFilePicker,
   pickOption,
   renderWithConsole,
+  searchList,
 } from "@/testutil";
 
 const client: Synnax = createTestClient();
@@ -37,7 +37,7 @@ describe("project/Splash", () => {
     it("should hide the project list and create action when there is no client", async () => {
       await renderWithConsole(<Project.Splash />);
       expect(screen.getByText("Projects")).toBeDefined();
-      expect(screen.queryByText("New project")).toBeNull();
+      expect(screen.queryByText("Create project")).toBeNull();
     });
 
     it("should report why the list is empty when it never loaded", async () => {
@@ -65,34 +65,25 @@ describe("project/Splash", () => {
   });
 
   describe("session controls", () => {
-    it("should not offer Log out on the card", async () => {
+    it("should log out from the card", async () => {
       const { store } = await renderWithConsole(<Project.Splash />);
       act(() => {
         store.dispatch(Session.Core.select("LOCAL"));
       });
-      await screen.findByText("Projects");
-      expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
     });
 
-    it("should open the connection menu from the connection island", async () => {
+    it("should show the badge in place of the connection status", async () => {
       const { store } = await renderWithConsole(
-        <Project.Splash connectionMenu={<Dialog.Dialog>Core menu</Dialog.Dialog>} />,
+        <Project.Splash badge={<span>Core badge</span>} />,
       );
       act(() => {
         store.dispatch(Session.Core.select("LOCAL"));
       });
-      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
-      expect(await screen.findByText("Core menu")).toBeTruthy();
-    });
-
-    it("should name the selected Core in the connection island", async () => {
-      const { store } = await renderWithConsole(<Project.Splash />);
-      act(() => {
-        store.dispatch(Session.Core.select("LOCAL"));
-      });
-      const name = Session.Core.selectSelected(store.getState())?.name;
-      if (name == null) throw new Error("no Core is selected");
-      expect(await screen.findByText(name)).toBeTruthy();
+      expect(await screen.findByText("Core badge")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Connected" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Unreachable" })).toBeNull();
     });
   });
 
@@ -137,9 +128,11 @@ describe("project/Splash", () => {
     const openMenu = async (name: string) => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Tree.Provider items={{}}>
-          <Project.Splash />
-        </Tree.Provider>,
+        <Modals.Stack>
+          <Tree.Provider items={{}}>
+            <Project.Splash />
+          </Tree.Provider>
+        </Modals.Stack>,
         { wrapper },
       );
       const search = await screen.findByPlaceholderText("Search projects...");
@@ -227,10 +220,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: name } });
-      // The unfiltered list can show the project before the search answers.
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
       screen.getByText(name);
 
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
@@ -249,9 +240,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: prefix } });
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+      await searchList(client, "Search projects...", prefix, 2);
+      const search = screen.getByPlaceholderText("Search projects...");
       const elA = screen.getByText(a.name);
       const elB = screen.getByText(b.name);
       const aIsFirst =
@@ -267,6 +257,22 @@ describe("project/Splash", () => {
         const active = Session.Project.selectOptionalSelected(store.getState());
         expect(active).toEqual(second.key);
       });
+    });
+
+    it("should drop the hover when the search text changes", async () => {
+      const name = uniqueName("kb_retype");
+      await client.projects.create({ name });
+      const { wrapper, store } = await createConsoleWrapper({ client });
+      render(<Project.Splash />, { wrapper });
+
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.change(search, { target: { value: name.slice(0, -1) } });
+      screen.getByText(name);
+      fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
+      expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
     });
 
     it("should not select a project while a modal is open", async () => {
@@ -286,7 +292,7 @@ describe("project/Splash", () => {
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
       fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
 
-      fireEvent.click(screen.getByText("New project"));
+      fireEvent.click(screen.getByText("Create project"));
       await screen.findByPlaceholderText("Project name");
       fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
       await act(async () => {});
@@ -305,7 +311,7 @@ describe("project/Splash", () => {
       );
       const name = `proj-${id.create()}`;
 
-      fireEvent.click(await screen.findByText("New project"));
+      fireEvent.click(await screen.findByText("Create project"));
       fireEvent.change(await screen.findByPlaceholderText("Project name"), {
         target: { value: name },
       });

@@ -10,16 +10,15 @@
 from uuid import uuid4
 
 import pytest
-from pydantic import JsonValue
 
 import synnax as sy
 from synnax import opcua
 
 
-def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
+def new_server(rack: sy.Rack, name: str | None = None) -> opcua.server.Server:
     return opcua.server.Server(
         rack=rack.key,
-        name=name,
+        name=name or f"PLC {uuid4()}",
         connection=opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
     )
 
@@ -27,22 +26,6 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
 def new_command_channel(client: sy.Synnax) -> sy.Channel:
     return client.channels.create(
         name=f"opcua_valve_{uuid4().hex}", data_type=sy.DataType.FLOAT64, virtual=True
-    )
-
-
-def new_parked_write(
-    client: sy.Synnax,
-) -> tuple[opcua.server.WriteUnresolved, opcua.server.Action]:
-    """Return a write of a new command channel parked at ns=2;s=Valve, and the action
-    that sets it as the unresolved writes of a server."""
-    ch = new_command_channel(client)
-    unresolved = opcua.server.WriteUnresolved(
-        key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
-    )
-    return unresolved, opcua.server.set(
-        opcua.server.SetPayload(
-            path=["unresolved"], value=[unresolved.model_dump(mode="json")]
-        )
     )
 
 
@@ -55,10 +38,9 @@ class TestServerClient:
         assert isinstance(retrieved.connection.auth, opcua.server.AnonymousAuth)
 
     def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        servers = client.opcua.servers.create(
-            [new_server(rack, "A"), new_server(rack, "B")]
-        )
-        assert [s.name for s in servers] == ["A", "B"]
+        names = [f"A {uuid4()}", f"B {uuid4()}"]
+        servers = client.opcua.servers.create([new_server(rack, n) for n in names])
+        assert [s.name for s in servers] == names
 
     def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.opcua.servers.create(new_server(rack))
@@ -111,57 +93,33 @@ class TestServerClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply each action of a dispatch to the server."""
         created = client.opcua.servers.create(new_server(rack))
-        unresolved, park = new_parked_write(client)
+        name = f"Moved {uuid4()}"
+        endpoint = "opc.tcp://plc.local:4841"
         client.opcua.servers.dispatch(
             created.key,
             [
-                opcua.server.set(opcua.server.SetPayload(path=["name"], value="Moved")),
-                park,
-            ],
-        )
-        retrieved = client.opcua.servers.retrieve(created.key)
-        assert retrieved.name == "Moved"
-        assert retrieved.unresolved == [unresolved]
-
-    def test_dispatch_resolve(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should move a parked write into the writes at the resolved node."""
-        created = client.opcua.servers.create(new_server(rack))
-        unresolved, park = new_parked_write(client)
-        client.opcua.servers.dispatch(
-            created.key,
-            [
-                park,
-                opcua.server.resolve(
-                    opcua.server.ResolvePayload(
-                        key=unresolved.key,
-                        from_="ns=2;s=Valve",
-                        node="nsu=urn:plc;s=Valve",
-                        endpoint=created.connection.endpoint,
+                opcua.server.set(opcua.server.SetPayload(path=["name"], value=name)),
+                opcua.server.set(
+                    opcua.server.SetPayload(
+                        path=["connection", "endpoint"], value=endpoint
                     )
                 ),
             ],
         )
         retrieved = client.opcua.servers.retrieve(created.key)
-        assert retrieved.unresolved == []
-        assert [w.node for w in retrieved.writes] == ["nsu=urn:plc;s=Valve"]
+        assert retrieved.name == name
+        assert retrieved.connection.endpoint == endpoint
 
     def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should reject an unresolved binding that names its namespace by URI."""
+        """Should reject an endpoint that is not an OPC UA address."""
         created = client.opcua.servers.create(new_server(rack))
-        ch = new_command_channel(client)
-        value: JsonValue = [
-            {
-                "kind": "write",
-                "key": str(ch.key),
-                "node": "nsu=urn:a;s=Valve",
-                "channel": ch.key,
-            }
-        ]
         with pytest.raises(sy.ValidationError):
             client.opcua.servers.dispatch(
                 created.key,
                 opcua.server.set(
-                    opcua.server.SetPayload(path=["unresolved"], value=value)
+                    opcua.server.SetPayload(
+                        path=["connection", "endpoint"], value="http://localhost:4840"
+                    )
                 ),
             )
 

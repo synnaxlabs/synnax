@@ -30,9 +30,9 @@ cc_binary(
     deps = [
         ":variable",
         "//arc/cpp/ir",
-        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/bench",
         "//x/cpp/errors",
         "//x/cpp/telem",
@@ -46,9 +46,9 @@ cc_test(
     deps = [
         ":variable",
         "//arc/cpp/ir",
-        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/state",
         "//arc/cpp/runtime/testutil",
+        "//arc/cpp/stl/testutil",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

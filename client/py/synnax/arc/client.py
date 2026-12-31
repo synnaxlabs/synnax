@@ -14,11 +14,16 @@ from collections.abc import Sequence
 from typing import Any, Literal, overload
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import rack as rack_, task as task_
-from synnax.arc import actions_gen, directory
+from synnax import (
+    channel as channel_,
+    project as project_,
+    rack as rack_,
+    task as task_,
+)
+from synnax.arc import actions_gen, folder
 from synnax.arc.graph import Graph
 from synnax.arc.task import Performance
 from synnax.arc.text import Text
@@ -56,13 +61,32 @@ class _CreateResponse(BaseModel):
 
 class _UpdateTaskRequest(BaseModel):
     key: Key
-    rack: rack_.Key | None = None
+    rack: rack_.Key | None = Field(default=None, ge=1)
+    unbind: bool = False
     performance: Performance | None = None
     auto_start: bool | None = None
+    use_units: bool = False
 
 
 class _UpdateTaskResponse(BaseModel):
     task: task_.Payload | None = None
+
+
+class _UnitChangesRequest(BaseModel):
+    arc: Key | None = None
+    channel: channel_.Key | None = None
+    labels: list[channel_.LabelUnitPayload] | None = None
+
+
+class UnitChanges(BaseModel):
+    """The records whose programs take other numbers, or do not compile, with a change
+    of units.
+    """
+
+    effects: list[channel_.UnitEffect] = Field(default_factory=list)
+    """Each record that changes and that you may read, with its changes."""
+    hidden: int = 0
+    """The number of records that change and that you may not read."""
 
 
 class Automation(AutomationPayload):
@@ -118,13 +142,13 @@ class Client:
 
     _client: UnaryClient
     _tasks: task_.Client
-    directories: directory.Client
-    """Creates, renames, deletes, and moves the directories of Arcs."""
+    folders: folder.Client
+    """Creates, renames, deletes, and moves the folders of Arcs."""
 
     def __init__(self, client: UnaryClient, tasks: task_.Client) -> None:
         self._client = client
         self._tasks = tasks
-        self.directories = directory.Client(client)
+        self.folders = folder.Client(client)
 
     @overload
     def create(
@@ -135,6 +159,7 @@ class Client:
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
+        project: project_.Key | None = None,
     ) -> Arc: ...
 
     @overload
@@ -152,6 +177,7 @@ class Client:
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
+        project: project_.Key | None = None,
     ) -> Arc | list[Arc]:
         is_single = not isinstance(arc, Sequence)
         to_create: list[Payload]
@@ -160,9 +186,13 @@ class Client:
         elif arc is not None:
             to_create = [arc]
         else:
-            to_create = [_PAYLOADS[type](name=name, source=_source(mode, text, graph))]
-        # The Core sets reads and writes at each compile and refuses them at a
-        # create, so a retrieved Arc can be created again.
+            to_create = [
+                _PAYLOADS[type](
+                    name=name, project=project, source=_source(mode, text, graph)
+                )
+            ]
+        # The Core sets reads and writes at each compile and refuses them at a create,
+        # so a retrieved Arc can be created again.
         to_create = [
             a.model_copy(update={"reads": [], "writes": []}) for a in to_create
         ]
@@ -179,7 +209,8 @@ class Client:
         *,
         key: Key,
         name: filter.StringInput = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -197,7 +228,8 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: str,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -215,7 +247,8 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -235,7 +268,8 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -275,7 +309,8 @@ class Client:
 
         :param key: Keeps Arcs with this key.
         :param name: Keeps Arcs with this name.
-        :param directories: Keeps Arcs in any of these directories.
+        :param folders: Keeps Arcs in any of these folders.
+        :param projects: Keeps Arcs in any of these projects.
         :param and_: Keeps Arcs that match every filter in the list.
         :param or_: Keeps Arcs that match any filter in the list.
         :param not_: Keeps Arcs that do not match the filter.
@@ -324,6 +359,34 @@ class Client:
             "/arc/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an Arc.
+
+        :param key: The key of the Arc to rename.
+        :param name: The new name for the Arc. The name of a module must be an
+            identifier.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If the name is invalid.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to an Arc, in order, in one transaction.
+
+        :param key: The key of the Arc.
+        :param actions: The actions to apply, such as ``arc.set_node`` and
+            ``arc.add_edge``. To replace the text of an Arc, use :meth:`set_text`.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/arc/dispatch", req, Empty)
+
     def set_text(self, key: Key, text: str) -> None:
         """Replaces the text of the text-mode Arc with key. Edits that other editors
         make between the read and the write merge into the result.
@@ -353,40 +416,89 @@ class Client:
             )
             actions.append(actions_gen.insert_char(payload))
             origin = id_
-        self._client.send(
-            "/arc/dispatch",
-            DispatchRequest[Key, actions_gen.Action](key=key, actions=actions),
-            Empty,
-        )
+        self.dispatch(key, actions)
 
     def update_task(
         self,
         key: Key,
         *,
         rack: rack_.Key | None = None,
+        unbind: bool = False,
         performance: Performance | None = None,
         auto_start: bool | None = None,
+        use_units: bool = False,
     ) -> task_.Task | None:
         """Changes the task of the automation with key. A field left as None stays as
         it is.
 
         :param key: The key of the automation.
         :param rack: Binds the automation to the rack, creating its task or moving the
-            existing one. A rack of 0 unbinds it and deletes its task.
+            existing one.
+        :param unbind: Removes the automation from its rack and deletes its task. Leave
+            the other fields as None when you set it.
         :param performance: Sets how closely the task's runtime holds timer deadlines.
         :param auto_start: Sets whether the task starts when its Driver starts.
+        :param use_units: Makes the automation read each channel in the unit of the
+            channel, also one that got its unit after the automation first used it.
         :returns: The task, or None after an unbind.
-        :raises ValidationError: When unbinding while the task is running, or when
-            setting a task setting of an automation with no rack.
+        :raises ValidationError: When unbinding while the task is running, when
+            unbinding and setting another field, when setting a task setting of an
+            automation with no rack, or when the automation does not compile with the
+            units that it must use.
         """
         res = self._client.send(
             "/arc/update-task",
             _UpdateTaskRequest(
-                key=key, rack=rack, performance=performance, auto_start=auto_start
+                key=key,
+                rack=rack,
+                unbind=unbind,
+                performance=performance,
+                auto_start=auto_start,
+                use_units=use_units,
             ),
             _UpdateTaskResponse,
         )
         return None if res.task is None else self._tasks.sugar([res.task])[0]
+
+    @overload
+    def retrieve_unit_changes(self, *, arc: Key) -> UnitChanges: ...
+
+    @overload
+    def retrieve_unit_changes(
+        self,
+        *,
+        channel: channel_.Key,
+        labels: Sequence[channel_.LabelUnitPayload],
+    ) -> UnitChanges: ...
+
+    def retrieve_unit_changes(
+        self,
+        *,
+        arc: Key | None = None,
+        channel: channel_.Key | None = None,
+        labels: Sequence[channel_.LabelUnitPayload] | None = None,
+    ) -> UnitChanges:
+        """Retrieves the records whose programs take other numbers, or do not compile,
+        once an Arc reads its channels in their units, or once a channel has the
+        labels. Changes nothing.
+
+        :param arc: The key of the Arc that would read its channels in their units, as
+            update_task with use_units makes it do.
+        :param channel: The key of the channel that would get the labels.
+        :param labels: The new texts of units of the channel.
+        :returns: The records that change.
+        :raises NotFoundError: When the Arc or the channel does not exist.
+        :raises ValidationError: When a label is not valid.
+        """
+        return self._client.send(
+            "/arc/unit-changes",
+            _UnitChangesRequest(
+                arc=arc,
+                channel=channel,
+                labels=None if labels is None else list(labels),
+            ),
+            UnitChanges,
+        )
 
     def _sugar(self, payloads: list[Payload]) -> list[Arc]:
         return [_ARCS[p.type].model_validate(p, from_attributes=True) for p in payloads]

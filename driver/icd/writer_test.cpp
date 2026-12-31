@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -204,7 +205,7 @@ x::telem::Frame frame(
 /// @brief returns the payloads that w sends for fr, and expects no error.
 std::vector<std::string> sent(Writer &w, const x::telem::Frame &fr) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -221,7 +222,7 @@ void assert_refuses_command(
     const std::string &text
 ) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -361,12 +362,17 @@ TEST(Writer, DropRefusedCommands) {
     );
 }
 
-/// @brief it should send nothing after the first error of send, and keep the last good
-/// command of each field for the next write.
+/// @brief it should send nothing after the first error of send, and send the last
+/// command that went out, not the one that failed, with a later command of another
+/// field.
 TEST(Writer, StopOnSendError) {
     auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(0.0), 3, x::telem::Series(0.0))),
+        (std::vector<std::string>{"0,0"})
+    );
     int calls = 0;
-    const auto [error, refused] = w.write(
+    const auto [error, refused, _] = w.write(
         frame(2, x::telem::Series(std::vector<double>{1, 2}), 3, x::telem::Series(1.0)),
         [&](std::span<const std::uint8_t>) {
             calls++;
@@ -379,7 +385,301 @@ TEST(Writer, StopOnSendError) {
     EXPECT_EQ(calls, 1);
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"0,5"})
+    );
+}
+
+/// @returns an error, as a transport that is closed does.
+x::errors::Error fail(std::span<const std::uint8_t>) {
+    return {x::errors::VALIDATION, "closed"};
+}
+
+/// @brief it should send the default of a field whose only command failed to send, or
+/// with no default, wait for a new command of the field.
+TEST(Writer, DropOnlyCommandOfField) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.default_ = 7;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(2.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"2,5"})
+    );
+    w.reset();
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"7,5"})
+    );
+}
+
+/// @brief it should send each command of a field after a failed send of a command of a
+/// narrower data type than its channel.
+TEST(Writer, SendCommandsAfterFailedNarrowCommand) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_OCCURRED_AS(
+        w.write(
+             frame(2, x::telem::Series(std::uint8_t{9}), 3, x::telem::Series(1.0)),
+             fail
+        )
+            .error,
+        x::errors::VALIDATION
+    );
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,5"})
+    );
+}
+
+/// @brief it should drop each command that only the failed payload held, the ones that
+/// waited for it included, give back the latest that waited, and keep a command that no
+/// payload held yet.
+TEST(Writer, DropEachCommandOfFirstPayload) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(2.0))).empty());
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(
+        w.write(frame(3, x::telem::Series(5.0)), fail, &taken).error,
+        x::errors::VALIDATION
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 2.0);
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(6.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(3.0))),
+        (std::vector<std::string>{"3,6"})
+    );
+}
+
+/// @brief it should give back no command of a channel in the frame of a failed payload,
+/// since a write of the frame again holds it.
+TEST(Writer, GiveBackNoCommandOfFrame) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    const auto fr = frame(
+        2,
+        x::telem::Series(1.0),
+        3,
+        x::telem::Series(std::vector{std::nan(""), 6.0})
+    );
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(w.write(fr, fail, &taken).error, x::errors::VALIDATION);
+    EXPECT_TRUE(taken.empty());
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(7.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,7"})
+    );
+}
+
+/// @brief it should give back a command that waited for a failed payload when the frame
+/// holds only a refused command of its field, since a write of the frame again does not
+/// hold it.
+TEST(Writer, GiveBackWaitingCommandOfRefusedField) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.min = 0;
+    a.max = 10;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    const auto fr = frame(2, x::telem::Series(99.0), 3, x::telem::Series(5.0));
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(w.write(fr, fail, &taken).error, x::errors::VALIDATION);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(6.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0))),
+        (std::vector<std::string>{"2,6"})
+    );
+}
+
+/// @brief it should drop each command that waits for the first command of another
+/// field, give back the ones of channels with no command in the frame, and keep the
+/// commands that a payload held.
+TEST(Writer, DropWaitingCommands) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    c.bind(at("d", 2), 4);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    const auto fr = frame(3, x::telem::Series(5.0));
+    EXPECT_TRUE(sent(w, fr).empty());
+    x::telem::Frame taken;
+    w.drop_waiting(fr, &taken);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    EXPECT_TRUE(sent(w, frame(4, x::telem::Series(9.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(2.0), 3, x::telem::Series(6.0))),
+        (std::vector<std::string>{"2,6,9"})
+    );
+    w.drop_waiting(frame(2, x::telem::Series(3.0)), &taken);
+    EXPECT_EQ(taken.size(), 1U);
+    EXPECT_EQ(
+        sent(w, frame(4, x::telem::Series(1.0))),
+        (std::vector<std::string>{"2,6,1"})
+    );
+}
+
+/// @brief it should go back to the command that the last sent payload held when a
+/// payload that a newer command waited for fails.
+TEST(Writer, GoBackPastWaitingCommand) {
+    auto c = binary_message();
+    const auto m = byte<synnax::icd::UnsignedBinaryField>("m", 0);
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 1);
+    a.multiplexor = m.key;
+    a.multiplex_values = {0};
+    auto b = byte<synnax::icd::UnsignedBinaryField>("b", 2);
+    b.multiplexor = m.key;
+    b.multiplex_values = {1};
+    c.bind(m, 2);
+    c.bind(a, 3);
+    c.bind(b, 4);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(0.0), 3, x::telem::Series(5.0))),
+        (std::vector<std::string>{std::string("\x00\x05\x00", 3)})
+    );
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    ASSERT_OCCURRED_AS(
+        w.write(frame(4, x::telem::Series(7.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(6.0))),
+        (std::vector<std::string>{std::string("\x00\x06\x00", 3)})
+    );
+}
+
+/// @brief it should forget every command on a reset, the older ones included.
+TEST(Writer, ForgetCommandsOnReset) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))).refused);
+    ASSERT_NIL(w.keep(frame(3, x::telem::Series(2.0))).refused);
+    w.reset();
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(6.0))),
+        (std::vector<std::string>{"6,5"})
+    );
+}
+
+/// @brief it should go back to the row that went out before the row that failed.
+TEST(Writer, GoBackToLastSentRow) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    int calls = 0;
+    const auto [error, refused, _] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, 3}),
+            3,
+            x::telem::Series(1.0)
+        ),
+        [&](std::span<const std::uint8_t>) {
+            return ++calls == 3 ? x::errors::Error(x::errors::VALIDATION, "closed")
+                                : x::errors::NIL;
+        }
+    );
+    ASSERT_OCCURRED_AS(error, x::errors::VALIDATION);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"2,5"})
+    );
+}
+
+/// @brief it should send the commands that it restores, and keep them apart from later
+/// ones.
+TEST(Writer, RestoreFields) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(
+        w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))).refused
+    );
+    auto fields = w.fields();
+    ASSERT_NIL(
+        w.keep(frame(2, x::telem::Series(7.0), 3, x::telem::Series(8.0))).refused
+    );
+    w.restore(std::move(fields));
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+}
+
+/// @brief it should leave out of the sent fields a command that no payload has held,
+/// and give the fields that the last payload held once one holds it.
+TEST(Writer, SentFieldsLeaveOutWaitingCommand) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    EXPECT_EQ(w.fields()[0].at<double>(0), 1.0);
+    EXPECT_EQ(w.sent_fields()[0].size(), 0U);
+    auto before = w.fields();
+    w.restore(w.sent_fields());
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    w.restore(std::move(before));
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+    const auto fields = w.sent_fields();
+    EXPECT_EQ(fields[0].at<double>(0), 1.0);
+    EXPECT_EQ(fields[1].at<double>(0), 5.0);
+}
+
+/// @brief it should tell a frame with a channel of its fields from one with none.
+TEST(Writer, BindsItsChannels) {
+    const auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_TRUE(w.binds(frame(3, x::telem::Series(1.0))));
+    EXPECT_TRUE(w.binds(frame(4, x::telem::Series(1.0), 2, x::telem::Series(1.0))));
+    EXPECT_FALSE(w.binds(frame(4, x::telem::Series(1.0))));
+}
+
+/// @brief it should give the channels with a new command in the last payload, without a
+/// channel whose command it refused.
+TEST(Writer, CommandedChannelsOfLastPayload) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    std::vector<std::set<synnax::channel::Key>> commanded;
+    const auto [error, refused, _] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, NAN}),
+            3,
+            x::telem::Series(std::vector<double>{5, NAN, 7})
+        ),
+        [&](std::span<const std::uint8_t>) {
+            commanded.push_back(w.commanded());
+            return x::errors::NIL;
+        }
+    );
+    EXPECT_NIL(error);
+    ASSERT_OCCURRED_AS(refused, x::errors::VALIDATION);
+    EXPECT_EQ(
+        commanded,
+        (std::vector<std::set<synnax::channel::Key>>{{2, 3}, {2}, {3}})
     );
 }
 
@@ -392,13 +692,52 @@ TEST(Writer, KeepCommands) {
     c.bind(a, 2);
     c.bind(at("b", 1), 3);
     auto w = ASSERT_NIL_P(c.create());
-    ASSERT_NIL(w.keep(frame(2, x::telem::Series(std::vector<double>{1, 2}))));
-    const auto refused = w.keep(frame(2, x::telem::Series(11.0)));
-    ASSERT_OCCURRED_AS(refused, x::errors::VALIDATION);
-    EXPECT_EQ(refused.data(), "message cmd: field a: 11 is above the max 10");
+    const auto good = w.keep(frame(2, x::telem::Series(std::vector<double>{1, 2})));
+    ASSERT_NIL(good.refused);
+    EXPECT_TRUE(good.refused_channels.empty());
+    const auto bad = w.keep(frame(
+        2,
+        x::telem::Series(std::vector<double>{11, 12}),
+        3,
+        x::telem::Series(4.0)
+    ));
+    ASSERT_OCCURRED_AS(bad.refused, x::errors::VALIDATION);
+    EXPECT_EQ(bad.refused.data(), "message cmd: field a: 11 is above the max 10");
+    EXPECT_EQ(bad.refused_channels, std::vector<synnax::channel::Key>{2});
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"2,5"})
+    );
+}
+
+/// @brief it should keep no command of a frame while the transport is closed, and
+/// return its error only for a frame with a good command.
+TEST(Writer, KeepNoCommandWhileClosed) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.max = 10;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))).error);
+    const x::errors::Error closed("closed");
+    const auto good = w.keep(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{3, 4, 11}),
+            3,
+            x::telem::Series(5.0)
+        ),
+        closed
+    );
+    ASSERT_OCCURRED_AS(good.error, closed);
+    EXPECT_EQ(good.refused_channels, std::vector<synnax::channel::Key>{2});
+    const auto bad = w.keep(frame(2, x::telem::Series(12.0)), closed);
+    ASSERT_NIL(bad.error);
+    ASSERT_OCCURRED_AS(bad.refused, x::errors::VALIDATION);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(6.0))),
+        (std::vector<std::string>{"1,6"})
     );
 }
 
@@ -418,7 +757,7 @@ TEST(Writer, EncodeLastCommands) {
     };
     ASSERT_NIL(w.encode(send));
     EXPECT_TRUE(out.empty());
-    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))));
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))).refused);
     ASSERT_NIL(w.encode(send));
     ASSERT_NIL(w.encode(send));
     EXPECT_EQ(out, (std::vector<std::string>{"1,5", "1,5"}));
@@ -589,7 +928,7 @@ TEST(Writer, SendJSONValues) {
     c.fix(b.key, synnax::icd::BooleanWriteValue{.value = true});
     c.fix(
         t.key,
-        synnax::icd::TimestampWriteValue{.value = x::telem::TimeStamp(x::telem::SECOND)}
+        synnax::icd::TimestampWriteValue{.value = x::telem::Timestamp(x::telem::SECOND)}
     );
     c.fix(j.key, synnax::icd::JSONWriteValue{.value = R"({"k":[1]})"});
     c.fix(id.key, synnax::icd::UUIDWriteValue{.value = key});
@@ -830,7 +1169,7 @@ TEST(Writer, DropRefusedBinaryCommands) {
         "message cmd: field a: 11 is above the max 10"
     );
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(
+    const auto [error, refused, _] = w.write(
         frame(2, x::telem::Series(-1.0), 3, x::telem::Series(256.0)),
         [&](std::span<const std::uint8_t> p) {
             out.emplace_back(p.begin(), p.end());
@@ -844,6 +1183,125 @@ TEST(Writer, DropRefusedBinaryCommands) {
     EXPECT_EQ(
         decoded(c, sent(w, frame(3, x::telem::Series(2.0)))),
         (std::vector<std::vector<double>>{{5, 2}})
+    );
+}
+
+/// @brief it should read each text command by the data type of its series, so that a
+/// command of the old type and of a new type after a type change each send its value.
+TEST(Writer, ReadTextCommandsByTheirSeriesType) {
+    auto c = message();
+    c.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.5F))),
+        (std::vector<std::string>{"1.5"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{-7}))),
+        (std::vector<std::string>{"-7"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::uint8_t{9}))),
+        (std::vector<std::string>{"9"})
+    );
+}
+
+/// @brief it should read each JSON command by the data type of its series, and convert
+/// a command for a field that is not a number to the data type of its channel.
+TEST(Writer, ReadJSONCommandsByTheirSeriesType) {
+    auto c = json_message();
+    c.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    c.bind(field<synnax::icd::StringJSONField>("s"), 3, x::telem::STRING_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(
+            w,
+            frame(2, x::telem::Series(1.5F), 3, x::telem::Series(std::string("on")))
+        ),
+        (std::vector<std::string>{R"({"a":1.5,"s":"on"})"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{7}))),
+        (std::vector<std::string>{R"({"a":7,"s":"on"})"})
+    );
+    const auto id = x::uuid::create();
+    x::telem::Series ids(x::telem::UUID_T, 1);
+    ids.write(id.data(), 1);
+    EXPECT_EQ(
+        sent(w, frame(3, std::move(ids))),
+        (std::vector<std::string>{R"({"a":7,"s":")" + id.to_string() + R"("})"})
+    );
+}
+
+/// @brief it should read each binary command by the data type of its series, and
+/// refuse a command that its field cannot hold.
+TEST(Writer, ReadBinaryCommandsByTheirSeriesType) {
+    auto c = binary_message();
+    c.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(-3.0F)))),
+        (std::vector<std::vector<double>>{{-3}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::int64_t{-100})))),
+        (std::vector<std::vector<double>>{{-100}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::uint8_t{7})))),
+        (std::vector<std::vector<double>>{{7}})
+    );
+    assert_refuses_command(
+        w,
+        frame(2, x::telem::Series(std::int64_t{200})),
+        {},
+        "message cmd: field a: 200 is out of range for 8 bits"
+    );
+}
+
+/// @brief it should refuse a uuid command for a number field in each format, as after a
+/// type change of its channel to uuid, instead of throwing.
+TEST(Writer, RefuseUUIDCommandsForNumberFields) {
+    const auto id = x::uuid::create();
+    const auto uuids = [&id] {
+        x::telem::Series s(x::telem::UUID_T, 1);
+        s.write(id.data(), 1);
+        return frame(2, std::move(s));
+    };
+    const auto text = "message cmd: field a: \"" + id.to_string() +
+                      "\" is not a number";
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    assert_refuses_command(bw, uuids(), {}, text);
+    auto t = message();
+    t.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto tw = ASSERT_NIL_P(t.create());
+    assert_refuses_command(tw, uuids(), {}, text);
+    auto j = json_message();
+    j.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    assert_refuses_command(jw, uuids(), {}, text);
+}
+
+/// @brief it should round a fractional command for an integer field to the nearest
+/// integer in JSON and binary, from a float channel and after a type change.
+TEST(Writer, RoundFractionalCommandsForIntegerFields) {
+    const auto commands = [] {
+        return frame(2, x::telem::Series(1.5), 3, x::telem::Series(1.5));
+    };
+    auto j = json_message();
+    j.bind(field<synnax::icd::IntegerJSONField>("a"), 2, x::telem::FLOAT64_T);
+    j.bind(field<synnax::icd::IntegerJSONField>("b"), 3, x::telem::INT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    EXPECT_EQ(sent(jw, commands()), (std::vector<std::string>{R"({"a":2,"b":2})"}));
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT64_T);
+    b.bind(byte<synnax::icd::IntegerBinaryField>("b", 1), 3, x::telem::INT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    EXPECT_EQ(
+        decoded(b, sent(bw, commands())),
+        (std::vector<std::vector<double>>{{2, 2}})
     );
 }
 
@@ -873,14 +1331,109 @@ TEST(Writer, WaitOnlyForSelectedBinaryFields) {
     );
 }
 
-/// @brief it should report the format of the message that it encodes.
-TEST(Writer, ReportFormat) {
-    EXPECT_EQ(ASSERT_NIL_P(setpoints().create()).format(), x::payload::FORMAT_TEXT);
-    auto json = json_message();
-    json.bind(field<synnax::icd::FloatJSONField>("a"), 2);
-    EXPECT_EQ(ASSERT_NIL_P(json.create()).format(), x::payload::FORMAT_JSON);
-    auto binary = binary_message();
-    binary.bind(byte<synnax::icd::UnsignedBinaryField>("a", 0), 2);
-    EXPECT_EQ(ASSERT_NIL_P(binary.create()).format(), x::payload::FORMAT_BINARY);
+/// @returns the payload of the request that c sends, and expects no error.
+std::string requested(const Config &c) {
+    auto request = ASSERT_NIL_P(Request::create(c.wm, c.ic, c.enumerations));
+    std::vector<std::uint8_t> payload;
+    EXPECT_NIL(request.encode(payload));
+    return {payload.begin(), payload.end()};
+}
+
+/// @brief expects creating the request of c to fail with text.
+void assert_refuses_request(const Config &c, const std::string &text) {
+    const auto err = Request::create(c.wm, c.ic, c.enumerations).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), text);
+}
+
+/// @brief it should encode a request from the values of its value bindings and the
+/// defaults of its other fields.
+TEST(Request, EncodeValuesAndDefaults) {
+    auto c = message();
+    std::get<synnax::icd::TextPayload>(c.ic.messages[0].payload).prefix = "READ";
+    const auto ch = at("channel", 1);
+    c.add(ch);
+    auto n = at("count", 2);
+    n.default_ = 5;
+    c.add(n);
+    c.fix(ch.key, synnax::icd::FloatWriteValue{.value = 3});
+    EXPECT_EQ(requested(c), "READ,3,5");
+}
+
+/// @brief it should encode a binary request from the defaults of its fields.
+TEST(Request, EncodeBinaryDefaults) {
+    auto c = binary_message();
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
+    a.default_ = 0xAA;
+    c.add(a);
+    const auto b = byte<synnax::icd::UnsignedBinaryField>("b", 1);
+    c.add(b);
+    c.fix(b.key, synnax::icd::UnsignedWriteValue{.value = 1});
+    EXPECT_EQ(requested(c), std::string("\xAA\x01", 2));
+}
+
+/// @brief it should refuse a request that puts a field on a channel.
+TEST(Request, RefuseChannelBinding) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    assert_refuses_request(
+        c,
+        "message cmd: field a of a request takes a value, not a channel"
+    );
+}
+
+/// @brief it should refuse a request of a message that the ICD does not have.
+TEST(Request, RefuseMissingMessage) {
+    auto c = message();
+    c.wm.message = x::uuid::create();
+    assert_refuses_request(c, "the ICD valves does not have the message");
+}
+
+/// @brief it should refuse a request with a text field that has no value and no
+/// default, and say that the field needs a value, not a channel.
+TEST(Request, RefuseTextFieldWithNoValue) {
+    auto c = message();
+    c.add(at("a", 0));
+    assert_refuses_request(c, "message cmd: field a: needs a value or a default");
+}
+
+/// @brief it should refuse a request with a binary field that has no value and no
+/// default, and say that the field needs a value, not a channel.
+TEST(Request, RefuseBinaryFieldWithNoValue) {
+    auto c = binary_message();
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
+    a.default_ = 1;
+    c.add(a);
+    c.add(byte<synnax::icd::UnsignedBinaryField>("b", 1));
+    assert_refuses_request(c, "message cmd: field b: needs a value or a default");
+}
+
+/// @brief it should refuse a request with a JSON field that has no value and no
+/// default, and say that the field needs a value, not a channel.
+TEST(Request, RefuseJSONFieldWithNoValue) {
+    auto c = json_message();
+    c.add(field<synnax::icd::FloatJSONField>("a"));
+    assert_refuses_request(c, "message cmd: field a: needs a value or a default");
+}
+
+/// @brief it should keep the words of a write for a field with no channel and no
+/// default, since a write task fills a field with a channel.
+TEST(Writer, KeepChannelWordsForUnfilledField) {
+    auto c = json_message();
+    c.bind(field<synnax::icd::FloatJSONField>("a"), 2);
+    c.add(field<synnax::icd::FloatJSONField>("b"));
+    const auto err = c.create().second;
+    ASSERT_OCCURRED_AS(err, codec::UNFILLED);
+    EXPECT_EQ(err.data(), "message cmd: field b: needs a channel or a default");
+}
+
+/// @brief it should refuse a value that a field cannot hold.
+TEST(Request, RefuseValueOutsideBounds) {
+    auto c = message();
+    auto low = at("l", 0);
+    low.min = 0;
+    c.add(low);
+    c.fix(low.key, synnax::icd::FloatWriteValue{.value = -2});
+    assert_refuses_request(c, "message cmd: field l: -2 is below the min 0");
 }
 }

@@ -10,13 +10,10 @@
 package service_test
 
 import (
-	"time"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,15 +33,11 @@ var _ = Describe("Arc list check", func() {
 		keys := storeArcs(ctx, n, []string{
 			"func pass() {v f32} f32 { return v }\nlc_in -> pass() -> lc_out",
 		}, nil)
-		MustOpenContext(layer.Open(ctx, n))
-		Eventually(func(g Gomega) {
-			var a arc.Arc
-			g.Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().
-				Where(gorp.MatchKeys[arc.Key, arc.Arc](keys[0])).
-				Entry(&a).
-				Exec(ctx, n.DB)).To(Succeed())
-			g.Expect(a.Base().Reads).To(ConsistOf(stored[0].Key()))
-			g.Expect(a.Base().Writes).To(ConsistOf(stored[1].Key()))
-		}).WithTimeout(10 * time.Second).Should(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		StartRun(l.Arc.Run)
+		arctestutil.AwaitLists(ctx, l.Arc, n.DB, keys[0], SatisfyAll(
+			HaveField("Reads", ConsistOf(stored[0].Key())),
+			HaveField("Writes", ConsistOf(stored[1].Key())),
+		))
 	})
 })

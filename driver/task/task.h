@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -27,15 +28,25 @@
 
 #include "absl/log/log.h"
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
+#include "client/cpp/rack/rack.h"
+#include "client/cpp/status/status.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/log/log.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
+#include "driver/spool/spool.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::task {
 /// @brief a warning that the rack status shows. Empty when there is none.
@@ -45,13 +56,13 @@ struct RackWarning {
     /// @brief why it happened and what to do now.
     std::string description;
     /// @brief when the warning stops showing, or zero to show it until it is replaced.
-    x::telem::TimeStamp clears_at = x::telem::TimeStamp(0);
+    x::telem::Timestamp clears_at = x::telem::Timestamp(0);
 
     [[nodiscard]] bool empty() const { return this->message.empty(); }
 
     /// @returns the warning as it shows at now: empty once it clears.
-    [[nodiscard]] RackWarning at(const x::telem::TimeStamp now) const {
-        if (this->clears_at != x::telem::TimeStamp(0) && now >= this->clears_at)
+    [[nodiscard]] RackWarning at(const x::telem::Timestamp now) const {
+        if (this->clears_at != x::telem::Timestamp(0) && now >= this->clears_at)
             return {};
         return *this;
     }
@@ -78,6 +89,12 @@ public:
     /// its tasks. A task should end a long wait when it stops. Valid only during the
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
+
+    /// @brief called once this instance is in place, before the first command. A build
+    /// that fails never gets here, so a change to the stored task goes here.
+    /// @param replaced whether a live instance was in its place until now. That one can
+    /// have changed the stored task since the build began.
+    virtual void installed(const bool replaced) {}
 
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
@@ -128,6 +145,22 @@ public:
     virtual std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
     outbox() = 0;
 
+    /// @brief returns the budget that all tasks share for frames that wait for the
+    /// Core, or nullptr if not available.
+    virtual std::shared_ptr<bypass::Budget> queue_budget() { return nullptr; }
+
+    /// @brief returns how tasks hold frames for the Core while it is slow or
+    /// unreachable.
+    virtual bypass::OutageConfig outage() { return {}; }
+
+    /// @brief returns the spool that keeps the frames the Core could not take, or
+    /// nullptr when the Driver has none.
+    virtual std::shared_ptr<spool::Spool> spool() { return nullptr; }
+
+    /// @brief returns the cluster, rack, and Driver version of each segment that a
+    /// task starts in the spool.
+    virtual spool::Header segment_header() { return {}; }
+
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
     virtual synnax::rack::Key rack_key() { return 0; }
@@ -144,7 +177,8 @@ public:
         this->current_rack_name = std::move(name);
     }
 
-    /// @brief updates the state of the task in the Synnax cluster.
+    /// @brief updates the state of the task in the Synnax cluster. Never waits for the
+    /// Core.
     virtual void set_status(synnax::task::Status &status) = 0;
 
     /// @brief reports a step of a command, such as a slow bus start.
@@ -158,10 +192,6 @@ public:
     /// statuses lost while the Driver could not reach the Core.
     /// @returns the first error of the writes. Call it again on error.
     [[nodiscard]] virtual x::errors::Error resend_statuses() = 0;
-
-    /// @brief keeps the status as the latest status of its device, for the next flush
-    /// to write. Never waits for the Core.
-    virtual void set_device_status(synnax::device::Status status) = 0;
 
     /// @brief keeps the status as the latest status of its device, a typed resource
     /// such as a TCP server, for the next flush to write. Never waits for the Core.
@@ -186,8 +216,7 @@ public:
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
     std::mutex mu;
-    std::vector<synnax::device::Status> device_statuses;
-    std::vector<synnax::status::Status<x::json::json>> resource_statuses;
+    std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
@@ -236,14 +265,9 @@ public:
 
     x::errors::Error resend_statuses() override { return x::errors::NIL; }
 
-    void set_device_status(synnax::device::Status status) override {
-        std::lock_guard lock(this->mu);
-        this->device_statuses.push_back(std::move(status));
-    }
-
     void set_device_status(synnax::status::Status<x::json::json> status) override {
         std::lock_guard lock(this->mu);
-        this->resource_statuses.push_back(std::move(status));
+        this->device_statuses.push_back(std::move(status));
     }
 
     x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
@@ -265,18 +289,18 @@ public:
         return this->statuses;
     }
 
-    /// @brief returns a copy of the device statuses, safe to read while tasks send
-    /// more.
-    std::vector<synnax::device::Status> device_snapshot() {
+    /// @brief returns the last status, or an empty status before the first. Safe to
+    /// read while tasks send more.
+    synnax::task::Status last_status() {
         std::lock_guard lock(this->mu);
-        return this->device_statuses;
+        return this->statuses.empty() ? synnax::task::Status{} : this->statuses.back();
     }
 
-    /// @brief returns a copy of the statuses of typed devices, safe to read while tasks
-    /// send more.
-    std::vector<synnax::status::Status<x::json::json>> resource_snapshot() {
+    /// @brief returns a copy of the device statuses, safe to read while tasks send
+    /// more.
+    std::vector<synnax::status::Status<x::json::json>> device_snapshot() {
         std::lock_guard lock(this->mu);
-        return this->resource_statuses;
+        return this->device_statuses;
     }
 
     /// @brief drops every status, safe to call while tasks send more.
@@ -284,7 +308,6 @@ public:
         std::lock_guard lock(this->mu);
         this->statuses.clear();
         this->device_statuses.clear();
-        this->resource_statuses.clear();
     }
 };
 
@@ -293,6 +316,10 @@ public:
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
+    std::shared_ptr<bypass::Budget> budget;
+    bypass::OutageConfig outage_cfg;
+    std::shared_ptr<spool::Spool> frames;
+    spool::Header segment;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
@@ -318,10 +345,9 @@ class SynnaxContext final : public Context {
     }
 
     void write(synnax::task::Status &status) {
-        if (status.time == 0) status.time = x::telem::TimeStamp::now();
+        if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
-        if (const auto err = this->statuses->set(status); err)
-            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+        this->statuses->set(status);
     }
 
 public:
@@ -333,11 +359,18 @@ public:
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
-        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
+        const bypass::OutageConfig &outage = {},
+        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY,
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
+        budget(std::make_shared<bypass::Budget>(outage.queue_size)),
+        outage_cfg(outage),
+        frames(std::move(spool)),
+        segment(std::move(segment_header)),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
@@ -350,7 +383,7 @@ public:
 
     RackWarning rack_warning() override {
         std::lock_guard lock{this->warning_mu};
-        return this->warning.at(x::telem::TimeStamp::now());
+        return this->warning.at(x::telem::Timestamp::now());
     }
 
     /// @brief sets the warning that the rack status shows. An empty one clears it.
@@ -360,6 +393,14 @@ public:
     }
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
+
+    std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
+
+    bypass::OutageConfig outage() override { return this->outage_cfg; }
+
+    std::shared_ptr<spool::Spool> spool() override { return this->frames; }
+
+    spool::Header segment_header() override { return this->segment; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -386,10 +427,6 @@ public:
         const auto err = this->statuses->resend();
         const auto device_err = this->device_statuses->resend();
         return err ? err : device_err;
-    }
-
-    void set_device_status(synnax::device::Status status) override {
-        this->device_statuses->set(status);
     }
 
     void set_device_status(synnax::status::Status<x::json::json> status) override {
@@ -474,10 +511,9 @@ public:
 /// as at boot. Nothing is waiting on the outcome.
 inline constexpr auto NO_COMMAND = "";
 
-/// @brief the cmd_key given to configure_task when the task manager replaces a live
-/// instance on its own, as after a lost Core connection. The task must not start on its
-/// own: the manager starts it if the instance it replaces ran. It answers no command,
-/// so no status carries it.
+/// @brief the cmd_key given to configure_task when the task manager replaces the
+/// instance of a stopped task on its own, as after a lost Core connection. The task
+/// must not start on its own. It answers no command, so no status carries it.
 inline constexpr auto REDEPLOY = "redeploy";
 
 class Factory {
@@ -485,6 +521,7 @@ public:
     /// @brief creates the tasks this factory runs on every rack, such as a scanner.
     /// @param cancel stops when the task manager stops its workers. A factory should
     /// end a long wait when it stops.
+    /// @note runs at the same time as the call of each other factory.
     /// @returns each created task with its live instance, or with null when its
     /// configure failed.
     virtual std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
@@ -528,16 +565,24 @@ public:
         const synnax::rack::Rack &rack,
         x::breaker::Breaker &cancel
     ) override {
-        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
-        for (const auto &factory: factories) {
-            const std::string factory_name = factory->name();
-            VLOG(1) << "[" << factory_name << "] configuring initial tasks";
-            auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
-            VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
-                    << " initial tasks";
-            for (auto &task: new_tasks)
+        // Each factory calls the Core several times, so on a slow link the start would
+        // take the sum of them one after another.
+        using Tasks = std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>;
+        std::vector<std::future<Tasks>> pending;
+        pending.reserve(factories.size());
+        for (const auto &factory: factories)
+            pending.push_back(std::async(std::launch::async, [&] {
+                const std::string factory_name = factory->name();
+                VLOG(1) << "[" << factory_name << "] configuring initial tasks";
+                auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
+                VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
+                        << " initial tasks";
+                return new_tasks;
+            }));
+        Tasks tasks;
+        for (auto &factory_tasks: pending)
+            for (auto &task: factory_tasks.get())
                 tasks.emplace_back(std::move(task));
-        }
         return tasks;
     }
 
@@ -554,6 +599,12 @@ public:
         return {nullptr, false};
     }
 };
+
+/// @brief returns true when series, which came from a stream of the built-in channel
+/// ch, has the data type of ch, and logs a warning when it has not. The data type of a
+/// built-in channel never changes, so the caller skips such a series.
+[[nodiscard]] bool
+holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series);
 
 /// @brief configuration for the task manager.
 struct ManagerConfig {
@@ -590,29 +641,25 @@ struct ManagerConfig {
             this->shutdown_timeout,
             x::telem::SECOND
         );
-        this->worker_count = p.field(
-            "worker_count",
-            static_cast<int>(this->worker_count)
+        this->worker_count = std::clamp(
+            p.field("worker_count", static_cast<int>(this->worker_count)),
+            1,
+            64
         );
-        this->worker_count = std::max<size_t>(this->worker_count, 1);
-        this->worker_count = std::min<size_t>(this->worker_count, 64);
-        const auto core_warning_delay_s = p.field(
+        const auto core_warning_delay = x::telem::span_field(
+            p,
             "core_warning_delay",
-            this->core_warning_delay.seconds()
+            this->core_warning_delay,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto core_warning_delay_ns = core_warning_delay_s * 1e9;
-        if (!(core_warning_delay_ns >= 1 &&
-              core_warning_delay_ns <=
-                  static_cast<double>(MAX_CORE_WARNING_DELAY.nanoseconds())))
+        if (core_warning_delay <= x::telem::TimeSpan::ZERO() ||
+            core_warning_delay > MAX_CORE_WARNING_DELAY)
             p.field_err(
                 "core_warning_delay",
                 "must be more than 0 and at most 3600 seconds"
             );
         else
-            this->core_warning_delay = x::telem::TimeSpan(
-                static_cast<int64_t>(core_warning_delay_ns)
-            );
+            this->core_warning_delay = core_warning_delay;
     }
 
     friend std::ostream &operator<<(std::ostream &os, const ManagerConfig &cfg) {
@@ -634,6 +681,9 @@ struct ManagerConfig {
 /// control tasks.
 class Manager {
 public:
+    /// @returns the last name of the rack that the Core sent.
+    [[nodiscard]] std::string rack_name() const { return this->ctx->rack_name(); }
+
     /// @brief sets the warning that the rack status shows. An empty one clears it.
     void set_rack_warning(RackWarning warning) {
         this->ctx->set_rack_warning(std::move(warning));
@@ -644,32 +694,11 @@ public:
         const std::shared_ptr<synnax::Synnax> &client,
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
-        const ManagerConfig &cfg = {}
-    ):
-        rack(std::move(rack)),
-        control_states(std::make_shared<control::States>()),
-        statuses(std::make_shared<StatusCache>(client->statuses)),
-        device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
-        ctx(std::make_shared<SynnaxContext>(
-            client,
-            this->statuses,
-            this->device_statuses,
-            std::move(outbox),
-            std::make_shared<bypass::Bus>(),
-            this->control_states,
-            this->rack.key,
-            cfg.core_warning_delay
-        )),
-        factory(std::move(factory)),
-        op_timeout(cfg.op_timeout),
-        poll_interval(cfg.poll_interval),
-        shutdown_timeout(cfg.shutdown_timeout),
-        worker_count(cfg.worker_count) {
-        // The bus forwards nothing until the first read of the control state. The
-        // mirror then stays in force through outages and runs.
-        this->control_states->close();
-        this->ctx->set_rack_name(this->rack.name);
-    }
+        const ManagerConfig &cfg = {},
+        const bypass::OutageConfig &outage = {},
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
+    );
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the
     /// connection to the Core fails. Safe to call stop() from another thread. A failed
@@ -678,15 +707,24 @@ public:
     x::errors::Error run(const std::function<void()> &on_started = nullptr);
 
     /// @brief stops the task manager, halting all tasks and freeing resources.
-    void stop();
+    /// @param calls ends the Core calls of the client, so the tasks stop at once
+    /// whatever the Core does. Null lets each call in progress finish.
+    void stop(const std::shared_ptr<freighter::Canceler> &calls = nullptr);
+
+    /// @brief tries once to write with client each task status that the Core has not
+    /// taken, such as those that the canceler of stop cut. Call it once the tasks
+    /// stopped.
+    void finish_statuses(const synnax::status::Client &client) {
+        this->statuses->finish(client);
+    }
 
     /// @brief stops the tasks that a failed run left running. Call it on the thread of
     /// run once no run follows. Does nothing after a run that stop() ended.
     void close();
 
-    /// @returns true once a stop left a stuck worker running. The worker still uses
-    /// this Manager, so the Manager must not be freed.
-    [[nodiscard]] bool worker_detached() const { return this->detached; }
+    /// @returns true while a worker that a stop detached still runs. The worker uses
+    /// this Manager, so the Manager must not be freed until it returns.
+    [[nodiscard]] bool detached_worker_running() const;
 
 private:
     /// @brief the rack this manager belongs to.
@@ -771,8 +809,10 @@ private:
     std::vector<Worker> workers;
     /// @brief thread that checks the step limits of running operations.
     std::thread monitor_thread;
-    /// @brief true once stop_workers detached a worker that did not finish.
-    std::atomic<bool> detached{false};
+    /// @brief guards detached.
+    mutable std::mutex detached_mu;
+    /// @brief the completion flag of each worker that stop_workers detached.
+    std::vector<std::shared_ptr<std::atomic<bool>>> detached;
     /// @brief controls worker and monitor thread lifecycle.
     x::breaker::Breaker breaker{x::breaker::Config{.name = "task.manager"}};
     /// @brief the number of runs started, which names the current run.
@@ -804,6 +844,8 @@ private:
         synnax::channel::Channel control_state;
         synnax::channel::Channel rack_set;
     } channels;
+    /// @brief applies a series that the streamer read from one of channels.
+    void process_series(synnax::channel::Key key, const x::telem::Series &series);
 
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.
@@ -822,7 +864,10 @@ private:
     /// With known_kept set, a task that already has an entry only gets its row
     /// updated, so its instance runs on, as it does after a set event.
     x::errors::Error sync_tasks(bool known_kept);
-    /// @brief stops all running tasks and cancels their running starts.
+    /// @brief cancels the running start of each task. Callers must hold mu.
+    void cancel_starts();
+    /// @brief stops all running tasks and cancels their running starts. Each task gets
+    /// a worker of its own, so none waits for the stop of another.
     void stop_all_tasks();
     /// @brief re-reads this rack's name so a rename made before the streamer opened
     /// is not lost. Best-effort: a failed read is logged and keeps the boot name.
@@ -846,11 +891,17 @@ private:
     /// a worker. even_if_processing is for a worker's own entry. Callers must hold mu.
     /// @returns true when the entry was dropped.
     bool remove(const synnax::task::Key &key, bool even_if_processing = false);
-    /// @brief removes the entry for key like remove, then forgets the status of the
+    /// @brief removes the entry for key like remove, then drops the statuses of the
     /// task when the entry went. Takes mu, and waits for a status write of the task.
-    void discard(const synnax::task::Key &key, bool even_if_processing = false);
+    void discard(
+        const synnax::task::Key &key,
+        Departure why,
+        bool even_if_processing = false
+    );
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
+    /// @brief adds one worker to the pool.
+    void add_worker();
     /// @brief stops workers and waits for them to finish.
     void stop_workers();
     /// @brief main loop for worker threads - pops and executes operations until close.

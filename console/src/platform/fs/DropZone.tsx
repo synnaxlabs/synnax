@@ -9,7 +9,7 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { captureEntries } from "@/platform/fs/entries";
@@ -36,35 +36,25 @@ export const DropZone = ({
   children,
   ...rest
 }: DropZoneProps): ReactElement => {
-  const [draggingOver, setDraggingOver] = useState(false);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     if (event == null) return items;
     event.preventDefault();
-    setDraggingOver(false);
     onDrop(captureEntries(event.dataTransfer));
     return items;
   };
-  const handleDragOver = () => setDraggingOver(true);
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: Haul.FILE_TYPE,
     onDrop: handleDrop,
     canDrop: canDropFile,
-    onDragOver: handleDragOver,
   });
-  const handleDragLeave = () => setDraggingOver(false);
   return (
     <Flex.Box
-      className={CSS.cls(
-        CSS.B("drop-zone"),
-        draggingOver && CSS.M("dragging-over"),
-        className,
-      )}
+      className={CSS.cls(CSS.B("drop-zone"), className)}
       align="center"
       justify="center"
       bordered
       rounded="small"
-      borderColor={draggingOver ? 9 : 6}
-      onDragLeave={handleDragLeave}
+      borderColor={6}
       onClick={onClick}
       {...dropProps}
       {...rest}

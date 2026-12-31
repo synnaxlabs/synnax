@@ -1,0 +1,8 @@
+2026-12-18T04:07:54.9742127Z ##[group]Run git diff --exit-code --quiet
+2026-12-18T04:07:54.9742816Z [36;1mgit diff --exit-code --quiet[0m
+2026-12-18T04:07:54.9773583Z shell: /usr/bin/bash -e {0}
+2026-12-18T04:07:54.9773700Z env:
+2026-12-18T04:07:54.9773800Z   GH_REPO: synnaxlabs/synnax
+2026-12-18T04:07:54.9773985Z ##[endgroup]
+2026-12-18T04:07:55.2700762Z ##[error]Process completed with exit code 1.
+2026-12-18T04:07:55.2800387Z Post job cleanup.

@@ -31,7 +31,7 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext, a float64, expected uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Table]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Table]{DB: db}))
 			c := func(r uint8) *color.Color { return &color.Color{R: r, A: a} }
 			old := v5.Table{
 				Key:     uuid.New(),
@@ -50,15 +50,15 @@ var _ = Describe("Migration", func() {
 					}},
 				}},
 			}
-			Expect(gorp.NewCreate[v5.Key, v5.Table]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v5.Key, *v5.Table]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, v6.Table]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, *v6.Table]{
 				DB: db, Migrations: []gorp.Migration{v6.Migration},
 			}))
 			var got v6.Table
-			Expect(gorp.NewRetrieve[v6.Key, v6.Table]().
-				Where(gorp.MatchKeys[v6.Key, v6.Table](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v6.Key, *v6.Table]().
+				Where(gorp.MatchKeys[v6.Key, *v6.Table](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			n := func(r uint8) *colorv2.Color { return &colorv2.Color{R: r, A: expected} }
 			cells := got.Rows[0].Cells
 			Expect(cells[0].Key).To(Equal("text"))
@@ -213,7 +213,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v6.Key, v6.Table]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v6.Key, *v6.Table]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -221,9 +221,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v6.NameMigration},
 		})).To(Succeed())
 		var out v6.Table
-		Expect(gorp.NewRetrieve[v6.Key, v6.Table]().
-			Where(gorp.MatchKeys[v6.Key, v6.Table](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v6.Key, *v6.Table]().
+			Where(gorp.MatchKeys[v6.Key, *v6.Table](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

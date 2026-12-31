@@ -13,227 +13,184 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
 
-// clockEntry orders the calls of the sessions on one live clock against the transfers
-// of its control. A transfer takes mu to write. A call through the entry's writer, and
-// an end of domain, hold mu to read across the call. A write or commit through an own
-// writer holds it only to read control of its channels, so no transfer waits for its
-// Cesium call. Each call thus reads control of its channels on the clock at one state,
-// and a session that is refused does not wait for the holder. On the pointer log, the
-// entry also holds the Cesium writer of the clock, which the session that holds the
-// clock's control writes through. Each transfer of the clock hands the writer to the
-// new holder as one event, under mu. A transfer drops the uncommitted samples of the
-// old holder with a warning, and the next commit or end of domain of the old holder
-// reports a refusal.
+// groupEntry orders the calls of the sessions on one group of channels against the
+// transfers of its control and the moves of its keys. A transfer and a move take mu to
+// write. A Cesium call of a session holds mu to read across the call, so each call
+// reads control of its channels in the group at one state.
 //
-// Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
-// session never takes mu, and no path takes mu while it holds a claim or a region lock.
-// An open and an end of domain also take controls.mu, and then a controller, under mu.
-// A write waits for the writes that lost control to it only while it holds none of
-// these locks.
-type clockEntry struct {
-	mu    sync.RWMutex
-	clock cesium.ChannelKey
-	ctl   *controlled
-	// members holds the sessions that write the clock, by the key of their control
-	// subject.
-	members map[string]*clockMember
-	holder  *clockMember
-	// owner is the session that w was opened or handed to. It is the holder, or the
-	// last holder while no session leads the clock.
-	owner *clockMember
-	w     *cesium.Writer
-	// end is the end of the last commit of a writer of the entry, as of the last
-	// transfer, which folds it in from the old holder.
-	end telem.TimeStamp
-	ins alamos.Instrumentation
+// Each session writes through one Cesium writer of its own, with one group for each
+// clock. A session that persists and streams is a member of the entry of each of its
+// groups. A session that only persists has entries of its own, since it holds no
+// control, so a transfer never waits for its writes.
+//
+// Storage picks the clock of each member at its open, and never one that another writer
+// holds, so no two members share a clock. The open claims only the keys that no other
+// writer holds. At the first write of a key that another member holds, also a member of
+// another entry, the key moves to the session through cesium.DB.Takeover. A transfer of
+// control moves no key.
+//
+// Lock order: the entries in rising order of first, then a Cesium writer, then a claim,
+// then a controller. The SyncClock of a group takes no entry lock, so a Cesium call can
+// sync under mu. A write waits for the writes that lost control to it, and for the open
+// of a member, only while it holds none of these locks.
+type groupEntry struct {
+	mu sync.RWMutex
+	// first is the first channel of the group, the key of the entry.
+	first cesium.ChannelKey
+	// members holds the sessions on the group that take keys. A member joins before its
+	// writer opens, so a write that the open of the member refuses finds it. Until its
+	// open fails, a session can share the control subject of another member.
+	members set.Set[*groupMember]
+	ins     alamos.Instrumentation
 }
 
-// clockMember is one session that writes the clock of an entry.
-type clockMember struct {
+// groupMember is one session that writes the group of an entry.
+type groupMember struct {
 	// subject is the control subject of the session, which names it as the holder of
-	// the writer it opens.
+	// the claims of its writer.
 	subject control.Subject
-	// keys are the keys of the session on the clock.
+	// keys are the keys of the session in the group.
 	keys []cesium.ChannelKey
-	// end is the end of the last commit of the session, or the session's start, which a
-	// commit without the clock returns, as a writer with nothing to commit does. last
-	// is the end of its last commit through the entry's writer, or zero.
-	end, last telem.TimeStamp
-	// pending is true when the session wrote samples since its last commit, and dropped
-	// is true when a handoff took them. The next commit then reports a refusal.
-	pending, dropped bool
-	// err is the error of the writer that the entry opened or closed for the member,
-	// which its next call returns.
-	err error
+	// w is the Cesium writer of the session, or nil until it opens. ready closes once
+	// the open ends.
+	w     *cesium.Writer
+	ready chan struct{}
+	// relaying holds the channel that closes once the running write of the session
+	// relays, while that write stored samples of the group and did not relay them. The
+	// write sets it under the entry's lock to read, and clears it at its end with no
+	// lock held, so a move that reads it late waits on a closed channel.
+	relaying atomic.Pointer[chan struct{}]
 }
 
-// follow moves the writer of e to the session that leads the clock's control, when it
-// is not the holder. While no session leads, the writer keeps the samples of its owner.
-// The caller holds e.mu.
-func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
-	var leader *clockMember
-	if st := e.ctl.c.LeadingState(); st != nil {
-		leader = e.members[st.Subject.Key]
-	}
-	if leader != nil && leader == e.holder {
-		return
-	}
-	if e.holder != nil {
-		e.end = max(e.end, e.holder.last)
-		e.holder = nil
-	}
-	if leader == nil {
-		if e.w != nil && !e.member(e.owner) {
-			e.warn(e.w.Close(), "failed to close the writer of a clock with no leader")
-			e.w, e.owner = nil, nil
-		}
-		return
-	}
-	e.holder = leader
-	if leader.err != nil || (e.w != nil && e.owner == leader) {
-		return
-	}
-	// A writer opens after the session's own last commit and after the commits of the
-	// entry's writers. On a fresh entry, e.end is zero, so the open starts at the
-	// session's own start and refuses stored data there.
-	start := max(e.end, leader.end)
-	cfg := cesium.WriterConfig{
-		Channels: leader.keys,
-		Clock:    e.clock,
-		Start:    start,
-		Holder:   leader.subject,
-	}
-	if e.w != nil {
-		e.handTo(ctx, ts, leader, cfg)
-		return
-	}
-	e.w, leader.err = ts.OpenWriter(ctx, cfg)
-	e.owner = leader
+// join adds m to the members of e before its writer opens.
+func (e *groupEntry) join(m *groupMember) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.members.Add(m)
 }
 
-// handTo hands the writer of e to leader through a writer of cfg. A handoff that fails
-// drops the samples the writer held and logs a warning. When the handoff refused the
-// writer, leader then opens a writer of its own. Otherwise, leader keeps the error of
-// the handoff. The caller holds e.mu.
-func (e *clockEntry) handTo(
+// leave removes m, whose writer closed, from e. The caller holds mu.
+func (e *groupEntry) leave(m *groupMember) {
+	e.members.Remove(m)
+}
+
+// membersOf returns the members of e other than to that have the control subject s and
+// write a key of to. Another session with the subject of to can hold a key until its
+// open is refused. The caller holds mu.
+func (e *groupEntry) membersOf(s control.Subject, to *groupMember) []*groupMember {
+	return lo.Filter(e.members.Slice(), func(m *groupMember, _ int) bool {
+		return m != to && m.subject.Key == s.Key && sharesAny(m.keys, to.keys)
+	})
+}
+
+// closeRefused closes the writer of from, which refused with err to give keys, so that
+// its claims are free. The session of from then fails. The caller holds mu.
+func (e *groupEntry) closeRefused(ctx context.Context, from *groupMember, err error) {
+	e.ins.L.Warn(
+		"closed a writer that refused to give its keys",
+		zap.Uint32("channel", e.first),
+		zap.Error(errors.Combine(err, from.w.Close(ctx))),
+	)
+}
+
+// takeOver moves to the Cesium writer of to each of keys that the claims of held, a
+// refusal of a write of to, hold. The holders are members of entries, the entries of
+// every group that holds a key of to. A holder of none of keys keeps its claims, since
+// the write leaves its keys out. It returns false when a holder is no member, such as a
+// writer that only persists, and the write keeps its refusal, or a session that left
+// since the refusal. It returns the ready channel of a member whose writer did not open
+// yet, and the channel of a write that stored samples through the writer of a holder
+// and did not relay them, so the caller waits for it with no lock held and writes
+// again. A holder that refuses closes, its session then fails, and the next write of to
+// claims its keys. The caller holds the locks of entries.
+func takeOver(
 	ctx context.Context,
 	ts *cesium.DB,
-	leader *clockMember,
-	cfg cesium.WriterConfig,
-) {
-	owner := e.owner
-	w, err := ts.Handoff(ctx, e.w, cfg)
-	e.w, e.owner = w, leader
-	if err == nil {
-		return
+	entries []*groupEntry,
+	to *groupMember,
+	held cesium.HeldError,
+	keys []cesium.ChannelKey,
+) (<-chan struct{}, bool, error) {
+	type holding struct {
+		e    *groupEntry
+		from *groupMember
 	}
-	msg := "failed to hand the writer of a clock to its next holder"
-	if owner.pending {
-		msg = "dropped the uncommitted samples that the next holder of a clock could " +
-			"not take"
+	var froms []holding
+	for _, h := range held.Holders {
+		s, ok := h.(control.Subject)
+		if !ok {
+			return nil, false, nil
+		}
+		found := false
+		for _, e := range entries {
+			for _, from := range e.membersOf(s, to) {
+				found = true
+				if !sharesAny(from.keys, keys) {
+					continue
+				}
+				if from.w == nil {
+					return from.ready, true, nil
+				}
+				froms = append(froms, holding{e: e, from: from})
+			}
+		}
+		if !found {
+			return nil, false, nil
+		}
 	}
-	owner.dropped, owner.pending = owner.pending, false
-	e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
-	if !errors.Is(err, cesium.ErrHandoffRefused) {
-		leader.err = err
-		return
+	for _, h := range froms {
+		if relayed := h.from.relaying.Load(); relayed != nil {
+			return *relayed, true, nil
+		}
 	}
-	e.w, leader.err = ts.OpenWriter(ctx, cfg)
+	for _, h := range froms {
+		err := ts.Takeover(ctx, h.from.w, to.w, keys...)
+		if errors.Is(err, cesium.ErrTakeoverRefused) {
+			h.e.closeRefused(ctx, h.from, err)
+		} else if err != nil {
+			return nil, false, err
+		}
+	}
+	return nil, true, nil
 }
 
-// member reports whether m is a member of e.
-func (e *clockEntry) member(m *clockMember) bool {
-	return m != nil && e.members[m.subject.Key] == m
+// sharesAny reports whether a and b hold one key.
+func sharesAny(a, b []cesium.ChannelKey) bool {
+	return slices.ContainsFunc(a, func(k cesium.ChannelKey) bool {
+		return slices.Contains(b, k)
+	})
 }
 
-// warn logs err with msg when err is not nil.
-func (e *clockEntry) warn(err error, msg string) {
-	if err != nil {
-		e.ins.L.Warn(msg, zap.Uint32("clock", e.clock), zap.Error(err))
-	}
-}
-
-// leave removes m from e. When m holds the clock, leave makes the commits of its writer
-// durable and keeps the writer for follow to hand to the next holder. The caller holds
-// e.mu.
-func (e *clockEntry) leave(m *clockMember) error {
-	delete(e.members, m.subject.Key)
-	if e.holder != m {
-		return nil
-	}
-	e.end = max(e.end, m.last)
-	e.holder = nil
-	if e.w == nil {
-		return nil
-	}
-	return e.w.Sync()
-}
-
-// clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
-// the writer of the clock's entry, which only the holder of the clock writes through. A
-// session that holds gates follows the entry even with its own writer: it reads control
-// under the entry's lock, and on the pointer log its transfers move the shared writer.
+// clockWriter is the handle of a session on one group of channels, which share the
+// clock that storage picked for them. It reads control of the group under the lock of
+// its entry, and holds the session's member of that entry.
 type clockWriter struct {
+	// clock is the clock of the group, or zero until the open ends.
 	clock  cesium.ChannelKey
-	own    *cesium.Writer
-	entry  *clockEntry
-	member *clockMember
-	// shares is true when the session writes through the entry's writer.
-	shares bool
+	entry  *groupEntry
+	member *groupMember
+	group  *group
 	// lacked holds the keys of member that the session lacked control of when the
 	// running call read control.
 	lacked []cesium.ChannelKey
-	// skipLacked reports from lacked. It is nil unless the handle follows an entry.
-	skipLacked func(cesium.ChannelKey) bool
+	// units holds the key of the unit of each key of member that has one.
+	units map[cesium.ChannelKey]uint16
 }
 
-// held returns the writer that the session may use, or nil when another session holds
-// the clock. The caller holds the entry's lock for a shared writer.
-func (c *clockWriter) held() (*cesium.Writer, error) {
-	if c.own != nil {
-		return c.own, nil
-	}
-	if c.member.err != nil {
-		return nil, c.member.err
-	}
-	if c.entry.holder != c.member {
-		return nil, nil
-	}
-	return c.entry.w, nil
-}
-
-// lock locks the entry of a shared writer to read. A session changes only its own
-// member under it, and only the holder writes through the entry's writer.
-func (c *clockWriter) lock() {
-	if c.shares {
-		c.entry.mu.RLock()
-	}
-}
-
-func (c *clockWriter) unlock() {
-	if c.shares {
-		c.entry.mu.RUnlock()
-	}
-}
-
-// readControl returns the skip of a Cesium call. For a handle that follows an entry, it
-// reads skip for each key of the session on the clock under the entry's read lock, and
-// returns skipLacked, which reports what it read. Otherwise it returns skip.
-func (c *clockWriter) readControl(
-	skip func(cesium.ChannelKey) bool,
-) func(cesium.ChannelKey) bool {
-	if c.skipLacked == nil {
-		return skip
-	}
+// readControl reads skip for each key of the session in the group under the entry's
+// read lock. lackedAtRead then reports what it read.
+func (c *clockWriter) readControl(skip func(cesium.ChannelKey) bool) {
 	c.entry.mu.RLock()
 	defer c.entry.mu.RUnlock()
 	c.lacked = c.lacked[:0]
@@ -242,61 +199,28 @@ func (c *clockWriter) readControl(
 			c.lacked = append(c.lacked, key)
 		}
 	}
-	return c.skipLacked
 }
 
 // lackedAtRead reports whether the session lacked control of key when the running call
-// read control.
+// read control. It lacked the clock when it lacked each of its channels in the group,
+// so a call stores and sends no time without data.
 func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
+	if key == c.clock {
+		return len(c.lacked) == len(c.member.keys)
+	}
 	return slices.Contains(c.lacked, key)
 }
 
-// readWrite reads control for a write of the clock, as readControl does. A handle that
-// follows an entry then waits with drain, with no lock held, and reads the whole clock
-// again when drain dropped one of its channels.
-func (c *clockWriter) readWrite(
-	ctx context.Context,
-	skip func(cesium.ChannelKey) bool,
-	drain func(context.Context, []cesium.ChannelKey) (bool, error),
-) (func(cesium.ChannelKey) bool, error) {
+// readWrite reads the control that g holds for a write of the group, as readControl
+// does. It then waits with g.drain, with no lock held, and reads the whole group again
+// when drain dropped one of its channels.
+func (c *clockWriter) readWrite(ctx context.Context, g *gates) error {
 	for {
-		read := c.readControl(skip)
-		if c.skipLacked == nil {
-			return read, nil
-		}
-		again, err := drain(ctx, c.member.keys)
-		if err != nil || !again {
-			return read, err
+		c.readControl(g.skipWrite)
+		if again, err := g.drain(ctx, c.member.keys); err != nil || !again {
+			return err
 		}
 	}
-}
-
-// Write writes fr through the writer of the clock, and leaves out the keys of the clock
-// when the session does not hold it. It reads control and waits as readWrite does.
-func (c *clockWriter) Write(
-	ctx context.Context,
-	fr cesium.Frame,
-	skip func(cesium.ChannelKey) bool,
-	drain func(context.Context, []cesium.ChannelKey) (bool, error),
-) (cesium.Frame, bool, error) {
-	skip, err := c.readWrite(ctx, skip, drain)
-	if err != nil {
-		return fr, false, err
-	}
-	c.lock()
-	defer c.unlock()
-	w, err := c.held()
-	if err != nil {
-		return fr, false, err
-	}
-	if w == nil {
-		return refuse(fr, c.member.keys)
-	}
-	written, skipped, err := w.Write(ctx, fr, skip)
-	if err == nil && c.own == nil && holds(written, c.member.keys) {
-		c.member.pending = true
-	}
-	return written, skipped, err
 }
 
 // holds reports whether fr holds a series of one of keys.
@@ -309,152 +233,35 @@ func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	return false
 }
 
-// refuse returns fr without keys, and true when fr held a series of one of them.
-func refuse(fr cesium.Frame, keys []cesium.ChannelKey) (cesium.Frame, bool, error) {
-	if !holds(fr, keys) {
-		return fr, false, nil
-	}
-	return fr.ExcludeKeys(keys), true, nil
-}
-
-// Commit commits the writer of the clock. It commits nothing and returns a refusal once
-// after a handoff dropped samples of the session. A session that does not hold the
-// clock commits nothing, and returns a refusal when it has samples that it did not
-// commit, or else the end of its last commit.
-func (c *clockWriter) Commit(
-	ctx context.Context,
-	skip func(cesium.ChannelKey) bool,
-) (telem.TimeStamp, bool, error) {
-	skip = c.readControl(skip)
-	c.lock()
-	defer c.unlock()
-	return c.commitLocked(ctx, skip)
-}
-
-// commitLocked is Commit for a caller that holds the entry's lock for a shared writer.
-func (c *clockWriter) commitLocked(
-	ctx context.Context,
-	skip func(cesium.ChannelKey) bool,
-) (telem.TimeStamp, bool, error) {
-	w, err := c.held()
-	switch {
-	case err != nil:
-		return 0, false, err
-	case c.takeDropped() || (w == nil && c.member.pending):
-		return 0, true, nil
-	case w == nil:
-		return c.member.end, false, nil
-	}
-	return c.commit(ctx, w, skip)
-}
-
-// takeDropped reports, once, whether a handoff dropped samples of a session that shares
-// the writer of the clock, and clears the mark.
-func (c *clockWriter) takeDropped() bool {
-	if c.own != nil || !c.member.dropped {
-		return false
-	}
-	c.member.dropped = false
-	return true
-}
-
-// commit commits w, which the session may use, and records the end of the commit on the
-// member of a shared writer. A commit that skips a data channel still stores the
-// samples of the clock, so the next writer of the entry starts after them.
-func (c *clockWriter) commit(
-	ctx context.Context,
-	w *cesium.Writer,
-	skip func(cesium.ChannelKey) bool,
-) (telem.TimeStamp, bool, error) {
-	end, skipped, err := w.Commit(ctx, skip)
-	if err != nil || c.own != nil {
-		return end, skipped, err
-	}
-	c.member.last = end
-	if !skipped {
-		c.member.end, c.member.pending = end, false
-	}
-	return end, skipped, err
-}
-
-// Sync syncs the writer of the clock when the session holds it.
-func (c *clockWriter) Sync() error {
-	c.lock()
-	defer c.unlock()
-	w, err := c.held()
-	if err != nil || w == nil {
-		return err
-	}
-	return w.Sync()
-}
-
-// EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
-// reports that the session writes the clock's index and does not refuse the end. It
-// commits the clock when decide refuses the end. The decision and the call run under
-// one hold of the entry's read lock, so no transfer on the clock lands between them.
-// EndDomain returns false when decide refuses the end, or when the clock keeps its
-// domain: for skip, when the session does not hold the clock, or once after a handoff
-// dropped samples of the session.
-func (c *clockWriter) EndDomain(
-	ctx context.Context,
-	skip func(cesium.ChannelKey) bool,
-	decide func(cesium.ChannelKey) (writes, refused bool),
-) (bool, error) {
-	if c.entry != nil {
-		c.entry.mu.RLock()
-		defer c.entry.mu.RUnlock()
-	}
-	writes, refused := decide(c.clock)
-	if !writes {
-		return true, nil
-	}
-	if refused {
-		_, _, err := c.commitLocked(ctx, skip)
-		return false, err
-	}
-	w, err := c.held()
-	switch {
-	case err != nil:
-		return false, err
-	case w == nil || c.takeDropped():
-		return false, nil
-	case c.own == nil:
-		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
-			return false, err
+// holdsSamples reports whether fr holds a series of key with samples.
+func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
+	for i, k := range fr.RawKeys() {
+		if k == key && !fr.ShouldExcludeRaw(i) && fr.RawSeriesAt(i).Len() > 0 {
+			return true
 		}
 	}
-	kept, err := w.EndDomain(ctx, skip)
-	if err != nil {
-		return false, err
-	}
-	return !kept, nil
+	return false
 }
 
 // lockEntries locks the entries of ws, which clockWriters returns in rising order of
-// clock, and returns the function that unlocks them.
+// the key of their entries, and returns the function that unlocks them.
 func lockEntries(ws []*clockWriter) func() {
-	entries := make([]*clockEntry, 0, len(ws))
+	entries := make([]*groupEntry, 0, len(ws))
 	for _, c := range ws {
-		if c.entry != nil {
-			entries = append(entries, c.entry)
-		}
+		entries = append(entries, c.entry)
 	}
+	return lockAll(entries)
+}
+
+// lockAll locks entries, which are in rising order of their keys, and returns the
+// function that unlocks them.
+func lockAll(entries []*groupEntry) func() {
 	for _, e := range entries {
 		e.mu.Lock()
 	}
 	return func() {
 		for _, e := range entries {
 			e.mu.Unlock()
-		}
-	}
-}
-
-// followAll moves the writer of each shared clock of ws to its leader. The caller holds
-// the entries' locks.
-func followAll(ctx context.Context, ts *cesium.DB, ws []*clockWriter) {
-	for _, c := range ws {
-		if c.entry != nil {
-			c.entry.follow(ctx, ts)
 		}
 	}
 }

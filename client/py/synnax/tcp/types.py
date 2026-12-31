@@ -7,17 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import bus, device, task
+from synnax.bus import task as bus_task
+from synnax.tcp import server
 from synnax.tcp.types_gen import ReadConfig, WriteConfig
 
 
-class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
-):
+class ReadTask(bus_task.ReadTask[ReadConfig, server.Key]):
     """A read task that reads the frames of a TCP connection as ICD messages and writes
     their fields to Synnax channels.
 
-    :param device: The key of the TCP device to read from.
+    :param device: The key of the TCP server to read from.
     :param name: A human-readable name for the task.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
@@ -26,62 +25,18 @@ class ReadTask(
     """
 
     TYPE = "tcp_read"
-    _internal: task.Task
-
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: device.Key = "",
-        name: str = "",
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        entries: list[bus.ReadEntry] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
-            return
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = ReadConfig(
-            device=device,
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            entries=entries if entries is not None else [],
-        )
+    _config_t = ReadConfig
 
 
-class WriteTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
-):
+class WriteTask(bus_task.WriteTask[WriteConfig, server.Key]):
     """A write task that sends ICD messages on a TCP connection from the values written
     to the command channels of its targets.
 
-    :param device: The key of the TCP device to write to.
+    :param device: The key of the TCP server to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically.
     :param targets: The messages to send on the connection.
     """
 
     TYPE = "tcp_write"
-    _internal: task.Task
-
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: device.Key = "",
-        name: str = "",
-        auto_start: bool = False,
-        targets: list[bus.WriteTarget] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
-            return
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = WriteConfig(
-            device=device,
-            auto_start=auto_start,
-            targets=targets if targets is not None else [],
-        )
+    _config_t = WriteConfig

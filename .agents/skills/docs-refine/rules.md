@@ -86,8 +86,8 @@ line.
 
 - Videos stay videos. Each video has one purpose the reader needs, is zoomed out enough
   to read the UI, and follows `studio/AUTHORING.md`.
-- A block diagram uses `Diagram.Block` (`site/docs/src/components/diagram/`), never an
-  image of boxes and arrows drawn by hand.
+- A block diagram uses `Diagram.Block` (`site/common/src/diagram/`), never an image of
+  boxes and arrows drawn by hand.
 - Lists, tables, steps, code, and editions follow `design-system.md`.
 - A new component or CSS change gets a look in Chrome before the user sees it. Visual
   choices the user has not approved get one real prototype on the real page.
@@ -97,7 +97,7 @@ line.
 ## Components and front matter
 
 - Every page starts with the `mdxOverrides` boilerplate:
-  `import { mdxOverrides } from "@/components/mdxOverrides"; export const components = mdxOverrides;`
+  `import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides"; export const components = mdxOverrides;`
 - A `<Divider.Divider x />` goes before every h2.
 - Import components by path. There is no `@/components` barrel. Do not use `client:load`
   or `client:only`.
@@ -108,10 +108,13 @@ line.
   `edition`: order and edition come from the nav.
 - Docs for an unreleased feature merge to `main` and show only on the `next` site.
 - Every page is in the nav. `check-site` fails an orphan page.
-- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`; `exclude` to drop
-  one), `Platform.Tabs` (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows
-  only in blocks that fill its `arc` slot. A page with an Arc tab lists `arc` in its
-  `clients` front matter.
+- Tabs: `Client.Tabs` (slots `console`, `python`, `typescript`, `arc`), `Platform.Tabs`
+  (slots `Linux`, `Windows`, `macOS`, `Docker`). The Arc tab shows only in blocks that
+  fill its `arc` slot. The page picker offers the clients that the slots of a page fill,
+  so a page has no `clients` front matter. A `Client.Tabs` block that leaves out
+  Console, Python, or TypeScript gives the reason with
+  `unavailable={{ console: "The Console cannot import samples." }}`, not `exclude`.
+  `check-site` warns on a block that leaves one out with no reason.
 - OS tabs always use `Platform.Tabs` or `Driver.Tabs`, never a hand-built `Tabs` with OS
   names.
 - `Note.Note` variants are `info`, `warning`, and `error` only. Use notes rarely.

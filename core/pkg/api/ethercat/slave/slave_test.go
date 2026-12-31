@@ -10,36 +10,34 @@
 package slave_test
 
 import (
-	"slices"
+	"context"
+	"strconv"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	apiethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	slaveType  = resource.ID{Type: resource.TypeEtherCATSlave}
-	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
-)
+var slaveType = resource.ID{Type: resource.TypeEtherCATSlave}
 
 var _ = Describe("Service", func() {
 	var (
@@ -47,13 +45,13 @@ var _ = Describe("Service", func() {
 		m      master.Master
 		serial uint64
 	)
-	BeforeEach(func(ctx SpecContext) {
-		u = testutil.CreateUser(ctx, db, svc)
-		m = master.Master{
+	createMaster := func(ctx SpecContext, iface string) master.Master {
+		GinkgoHelper()
+		m := master.Master{
 			Key:       uuid.New(),
 			Rack:      svc.Rack.EmbeddedKey,
-			Name:      "EtherCAT bus",
-			Interface: "eth0",
+			Name:      "EtherCAT bus " + iface,
+			Interface: iface,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.EtherCAT.Masters.NewWriter(tx).Create(ctx, &m)
@@ -63,6 +61,11 @@ var _ = Describe("Service", func() {
 				return svc.EtherCAT.Masters.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
+		return m
+	}
+	BeforeEach(func(ctx SpecContext) {
+		u = testutil.CreateUser(ctx, db, svc)
+		m = createMaster(ctx, "eth0")
 	})
 
 	newSlave := func(overrides ...func(*slave.Slave)) slave.Slave {
@@ -85,13 +88,12 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
-		testutil.Grant(
+		testutil.GrantWrites(
 			ctx,
 			db,
 			svc,
 			u,
-			[]access.Action{access.ActionUpdate},
+			slaveType,
 			m.Rack.ResourceID(),
 			m.ResourceID(),
 		)
@@ -105,9 +107,10 @@ var _ = Describe("Service", func() {
 			Exec(ctx, db)).To(Succeed())
 		return s
 	}
-	writeSlave := func(ctx SpecContext) slave.Slave {
+	writeSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
-		s := newSlave()
+		s := newSlave(overrides...)
+		s.Name += " " + uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
@@ -120,25 +123,18 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			slaveType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, slaveType)
 	}
 	createSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
 		s := newSlave(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[slave.Key, slave.Slave]().
-					Where(gorp.MatchKeys[slave.Key, slave.Slave](s.Key)).
+				return gorp.NewDelete[slave.Key, *slave.Slave]().
+					Where(gorp.MatchKeys[slave.Key, *slave.Slave](s.Key)).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		})
@@ -147,39 +143,91 @@ var _ = Describe("Service", func() {
 
 	Describe("NewService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(field string, unset func(*apislave.ServiceConfig)) {
-				cfg := apislave.ServiceConfig{
-					Slave:  svc.EtherCAT.Slaves,
-					Status: svc.Status,
+			func(field string, unset func(*apiethercatslave.ServiceConfig)) {
+				cfg := apiethercatslave.ServiceConfig{
+					EtherCAT: svc.EtherCAT,
+					Task:     svc.Task,
+					Status:   svc.Status,
+					Stopper:  svc.TaskStopper,
 				}
 				unset(&cfg)
-				Expect(apislave.NewService(cfg)).Error().
+				Expect(apiethercatslave.NewService(cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("slave", "slave", func(c *apislave.ServiceConfig) {
-				c.Slave = nil
+			Entry("ethercat", "ethercat", func(c *apiethercatslave.ServiceConfig) {
+				c.EtherCAT = nil
 			}),
-			Entry("status", "status", func(c *apislave.ServiceConfig) {
+			Entry("task", "task", func(c *apiethercatslave.ServiceConfig) {
+				c.Task = nil
+			}),
+			Entry("stopper", "stopper", func(c *apiethercatslave.ServiceConfig) {
+				c.Stopper = nil
+			}),
+			Entry("status", "status", func(c *apiethercatslave.ServiceConfig) {
 				c.Status = nil
 			}),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apislave.ServiceConfig{Slave: svc.EtherCAT.Slaves}
-			Expect(apislave.NewService(base, apislave.ServiceConfig{
-				Status: svc.Status,
+			base := apiethercatslave.ServiceConfig{
+				EtherCAT: svc.EtherCAT,
+				Task:     svc.Task,
+			}
+			Expect(apiethercatslave.NewService(base, apiethercatslave.ServiceConfig{
+				Status:  svc.Status,
+				Stopper: svc.TaskStopper,
 			})).ToNot(BeNil())
 		})
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, slaveType, m.Rack.ResourceID(), m.ResourceID(),
+			)
+			record := newSlave()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(
+				testutil.AuthedCtx(ctx, u),
+				apiethercatslave.CreateRequest{
+					Slaves:        []slave.Slave{record},
+					RenameIfTaken: renameIfTaken,
+				},
+			)
+			if err != nil {
+				return "", err
+			}
+			return res.Slaves[0].Name, nil
+		})
+
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx)
+				grantRetrieve(ctx)
+				s := newSlave()
+				s.Key = uuid.Nil()
+				req := func() apiethercatslave.CreateRequest {
+					return apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Slaves[0].Key).To(Equal(res.Slaves[0].Key))
+				Expect(res.Slaves[0].Key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx)
 			s := newSlave()
 			s.Key = uuid.Nil()
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{s}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}},
 			))
 			Expect(res.Slaves[0].Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
@@ -197,7 +245,7 @@ var _ = Describe("Service", func() {
 			)
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{
+				apiethercatslave.CreateRequest{
 					Slaves:      []slave.Slave{newSlave()},
 					DispatchKey: "dk-create",
 				},
@@ -212,7 +260,7 @@ var _ = Describe("Service", func() {
 			})
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{s}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{s}},
 			))
 			Expect(res.Slaves[0].Status).To(BeNil())
 		})
@@ -220,171 +268,65 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionUpdate},
-				m.Rack.ResourceID(),
-			)
+			testutil.GrantWrites(ctx, db, svc, u, slaveType, m.Rack.ResourceID())
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
+				apiethercatslave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createSlave(ctx, func(s *slave.Slave) { s.Name = "b" })
-			a := createSlave(ctx, func(s *slave.Slave) { s.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apislave.Cursor) []slave.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apislave.RetrieveRequest{
-						Where: &slave.Where{
-							Key: &filter.Set[slave.Key]{In: []slave.Key{a.Key, b.Key}},
-						},
-						After: after,
-						Order: &apislave.Order{
-							Field:      apislave.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Slaves,
-					func(e slave.Slave, _ int) slave.Key { return e.Key },
-				)
+		testutil.DescribeRetrieve(func() testutil.NameOrder[slave.Key] {
+			return testutil.NameOrder[slave.Key]{
+				Create: func(ctx SpecContext, name string) slave.Key {
+					return createSlave(ctx, func(s *slave.Slave) { s.Name = name }).Key
+				},
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[slave.Key],
+				) ([]testutil.Named[slave.Key], error) {
+					req := apiethercatslave.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &slave.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apiethercatslave.Order{
+							Field:      apiethercatslave.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apiethercatslave.Cursor{
+							Key:  *q.After,
+							Name: q.AfterName,
+						}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[slave.Key], len(res.Slaves))
+					for i, e := range res.Slaves {
+						named[i] = testutil.Named[slave.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
 			}
-			Expect(byName(false, nil)).To(Equal([]slave.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]slave.Key{b.Key, a.Key}))
-			pastA := &apislave.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]slave.Key{b.Key}))
-			pastB := &apislave.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]slave.Key{a.Key}))
-		})
-
-		DescribeTable("Should reject an ordered request",
-			func(ctx SpecContext, req apislave.RetrieveRequest, message string) {
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-					BeAssignableToTypeOf(validate.PathError{}),
-					MatchError(message),
-				))
-			},
-			Entry(
-				"that resumes an order by name without a name",
-				apislave.RetrieveRequest{
-					Order: &apislave.Order{Field: apislave.OrderFieldName},
-					After: &apislave.Cursor{Key: uuid.New()},
-				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apislave.RetrieveRequest{
-					SearchTerm: "a",
-					Order:      &apislave.Order{Field: apislave.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-			Entry(
-				"that sorts by an unknown field",
-				apislave.RetrieveRequest{
-					Order: &apislave.Order{Field: "color"},
-				},
-				`order.field: "color" is not a field to sort by: validation error`,
-			),
-		)
-
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []slave.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) slave.Key {
-					GinkgoHelper()
-					return createSlave(ctx, func(r *slave.Slave) {
-						r.Name = prefix + name
-					}).Key
-				}
-				beta := named("beta")
-				alpha := named("Alpha")
-				gamma := named("Gamma")
-				byName = []slave.Key{alpha, beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apislave.Order) []slave.Key {
-				GinkgoHelper()
-				var (
-					keys  []slave.Key
-					after *apislave.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apislave.RetrieveRequest{
-							Where: &slave.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Slaves) == 0 {
-						return keys
-					}
-					last := res.Slaves[len(res.Slaves)-1]
-					keys = append(keys, last.Key)
-					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
-					after = &apislave.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			DescribeTable("Should page by name, ignoring case",
-				func(ctx SpecContext, descending bool) {
-					order := apislave.Order{
-						Field:      apislave.OrderFieldName,
-						Descending: descending,
-					}
-					want := slices.Clone(byName)
-					if descending {
-						slices.Reverse(want)
-					}
-					Expect(page(ctx, order)).To(Equal(want))
-				},
-				Entry("in ascending order", false),
-				Entry("in descending order", true),
-			)
 		})
 
 		It("Should reject a named slave when retrieve is not granted", func(
@@ -393,7 +335,7 @@ var _ = Describe("Service", func() {
 			key := createSlave(ctx).Key
 			Expect(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{Key: &filter.Set[slave.Key]{Eq: &key}},
 				},
 			)).Error().To(MatchError(access.ErrDenied))
@@ -416,7 +358,7 @@ var _ = Describe("Service", func() {
 			grantRetrieve(ctx)
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{
 						Key: &filter.Set[slave.Key]{Eq: &s.Key},
 					},
@@ -429,98 +371,32 @@ var _ = Describe("Service", func() {
 			Expect(res.Slaves[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the slaves the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			createSlave(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Master: &filter.Set[master.Key]{Eq: &m.Key}},
-				},
-			))
-			Expect(res.Slaves).To(BeEmpty())
-		})
-
 		It("Should find a slave by its name", func(ctx SpecContext) {
 			s := createSlave(ctx, func(s *slave.Slave) { s.Name = "Pump module" })
 			grantRetrieve(ctx)
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{SearchTerm: "pump module"},
+				apiethercatslave.RetrieveRequest{SearchTerm: "pump module"},
 			))
 			Expect(lo.Map(res.Slaves, func(s slave.Slave, _ int) slave.Key {
 				return s.Key
 			})).To(ContainElement(s.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Key: &filter.Set[slave.Key]{
-						In: []slave.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Slaves).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apislave.RetrieveRequest{
-				Where: &slave.Where{Key: &filter.Set[slave.Key]{
-					In: []slave.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Slaves).To(HaveLen(1))
-			req.After = &apislave.Cursor{Key: first.Slaves[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Slaves).To(HaveLen(1))
-			Expect(second.Slaves[0].Key).
-				ToNot(Equal(first.Slaves[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createSlave(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apislave.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
-			Expect(retrieve(testutil.AuthedCtx(ctx, u), apislave.RetrieveRequest{
-				Where: &slave.Where{Name: &filter.String{Regex: new("(a")}},
-			})).Error().To(SatisfyAll(
-				BeAssignableToTypeOf(validate.PathError{}),
-				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
-				MatchError(validate.ErrValidation),
-			))
-		})
-
-		It("Should return no slaves for a zero limit", func(ctx SpecContext) {
-			createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Slaves).To(BeEmpty())
+			Expect(
+				retrieve(testutil.AuthedCtx(ctx, u), apiethercatslave.RetrieveRequest{
+					Where: &slave.Where{Name: &filter.String{Regex: new("(a")}},
+				}),
+			).Error().
+				To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(
+						ContainSubstring("where.name.regex: error parsing regexp"),
+					),
+					MatchError(validate.ErrValidation),
+				))
 		})
 
 		It("Should return no slaves for a missing key", func(ctx SpecContext) {
@@ -528,7 +404,7 @@ var _ = Describe("Service", func() {
 			missing := uuid.New()
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
+				apiethercatslave.RetrieveRequest{
 					Where: &slave.Where{Key: &filter.Set[slave.Key]{Eq: &missing}},
 				},
 			))
@@ -537,8 +413,8 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch", func() {
-		rename := func(key slave.Key) apislave.DispatchRequest {
-			return apislave.DispatchRequest{
+		rename := func(key slave.Key) apiethercatslave.DispatchRequest {
+			return apiethercatslave.DispatchRequest{
 				Key: key,
 				Actions: []slave.Action{slave.NewSetAction(slave.SetPayload{
 					Path:  []string{"name"},
@@ -572,7 +448,7 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx)
 			Expect(del(
 				testutil.AuthedCtx(ctx, u),
-				apislave.DeleteRequest{Keys: []slave.Key{s.Key}},
+				apiethercatslave.DeleteRequest{Keys: []slave.Key{s.Key}},
 			)).Error().ToNot(HaveOccurred())
 			Expect(svc.EtherCAT.Slaves.NewRetrieve().
 				Where(slave.MatchKeys(s.Key)).
@@ -585,9 +461,194 @@ var _ = Describe("Service", func() {
 			s := writeSlave(ctx)
 			Expect(del(
 				testutil.AuthedCtx(ctx, u),
-				apislave.DeleteRequest{Keys: []slave.Key{s.Key}},
+				apiethercatslave.DeleteRequest{Keys: []slave.Key{s.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveSlave(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+	})
+
+	Describe("ReplaceHandler", func() {
+		const timeout = 10 * time.Second
+		var (
+			clock     *timetestutil.Clock
+			old, next slave.Slave
+		)
+		BeforeEach(func(ctx SpecContext) {
+			clock = &timetestutil.Clock{}
+			old, next = writeSlave(ctx), writeSlave(ctx)
+			testutil.GrantRetrieve(ctx, db, svc, u, slaveType)
+		})
+		// replace sends the request with the stop timeout on clock, and returns the
+		// channel of its error.
+		replace := func(ctx context.Context) <-chan error {
+			GinkgoHelper()
+			handler := MustSucceed(
+				apiethercatslave.NewService(apiethercatslave.ServiceConfig{
+					EtherCAT: svc.EtherCAT,
+					Task:     svc.Task,
+					Status:   svc.Status,
+					Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
+						DB:      db,
+						Task:    svc.Task,
+						Status:  svc.Status,
+						Framer:  svc.Framer,
+						Timeout: timeout,
+						Clock:   clock,
+					})),
+				}),
+			).ReplaceHandler(binder)
+			done := make(chan error, 1)
+			go func() {
+				_, err := handler(
+					testutil.AuthedCtx(ctx, u),
+					apiethercatslave.ReplaceRequest{
+						Key: old.Key, Replacement: next.Key,
+					},
+				)
+				done <- err
+			}()
+			return done
+		}
+		setRunning := func(ctx context.Context, t task.Task, running bool) {
+			GinkgoHelper()
+			stat := task.Status{
+				Owner:   new(t.ResourceID()),
+				Variant: status.VariantSuccess,
+				Message: "Task status",
+				Time:    telem.Now(),
+				Details: task.StatusDetails{Running: running},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &stat)
+			})).To(Succeed())
+		}
+		// createRunning creates a running read task with one channel on the slave with
+		// key.
+		createRunning := func(ctx SpecContext, key slave.Key) task.Task {
+			GinkgoHelper()
+			t := task.Task{
+				Type: svc.EtherCAT.Read.Type(),
+				Rack: &m.Rack,
+				Name: "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":       "entry",
+					"key":        "a",
+					"device":     key,
+					"index":      0x6000,
+					"sub_index":  1,
+					"bit_length": 16,
+					"data_type":  "int16",
+				}}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			setRunning(ctx, t, true)
+			return t
+		}
+		expectReplaced := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(next.Serial))
+			Expect(svc.EtherCAT.Slaves.NewRetrieve().
+				Where(slave.MatchKeys(next.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		}
+
+		It("Should move the module when no task runs on the bus", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			setRunning(ctx, createRunning(ctx, writeSlave(ctx).Key), false)
+			createRunning(ctx, writeSlave(ctx, func(s *slave.Slave) {
+				s.Master = createMaster(ctx, "eth1").Key
+			}).Key)
+			Eventually(replace(ctx)).Should(Receive(Succeed()))
+			expectReplaced(ctx)
+		})
+
+		It("Should move the module after each task on the bus stops", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			t := createRunning(ctx, writeSlave(ctx).Key)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			done := replace(ctx)
+			Eventually(clock.Pending).Should(Equal(1))
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+			setRunning(ctx, t, false)
+			Eventually(done).Should(Receive(Succeed()))
+			expectReplaced(ctx)
+		})
+
+		DescribeTable("Should change nothing when a task does not stop in time",
+			func(
+				ctx SpecContext,
+				message func(task.Task) string,
+				actions ...access.Action,
+			) {
+				grantWrites(ctx)
+				t := createRunning(ctx, writeSlave(ctx).Key)
+				testutil.Grant(ctx, db, svc, u, actions, t.ResourceID())
+				done := replace(ctx)
+				Eventually(clock.Pending).Should(Equal(1))
+				clock.Advance(timeout)
+				Eventually(done).Should(Receive(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message(t)+" did not stop in time")),
+				)))
+				Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+			},
+			Entry("by the name of the task",
+				func(t task.Task) string { return strconv.Quote(t.Name) },
+				access.ActionUpdate, access.ActionRetrieve,
+			),
+			Entry("with no name when the subject cannot retrieve the task",
+				func(task.Task) string { return "a task on the bus" },
+				access.ActionUpdate,
+			),
+		)
+
+		It("Should stop no task when the subject cannot update one", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			createRunning(ctx, writeSlave(ctx).Key)
+			Eventually(replace(ctx)).Should(Receive(MatchError(access.ErrDenied)))
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should stop no task when a task uses the replacement", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx)
+			t := createRunning(ctx, next.Key)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			var err error
+			Eventually(replace(ctx)).Should(Receive(&err))
+			_, restricted := errors.AsType[gorp.RestrictError](err)
+			Expect(restricted).To(BeTrue())
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
+		})
+
+		It("Should stop no task when the replace is refused", func(ctx SpecContext) {
+			t := createRunning(ctx, writeSlave(ctx).Key)
+			testutil.Grant(
+				ctx, db, svc, u, []access.Action{access.ActionUpdate}, t.ResourceID(),
+			)
+			Eventually(replace(ctx)).Should(Receive(MatchError(access.ErrDenied)))
+			Expect(clock.Pending()).To(BeZero())
+			Expect(retrieveSlave(ctx, old.Key).Serial).To(Equal(old.Serial))
 		})
 	})
 })

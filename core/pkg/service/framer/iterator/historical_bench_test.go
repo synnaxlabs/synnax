@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -57,26 +56,12 @@ func histSampleCount(rate float64, span telem.TimeSpan) int {
 // in chunks so a month of high-rate data never lands in one frame.
 func (e *benchIterEnv) writeHist(
 	b *testing.B,
-	indexCh *channel.Channel,
 	dataChannels []*channel.Channel,
 	count int,
 	spacing telem.TimeSpan,
 ) {
 	b.Helper()
-	keys := make([]channel.Key, len(dataChannels)+1)
-	keys[0] = indexCh.Key()
-	for i, ch := range dataChannels {
-		keys[i+1] = ch.Key()
-	}
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
-		Start:            telem.SecondTS,
-		Keys:             keys,
-		EnableAutoCommit: new(true),
-		ControlSubject:   testSubject,
-	})
-	if err != nil {
-		b.Fatalf("failed to open writer: %v", err)
-	}
+	w, keys := e.openWriter(b, telem.SecondTS, dataChannels)
 	for written := 0; written < count; {
 		size := min(histWriteChunk, count-written)
 		timestamps := make([]telem.TimeStamp, size)
@@ -111,10 +96,9 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 		b.Run(hs.name, func(b *testing.B) {
 			env := newBenchIterEnv(b)
 			defer env.close(b)
-			indexCh, data := env.createChannels(b, "hist", 4)
+			data := env.createChannels(b, "hist", 4)
 			env.writeHist(
 				b,
-				indexCh,
 				data,
 				histSampleCount(hs.rate, hs.span),
 				telem.TimeSpan(float64(telem.Second)/hs.rate),
@@ -130,21 +114,19 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 			nested3 := env.createCalculation(
 				b, "hist_nested_3", "return hist_nested_2 + 1",
 			)
-			rawMulti := make([]channel.Key, len(data)+1)
-			rawMulti[0] = indexCh.Key()
+			rawMulti := make([]channel.Key, len(data))
 			for i, ch := range data {
-				rawMulti[i+1] = ch.Key()
+				rawMulti[i] = ch.Key()
 			}
 			cases := []struct {
 				name string
 				keys []channel.Key
 			}{
-				{"raw/single", []channel.Key{indexCh.Key(), data[0].Key()}},
+				{"raw/single", []channel.Key{data[0].Key()}},
 				{"raw/multi=4", rawMulti},
-				{"calc/simple", []channel.Key{simple.Key(), simple.Index()}},
-				{"calc/complex", []channel.Key{complx.Key(), complx.Index()}},
-				{"calc/nested=3", []channel.Key{nested3.Key(), nested3.Index()}},
-				{"calc/index-only", []channel.Key{nested3.Index()}},
+				{"calc/simple", []channel.Key{simple.Key()}},
+				{"calc/complex", []channel.Key{complx.Key()}},
+				{"calc/nested=3", []channel.Key{nested3.Key()}},
 			}
 			for _, c := range cases {
 				b.Run(c.name, func(b *testing.B) { runHistCase(b, env, c.keys) })
@@ -155,11 +137,12 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 
 func runHistCase(b *testing.B, env *benchIterEnv, keys []channel.Key) {
 	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	read := 0
 	for range b.N {
-		iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+		iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 			Keys:   keys,
 			Bounds: telem.TimeRangeMax,
 		})
@@ -186,12 +169,13 @@ func runHistCase(b *testing.B, env *benchIterEnv, keys []channel.Key) {
 // BenchmarkIteratorCalculatedCount opens a read over a tiny range while the table holds
 // a growing number of unrelated calculated channels, the axis owner lookup scales on.
 func BenchmarkIteratorCalculatedCount(b *testing.B) {
+	ctx := b.Context()
 	for _, count := range []int{10, 100, 1_000, 10_000} {
 		b.Run(fmt.Sprintf("calculated=%d", count), func(b *testing.B) {
 			env := newBenchIterEnv(b)
 			defer env.close(b)
-			indexCh, data := env.createChannels(b, "count", 1)
-			env.writeData(b, indexCh, data, 10)
+			data := env.createChannels(b, "count", 1)
+			env.writeData(b, data, 10)
 			calc := env.createCalculation(b, "count_calc", "return count_sensor_0 * 2")
 			fillers := make([]calctestutil.Calculation, count)
 			for i := range fillers {
@@ -201,14 +185,11 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 					Expression: "return count_sensor_0 + 1",
 				}
 			}
-			if _, err := env.creator.CreateMany(env.ctx, fillers); err != nil {
+			if _, err := env.creator.CreateMany(ctx, fillers); err != nil {
 				b.Fatalf("failed to create filler channels: %v", err)
 			}
-			b.Run("calc+index", func(b *testing.B) {
-				runHistCase(b, env, []channel.Key{calc.Key(), calc.Index()})
-			})
-			b.Run("index-only", func(b *testing.B) {
-				runHistCase(b, env, []channel.Key{calc.Index()})
+			b.Run("calc", func(b *testing.B) {
+				runHistCase(b, env, []channel.Key{calc.Key()})
 			})
 		})
 	}

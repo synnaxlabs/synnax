@@ -182,6 +182,25 @@ describe("createWindow", () => {
     });
   });
 
+  // The middleware adds the label at runtime, so the action creator type leaves it out.
+  const moveLa = { key: "a", label: "la", position: { x: 5, y: 6 } };
+
+  it("should keep the position of an existing window that it focuses", () => {
+    let s = noPrerender;
+    s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
+    s = reducer(s, setWindowPosition(moveLa));
+    s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
+    expect(s.windows.la.position).toEqual({ x: 5, y: 6 });
+  });
+
+  it("should not center an existing window that it focuses", () => {
+    let s = withMain({ defaultWindowProps: { size: { width: 400, height: 200 } } });
+    s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
+    s = reducer(s, setWindowPosition(moveLa));
+    s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
+    expect(s.windows.la.position).toEqual({ x: 5, y: 6 });
+  });
+
   it("should not consume an ordinal when focusing an existing window", () => {
     let s = noPrerender;
     s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
@@ -233,8 +252,7 @@ const withPrerender = async () => {
 
 describe("assignLabel", () => {
   // Any window may open another one, and the one that dispatches is the one that
-  // names it. Waiting for the main window to do the naming left the dispatching
-  // window applying a create the reducer rejects.
+  // names it.
   it("should mint labels for a create dispatched outside the main window", async () => {
     const runtime = new MockRuntime<StoreState>(false, { key: "secondary" });
     const configured = configureMockStore(runtime);

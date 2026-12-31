@@ -35,7 +35,7 @@ type Writer struct {
 	// statuses retrieves the status that a rack holds.
 	statuses *status.Service
 	// table is the Gorp table for rack entries.
-	table *gorp.Table[Key, Rack]
+	table *gorp.Table[Key, *Rack]
 	// driverRole is the role each new rack receives.
 	driverRole role.Key
 	// deletableEmbedded is the one embedded rack that Delete accepts: the rack of a
@@ -133,11 +133,11 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 			return err
 		}
 	}
-	if err = r.Validate(); err != nil {
+	if err := r.Validate(); err != nil {
 		return err
 	}
 	r.Role = w.driverRole
-	if err = group.CheckMember(
+	if err := group.CheckMember(
 		ctx,
 		w.tx,
 		r.Group,
@@ -146,11 +146,11 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 	); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	r.Status = resolveStatus(r)
-	if err = w.status.Set(ctx, r.Status); err != nil {
+	if err := w.status.Set(ctx, r.Status); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rack: *r}))
@@ -198,9 +198,8 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // query.ErrNotFound when no rack has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev Rack
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Rack](key)).
-		Entry(&prev).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Rack](key)), &prev).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -208,10 +207,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return err
 	}
-	if err = group.CheckMember(
+	if err := group.CheckMember(
 		ctx,
 		w.tx,
 		next.Group,
@@ -220,11 +219,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if next.Name != prev.Name {
-		if err = w.writeStatus(ctx, &next); err != nil {
+		if err := w.writeStatus(ctx, &next); err != nil {
 			return err
 		}
 	}
@@ -238,17 +237,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // Delete racks through task.Writer.DeleteRacks, which keeps the tasks of users.
 func (w Writer) Delete(
 	ctx context.Context,
-	guard gorp.GuardFunc[Key, Rack],
+	guard gorp.GuardFunc[Key, *Rack],
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Rack](keys...)).
+		Where(gorp.MatchKeys[Key, *Rack](keys...)).
 		Guard(w.guardEmbedded).
 		Guard(guard).
 		Exec(ctx, w.tx)
 }
 
-func (w Writer) guardEmbedded(_ gorp.Context, r Rack) error {
+func (w Writer) guardEmbedded(_ gorp.Context, r *Rack) error {
 	if !r.Embedded || r.Key == w.deletableEmbedded {
 		return nil
 	}

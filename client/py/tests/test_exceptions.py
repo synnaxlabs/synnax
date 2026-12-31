@@ -64,6 +64,8 @@ class TestError:
             "sy.query",
             "sy.query.not_found",
             "sy.query.multiple_results",
+            "sy.idempotency.in_progress",
+            "sy.storage.full",
             "sy.route",
             "sy.unexpected",
             "sy.validation",
@@ -88,6 +90,40 @@ class TestError:
             ExceptionPayload(type="sy.control.subject_taken", data="refused")
         )
         assert type(err) is sy.ControlError
+        assert str(err) == "refused"
+
+    def test_decode_in_progress(self) -> None:
+        """Should decode a keyed create whose earlier send still runs as an
+        InProgressError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.idempotency.in_progress", data="in progress")
+        )
+        assert type(err) is sy.InProgressError
+        assert str(err) == "in progress"
+
+    def test_decode_disk_full(self) -> None:
+        """Should decode a write that the Core refused for its full disk as a
+        DiskFullError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.storage.full", data="the disk is full")
+        )
+        assert type(err) is sy.DiskFullError
+        assert str(err) == "the disk is full"
+
+    @pytest.mark.parametrize(
+        ("type_", "exc"),
+        [
+            ("sy.validation.provider_linked", sy.ProviderLinked),
+            ("sy.validation.account_linked", sy.AccountLinked),
+            ("sy.validation.crossed_link", sy.CrossedLinkError),
+            ("sy.validation.crossed_link.global", sy.GlobalLinkError),
+        ],
+    )
+    def test_decode_link_refused(self, type_: str, exc: type[sy.Error]) -> None:
+        """Should decode a refused link as its own ValidationError."""
+        err = create_registry().decode(ExceptionPayload(type=type_, data="refused"))
+        assert type(err) is exc
+        assert isinstance(err, sy.ValidationError)
         assert str(err) == "refused"
 
     def test_decode_path(self) -> None:
@@ -119,6 +155,7 @@ class TestError:
 
 
 def test_exports_the_connection_errors() -> None:
-    """Should export the Unreachable and Timeout errors of Freighter."""
+    """Should export the errors of Freighter that a caller can catch."""
+    assert sy.StreamClosed is freighter.StreamClosed
     assert sy.Unreachable is freighter.Unreachable
     assert sy.Timeout is freighter.Timeout

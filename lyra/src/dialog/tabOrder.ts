@@ -19,7 +19,10 @@ export const follows = (a: Node, b: Node): boolean =>
 export const tabbable = (root: HTMLElement): HTMLElement[] =>
   Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (el) =>
-      el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0,
+      el.tabIndex >= 0 &&
+      !el.matches(":disabled") &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility === "visible",
   );
 
 /**

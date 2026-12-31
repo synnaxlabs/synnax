@@ -19,8 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	serviceimpact "github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,12 +41,18 @@ const (
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
 	// RenameChannelChangeType renames a channel, and heals the tombstone at its new
-	// path.
+	// path. In the same write, it can set the description and the data type of the
+	// channel. When the Core refuses one of the three, none changes.
 	RenameChannelChangeType ChangeType = "rename_channel"
 	// RenameGroupChangeType renames a channel folder.
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
+	// MoveToTierChangeType moves channels and channel folders to the top of a project
+	// or of the Global tier, in one write, and heals each tombstone at a new path. A
+	// move that leaves a link from one project to another, or from a global record to a
+	// record of a project, fails.
+	MoveToTierChangeType ChangeType = "move_to_tier"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -63,7 +71,7 @@ func (DeleteChange) isChangeVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteChange) Validate() error {
-	v := validate.New("DeleteChange")
+	v := validate.New()
 	for i := range d.Records {
 		v.Exec(func() error { return validate.PathedError(d.Records[i].Validate(), "records", strconv.Itoa(i)) })
 	}
@@ -92,19 +100,26 @@ func (UngroupGroupsChange) isChangeVariant() {}
 type MoveChannelsChange struct {
 	// Channels are the channels to move.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
-	// Group is the channel folder to move the channels to. Absent moves them out of any
-	// folder.
+	// Group is the channel folder to move the channels to. Absent moves each to the top
+	// of the project that holds it, or of the Global tier.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 func (MoveChannelsChange) isChangeVariant() {}
 
-// RenameChannelChange renames a channel, and heals the tombstone at its new path.
+// RenameChannelChange renames a channel, and heals the tombstone at its new path. In
+// the same write, it can set the description and the data type of the channel. When the
+// Core refuses one of the three, none changes.
 type RenameChannelChange struct {
 	// Channel is the channel to rename.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Name is the new name of the channel.
 	Name string `json:"name" msgpack:"name"`
+	// Description is the new description of the channel. An empty one removes it.
+	// Absent leaves it as it is.
+	Description *string `json:"description,omitzero" msgpack:"description,omitempty"`
+	// DataType is the new data type of the channel. Absent leaves it as it is.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }
 
 func (RenameChannelChange) isChangeVariant() {}
@@ -123,14 +138,30 @@ func (RenameGroupChange) isChangeVariant() {}
 type MoveGroupsChange struct {
 	// Groups are the channel folders to move.
 	Groups []group.Key `json:"groups" msgpack:"groups"`
-	// Parent is the channel folder to move the folders into. Absent moves them to the
-	// top.
+	// Parent is the channel folder to move the folders into. Absent moves each to the
+	// top of the project that holds it, or of the Global tier.
 	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 }
 
 func (MoveGroupsChange) isChangeVariant() {}
 
-// Change is a change that a plan covers.
+// MoveToTierChange moves channels and channel folders to the top of a project or of the
+// Global tier, in one write, and heals each tombstone at a new path. A move that leaves
+// a link from one project to another, or from a global record to a record of a project,
+// fails.
+type MoveToTierChange struct {
+	// Channels are the channels to move.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// Groups are the channel folders to move, each with every channel and folder in it.
+	Groups []group.Key `json:"groups" msgpack:"groups"`
+	// Project is the project to move them to. Absent moves them to the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+}
+
+func (MoveToTierChange) isChangeVariant() {}
+
+// Change is a change that a plan covers. The import of a file has upload routes of its
+// own, which carry the file as the body (ImportPlanParams).
 type Change struct {
 	Variant ChangeVariant
 }
@@ -175,6 +206,11 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveGroupsChange
 		}{Type: MoveGroupsChangeType, MoveGroupsChange: v})
+	case MoveToTierChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			MoveToTierChange
+		}{Type: MoveToTierChangeType, MoveToTierChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -263,6 +299,15 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsChange
+	case MoveToTierChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			MoveToTierChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveToTierChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -290,6 +335,8 @@ func (u Change) Type() ChangeType {
 		return RenameGroupChangeType
 	case MoveGroupsChange:
 		return MoveGroupsChangeType
+	case MoveToTierChange:
+		return MoveToTierChangeType
 	}
 	return ""
 }
@@ -297,7 +344,7 @@ func (u Change) Type() ChangeType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Change) Validate() error {
-	v := validate.New("Change")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteChange:
@@ -324,6 +371,10 @@ const (
 	RenameGroupResponseType ResponseType = "rename_group"
 	// MoveGroupsResponseType answers a move of channel folders.
 	MoveGroupsResponseType ResponseType = "move_groups"
+	// MoveToTierResponseType answers a move to a project or to the Global tier.
+	MoveToTierResponseType ResponseType = "move_to_tier"
+	// ImportResponseType answers an import of a file.
+	ImportResponseType ResponseType = "import"
 )
 
 // ResponseVariant is implemented by every Response variant.
@@ -342,7 +393,7 @@ func (DeleteResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteResponse) Validate() error {
-	v := validate.New("DeleteResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(d.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -358,7 +409,7 @@ func (DeleteGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteGroupsResponse) Validate() error {
-	v := validate.New("DeleteGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(d.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -374,7 +425,7 @@ func (UngroupGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UngroupGroupsResponse) Validate() error {
-	v := validate.New("UngroupGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(u.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -390,7 +441,7 @@ func (MoveChannelsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MoveChannelsResponse) Validate() error {
-	v := validate.New("MoveChannelsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -406,7 +457,7 @@ func (RenameChannelResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RenameChannelResponse) Validate() error {
-	v := validate.New("RenameChannelResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -422,7 +473,7 @@ func (RenameGroupResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RenameGroupResponse) Validate() error {
-	v := validate.New("RenameGroupResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -438,8 +489,40 @@ func (MoveGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MoveGroupsResponse) Validate() error {
-	v := validate.New("MoveGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
+// MoveToTierResponse answers a move to a project or to the Global tier.
+type MoveToTierResponse struct {
+	// Plan is the plan of the move.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (MoveToTierResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MoveToTierResponse) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
+// ImportResponse answers an import of a file.
+type ImportResponse struct {
+	// Plan is the plan of the import.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (ImportResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportResponse) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(i.Plan.Validate(), "plan") })
 	return v.Error()
 }
 
@@ -488,6 +571,16 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveGroupsResponse
 		}{Type: MoveGroupsResponseType, MoveGroupsResponse: v})
+	case MoveToTierResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			MoveToTierResponse
+		}{Type: MoveToTierResponseType, MoveToTierResponse: v})
+	case ImportResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}{Type: ImportResponseType, ImportResponse: v})
 	default:
 		return errors.Newf("Response: unknown variant %T", v)
 	}
@@ -576,6 +669,24 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsResponse
+	case MoveToTierResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			MoveToTierResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveToTierResponse
+	case ImportResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ImportResponse
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -603,6 +714,10 @@ func (u Response) Type() ResponseType {
 		return RenameGroupResponseType
 	case MoveGroupsResponse:
 		return MoveGroupsResponseType
+	case MoveToTierResponse:
+		return MoveToTierResponseType
+	case ImportResponse:
+		return ImportResponseType
 	}
 	return ""
 }
@@ -610,7 +725,7 @@ func (u Response) Type() ResponseType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Response) Validate() error {
-	v := validate.New("Response")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteResponse:
@@ -627,6 +742,10 @@ func (u Response) Validate() error {
 		v.Exec(variant.Validate)
 	case MoveGroupsResponse:
 		v.Exec(variant.Validate)
+	case MoveToTierResponse:
+		v.Exec(variant.Validate)
+	case ImportResponse:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
@@ -642,7 +761,7 @@ type PlanRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlanRequest) Validate() error {
-	v := validate.New("PlanRequest")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Change.Validate(), "change") })
 	return v.Error()
 }
@@ -660,7 +779,50 @@ type ApplyRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a ApplyRequest) Validate() error {
-	v := validate.New("ApplyRequest")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.Change.Validate(), "change") })
+	return v.Error()
+}
+
+// ImportPlanParams are the params of the plan of an import, whose body is the file, as
+// the import route takes it.
+type ImportPlanParams struct {
+	// Filename is the name of the file, which names the imported record when the file
+	// holds no name.
+	Filename string `json:"filename" msgpack:"filename"`
+	// Parent is the record to create the imported record under.
+	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Group is the group to put the imported record in.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// RenameIfTaken gives the imported record the first free number, such as "Overview
+	// (1)", when its name is taken. Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
+	// Picks maps the text form of the record of an entry to the pick for it.
+	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportPlanParams) Validate() error {
+	v := validate.New()
+	if i.Parent != nil {
+		v.Exec(func() error { return validate.PathedError(i.Parent.Validate(), "parent") })
+	}
+	return v.Error()
+}
+
+// ImportApplyParams are the params of the apply of an import, whose body is the file,
+// as the import route takes it.
+type ImportApplyParams struct {
+	ImportPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportApplyParams) Validate() error {
+	v := validate.New()
+	v.Exec(i.ImportPlanParams.Validate)
 	return v.Error()
 }

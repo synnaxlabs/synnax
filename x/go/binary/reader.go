@@ -16,9 +16,8 @@ import (
 	"io"
 )
 
-// Reader makes it easy to read various primitive data types from binary using a given
-// byte order. Unlike encoding/binary.Read, this avoids reflection overhead by using
-// direct byte operations.
+// Reader reads primitive data types from an io.Reader in a given byte order, without
+// the reflection cost of encoding/binary.Read.
 type Reader struct {
 	r         io.Reader
 	byteOrder binary.ByteOrder
@@ -41,6 +40,14 @@ func (r *Reader) Uint8() (uint8, error) {
 		return 0, err
 	}
 	return r.buf[0], nil
+}
+
+// Uint16 reads a Uint16 from the reader.
+func (r *Reader) Uint16() (uint16, error) {
+	if _, err := io.ReadFull(r.r, r.buf[:2]); err != nil {
+		return 0, err
+	}
+	return r.byteOrder.Uint16(r.buf[:2]), nil
 }
 
 // Uint32 reads a Uint32 from the reader.

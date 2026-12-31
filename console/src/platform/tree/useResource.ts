@@ -30,12 +30,3 @@ export const useResources = (
     subscribe: subscribeResource,
     getItem: getResource,
   });
-
-/**
- * Returns the tree's resource for the given ID, or undefined once the tree no longer
- * holds it, and re-renders when it changes.
- */
-export const useResource = (
-  source: ResourceSource,
-  id: resource.ID,
-): Resource | undefined => useResources(source, [id])[0];

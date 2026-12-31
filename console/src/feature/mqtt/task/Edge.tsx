@@ -18,14 +18,10 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
+import { Access, Channel, Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/mqtt/device";
-import {
-  fromSparkplugDataType,
-  sparkplugPropertiesKey,
-} from "@/feature/mqtt/task/sparkplug";
+import { Broker } from "@/feature/mqtt/broker";
 import { SparkplugNodeFields } from "@/feature/mqtt/task/SparkplugTagFields";
 import { SparkplugTypeField } from "@/feature/mqtt/task/SparkplugTypeField";
 import {
@@ -36,7 +32,6 @@ import {
 } from "@/feature/mqtt/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
@@ -44,16 +39,17 @@ const root = deep.path<Task.Values<EdgeSchemas>>();
 
 const Properties = () => (
   <>
-    <Device.Select />
+    <Broker.Select />
     <SparkplugNodeFields path={root.config} />
     <Flex.Box x grow>
-      <PForm.NumericField
+      <Task.Fields.Numeric
         path={root.config.authority}
         label="Authority"
         helpText="The control authority of the writes that commands make"
         inputProps={AUTHORITY_INPUT_PROPS}
       />
     </Flex.Box>
+    <Task.FolderField />
   </>
 );
 
@@ -62,8 +58,8 @@ const AUTHORITY_INPUT_PROPS = {
   integer: true,
 } as const;
 
-const SelectChannel = (p: PChannel.SelectSingleProps) => (
-  <PChannel.SelectSingle {...p} location="bottom" />
+const SelectChannel = (p: Channel.SelectSingleProps) => (
+  <Channel.SelectSingle {...p} location="bottom" />
 );
 
 const renderSelectChannel = Component.renderProp(SelectChannel);
@@ -72,7 +68,17 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const path = root.config.tags[itemKey];
   const tag = PForm.useFieldValue(path);
-  const { commandChannel, commandChannelName } = tag;
+  const { command } = tag;
+  const { set } = PForm.useContext();
+  const commandName = deriveCommandChannelName(tag);
+  const commandPath = deep.variant(path.command, "type", "channel").channel;
+  const handleCommandPick = (key: channel.Key) =>
+    set(
+      path.command,
+      key === 0
+        ? { type: "create", name: commandName }
+        : { type: "channel", channel: key },
+    );
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
 
@@ -86,49 +92,66 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   };
 
   return (
-    <Select.Item {...props} justify="between" align="center" x>
-      <PForm.Field
-        path={path.channel}
-        showLabel={false}
-        padHelpText={false}
-        onChange={handleChannelChange}
-      >
-        {renderSelectChannel}
-      </PForm.Field>
-      <PForm.TextField
-        path={path.name}
-        showLabel={false}
-        padHelpText={false}
-        inputProps={NAME_INPUT_PROPS}
-        grow
-      />
-      <SparkplugTypeField
-        path={path.tagType}
-        showLabel={false}
-        showHelpText={false}
-        className={CSS.B("field-data-type")}
-      />
-      <Flex.Box
-        x
-        align="center"
-        grow
-        justify="end"
-        className={CSS.BE("mqtt-tag", "command")}
-      >
-        {commandChannel === 0 && commandChannelName == null ? (
-          <Text.Text level="small" color={9}>
-            No command channel
-          </Text.Text>
-        ) : (
-          <Task.ChannelName
-            channel={commandChannel}
-            namePath={path.commandChannelName}
-            defaultName={deriveCommandChannelName(tag)}
-            skipped={tag.disabled}
-            id={Task.getChannelNameID(itemKey, "cmd")}
-          />
-        )}
-        <Task.EnabledCheckbox path={path.disabled} />
+    <Select.Item {...props}>
+      {/* A list item centers its content, so the row aligns in a box of its own. */}
+      <Flex.Box x justify="between" align="start" full="x">
+        <PForm.Field
+          path={path.channel}
+          showLabel={false}
+          padHelpText={false}
+          onChange={handleChannelChange}
+        >
+          {renderSelectChannel}
+        </PForm.Field>
+        <PForm.TextField
+          path={path.name}
+          showLabel={false}
+          padHelpText={false}
+          inputProps={NAME_INPUT_PROPS}
+          grow
+        />
+        <SparkplugTypeField
+          path={path.tagType}
+          showLabel={false}
+          padHelpText={false}
+          className={CSS.B("field-data-type")}
+        />
+        {/* As tall as the name, whose error shows under it and moves nothing. */}
+        <Flex.Box
+          x
+          align="center"
+          size="medium"
+          grow
+          justify="end"
+          className={CSS.BE("mqtt-tag", "command")}
+        >
+          {command.type === "none" ? (
+            <Text.Text level="small" color={9}>
+              No command channel
+            </Text.Text>
+          ) : (
+            <>
+              <Task.ChannelName
+                channel={command.type === "channel" ? command.channel : 0}
+                path={commandPath}
+                namePath={
+                  command.type === "create"
+                    ? deep.variant(path.command, "type", "create").name
+                    : undefined
+                }
+                skipped={tag.disabled}
+                id={Task.getChannelNameID(itemKey, "cmd")}
+              />
+              <Task.ChannelSelectButton
+                path={commandPath}
+                fieldPath={path.command}
+                onPick={handleCommandPick}
+                aria-label="Command channel"
+              />
+            </>
+          )}
+          <Task.EnabledCheckbox path={path.disabled} />
+        </Flex.Box>
       </Flex.Box>
     </Select.Item>
   );
@@ -138,8 +161,9 @@ const NAME_INPUT_PROPS = { "aria-label": "Tag name" } as const;
 
 const listItem = Component.renderProp(TagListItem);
 
-const isWritable = ({ commandChannel, commandChannelName }: EdgeTag): boolean =>
-  commandChannel !== 0 || commandChannelName != null;
+const isWritable = ({ command }: EdgeTag): boolean => command.type !== "none";
+
+const NO_COMMAND: mqtt.EdgeCommand = { type: "none" };
 
 const deriveCommandChannelName = ({ name }: EdgeTag): string =>
   channel.escapeInvalidName(`${name}_cmd`);
@@ -161,19 +185,15 @@ const ContextMenuItem = ({
       if (withoutCommands.some(({ name }) => name === ""))
         throw new Error("Name the tag before adding a command channel");
       withoutCommands.forEach((tag) =>
-        set(
-          root.config.tags[tag.key].commandChannelName,
-          deriveCommandChannelName(tag),
-        ),
+        set(root.config.tags[tag.key].command, {
+          type: "create",
+          name: deriveCommandChannelName(tag),
+        }),
       );
     }, "Failed to add command channel");
 
   const handleRemove = () =>
-    withCommands.forEach(({ key }) => {
-      const tag = root.config.tags[key];
-      set(tag.commandChannel, 0);
-      set(tag.commandChannelName, undefined);
-    });
+    withCommands.forEach(({ key }) => set(root.config.tags[key].command, NO_COMMAND));
 
   const handleRename = () => Text.edit(Task.getChannelNameID(keys[0], "cmd"), target);
 
@@ -219,48 +239,10 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
-    resolve={null}
   />
 );
 
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
-
-const onConfigure: Task.OnConfigure<EdgeSchemas["config"]> = async (client, config) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
-  const { group, edgeNode } = config;
-  try {
-    for (const tag of config.tags) {
-      if (tag.disabled || !isWritable(tag)) continue;
-      tag.commandChannel = await Task.configureCommandChannel(
-        client,
-        dev.properties.edge,
-        {
-          propertiesKey: sparkplugPropertiesKey({
-            group,
-            edgeNode,
-            device: "",
-            tag: tag.name,
-          }),
-          channel: tag.commandChannel,
-          name: tag.commandChannelName ?? deriveCommandChannelName(tag),
-          dataType: fromSparkplugDataType(tag.tagType),
-        },
-      );
-    }
-  } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
-  }
-  return [config, dev.rack];
-};
+const Form = Broker.wrapTaskForm(Content);
 
 export const Edge = Task.wrapForm({
   Properties,
@@ -268,5 +250,4 @@ export const Edge = Task.wrapForm({
   schemas: EDGE_SCHEMAS,
   deployConfigZ: deployEdgeConfigZ,
   type: "mqtt_sparkplug_edge",
-  onConfigure,
 });

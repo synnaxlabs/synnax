@@ -14,19 +14,18 @@
 package actions
 
 import (
-	"bytes"
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
+	"github.com/synnaxlabs/oracle/plugin/common"
 	"github.com/synnaxlabs/oracle/plugin/cpp/internal/includes"
 	cppjson "github.com/synnaxlabs/oracle/plugin/cpp/json"
 	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
-	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
 )
@@ -61,27 +60,20 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp := &plugin.Response{Files: make([]plugin.File, 0)}
-	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
-	for _, typ := range types {
-		actions := typ.Actions()
-		if len(actions) == 0 || omit.IsSkipped(typ, "cpp") {
-			continue
-		}
-		outputPath := output.GetPath(typ, "cpp")
-		if outputPath == "" {
-			continue
-		}
-		content, err := p.generateFile(typ, actions, outputPath, jsonPaths, req)
-		if err != nil {
-			return nil, err
-		}
-		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.opts.FilenamePattern,
-			Content: content,
-		})
-	}
-	return resp, nil
+	return common.GenerateActions(
+		req,
+		"cpp",
+		p.opts.FilenamePattern,
+		omit.IsSkipped,
+		func(
+			typ resolution.Type,
+			actions []resolution.Action,
+			outputPath string,
+			req *plugin.Request,
+		) ([]byte, error) {
+			return p.generateFile(typ, actions, outputPath, jsonPaths, req)
+		},
+	)
 }
 
 func (p *Plugin) generateFile(
@@ -141,11 +133,7 @@ func (p *Plugin) generateFile(
 		}
 		data.Actions = append(data.Actions, a)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.

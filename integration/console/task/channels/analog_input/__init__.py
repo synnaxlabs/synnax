@@ -10,16 +10,8 @@
 from console.task.channels.analog_input.accelerometer import Accelerometer
 from console.task.channels.analog_input.bridge import Bridge
 from console.task.channels.analog_input.current import Current
-from console.task.channels.analog_input.force_bridge_table import ForceBridgeTable
-from console.task.channels.analog_input.force_bridge_two_point_linear import (
-    ForceBridgeTwoPointLinear,
-)
 from console.task.channels.analog_input.force_iepe import ForceIEPE
 from console.task.channels.analog_input.microphone import Microphone
-from console.task.channels.analog_input.pressure_bridge_table import PressureBridgeTable
-from console.task.channels.analog_input.pressure_bridge_two_point_linear import (
-    PressureBridgeTwoPointLinear,
-)
 from console.task.channels.analog_input.resistance import Resistance
 from console.task.channels.analog_input.rtd import RTD
 from console.task.channels.analog_input.strain_gauge import StrainGauge
@@ -27,10 +19,6 @@ from console.task.channels.analog_input.temperature_builtin_sensor import (
     TemperatureBuiltinSensor,
 )
 from console.task.channels.analog_input.thermocouple import Thermocouple
-from console.task.channels.analog_input.torque_bridge_table import TorqueBridgeTable
-from console.task.channels.analog_input.torque_bridge_two_point_linear import (
-    TorqueBridgeTwoPointLinear,
-)
 from console.task.channels.analog_input.velocity_iepe import VelocityIEPE
 from console.task.channels.analog_input.voltage import Voltage
 
@@ -39,18 +27,12 @@ __all__ = [
     "Accelerometer",
     "Bridge",
     "Current",
-    "ForceBridgeTable",
-    "ForceBridgeTwoPointLinear",
     "ForceIEPE",
     "Microphone",
-    "PressureBridgeTable",
-    "PressureBridgeTwoPointLinear",
     "Resistance",
     "StrainGauge",
     "TemperatureBuiltinSensor",
     "Thermocouple",
-    "TorqueBridgeTable",
-    "TorqueBridgeTwoPointLinear",
     "VelocityIEPE",
     "Voltage",
 ]

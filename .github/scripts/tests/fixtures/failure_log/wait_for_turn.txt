@@ -1,0 +1,4 @@
+2026-12-09T15:32:52.3502033Z ##[endgroup]
+2026-12-09T15:32:52.7568850Z merge group 714c3e0a3dd1ab3b27b52f0a2789e27540cb7e0a left the queue (15 groups waiting)
+2026-12-09T15:32:52.7675733Z ##[error]Process completed with exit code 1.
+2026-12-09T15:32:52.7799087Z Post job cleanup.

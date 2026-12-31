@@ -12,8 +12,8 @@ package color
 import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of named colors.
-func (s *Service) Resources() *resource.TableProvider[Key, Named] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Named]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Named] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Named]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

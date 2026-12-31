@@ -16,10 +16,11 @@ type Language = "python" | "typescript";
 
 type Operation = "stream" | "write" | "read";
 
-/** The highlighted HTML of each operation's sample in each language. */
+/** A string for each operation's sample in each language. */
 export type Samples = Record<Language, Record<Operation, string>>;
 
 interface SDKShowcaseProps {
+  /** The highlighted HTML of each sample. The component renders it as HTML. */
   samples: Samples;
 }
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, type Synnax as Client } from "@synnaxlabs/client";
+import { label, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -19,6 +19,7 @@ import { Label } from "@/platform/label";
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import {
+  awaitOptionCount,
   createConsoleWrapper,
   createTestClientWithGrants,
   findDialogTrigger,
@@ -38,7 +39,7 @@ const openAndSearch = async (term: string): Promise<void> => {
   });
 };
 
-const renderSelect = async (ui: ReactElement, as: Client = client) => {
+const renderSelect = async (ui: ReactElement, as: Synnax = client) => {
   const { wrapper } = await createConsoleWrapper({ client: as });
   // As in the Console, the policies load before the select can ask them.
   return await renderSuspended(
@@ -126,7 +127,7 @@ describe("Label.Select", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { rerender } = render(renderField([createdBefore.key]), { wrapper });
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -155,7 +156,7 @@ describe("Label.Select", () => {
     );
     // A trigger that holds labels opens through its add button.
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
-    fireEvent.click(await screen.findByText("New label"));
+    fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
     fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
@@ -166,6 +167,22 @@ describe("Label.Select", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const [created] = await client.labels.retrieve({ name: [name] });
     expect(onChange.mock.calls[0][0]).toEqual([existing.key, created.key]);
+  });
+
+  it("should keep the color on the line of the name in the create modal", async () => {
+    const existing = await createTestLabel(client, {
+      name: uniqueName("label"),
+      color: { type: "fixed", value: "#00FF00" },
+    });
+    await renderSelect(
+      <Label.SelectMultiple value={[existing.key]} onChange={vi.fn()} />,
+    );
+    fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
+    fireEvent.click(await screen.findByText("Create label"));
+    const create = await screen.findByRole("button", { name: "Create" });
+    const before = create.getBoundingClientRect().top;
+    await expectColorOnLine(() => fireEvent.click(create));
+    expect(create.getBoundingClientRect().top).toBe(before);
   });
 
   it("should create a label named after the search text in the create modal", async () => {
@@ -193,6 +210,25 @@ describe("Label.Select", () => {
     expect(onChange.mock.calls[0][0]).toEqual([existing.key, created.key]);
   });
 
+  it("should show the Core's refusal of a taken name in the create modal", async () => {
+    const existing = await createTestLabel(client);
+    const onChange = vi.fn();
+    await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />);
+    const name = createTestLabelName(client);
+    await openAndSearch(name);
+    fireEvent.click(await screen.findByText(`Create label "${name}"`));
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+      target: { value: existing.name },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(
+      await screen.findByText(`A label named ${existing.name} already exists`),
+    ).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should hide the create option while the search matches a label name in any case", async () => {
     const existing = await createTestLabel(client, {
       name: uniqueName("label"),
@@ -214,7 +250,7 @@ describe("Label.Select permissions", () => {
 
   // A search that lists a label but names none shows the create option to a subject who
   // may create, so its absence proves the gate and not a list still in flight.
-  const renderPicker = async (as: Client): Promise<string> => {
+  const renderPicker = async (as: Synnax): Promise<string> => {
     const token = uniqueToken();
     const { name } = await createTestLabel(client, {
       name: `${token} listed`,
@@ -242,11 +278,29 @@ describe("Label.Select permissions", () => {
   });
 });
 
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
+
+/** Clears the name, and checks that its error moves neither the name nor the color. */
+const expectColorOnLine = async (submit?: () => void): Promise<void> => {
+  const name = await screen.findByLabelText("Label name");
+  const color = screen.getByLabelText("Label color");
+  const offset = (): number => middle(color) - middle(name);
+  expect(Math.abs(offset())).toBeLessThan(1);
+  const before = offset();
+  fireEvent.change(name, { target: { value: "" } });
+  submit?.();
+  await screen.findByText("Name is required");
+  expect(offset()).toBe(before);
+};
+
 describe("Label.Select edit", () => {
   // Moves the hover onto the one option the search lists, once the list settles on it.
   const hoverOnly = async (name: string): Promise<void> => {
     await screen.findByRole("option", { name });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    await awaitOptionCount(1);
     const search = screen.getByPlaceholderText("Search labels...");
     fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
     fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
@@ -261,7 +315,7 @@ describe("Label.Select edit", () => {
 
   const renderAndSearch = async (
     listed: label.Label,
-    as: Client = client,
+    as: Synnax = client,
   ): Promise<ReturnType<typeof vi.fn>> => {
     const onChange = vi.fn();
     await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />, as);
@@ -316,6 +370,13 @@ describe("Label.Select edit", () => {
     fireEvent.change(search, { target: { value: renamed } });
     expect(await screen.findByRole("option", { name: renamed })).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("should keep the color on the line of the name when it needs a name", async () => {
+    const listed = await createListed();
+    await renderAndSearch(listed);
+    await openEdit(listed.name);
+    await expectColorOnLine();
   });
 
   it("should link a named color to the label", async () => {

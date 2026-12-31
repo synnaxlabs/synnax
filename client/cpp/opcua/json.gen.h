@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -34,10 +35,7 @@ inline BaseChannel BaseChannel::parse(x::json::Parser parser) {
         .disabled = parser.field<bool>("disabled", false),
         .node_id = parser.field<std::string>("node_id", ""),
         .node_name = parser.field<std::string>("node_name", ""),
-        .data_type = parser.field<::x::telem::DataType>(
-            "data_type",
-            ::x::telem::DataType("float32")
-        ),
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
     };
 }
 
@@ -48,7 +46,7 @@ inline x::json::json BaseChannel::to_json() const {
     j["disabled"] = this->disabled;
     j["node_id"] = this->node_id;
     j["node_name"] = this->node_name;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 
@@ -59,8 +57,9 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         "channel",
         ::synnax::channel::Key(0)
     );
-    result.is_index = parser.field<bool>("is_index", false);
     result.field = parser.field<std::string>("field", "");
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     return result;
 }
 
@@ -69,7 +68,24 @@ inline x::json::json ReadChannel::to_json() const {
     if (const auto parent = BaseChannel::to_json(); parent.is_object())
         j.update(parent);
     j["channel"] = this->channel;
-    j["is_index"] = this->is_index;
+    j["field"] = this->field;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
+    return j;
+}
+
+inline TimeNode TimeNode::parse(x::json::Parser parser) {
+    return TimeNode{
+        .node_id = parser.field<std::string>("node_id", ""),
+        .node_name = parser.field<std::string>("node_name", ""),
+        .field = parser.field<std::string>("field", ""),
+    };
+}
+
+inline x::json::json TimeNode::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["node_id"] = this->node_id;
+    j["node_name"] = this->node_name;
     j["field"] = this->field;
     return j;
 }
@@ -113,11 +129,34 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "channels",
         std::vector<ReadChannel>{}
     );
+    result.time = parser.field<std::optional<TimeNode>>("time");
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
     if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
         parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() > 1000000000)
+        parser.field_err("sample_rate", "must be less than or equal to 1e+09");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
         parser.field_err("stream_rate", "must be greater than or equal to 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
+        parser.field_err("stream_rate", "must be less than or equal to 1e+09");
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) { return !item.disabled; },
+            100000000,
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
+        );
     return result;
 }
 
@@ -130,15 +169,16 @@ inline x::json::json ReadConfig::to_json() const {
     if (this->device.has_value()) j["device"] = this->device->to_json();
     j["sampling"] = ::synnax::opcua::to_json(this->sampling);
     j["channels"] = x::json::to_array(this->channels);
+    if (this->time.has_value()) j["time"] = this->time->to_json();
     j["nan_fill_enabled"] = this->nan_fill_enabled;
     return j;
 }
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::PersistConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::PersistConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
     result.device = parser.field<std::optional<::synnax::opcua::server::Key>>("device");
     result.channels = parser.field<std::vector<WriteChannel>>(
         "channels",
@@ -149,8 +189,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::PersistConfig::to_json();
-        parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
     if (this->device.has_value()) j["device"] = this->device->to_json();
     j["channels"] = x::json::to_array(this->channels);

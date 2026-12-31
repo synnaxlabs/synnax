@@ -50,11 +50,6 @@ var _ = Describe("Siblings under a bad parent", func() {
 				"a channel group cannot sit under a " + parentScope + " parent",
 			)))
 		},
-		Entry(
-			"a project",
-			resource.ID{Type: resource.TypeProject, Key: "p"},
-			"project",
-		),
 		Entry("a rack", resource.ID{Type: resource.TypeRack, Key: "1"}, "device"),
 	)
 
@@ -72,7 +67,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			var err error
 			Expect(func() {
 				err = db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
 				})
 			}).ToNot(Panic())
 			Expect(err).ToNot(HaveOccurred())
@@ -93,7 +88,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			Expect(first.Close()).To(Succeed())
 			g := badParent()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+				return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
 			})).To(Succeed())
 			svc := MustOpen(
 				group.OpenService(
@@ -122,11 +117,11 @@ var _ = Describe("Siblings under a bad parent", func() {
 			)
 			suffix := uuid.New().String()
 			nfd := MustSucceed(svc.CreateOrRetrieve(
-				ctx, "A\u030A "+suffix, resource.TypeProject,
+				ctx, "A\u030A "+suffix, resource.TypeSchematicSymbol,
 			))
 			Expect(nfd.Name).To(Equal("A\u030A " + suffix))
 			again := MustSucceed(svc.CreateOrRetrieve(
-				ctx, "A\u030A "+suffix, resource.TypeProject,
+				ctx, "A\u030A "+suffix, resource.TypeSchematicSymbol,
 			))
 			Expect(again.Key).To(Equal(nfd.Key))
 		},

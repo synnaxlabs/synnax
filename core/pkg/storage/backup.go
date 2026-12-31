@@ -24,7 +24,9 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 const (
@@ -66,32 +68,43 @@ type BackupsConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xfs.Default.
 	FS xfs.FS
-	// LockFS is the file system that locks Dirname, so that a restore and a Core never
-	// run on the data at once.
+	// KVFS is the file system of the key-value store. It also locks Dirname, so that a
+	// restore and a Core never run on the data at once. A restore also reads the
+	// metadata stores through it.
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
-	LockFS vfs.FS
+	KVFS vfs.FS
+	// Clock times the messages of a restore.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 }
 
 var _ config.Config[BackupsConfig] = BackupsConfig{}
 
-var defaultBackupsConfig = BackupsConfig{FS: xfs.Default, LockFS: vfs.Default}
+var defaultBackupsConfig = BackupsConfig{
+	FS:    xfs.Default,
+	KVFS:  vfs.Default,
+	Clock: xtime.Real,
+}
 
 // Override implements config.Config.
 func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
 	cfg.FS = override.Nil(cfg.FS, other.FS)
-	cfg.LockFS = override.Nil(cfg.LockFS, other.LockFS)
+	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	return cfg
 }
 
 // Validate implements config.Config.
 func (cfg BackupsConfig) Validate() error {
-	v := validate.New("storage.backups")
+	v := validate.New()
 	v.NotEmptyString("dirname", cfg.Dirname)
 	v.NotNil("fs", cfg.FS)
-	v.NotNil("lock_fs", cfg.LockFS)
+	v.NotNil("kv_fs", cfg.KVFS)
+	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
 
@@ -168,7 +181,7 @@ func (b *Backups) create(v string) (Backup, error) {
 		Time:    time.Unix(now.Unix(), 0),
 		Version: v,
 	}
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return Backup{}, err
 	}
@@ -176,41 +189,69 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
-	files, err := listFiles(b.fs, kvDir)
+	pointerLog, err := cesium.HoldsPointerLog(ts)
 	if err != nil {
 		return Backup{}, err
 	}
-	for _, file := range metaFiles {
-		files = append(files, path.Join(cesiumDir, file))
-	}
-	if _, err = b.fs.Sub(backupsDir); err != nil {
+	kv, err := b.openStore(kvDir)
+	if err != nil {
 		return Backup{}, err
 	}
-	// A power loss can keep the update marker, which names the backup, and drop a
-	// directory whose entry is not durable.
-	if err = b.fs.SyncDir(""); err != nil {
+	kvFiles, others, err := listKV(kv)
+	if err != nil {
 		return Backup{}, err
 	}
-	archive := path.Join(backupsDir, backup.Name+archiveExt)
-	partial := archive + partialSuffix
-	if err = writeArchive(
-		b.fs,
-		partial,
-		[]string{kvDir, cesiumDir},
-		files,
-	); err != nil {
-		return Backup{}, err
+	if len(others) > 0 {
+		b.cfg.L.Warn(
+			"left out of the backup what is not a file of the key-value store",
+			zap.String("backup", backup.Name),
+			zap.Strings("entries", others),
+		)
 	}
-	if err = b.fs.Rename(partial, archive); err != nil {
-		return Backup{}, err
+	files := make([]string, 0, len(kvFiles)+len(metaFiles))
+	for _, file := range kvFiles {
+		files = append(files, path.Join(kvDir, file))
 	}
-	if err = b.fs.SyncDir(backupsDir); err != nil {
+	// A backup of a database on the pointer log holds no Cesium directory, and its
+	// restore leaves the Cesium files as they are. A backup before a conversion holds
+	// one even when an undo by an older Core left the files of an earlier conversion:
+	// that Core restores no backup without it.
+	dirs := []string{kvDir}
+	if !pointerLog || converts(v) {
+		dirs = append(dirs, cesiumDir)
+		for _, file := range metaFiles {
+			files = append(files, path.Join(cesiumDir, file))
+		}
+	}
+	if err = b.writeBackup(backup.Name, dirs, files); err != nil {
 		return Backup{}, err
 	}
 	if err = b.prune(); err != nil {
 		return Backup{}, err
 	}
 	return backup, nil
+}
+
+// writeBackup writes the archive of the backup named name, with dirs and files, and
+// makes it durable.
+func (b *Backups) writeBackup(name string, dirs, files []string) error {
+	if _, err := b.fs.Sub(backupsDir); err != nil {
+		return err
+	}
+	// A power loss can keep the update marker, which names the backup, and drop a
+	// directory whose entry is not durable.
+	if err := b.fs.SyncDir(""); err != nil {
+		return err
+	}
+	archive := path.Join(backupsDir, name+archiveExt)
+	partial := archive + partialSuffix
+	if err := writeArchive(b.fs, partial, dirs, files); err != nil {
+		return err
+	}
+	if err := xfs.Replace(b.fs, partial, archive); err != nil {
+		return err
+	}
+	return b.fs.SyncDir(backupsDir)
 }
 
 // removePartial removes the backups that a failed or interrupted create left.
@@ -224,7 +265,7 @@ func (b *Backups) removePartial() error {
 	}
 	for _, info := range infos {
 		if strings.HasSuffix(info.Name(), partialSuffix) {
-			if err = b.fs.Remove(path.Join(backupsDir, info.Name())); err != nil {
+			if err = xfs.Remove(b.fs, path.Join(backupsDir, info.Name())); err != nil {
 				return err
 			}
 		}
@@ -239,7 +280,8 @@ func (b *Backups) prune() error {
 		return err
 	}
 	for _, old := range backups[:max(len(backups)-keptBackups, 0)] {
-		if err = b.fs.Remove(path.Join(backupsDir, old.Name+archiveExt)); err != nil {
+		archive := path.Join(backupsDir, old.Name+archiveExt)
+		if err = xfs.Remove(b.fs, archive); err != nil {
 			return err
 		}
 	}

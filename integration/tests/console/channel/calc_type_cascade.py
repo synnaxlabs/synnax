@@ -37,7 +37,6 @@ class CalcTypeCascade(ConsoleCase):
     suffix: str
     raw: dict[str, str]
     calcs: dict[str, str]
-    ts_key: int
     writer_keys: list[int]
 
     def setup(self) -> None:
@@ -48,15 +47,7 @@ class CalcTypeCascade(ConsoleCase):
         self._create_channels()
 
     def _create_channels(self) -> None:
-        ts = self.client.channels.create(
-            name=f"ts_{self.suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        self.ts_key = ts.key
-        self.console.channels.wait_for_channels(ts.name, timeout=5.0)
-
-        self.writer_keys = [ts.key]
+        self.writer_keys = []
         for label, dt in [
             ("sensor", sy.DataType.FLOAT32),
             ("reference", sy.DataType.FLOAT32),
@@ -64,7 +55,7 @@ class CalcTypeCascade(ConsoleCase):
         ]:
             name = f"{label}_{self.suffix}"
             self.raw[label] = name
-            ch = self.client.channels.create(name=name, data_type=dt, index=ts.key)
+            ch = self.client.channels.create(name=name, data_type=dt)
             self.writer_keys.append(ch.key)
             self.console.channels.wait_for_channels(name, timeout=5.0)
 
@@ -85,7 +76,7 @@ class CalcTypeCascade(ConsoleCase):
     def _write_raw(self, writer: sy.Writer) -> None:
         writer.write(
             {
-                self.ts_key: sy.Timestamp.now(),
+                "time": sy.Timestamp.now(),
                 self.client.channels.retrieve(self.raw["sensor"]).key: np.array(
                     [150.0], dtype=np.float32
                 ),
@@ -97,15 +88,6 @@ class CalcTypeCascade(ConsoleCase):
                 ),
             }
         )
-
-    def _read_calc(
-        self, streamer: sy.Streamer, calc_label: str, timeout: float = 5
-    ) -> float | None:
-        calc_ch = self.client.channels.retrieve(self.calcs[calc_label])
-        result = streamer.read(timeout=timeout)
-        if result is not None and len(result[calc_ch.key]) > 0:
-            return to_float(result[calc_ch.key][0])
-        return None
 
     def _get_data_type(self, calc_label: str) -> sy.DataType:
         fresh = self.synnax_connection.create_client()
@@ -155,8 +137,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         scaled_ch = self.client.channels.retrieve(self.calcs["scaled"])
-        self.client.channels.set_expression(
-            scaled_ch.key, f"return {self.raw['precision']} * 2"
+        scaled = self.client.calculations.retrieve(output=scaled_ch.key, one=True)
+        self.client.calculations.set_expression(
+            scaled.key, f"return {self.raw['precision']} * 2"
         )
 
         def widened() -> bool | None:
@@ -218,8 +201,9 @@ class CalcTypeCascade(ConsoleCase):
         self.console.notifications.close_all()
 
         combined_ch = self.client.channels.retrieve(self.calcs["combined"])
-        self.client.channels.set_expression(
-            combined_ch.key,
+        combined = self.client.calculations.retrieve(output=combined_ch.key, one=True)
+        self.client.calculations.set_expression(
+            combined.key,
             f"return f32({self.calcs['scaled']}) + {self.raw['reference']}",
         )
         hold(2, reason="checks that no error shows")
@@ -243,14 +227,10 @@ class CalcTypeCascade(ConsoleCase):
         calc_keys = []
         for name in calc_names:
             try:
-                ch = self.client.channels.retrieve(name)
-                calc_keys.append(ch.key)
-                if ch.index != 0:
-                    calc_keys.append(ch.index)
+                calc_keys.append(self.client.channels.retrieve(name).key)
             except sy.NotFoundError:
                 pass
         if calc_keys:
             self.client.channels.delete(calc_keys)
-        raw_names = [*self.raw.values(), f"ts_{self.suffix}"]
-        self.client.channels.delete(raw_names)
+        self.client.channels.delete(list(self.raw.values()))
         super().teardown()

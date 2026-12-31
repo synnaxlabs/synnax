@@ -16,13 +16,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrMissingPayload is returned when a discriminated-union envelope names a
-// variant via its discriminator but the matching payload is absent. Callers
-// match the condition uniformly across packages with errors.Is.
+// ErrMissingPayload is returned when a discriminated-union envelope names a variant via
+// its discriminator but the matching payload is absent. Callers match the condition
+// uniformly across packages with errors.Is.
 var ErrMissingPayload = errors.New("missing payload for declared variant")
 
-// MissingPayload wraps ErrMissingPayload with the name of the variant whose
-// payload was missing for diagnostic context.
+// MissingPayload wraps ErrMissingPayload with the name of the variant whose payload was
+// missing for diagnostic context.
 func MissingPayload(variant string) error {
 	return errors.Wrapf(ErrMissingPayload, "variant %q", variant)
 }

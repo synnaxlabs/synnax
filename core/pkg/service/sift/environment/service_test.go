@@ -15,19 +15,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -45,19 +46,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		svc, secrets, certs = openService(ctx, db, stat, rackSvc, nil)
 		tx = DeferClose(db.OpenTx())
 		Expect(rackSvc.NewWriter(tx).Apply(
@@ -70,7 +61,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
@@ -79,7 +70,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
@@ -91,7 +82,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Sift CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -118,10 +109,10 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,
-			Name:      "Sift Production",
+			Name:      "Sift Production " + uuid.New().String(),
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: tlsTransport(nil, nil),
-			APIKey:    createSecret(ctx),
+			APIKey:    new(createSecret(ctx)),
 		}
 	}
 	create := func(ctx context.Context) environment.Environment {
@@ -152,6 +143,59 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)
 		return s, err
 	}
+
+	svctestutil.DescribeHandles(func(
+		ctx SpecContext,
+	) svctestutil.Handles[environment.Key, *environment.Environment] {
+		return svctestutil.Handles[environment.Key, *environment.Environment]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *environment.Environment {
+				r := newEnvironment(ctx)
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *environment.Environment) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *environment.Environment, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *environment.Environment) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key environment.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, environment.NewSetAction(
+					environment.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*environment.Environment, error) {
+				match, err := environment.MatchWhere(environment.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []environment.Environment
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[environment.Key]{
+				Keys: []environment.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
@@ -341,7 +385,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			e := create(ctx)
-			Expect(secrets.NewWriter(tx).Delete(ctx, e.APIKey)).To(MatchError(
+			Expect(secrets.NewWriter(tx).Delete(ctx, *e.APIKey)).To(MatchError(
 				ContainSubstring(
 					"because sift_environment %s references it through api_key",
 					e.Key,
@@ -352,13 +396,13 @@ var _ = Describe("Service", func() {
 		It("Should reject an API key file of another rack", func(ctx SpecContext) {
 			other := createRack(ctx, environment.Integration)
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     other,
 			}}
 			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			e := newEnvironment(ctx)
-			e.APIKey = file.Base().Key
+			e.APIKey = new(file.Base().Key)
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -369,9 +413,63 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should store an environment with no API key and an error status", func(
+			ctx SpecContext,
+		) {
+			e := newEnvironment(ctx)
+			e.APIKey = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Name).To(Equal(e.Name))
+			Expect(st.Message).To(Equal("API key not set"))
+			Expect(st.Description).
+				To(Equal("Set an API key on this environment to connect to Sift."))
+		})
+
+		It("Should set a pending status when an API key is set", func(
+			ctx SpecContext,
+		) {
+			e := newEnvironment(ctx)
+			e.APIKey = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			key := createSecret(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewSetAction(environment.SetPayload{
+					Path:  []string{"api_key"},
+					Value: key,
+				}),
+			)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(HaveValue(Equal(key)))
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
+		})
+
+		It("Should set an error status when the API key is removed", func(
+			ctx SpecContext,
+		) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewSetAction(environment.SetPayload{
+					Path: []string{"api_key"},
+				}),
+			)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("API key not set"))
+			Expect(secrets.NewWriter(tx).Delete(ctx, *e.APIKey)).To(Succeed())
+		})
+
 		It("Should reject a missing API key secret", func(ctx SpecContext) {
 			e := newEnvironment(ctx)
-			e.APIKey = uuid.New()
+			e.APIKey = new(uuid.New())
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).
 				To(MatchError(validate.ErrValidation))
 		})
@@ -382,10 +480,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan environment.Environment, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[environment.Key, environment.Environment],
+				r gorp.TxReader[environment.Key, *environment.Environment],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			e := create(ctx)
@@ -408,7 +506,7 @@ var _ = Describe("Service", func() {
 		createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 			GinkgoHelper()
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     r,
 			}}
@@ -496,7 +594,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			e := newEnvironment(ctx)
-			e.APIKey = createFileSecret(ctx, e.Rack)
+			e.APIKey = new(createFileSecret(ctx, e.Rack))
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
 			other := createRack(ctx, environment.Integration)
 			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).
@@ -634,4 +732,35 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"environment",
+		func() racktestutil.Groups[environment.Key, environment.Action] {
+			return racktestutil.Groups[environment.Key, environment.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{environment.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (environment.Key, rack.Key, error) {
+					e := newEnvironment(ctx)
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) environment.Action {
+					return environment.NewSetAction(
+						environment.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key environment.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

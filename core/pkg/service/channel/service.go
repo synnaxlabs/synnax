@@ -16,8 +16,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -26,16 +24,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -49,7 +48,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel allocator, which assigns local keys.
+	// Channel is the distribution-layer channel allocator, which assigns keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -66,7 +65,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// HostKey is the key of the host node, the default leaseholder of new channels.
+	// HostKey is the key of the host node, the leaseholder of each channel that is not
+	// free.
 	//
 	// [REQUIRED]
 	HostKey node.Key
@@ -74,7 +74,8 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to no cap.
 	Limit LimitChecker
-	// Status publishes error/clear statuses for calculated channels.
+	// Status writes the statuses of channels, such as the warning for a renamed holder
+	// of a built-in name.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -83,24 +84,55 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// ValidateNames sets whether to validate channel names during creation and
-	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
-	// UTF-8.
+	// Computes reports whether the holder of a use computes the channel, as a
+	// calculation computes the channel it writes. Declare never adopts a computed
+	// channel as a built-in.
 	//
-	// [OPTIONAL] - Defaults to true.
-	ValidateNames *bool
+	// [OPTIONAL] - Defaults to no holder computing a channel.
+	Computes func(Use) bool
 	// Retargets reports whether a heal moves the links of a reference to a channel
 	// from the deleted channel of a tombstone onto the channel that takes its path.
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
+	// DataTypeChanged runs in tx after Apply or ChangeDataType sets the data type of
+	// the channel with the given key to dt, so the records that depend on the data type
+	// change with it.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
+	// UnitsLabeled runs in tx after the units of channels get other labels through
+	// Apply or AddUnits, so the records that show a unit beside a number of a channel
+	// change with it to keep the number. A heal also runs it, before it moves the links
+	// of deleted channels with no unit to channels with one. A holder that keep accepts
+	// does not change. Nil keep accepts none.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	UnitsLabeled func(
+		ctx context.Context,
+		tx gorp.Tx,
+		labels map[Key]UnitLabel,
+		keep func(holder gorp.Target) bool,
+	) error
+	// Outputs returns the keys of the channels that calculations write, as snap holds
+	// them, whether or not a subject can retrieve the calculations. MatchCalculated
+	// matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
+	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// DeviceChannels returns the keys of the channels that tasks read or write on any
+	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
+	// MatchDevices matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchDevices then fails.
+	DeviceChannels DeviceChannelsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.channel")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ts", c.TS)
 	v.NotNil("framer", c.Framer)
@@ -109,7 +141,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
 	v.NotNil("group", c.Group)
-	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
 
@@ -124,40 +155,46 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Group = override.Nil(c.Group, other.Group)
-	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
+	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
+	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
+	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
+	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
 
 // Service is the top-level channel service. It owns the channel metadata table,
 // retrieval, search integration, and the create/delete/rename orchestration. It takes
 // keys from the distribution-layer allocator and creates and deletes the storage
-// channels. It also infers DataTypes for calculated channels on write.
+// channels.
 type Service struct {
 	cfg    ServiceConfig
-	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
-	table  *gorp.Table[Key, Channel]
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
-	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
-	indexes      indexes
-	names        *gorp.UniqueIndex[Key, Channel, string]
-	index        *gorp.KeyReference[Key, Channel, Key]
-	state        *actions.State[Key, Action]
+	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
+	// retiredClocks holds the index channels of v0.62 that no longer time a channel.
+	retiredClocks *gorp.Table[Key, *RetiredClock]
+	indexes       indexes
+	state         *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
 	builtins atomic.Pointer[builtinSet]
-	// builtinFilters holds the filters of MatchBuiltin.
-	builtinFilters builtinFilters
+	filters  queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
-	mu        struct {
+	// recordedMu orders the calls of syncRecordedClocks.
+	recordedMu sync.Mutex
+	mu         struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -165,6 +202,8 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
+		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to.
+		owedTimes map[Key]owedCopy
 	}
 }
 
@@ -173,40 +212,54 @@ type Service struct {
 // free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
-		ValidateNames: new(true),
-		Limit:         func(types.Uint20) error { return nil },
+		Limit: func(types.Uint20) error { return nil },
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{
-		cfg:     cfg,
-		db:      cfg.DB,
-		indexes: newIndexes(),
-		names:   newNameIndex(),
-		index:   indexReference(),
-		state:   actions.NewState[Key, Action](cfg.DB),
-	}
-	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
+	s.filters.used = newUsedFilters(s.table)
 	if s.pendingDrops, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[uuid.UUID, PendingDrop]{
+		gorp.TableConfig[uuid.UUID, *PendingDrop]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 		},
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
-	if err = s.checkStorage(ctx); !ok(err, nil) {
+	if s.retiredClocks, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[Key, *RetiredClock]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.retiredClocks) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	// The channel limit counts each non-virtual channel, and checkStorage raises the
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
+	var channels []Channel
+	err = gorp.BindValues(s.table.NewRetrieve(), &channels).Exec(ctx, cfg.DB)
+	if !ok(err, nil) {
+		return nil, err
+	}
+	keys := s.countChannels(channels)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
+		return nil, err
+	}
+	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
+		return nil, err
+	}
+	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
@@ -215,63 +268,89 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
-	// The channel limit counts each non-virtual channel. Declare takes the built-ins
-	// out after the scan. This is the only walk of the table: no index holds Virtual.
-	var externalNonVirtualChannels []Channel
-	if err = s.table.NewRetrieve().
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return !c.Virtual, nil
-		})).
-		Entries(&externalNonVirtualChannels).
-		Exec(ctx, cfg.DB); !ok(err, nil) {
-		return nil, err
-	}
-	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
+	cfg.Framer.SetClocks(clocks{db: cfg.DB})
 	return s, nil
 }
 
+// newService returns a Service of cfg with no table open.
+func newService(cfg ServiceConfig) *Service {
+	s := &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
+	s.builtins.Store(&builtinSet{})
+	s.filters.builtin = newBuiltinFilters(&s.builtins)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	return s
+}
+
+// countChannels adds the non-virtual channels of channels, the stored ones, to the set
+// that the channel limit counts, and returns the keys of all.
+func (s *Service) countChannels(channels []Channel) Keys {
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	return keys
+}
+
 // openTable opens the channel table with its migrations, indexes, and references.
-func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
-	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, *Channel]{
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			versions.NewMigrations(
-				s.cfg.HostKey,
-				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
-			),
+			versions.NewMigrations(s.cfg.HostKey),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
-		References:      append(s.indexes.references(), s.index),
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a
+// free channel, and the host for every other one.
+func (s *Service) Leaseholder(key Key) node.Key {
+	if key.Free() {
+		return node.KeyFree
+	}
+	return s.HostKey()
+}
+
+// HostKey returns the key of the host, which leases every channel that is not free.
+func (s *Service) HostKey() node.Key { return s.cfg.HostKey }
+
+// Idempotency returns the idempotency index of channels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		folders: &folderAccess{},
-		builtin: &s.builtinFilters,
+		access:  &access{},
+		filters: &s.filters,
+		groups:  s.cfg.Group,
+		devices: s.cfg.DeviceChannels,
+		host:    s.cfg.HostKey,
 	}
 }
 
 // Observe returns an observable that notifies callers of changes to channels.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Channel]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Channel]] {
 	return s.table.Observe()
 }
 
 // Changes returns the changes that c made to channels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Channel] {
 	return s.table.Changes(c)
 }
 
@@ -283,107 +362,25 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Close releases the resources held by the Service.
-func (s *Service) Close() error { return s.closer.Close() }
-
-// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
-// name, or key, for analyzing and compiling Arc expressions such as calculated
-// channels. The resolver looks up channels in snap.
-func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
-	return &symbolResolver{svc: s, snap: snap}
+// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
+// that does not run before then runs at the next start. A second Run, or a Run after
+// Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	s.drops.run(ctx)
+	return nil
 }
 
-// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
-// channels that a subject can retrieve. A name or a key finds a channel in any folder,
-// and a path passes only folders that the subject can retrieve. access returns whether
-// the subject can retrieve a record, and the resolver calls it at each lookup.
-func (s *Service) NewSubjectResolver(
-	snap gorp.Snapshot,
-	access func(context.Context) (func(resource.ID) bool, error),
-) arc.SymbolResolver {
-	return &symbolResolver{svc: s, snap: snap, access: access}
-}
-
-// CalculationInputs returns the stored channels that the calculated channels among
-// channels read, directly or through other calculated channels, including the channels
-// that reset their operations. The channels need not be stored yet. A calculation whose
-// expression fails analysis adds nothing, since it cannot run. A failed read returns
-// its error. CalculationInputs reads through snap.
-func (s *Service) CalculationInputs(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	channels []Channel,
-) (Keys, error) {
-	analyzer := NewCalculationAnalyzer(s.NewArcSymbolResolver(snap), parser.Config{
-		AllowDashedNames: !s.ShouldValidateNames(),
-	})
-	var (
-		inputs  Keys
-		visited = set.New[Key]()
-	)
-	// A write replaces only the stored form of a calculated channel, so the walk still
-	// reads the stored form of every other channel among channels.
-	for _, ch := range channels {
-		if ch.IsCalculated() {
-			visited.Add(ch.Key())
-		}
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
 	}
-	for len(channels) > 0 {
-		var next Keys
-		for _, ch := range channels {
-			reads, err := calculationReads(ctx, analyzer, ch)
-			if err != nil {
-				return nil, err
-			}
-			for _, k := range reads {
-				// A channel among channels that is not stored yet has no local key.
-				if k.LocalKey() == 0 {
-					continue
-				}
-				inputs = append(inputs, k)
-				if !visited.Contains(k) {
-					visited.Add(k)
-					next = append(next, k)
-				}
-			}
-		}
-		channels = nil
-		if err := s.NewRetrieve().
-			Where(MatchKeys(next...)).
-			Where(MatchCalculated()).
-			Entries(&channels).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-	}
-	return inputs.Unique(), nil
-}
-
-// calculationReads returns the channels that ch reads, including the channels that
-// reset its operations. It returns none when ch is not calculated or its expression
-// fails analysis.
-func calculationReads(
-	ctx context.Context,
-	analyzer *CalculationAnalyzer,
-	ch Channel,
-) (Keys, error) {
-	if !ch.IsCalculated() {
-		return nil, nil
-	}
-	result, err := analyzer.Analyze(ctx, ch)
-	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	reads := result.Deps
-	for _, op := range ch.Operations {
-		if op.ResetChannel != 0 {
-			reads = append(reads, op.ResetChannel)
-		}
-	}
-	return reads, nil
+	return s.closer.Close()
 }
 
 // distributionResolver adapts the Service to the distribution channel.Resolver
@@ -399,8 +396,9 @@ func (r distributionResolver) Resolve(
 	var channels []Channel
 	if err := r.svc.NewRetrieve().
 		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&channels).
-		Exec(ctx, r.svc.db); err != nil {
+		Exec(ctx, r.svc.cfg.DB); err != nil {
 		return nil, err
 	}
 	records := make(map[Key]channel.Channel, len(channels))
@@ -410,20 +408,48 @@ func (r distributionResolver) Resolve(
 	return records, nil
 }
 
+// clocks tells the distribution layer which clocks a delete of samples can cut.
+type clocks struct{ db *gorp.DB }
+
+// Unheld implements framer.Clocks.
+func (c clocks) Unheld(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return unheld(ctx, c.db, keys)
+}
+
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		svc: s,
-		tx:  tx,
-		analyzer: NewCalculationAnalyzer(s.NewArcSymbolResolver(tx), parser.Config{
-			AllowDashedNames: !s.ShouldValidateNames(),
-		}),
+		svc:        s,
+		tx:         tx,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
 
+// MoveGroups moves the channels in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when groups hold a channel and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Channel
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeChannel)
+	if err != nil {
+		return err
+	}
+	return s.NewWriter(tx).setProject(ctx, p, moved)
+}
+
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
-
-// ShouldValidateNames reports whether channel-name validation is enabled.
-func (s *Service) ShouldValidateNames() bool { return *s.cfg.ValidateNames }

@@ -43,9 +43,9 @@ const Use = ({ schematic: s, stored, spec }: UseProps): ReactElement => {
       spec,
     );
     if (lost.length === 0) return [];
-    const label = cfg.label.label === "" ? "A node with no label" : cfg.label.label;
+    const name = Schematic.nameOf(n);
     return [
-      { key: n.key, text: `${label} loses ${strings.naturalLanguageJoin(lost)}.` },
+      { key: n.key, text: `${name} loses ${strings.naturalLanguageJoin(lost)}.` },
     ];
   });
   return (
@@ -69,16 +69,14 @@ const Use = ({ schematic: s, stored, spec }: UseProps): ReactElement => {
   );
 };
 
-interface UsesProps extends ConfirmSaveParams {}
-
 /** Orders schematics by name, then by key, so equal names keep one order. */
 const ORDER = compare.chain<schematic.Schematic>(
-  compare.by((s) => s.name),
+  compare.by((s) => s.name, compare.natural),
   compare.by((s) => s.key),
 );
 
 /** Lists the schematics that use the symbol. Suspends while they load. */
-const Uses = ({ uses, ...rest }: UsesProps): ReactElement => (
+const Uses = ({ uses, ...rest }: ConfirmSaveParams): ReactElement => (
   <Flex.Box y gap="medium" aria-label="Schematics">
     {Schematic.useMultiple({ keys: uses.map((u) => u.key) })
       .toSorted(ORDER)

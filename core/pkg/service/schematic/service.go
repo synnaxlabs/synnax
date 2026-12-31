@@ -27,11 +27,13 @@ import (
 	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -62,6 +64,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Enumeration *enumeration.Service
+	// Units returns the units of channels. An import of a file from before a unit on
+	// a symbol converted its number reads it, and so does Service.AdoptUnits.
+	//
+	// [OPTIONAL] - Defaults to no channel having a unit.
+	Units vis.UnitsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -74,12 +81,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
+	c.Units = override.Nil(c.Units, other.Units)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("schematic")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -92,8 +100,10 @@ type Service struct {
 	cfg      ServiceConfig
 	Symbol   *symbol.Service
 	builtins map[string]symbol.Builtin
+	lines    map[EdgeConfigType]symbol.Builtin
+	outlines set.Set[string]
 	closer   io.MultiCloser
-	table    *gorp.Table[Key, Schematic]
+	table    *gorp.Table[Key, *Schematic]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 }
@@ -114,6 +124,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			symbol.Builtins(),
 			func(b symbol.Builtin) string { return b.Name },
 		),
+		lines: lo.KeyBy(
+			Lines(),
+			func(b symbol.Builtin) EdgeConfigType { return EdgeConfigType(b.Name) },
+		),
+		outlines: set.New(symbol.Outlines()...),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -129,7 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Symbol) {
 		return nil, err
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Schematic]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Schematic]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -142,9 +157,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Instrumentation,
 		// An enumeration retarget or a named color delete rewrites the schematic
 		// outside any schematic write, so the service sends the schematic as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sch Schematic) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sch *Schematic) error {
 			s.state.Dispatcher().
-				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: sch}))
+				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: *sch}))
 			return nil
 		},
 	}); !ok(err, s.table) {
@@ -154,23 +169,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_schematic_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-			Table:    tableName,
-		}); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Schematic]{
-			Changes:     s.table.Changes,
-			Resource:    ResourceID,
-			SetDisabled: new(true),
-		}); !ok(err, nil) {
+		if err = s.publish(ctx); !ok(err, nil) {
 			return nil, err
 		}
 	}
 	return s, nil
+}
+
+// publish publishes the actions and the deletes of the schematics.
+func (s *Service) publish(ctx context.Context) error {
+	if err := s.cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+		Name:     "sy_schematic_set",
+		Actions:  s.state,
+		Resource: ResourceID,
+		Table:    tableName,
+	}); err != nil {
+		return err
+	}
+	return s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
+		Changes:     s.table.Changes,
+		Resource:    ResourceID,
+		SetDisabled: new(true),
+	})
 }
 
 // Close closes the schematic service and releases any resources that it may have
@@ -191,11 +211,32 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
+		lines:      s.lines,
+		outlines:   s.outlines,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// NumberDuplicateNames gives a free name to each stored schematic whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored schematic with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
+// Idempotency returns the idempotency index of schematics.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving schematics from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

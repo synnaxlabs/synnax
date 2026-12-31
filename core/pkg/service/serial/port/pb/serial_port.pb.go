@@ -287,7 +287,9 @@ type StatusDetails struct {
 	// rack is the key of the rack the port belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// port is the key of the port.
-	Port          string `protobuf:"bytes,2,opt,name=port,proto3" json:"port,omitempty"`
+	Port string `protobuf:"bytes,2,opt,name=port,proto3" json:"port,omitempty"`
+	// connected is true when a task on the port holds it open.
+	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -336,21 +338,33 @@ func (x *StatusDetails) GetPort() string {
 	return ""
 }
 
+func (x *StatusDetails) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
 // Port is a serial port that a rack's Driver opens.
 type Port struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the port.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the port in files, links, and scripts. It is unique among the devices
+	// of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver opens the port.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the port.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// path is the path that opens the port, such as /dev/ttyUSB0 or COM3.
-	Path string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	Path string `protobuf:"bytes,5,opt,name=path,proto3" json:"path,omitempty"`
 	// line is the framing and speed of the characters on the port.
-	Line *Line `protobuf:"bytes,5,opt,name=line,proto3" json:"line,omitempty"`
+	Line *Line `protobuf:"bytes,6,opt,name=line,proto3" json:"line,omitempty"`
 	// status is the current status of the port.
-	Status        *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the port sits in, if any.
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -392,6 +406,13 @@ func (x *Port) GetKey() string {
 	return ""
 }
 
+func (x *Port) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
 func (x *Port) GetRack() uint32 {
 	if x != nil {
 		return x.Rack
@@ -425,6 +446,13 @@ func (x *Port) GetStatus() *pb.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Port) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -671,6 +699,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_serial_port_pb_serial_port_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects serial ports.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -682,17 +754,23 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the ports in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the ports in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[8]
+	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -704,7 +782,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[8]
+	mi := &file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -717,7 +795,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_serial_port_pb_serial_port_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_serial_port_pb_serial_port_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -748,6 +826,13 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
+	}
+	return nil
+}
+
 func (x *Where) GetName() *pb1.String {
 	if x != nil {
 		return x.Name
@@ -762,6 +847,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 var File_core_pkg_service_serial_port_pb_serial_port_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
@@ -772,18 +871,23 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\tdata_bits\x18\x02 \x01(\rR\bdataBits\x126\n" +
 	"\x06parity\x18\x03 \x01(\x0e2\x1e.service.serial_port.pb.ParityR\x06parity\x12=\n" +
 	"\tstop_bits\x18\x04 \x01(\x0e2 .service.serial_port.pb.StopBitsR\bstopBits\x12F\n" +
-	"\fflow_control\x18\x05 \x01(\x0e2#.service.serial_port.pb.FlowControlR\vflowControl\"7\n" +
+	"\fflow_control\x18\x05 \x01(\x0e2#.service.serial_port.pb.FlowControlR\vflowControl\"U\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\tR\x04port\"\xd5\x01\n" +
+	"\x04port\x18\x02 \x01(\tR\x04port\x12\x1c\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x8c\x02\n" +
 	"\x04Port\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\x120\n" +
-	"\x04line\x18\x05 \x01(\v2\x1c.service.serial_port.pb.LineR\x04line\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_statusJ\x04\b\x06\x10\aJ\x04\b\a\x10\b\"B\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
+	"\x04path\x18\x05 \x01(\tR\x04path\x120\n" +
+	"\x04line\x18\x06 \x01(\v2\x1c.service.serial_port.pb.LineR\x04line\x126\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.serial_port.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -798,18 +902,27 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x123\n" +
 	"\x02in\x18\x02 \x01(\v2#.service.serial_port.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xea\x02\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x96\x04\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.serial_port.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.serial_port.pb.WhereListR\x02or\x124\n" +
 	"\x03not\x18\x03 \x01(\v2\x1d.service.serial_port.pb.WhereH\x00R\x03not\x88\x01\x01\x126\n" +
-	"\x03key\x18\x04 \x01(\v2\x1f.service.serial_port.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12;\n" +
-	"\x04rack\x18\x06 \x01(\v2\".service.serial_port.pb.RackKeySetH\x03R\x04rack\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x1f.service.serial_port.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12;\n" +
+	"\x04rack\x18\a \x01(\v2\".service.serial_port.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12<\n" +
+	"\x06groups\x18\b \x01(\v2$.service.serial_port.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack*\x93\x01\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\v*\x93\x01\n" +
 	"\x06Parity\x12\x16\n" +
 	"\x12PARITY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PARITY_NONE_VALUE\x10\x01\x12\x15\n" +
@@ -842,7 +955,7 @@ func file_core_pkg_service_serial_port_pb_serial_port_proto_rawDescGZIP() []byte
 }
 
 var file_core_pkg_service_serial_port_pb_serial_port_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_core_pkg_service_serial_port_pb_serial_port_proto_goTypes = []any{
 	(Parity)(0),           // 0: service.serial_port.pb.Parity
 	(StopBits)(0),         // 1: service.serial_port.pb.StopBits
@@ -855,30 +968,33 @@ var file_core_pkg_service_serial_port_pb_serial_port_proto_goTypes = []any{
 	(*UuidSet)(nil),       // 8: service.serial_port.pb.UuidSet
 	(*RackKeyList)(nil),   // 9: service.serial_port.pb.RackKeyList
 	(*RackKeySet)(nil),    // 10: service.serial_port.pb.RackKeySet
-	(*Where)(nil),         // 11: service.serial_port.pb.Where
-	(*pb.Status)(nil),     // 12: service.status.pb.Status
-	(*pb1.String)(nil),    // 13: x.filter.pb.String
+	(*GroupKeyList)(nil),  // 11: service.serial_port.pb.GroupKeyList
+	(*Where)(nil),         // 12: service.serial_port.pb.Where
+	(*pb.Status)(nil),     // 13: service.status.pb.Status
+	(*pb1.String)(nil),    // 14: x.filter.pb.String
 }
 var file_core_pkg_service_serial_port_pb_serial_port_proto_depIdxs = []int32{
 	0,  // 0: service.serial_port.pb.Line.parity:type_name -> service.serial_port.pb.Parity
 	1,  // 1: service.serial_port.pb.Line.stop_bits:type_name -> service.serial_port.pb.StopBits
 	2,  // 2: service.serial_port.pb.Line.flow_control:type_name -> service.serial_port.pb.FlowControl
 	3,  // 3: service.serial_port.pb.Port.line:type_name -> service.serial_port.pb.Line
-	12, // 4: service.serial_port.pb.Port.status:type_name -> service.status.pb.Status
-	11, // 5: service.serial_port.pb.WhereList.values:type_name -> service.serial_port.pb.Where
+	13, // 4: service.serial_port.pb.Port.status:type_name -> service.status.pb.Status
+	12, // 5: service.serial_port.pb.WhereList.values:type_name -> service.serial_port.pb.Where
 	7,  // 6: service.serial_port.pb.UuidSet.in:type_name -> service.serial_port.pb.UuidList
 	9,  // 7: service.serial_port.pb.RackKeySet.in:type_name -> service.serial_port.pb.RackKeyList
 	6,  // 8: service.serial_port.pb.Where.and:type_name -> service.serial_port.pb.WhereList
 	6,  // 9: service.serial_port.pb.Where.or:type_name -> service.serial_port.pb.WhereList
-	11, // 10: service.serial_port.pb.Where.not:type_name -> service.serial_port.pb.Where
+	12, // 10: service.serial_port.pb.Where.not:type_name -> service.serial_port.pb.Where
 	8,  // 11: service.serial_port.pb.Where.key:type_name -> service.serial_port.pb.UuidSet
-	13, // 12: service.serial_port.pb.Where.name:type_name -> x.filter.pb.String
-	10, // 13: service.serial_port.pb.Where.rack:type_name -> service.serial_port.pb.RackKeySet
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	14, // 12: service.serial_port.pb.Where.handle:type_name -> x.filter.pb.String
+	14, // 13: service.serial_port.pb.Where.name:type_name -> x.filter.pb.String
+	10, // 14: service.serial_port.pb.Where.rack:type_name -> service.serial_port.pb.RackKeySet
+	11, // 15: service.serial_port.pb.Where.groups:type_name -> service.serial_port.pb.GroupKeyList
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_serial_port_pb_serial_port_proto_init() }
@@ -889,14 +1005,14 @@ func file_core_pkg_service_serial_port_pb_serial_port_proto_init() {
 	file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[7].OneofWrappers = []any{}
-	file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[8].OneofWrappers = []any{}
+	file_core_pkg_service_serial_port_pb_serial_port_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc), len(file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

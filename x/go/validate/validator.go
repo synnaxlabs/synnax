@@ -14,6 +14,7 @@ package validate
 
 import (
 	"fmt"
+	stdmath "math"
 	"reflect"
 	"strconv"
 	"unicode/utf8"
@@ -25,12 +26,11 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-type Validator struct {
-	scope string
-	errs  []error
-}
+// Validator collects validation errors.
+type Validator struct{ errs []error }
 
-func New(scope string) *Validator { return &Validator{scope: scope} }
+// New returns a Validator with no errors.
+func New() *Validator { return &Validator{} }
 
 // Error returns the accumulated validation errors.
 func (v *Validator) Error() error { return errors.Join(v.errs...) }
@@ -75,23 +75,49 @@ func WithCause(cause error, format string, args ...any) error {
 // Ternary adds the error with the given message to the validator if the condition is
 // true.
 func (v *Validator) Ternary(path string, cond bool, msg string) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.New(msg)}, path)
-	})
+	if cond {
+		v.errs = append(v.errs, PathedError(ruleError{errors.New(msg)}, path))
+	}
 	return len(v.errs) > 0
 }
 
 func (v *Validator) Ternaryf(field string, cond bool, format string, args ...any) bool {
-	v.Exec(func() error {
-		if !cond {
-			return nil
-		}
-		return PathedError(ruleError{errors.Newf(format, args...)}, field)
-	})
+	if cond {
+		err := PathedError(ruleError{errors.Newf(format, args...)}, field)
+		v.errs = append(v.errs, err)
+	}
 	return len(v.errs) > 0
+}
+
+// linkedError is a failure of a rule that also reads other fields.
+type linkedError struct {
+	error
+	fields []string
+}
+
+func (e linkedError) Unwrap() error { return e.error }
+
+// TernaryLinked is Ternary for a rule that compares field with linked, the names of
+// other fields of the same object. LinkedFields reads them from the error.
+func (v *Validator) TernaryLinked(
+	field string,
+	cond bool,
+	msg string,
+	linked ...string,
+) bool {
+	if cond {
+		err := ruleError{linkedError{error: errors.New(msg), fields: linked}}
+		v.errs = append(v.errs, PathedError(err, field))
+	}
+	return len(v.errs) > 0
+}
+
+// LinkedFields returns the names that TernaryLinked took for err, or nil for any other
+// error. Each names a field of the object that holds the field at the path of err. An
+// error that a codec decoded has none.
+func LinkedFields(err error) []string {
+	linked, _ := errors.AsType[linkedError](err)
+	return linked.fields
 }
 
 // NotNil returns true and attaches an error to v if the value is nil.
@@ -296,6 +322,31 @@ func (v *Validator) Increasing(
 		attached = true
 	}
 	return attached
+}
+
+// MaxSamplesPerRead returns true and attaches msg to v at field if one read holds more
+// than limit samples. A read holds floor(sampleRate / streamRate) samples of each of
+// the n items that counted reports, or of one item when none counts. A nil counted
+// counts every item. It attaches nothing while streamRate is not positive.
+func (v *Validator) MaxSamplesPerRead(
+	field string,
+	sampleRate, streamRate float64,
+	n int,
+	counted func(i int) bool,
+	limit int64,
+	msg string,
+) bool {
+	if streamRate <= 0 {
+		return false
+	}
+	items := 0
+	for i := range n {
+		if counted == nil || counted(i) {
+			items++
+		}
+	}
+	samples := stdmath.Floor(sampleRate/streamRate) * float64(max(items, 1))
+	return v.Ternary(field, !(samples <= float64(limit)), msg)
 }
 
 // MultipleOf returns true and attaches an error to v if the integer value is not a

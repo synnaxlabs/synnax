@@ -56,6 +56,10 @@ var _ = Describe("MustOpen", func() {
 
 type fakeContextCloser struct{ closed bool }
 
+var _ interface {
+	Close(ctx context.Context) error
+} = (*fakeContextCloser)(nil)
+
 func (f *fakeContextCloser) Close(ctx context.Context) error {
 	f.closed = ctx.Done() != nil
 	return nil
@@ -79,6 +83,15 @@ var _ = Describe("MustOpenContext", func() {
 			MustOpenContext(&fakeContextCloser{}, errors.New("boom"))
 		})
 		Expect(failures).ToNot(BeEmpty())
+	})
+})
+
+var _ = Describe("DeferCloseContext", func() {
+	It("should register a cleanup that closes the value under a ctx", func() {
+		fc := &fakeContextCloser{}
+		DeferCleanup(func() { Expect(fc.closed).To(BeTrue()) })
+		Expect(DeferCloseContext(fc)).To(BeIdenticalTo(fc))
+		Expect(fc.closed).To(BeFalse())
 	})
 })
 
@@ -112,13 +125,13 @@ var _ = Describe("MustCommit", func() {
 	})
 })
 
-var _ = Describe("MustBeOk", func() {
+var _ = Describe("MustBeOK", func() {
 	It("should return the value when ok is true", func() {
-		Expect(MustBeOk(42, true)).To(Equal(42))
+		Expect(MustBeOK(42, true)).To(Equal(42))
 	})
 
 	It("should fail the assertion when ok is false", func() {
-		failures := InterceptGomegaFailures(func() { MustBeOk(42, false) })
+		failures := InterceptGomegaFailures(func() { MustBeOK(42, false) })
 		Expect(failures).To(ConsistOf(ContainSubstring("to be true")))
 	})
 })

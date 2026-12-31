@@ -41,6 +41,14 @@ var _ = Describe("Socket", func() {
 		Expect(got).To(Equal(valid))
 	})
 
+	It("Should default to no reads and no writes", func() {
+		var got socket.Socket
+		Expect(json.Unmarshal(
+			[]byte(`{"rack":1,"name":"Downlink","local":{}}`),
+			&got,
+		)).To(Succeed())
+	})
+
 	It("Should accept a valid socket", func() {
 		Expect(valid.Validate()).To(Succeed())
 		Expect(valid.ValidateLocal()).To(Succeed())

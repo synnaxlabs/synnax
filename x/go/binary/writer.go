@@ -13,15 +13,14 @@ import (
 	"encoding/binary"
 )
 
-// Writer makes it easy to writer various primitive data types to binary using a given
-// byte order.
+// Writer writes primitive data types to a buffer in a given byte order.
 type Writer struct {
 	byteOrder binary.ByteOrder
 	buf       []byte
 	offset    int
 }
 
-// NewWriter creates a new writer with the given size, starting offset, and byte order.
+// NewWriter creates a new writer with the given size and byte order.
 func NewWriter(size int, order binary.ByteOrder) *Writer {
 	return &Writer{buf: make([]byte, size), byteOrder: order}
 }
@@ -50,6 +49,17 @@ func (w *Writer) Uint8(value uint8) int {
 	w.buf[w.offset] = value
 	w.offset += 1
 	return 1
+}
+
+// Uint16 writes a new Uint16 to the buffer. If the buffer is at capacity, Uint16
+// returns 0. Otherwise, Uint16 returns 2.
+func (w *Writer) Uint16(value uint16) int {
+	if w.offset+2 > len(w.buf) {
+		return 0
+	}
+	w.byteOrder.PutUint16(w.buf[w.offset:w.offset+2], value)
+	w.offset += 2
+	return 2
 }
 
 // Uint32 writes a new Uint32 to the buffer. If the buffer is at capacity, Uint32
@@ -82,5 +92,5 @@ func (w *Writer) Write(data []byte) int {
 	return count
 }
 
-// Bytes returns the underlying binary buffer.
+// Bytes returns the bytes written so far. The slice shares memory with the buffer.
 func (w *Writer) Bytes() []byte { return w.buf[:w.offset] }

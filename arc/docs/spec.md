@@ -33,8 +33,8 @@ FloatType ::= 'f32' | 'f64'
 ### Boolean semantics
 
 Comparisons and logical operators return `bool`. Logical operators (`and`/`or`/`not`)
-take `bool` only. No implicit `bool`/numeric conversion; `if` and `=>` also accept
-numerics (non-zero is true) and strings (non-empty is true).
+take `bool` or `series bool` only. No implicit `bool`/numeric conversion; `if` and `=>`
+also accept numerics (non-zero is true) and strings (non-empty is true).
 
 ```arc
 ready := true
@@ -72,9 +72,18 @@ mask := data > 2.0 // [false, false, true] (series bool)
 **Rules**:
 
 - An index or slice bound must be an integer type
+- A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
+  `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
-- Binary ops require equal-length series
+- Binary ops require equal-length series. When literals fix both lengths, a mismatch is
+  a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
+  such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
+- `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
+  side applies to each element. When any operand is a series, every operand runs: there
+  is no short-circuit
 - Empty `[]` without a type takes its element type from its first typed write or use.
   `y[0] = n` with `n i32` gives `series i32`, `y = [true]` gives `series bool`, and
   `not y` gives `series bool`. Number literals and arithmetic keep the element numeric:
@@ -141,6 +150,8 @@ TypeCast ::= Type '(' Expression ')'
 - Float → Integer truncates toward zero, saturates on overflow
 - Integer overflow uses two's-complement wrapping. An expression made only of integer
   literals that overflows its type is a compile error (`E2007`).
+- `-` on a series of an unsigned type is a compile error (`E2004`). A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 
@@ -160,15 +171,17 @@ duration i64 ns := 1000000000
 
 ### Unit literals
 
-Numeric literals can have unit suffixes (no whitespace between number and unit):
+Numeric literals can have unit suffixes (no whitespace between number and unit). The
+suffix is any unit name that a type suffix takes. An unknown suffix, such as `5zzz`,
+fails with error E2002.
 
 ```
 TemporalUnit ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h' | 'd'
-FrequencyUnit ::= 'hz' | 'khz' | 'mhz'
+FrequencyUnit ::= 'hz' | 'khz' | 'mhz' | 'ghz' | 'Hz' | 'kHz' | 'MHz' | 'GHz'
 ```
 
 Examples: `100ms`, `5s`, `1min` (minute), `1d` (day), `10hz` (= 100ms period), `1khz` (=
-1ms period)
+1ms period), `50psi`, `10kPa`
 
 **Note**: `min` is minutes; `m` alone is the meter (a length unit). Frequency units
 convert to timespan by inverting the period.
@@ -179,9 +192,11 @@ A timespan is an `i64` in the unit of its literal. A timestamp is an `i64` in
 nanoseconds:
 
 ```arc
+import time
+
 duration := 100ms // i64 ms, holds 100
 interval := 5s // i64 s, holds 5
-timestamp := now() // i64 ns from now() builtin
+timestamp := time.now() // i64 ns
 ```
 
 ### Dimensional compatibility
@@ -189,14 +204,34 @@ timestamp := now() // i64 ns from now() builtin
 - **Addition/Subtraction**: Operands must have compatible dimensions
 - **Multiplication/Division**: Always valid; two values with units give no unit, and so
   does a number divided by a value with a unit
-- **Exponentiation**: If base has dimensions, exponent must be a literal integer
+- **Exponentiation**: The exponent must have no unit, and the result has none
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
 speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit (literal exponent required)
+area := distance ^ 2 // f64 with no unit
 ```
+
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
+```
+
+A channel can have a unit too. A read gives a value in that unit. A write converts to
+it, as a write to a variable does. When the channel or the value has no unit, a write
+takes the number as it is. A `chan` parameter with no unit takes a channel in any unit,
+and its values have none in the function.
+
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps: `a > s`
+compares 180 with `s`.
 
 ## Variables
 
@@ -211,6 +246,8 @@ LocalVariable ::= Identifier ':=' Expression
 
 StatefulVariable ::= Identifier '$=' Expression
                    | Identifier Type '$=' Expression
+
+BodyVariable ::= Identifier ':=' (SequenceDeclaration | StageDeclaration)
 
 Assignment ::= Identifier '=' Expression
 ```
@@ -231,6 +268,13 @@ A variable's kind is inferred from its initializer:
   value.
 - **Channel read/write**: a bare channel reference (`c := valve_cmd`). Reads and writes
   the channel; `=` rebinds it to another channel of the same type.
+- **Stage or sequence**: the name or a call of a top-level sequence or stage
+  (`fill_a := fill(10, valve_a)`). The variable
+  [names one copy of it](#members-of-a-stage-or-sequence).
+
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
 
 ```arc
 count := 0 // local
@@ -275,8 +319,16 @@ LogicalOp ::= 'and' | 'or'
 4. `+`, `-` (left-associative)
 5. `<`, `>`, `<=`, `>=`
 6. `==`, `!=`
-7. `and` (short-circuit)
-8. `or` (short-circuit)
+7. `and` (short-circuit on `bool` operands; with a `series bool` operand, every operand
+   runs)
+8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
+   runs)
+
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
+
+Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
+comparison with `and`, as in `1.0 < x and x < 3.0`.
 
 Examples:
 
@@ -296,15 +348,20 @@ Arc provides the following built-in functions:
 
 - `len(series)` - Returns the length of a series as `i64`
 - `len(str)` - Returns the length of a string as `i64`
-- `now()` - Returns the current timestamp as `i64` with nanosecond time units. The value
-  is constant within a cycle: every call in one cycle returns the same stamp
+
+`time.now()` returns the current timestamp as `i64` with nanosecond time units. The
+value is constant within a cycle: every call in one cycle returns the same stamp. It is
+a member of the `time` module, so it needs `import time`. A bare `now()` still compiles,
+with a deprecation warning.
 
 ```arc
+import time
+
 data := [1.0, 2.0, 3.0]
 length := len(data) // 3 (i64)
 msg := "hello"
 chars := len(msg) // 5 (i64)
-current := now() // current timestamp (i64 ns)
+current := time.now() // current timestamp (i64 ns)
 ```
 
 ### Stopping the task
@@ -319,7 +376,7 @@ import program
 burn_done => program.exit(message="Burn complete")
 pressure > 900 => program.exit(message="Over pressure", variant="error")
 
-sequence main {
+sequence main() {
     stage burn {
         burn_timer => next
     }
@@ -362,7 +419,7 @@ each fails with error E2010: test with `math.is_nan(x)` or `not math.is_nan(x)`.
 ```arc
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }
@@ -395,7 +452,8 @@ FunctionDeclaration ::= 'func' Identifier '(' InputList? ')' ('{' TriggerList? '
 
 TriggerList ::= InputList
 InputList ::= Input (',' Input)* ','?
-Input ::= Identifier Type ('=' Literal)?
+Input ::= Identifier (Type ('=' Literal)? | BodyType)
+BodyType ::= 'stage' | 'sequence'                      // sequence and stage parameters only
 
 OutputType ::= Type                                    // single unnamed output
              | Identifier Type                         // single named output
@@ -425,12 +483,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -461,8 +522,8 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
 - With any expression: `trigger -> f(time.now())` passes the value computed when the
-  call fires. A channel name is not an input value; read it in an expression or pass it
-  to a `chan` input.
+  call fires. A channel name passes the value of the channel at that time, or the
+  channel itself to a `chan` input.
 
 ### Triggers
 
@@ -473,6 +534,9 @@ the parameters that edges feed:
   `value` in `clamp`). The upstream value binds to it.
 - A function with no triggers has only inputs: the edge activates the node without
   binding a value. `func f(x f64) { }` declares an input `x`, not a trigger.
+- A call that starts a flow and gives every input and then every trigger a value by
+  position, such as `median3(a, b, c) -> out`, is an expression that reads its
+  arguments.
 
 ### Calling functions (imperative scope)
 
@@ -537,6 +601,26 @@ func controller(input chan f64, output chan f64, threshold f64) {
 ```
 
 Functions can also reference global channels directly by name.
+
+`time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
+the same call: the stamp that the sample was written with, or its arrival stamp for a
+virtual channel. It gives 0 when the channel has no sample, or when the stamp of the
+sample has not arrived yet. The argument must name a channel: a local variable is a type
+error. The arrival is the moment the program takes the sample in, however much later a
+function reads it. As a flow statement, `time.of(channel) -> out` sends the timestamps
+of each new series of the channel. It skips a series that does not convert to the data
+type of the channel, and reports the error.
+
+```arc
+import time
+
+func stamp() {
+    if pressure > 2.0 {
+        alarm_at = time.of(pressure) // the stamp of the value that the if read
+    }
+}
+time.of(pressure) -> pressure_stamps
+```
 
 **Restrictions**: No closures, no nested functions. Recursion is allowed.
 
@@ -604,16 +688,19 @@ RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 RoutingKey ::= Identifier | 'true' | 'false'
 
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
-           | FunctionInvocation   // func(...)
+           | FunctionInvocation MemberPath?   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
-           | StageDeclaration     // inline stage body
-           | SequenceDeclaration  // inline sequence body
-           | 'next'               // next stage (sequences only)
+           | StageDeclaration     // with no name, runs in place
+           | SequenceDeclaration  // with no name, runs in place
+           | 'next'               // ends its stage
+
+MemberPath ::= ('.' Identifier)+
 ```
 
-An output routing entry's case body must be a full flow statement (at least two nodes)
-or an inline stage/sequence body. The routed output only decides that the entry runs; it
-feeds no value into it.
+An output routing entry's case body is a sink, a full flow statement, or a stage or
+sequence with no name. The routed output feeds a sink or a func at the head of a flow,
+and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
+entry.
 
 ### Simple pipelines
 
@@ -627,8 +714,8 @@ Branch on named outputs; the output that fires runs its entry:
 
 ```arc
 sensor -> demux() -> {
-    high: true => alarm,
-    low: true => all_clear
+    high: alarm,
+    low: all_clear
 }
 ```
 
@@ -646,15 +733,59 @@ pressure > 100 or emergency -> shutdown() // logical (emergency is a chan bool)
 
 ### Selecting on a boolean
 
-`select()` runs the `true` or `false` entry for each `bool` trigger. No value flows into
-the entry; each case body is a full flow statement.
+`select()` runs the `true` or `false` entry for each `bool` trigger. Each output is `u8`
+and emits `1`.
 
 ```arc
 pressure > 500.0 -> select() -> {
-    true: true => alarm,
-    false: true => all_clear
+    true: alarm,
+    false: all_clear
 }
 ```
+
+### Series in flows
+
+An edge can carry a series of any element type. Each value of the edge is one whole
+series, so a func whose trigger input is a series runs one time for each value:
+
+```arc
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {s series f64} f64 {
+    top := s[0]
+    for v := s {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+sensor -> window() -> peak() -> highest
+```
+
+- The element type and its unit must match the input. A func that takes one value does
+  not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
+- An empty series is a value. The func runs and gets `[]`.
+- An expression in a flow runs one time in each cycle, on the newest value of each
+  channel, for a series as for one value. So `sensor * [1.0, 2.0] -> f()` gives one
+  series for a cycle that brings many samples.
+- Each reader has its own series. A write to an element does not change what another
+  reader gets.
+- A channel takes a series of its value type and gets each element, 1 ns apart. The
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
+- A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
+  end with it.
+- The series that a func gives in one cycle can pass those that it takes by at most 64
+  MiB.
 
 ### Cycle detection
 
@@ -663,6 +794,112 @@ Flow graphs must be acyclic within each scope:
 - **Top-level flows** (`->`): Must be acyclic
 - **Flows within a stage** (`->`): Must be acyclic
 - **Stage transitions** (`=>`): Can be cyclic (valid state machines)
+
+### Sequence and stage parameters
+
+A named top-level sequence or stage can declare parameters, with the syntax of function
+[inputs](#inputs). A parameter can also have the type `stage` or `sequence`. A member of
+a sequence or stage cannot declare parameters. It reads the parameters of the top-level
+scope that holds it.
+
+```arc
+sequence fill(limit f32, valve chan bool) {
+    stage open {
+        true -> valve
+        tank > limit => next
+    }
+    stage close {
+        false -> valve
+    }
+}
+
+stage vent(valve chan bool) {
+    true -> valve
+}
+
+start_a => fill(10, valve_a)
+start_b => fill(limit=20, valve=valve_b)
+abort => vent(vent_valve)
+```
+
+Each call is its own instance with its own state, and instances run at the same time. A
+named top-level sequence or stage has a parameter list in its declaration and
+parentheses in each call. The list can be empty.
+
+- Arguments are all positional or all named. Trailing parameters with defaults may be
+  omitted.
+- A `chan` parameter takes a channel, a top-level variable that holds a channel, or a
+  `chan` parameter of the caller.
+- A value parameter takes a literal, or a variable or an expression that reads no
+  channel. The parameter takes the value of its argument when its sequence or stage
+  starts.
+- A value parameter cannot be reassigned. A `chan` parameter can be read and written,
+  but a variable cannot alias it.
+- A sequence or stage cannot hold a copy of itself, directly or through other sequences
+  or stages.
+- A `stage` or `sequence` parameter takes a variable that
+  [names a copy](#members-of-a-stage-or-sequence), a `stage` or `sequence` parameter of
+  the caller, or a call such as `hotfire()`, whose new copy the callee owns. A call in a
+  sequence can also pass a step of that sequence. A line that names the parameter acts
+  on the argument.
+- A variable can alias a `stage` or `sequence` parameter, such as `t := target`.
+
+## Structs
+
+A struct is a named group of fields. It gives a function, a stage, or a sequence the
+channels and the values of one system as one argument. A struct exists only at compile
+time, so the compiled program holds only its fields.
+
+```
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' StructField (',' StructField)* ','? '}'
+StructField       ::= Identifier Type
+StructValue       ::= Identifier ('.' Identifier)?
+                      '{' FieldValue (',' FieldValue)* ','? '}'
+FieldValue        ::= Identifier '=' Expression
+```
+
+```arc
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+```
+
+- A struct declaration and a struct variable are valid only at the top level, and a
+  struct variable cannot be reassigned.
+- A field has a channel type or a value type, and it has no default. A `chan` field can
+  be read and written. A value field can only be read, and in a struct variable its
+  value is a constant.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
+- A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
+  `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
+  flow.
 
 ## Sequences
 
@@ -686,21 +923,22 @@ inactive, they don't.
 ### Sequence syntax
 
 ```
-SequenceDeclaration ::= 'sequence' Identifier? '{' SequenceItem* '}'
+SequenceDeclaration ::= 'sequence' Identifier? Parameters? Body
 
-SequenceItem ::= FlowStatement | Assignment | SingleInvocation
-              | VariableDeclaration | StageDeclaration | SequenceDeclaration
+StageDeclaration ::= 'stage' Identifier? Parameters? Body
 
-StageDeclaration ::= 'stage' Identifier? '{' StageItem* '}'
+Parameters ::= '(' InputList? ')'
 
-StageItem ::= FlowStatement | Assignment | SingleInvocation
-            | VariableDeclaration | SequenceDeclaration
+Body ::= '{' BodyItem* '}'
+
+BodyItem ::= FlowStatement | Assignment | SingleInvocation
+           | VariableDeclaration | StageDeclaration | SequenceDeclaration
 ```
 
 ### Example
 
 ```arc
-sequence main {
+sequence main() {
     stage pressurize {
         // Reactive flows: run continuously while stage is active
         sensor -> pressure_control(target=500.0)
@@ -718,10 +956,8 @@ sequence main {
         igniter_cmd = false
         true => next // completes main
     }
-}
 
-sequence abort {
-    stage safed {
+    stage abort {
         all_valves_cmd = false
     }
 }
@@ -733,7 +969,7 @@ The `next` keyword resolves to the next step in definition order. In the last st
 sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-sequence main {
+sequence main() {
     stage step1 {
         true => next
     } // next = step2
@@ -748,16 +984,18 @@ sequence main {
 
 **Rules**:
 
-- `next` is only valid within a sequence (not in top-level flow statements)
-- Because `next` follows definition order, moving a stage to the end of its sequence
-  changes its `next` from "go to the next stage" to "complete the sequence"
+- `next` is only valid within a stage or a sequence (not in top-level flow statements)
+- `next` ends the stage that holds it. If the stage is a step, its sequence advances. In
+  the last step, it completes the sequence
 
 ### Transition targets
 
-- `=> next` — Go to the next stage in definition order, or complete the sequence from
-  its last stage or step
-- `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Jump to a different sequence (starts at its first stage)
+- `=> next` — End this stage and go to the next stage in definition order
+- `=> name` — Go to a [member](#members-of-a-stage-or-sequence) of the stage or sequence
+  that holds the line
+- `=> name.stage_name` — Go to a stage of a member that is a sequence
+- `=> name(...)` — Run a new copy of a top-level stage or sequence inside the holder
+- `=> stage { ... }` — Run a stage or sequence with no name inside the holder
 
 ### Step completion
 
@@ -771,15 +1009,13 @@ completes. The stage leaves only through its own transition.
 
 A flow step completes when it writes any value to a channel or variable, when its final
 node emits a truthy output, or when that node runs without error and has no outputs. A
-stage completes only through `next` in the last stage of its sequence. Otherwise it
-leaves only through an explicit `=>` or `->` transition. Writes that the stage makes in
-the cycle it completes reach their channels.
+stage completes only on `next`. It also leaves through an explicit `=>` transition to a
+stage. Writes that the stage makes in the cycle it completes reach their channels.
 
 ### Reactive vs one-shot semantics
 
 **Reactive flows (`->`)**: Execute every time the source produces a value while the
-stage is active. A `->` into a stage, a sequence, or `next` enters the target on every
-value, truthy or not.
+stage is active. A `->` in front of a stage, a sequence, or `next` is an error.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
@@ -807,36 +1043,48 @@ When a scope stops, every stage and sequence inside it stops too. A body that a 
 starts inside a stage runs again after the stage re-enters only when that trigger fires
 again.
 
-### Transitions to a top-level scope
+### Members of a stage or sequence
 
-When transitioning to a top-level sequence or stage (e.g., `=> abort`):
+A stage or sequence owns its members. A member is a stage or sequence that it declares,
+a `:=` variable that names one copy of a top-level sequence or stage (such as
+`fill_a := fill(10, valve_a)`), or a `stage` or `sequence` parameter. A stage cannot
+declare such a variable. A member stops when its owner stops.
 
-1. The whole top-level sequence or stage that holds the transition stops, with every
-   stage and sequence nested in it. None of them resume.
-2. The target starts at its first defined stage, in the same cycle.
-3. A target that is already running does not restart. A target that is the top-level
-   scope holding the transition restarts.
-4. There is no built-in "return" mechanism.
+- A go to (`=>`) names a member of a sequence that holds the line, or a parameter. The
+  sequence moves to that member, and the stage that holds the line ends, as on `next`.
+- A call alone on a line runs there, as a step of a sequence or for as long as its stage
+  runs. In a sequence, the declaration of a variable is a step, and its copy runs at
+  that line.
+- A variable can be an argument of a member that is declared after it. Both use the one
+  copy.
+- A line outside can go to a member by name, such as `abort_cmd => hotfire_a.abort` or
+  `skip_cmd => hotfire_a.chill.close`. Each sequence on the path moves to the named
+  step, and one that is already there does not start again. A member inside a stage has
+  no name outside that stage.
 
-Within one sequence, only the first true transition in source order acts. Among the
-jumps to top-level scopes that one top-level scope holds, only the first true jump in
-source order acts, at any depth of nesting. A transition inside a nested sequence, such
-as `=> next`, does not compete with those jumps: it acts first, then the jump acts in
-the same cycle, so the stage the nested sequence entered stops at once.
+Within one sequence, only the first true transition in source order acts.
 
-Activations are independent: several top-level scopes can run at the same time.
+A variable can also declare its sequence or stage, such as `main := sequence { ... }`.
+That sequence or stage has no name and no parameter list, and the variable names its one
+copy. A function cannot declare one.
+
+At the top level, a member path after a call, such as `=> fill(10, valve_a).close`,
+starts a new copy at that member. Each line has its own copy. The path can name only the
+steps of a sequence, at any depth.
 
 ### Top-level entry points
 
 Entry points connect external events to sequences:
 
 ```arc
-start_cmd => main // channel triggers sequence
-emergency_stop => abort // multiple entries allowed
+start_cmd => main() // channel triggers sequence
+emergency_stop => abort() // multiple entries allowed, each starts its own copy
 ```
 
-With `=>`, the sequence starts when the source produces a truthy value. With `->`, it
-starts on every value.
+With `=>`, the sequence starts when the source produces a truthy value. A line that
+calls a top-level stage or sequence has its own copy of it, and a line that names a
+variable uses the one copy of the variable. A `->` in front of a stage or sequence is an
+error.
 
 ## Naming and scoping
 
@@ -845,7 +1093,18 @@ names.
 
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 
-**Channel declaration**: Channels are external to Arc, referenced by name.
+**Channel declaration**: Channels are external to Arc, referenced by path.
+
+```
+ChannelPath ::= Identifier ('.' Identifier)* | "'" PathCharacter+ "'"
+PathCharacter ::= [^'\\\r\n] | "\'" | '\\' | '\n' | '\r'
+```
+
+A path joins the folder names and the channel name with dots. A path in single quotes,
+such as `'Stand A.pt-01'`, holds any name, always names a channel, and works at each
+place that takes a channel: a flow node, an expression, an assignment target, a call
+argument, an authority entry, and a format string placeholder. A path with no quotes
+that is also a member of an imported module does not compile.
 
 ## Language restrictions
 
@@ -858,6 +1117,8 @@ These simplify implementation while maintaining expressiveness:
 4. **No partial function application**: Must provide all required arguments
 5. **No closures**: Functions cannot capture variables from enclosing scope
 6. **No nested functions**: Functions cannot be defined inside other functions
+7. **No space before `(`**: The `(` of a call or of a function, stage, or sequence
+   declaration must touch the name before it
 
 ## Error handling
 
@@ -867,27 +1128,32 @@ These simplify implementation while maintaining expressiveness:
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
-- **Dimensional**: Incompatible units in operations, non-literal exponent with
-  dimensioned base
-- **Operands**: Non-`bool` logical operands
+- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations, an
+  exponent with a unit
+- **Operands**: Non-`bool` logical operands, series literals of different lengths
+  (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
   `x i8 := -128` fits. A cast passes a constant through only when the target type holds
-  it. Float arithmetic follows IEEE 754 and is never a constant error.
+  it. Each element of a series literal follows the same rules, so
+  `s series i8 := [100] + 100` is an error. Float arithmetic follows IEEE 754 and is
+  never a constant error.
 
 ### Runtime errors
 
 - **Arithmetic**: Integer division/modulo by a zero that is not constant
-- **Array/String**: Out-of-bounds access, length mismatch in series operations
+- **Array/String**: Out-of-bounds access, length mismatch in series operations that
+  literals do not show
 - **Channel**: Type mismatches (if not statically verified)
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 

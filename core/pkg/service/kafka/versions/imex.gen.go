@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -37,16 +38,17 @@ func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ScanConfig, error) {
 	switch version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.ScanConfig](data, "kafka.ScanConfig", version)
+		t0, err := imex.DecodeBlob[v0.ScanConfig](data, "kafka.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t0, nil
 	case v1.Version:
-		return imex.DecodeBlob[ScanConfig](data, "kafka.ScanConfig", version)
+		return imex.DecodeBlob[ScanConfig](data, "kafka.ScanConfig", version, opts...)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("kafka.ScanConfig", version, Latest)
 }
@@ -56,6 +58,16 @@ func decodeScanConfig(
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "kafka_cluster"},
+		{Path: "topics.*.records.*.icd", Type: "icd"},
+		{Path: "topics.*.records.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "topics.*.records.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -63,10 +75,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.ReadConfig](data, "kafka.ReadConfig", version)
+		t0, err := imex.DecodeBlob[v0.ReadConfig](data, "kafka.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -76,7 +89,7 @@ func decodeReadConfig(
 		}
 		return t1, nil
 	case v1.Version:
-		return imex.DecodeBlob[ReadConfig](data, "kafka.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "kafka.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("kafka.ReadConfig", version, Latest)
 }
@@ -86,6 +99,22 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "kafka_cluster"},
+		{Path: "targets.*.icd", Type: "icd"},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -93,10 +122,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.WriteConfig](data, "kafka.WriteConfig", version)
+		t0, err := imex.DecodeBlob[v0.WriteConfig](data, "kafka.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -106,7 +136,7 @@ func decodeWriteConfig(
 		}
 		return t1, nil
 	case v1.Version:
-		return imex.DecodeBlob[WriteConfig](data, "kafka.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "kafka.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("kafka.WriteConfig", version, Latest)
 }

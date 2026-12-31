@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, override as _override
+from typing import Annotated, Literal, Self, TypeAlias, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, scale as scale_, task
+from synnax.labjack import device as device_
 from x import telem, thermocouple
 
 TEMPERATURE_UNITS_CELSIUS: Literal["C"] = "C"
@@ -38,7 +39,7 @@ class BaseReadChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
     """
 
@@ -101,7 +102,8 @@ class AnalogReadChannel(BaseReadChannel):
     port: str = "AIN0"
     range: float = Field(default=10, gt=0, allow_inf_nan=False)
     neg_chan: int | None = Field(default=None, ge=0, le=127)
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class DigitalReadChannel(BaseReadChannel):
@@ -122,7 +124,8 @@ class ThermocoupleReadChannel(BaseReadChannel):
     cjc_slope: float = 1
     cjc_offset: float = 0
     units: TemperatureUnits = "K"
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 # Is a single LabJack read channel. The type field selects the input mode and the
@@ -138,6 +141,7 @@ class AnalogWriteChannel(BaseWriteChannel):
 
     type: Literal["analog"] = "analog"
     port: str = "DAC0"
+    scale: scale_.Key | None = None
 
 
 class DigitalWriteChannel(BaseWriteChannel):
@@ -168,7 +172,7 @@ class ReadConfig(task.ReadConfig):
             scans.
     """
 
-    device: device_.Key = ""
+    device: device_.Key | None = None
     channels: list[ReadChannel] = Field(default_factory=list)
     device_scan_backlog_warn_on_count: int | None = Field(
         default=None, ge=1, le=4294967295
@@ -181,16 +185,34 @@ class ReadConfig(task.ReadConfig):
     def __hash__(self) -> int:
         return hash(self.key)
 
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
-class WriteConfig(task.WriteConfig):
+
+class WriteConfig(task.PersistConfig):
     """Configures a LabJack write task.
 
     Attributes:
+        device: Is the key of the device the task writes to.
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
         channels: Are the channels the task drives.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    device: device_.Key | None = None
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override

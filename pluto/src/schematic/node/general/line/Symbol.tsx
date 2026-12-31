@@ -11,13 +11,14 @@ import type { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { box, xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
-import { type ReactElement, useRef } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import { Primitive } from "@/schematic/node/general/line/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Diagram } from "@/vis/diagram";
 
 // Absolute endpoints when the drag began, and which one is moving.
 interface Drag {
@@ -40,10 +41,12 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const dragRef = useRef<Drag | null>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const points = [start, end];
 
   const startDrag = Cursor.useDrag({
     onStart: (_, el) => {
+      setAnchor(el);
       dragRef.current = {
         index: Number(el.dataset.index),
         points: points.map((p) => xy.translate(position, p)),
@@ -69,12 +72,16 @@ export const Symbol = ({
       const rel = next.map((p) => xy.round(xy.sub(p, origin)));
       onConfigChange({ start: rel[0], end: rel[1] });
     },
+    onEnd: () => {
+      dragRef.current = null;
+      setAnchor(null);
+    },
   });
 
   return (
     <>
       <Primitive.Line
-        className={Grid.DRAG_HANDLE_CLASS}
+        className={CSS.cls(Grid.DRAG_HANDLE_CLASS, Diagram.ZOOM_CLASS)}
         strokeColor={resolve(strokeColor)}
         start={start}
         end={end}
@@ -86,16 +93,30 @@ export const Symbol = ({
           <div
             key={i}
             data-index={i}
-            className={CSS.cls("nodrag", Cursor.DRAG_CLASS, CSS.BE("line", "end"))}
+            className={CSS.cls(
+              "nodrag",
+              Cursor.DRAG_CLASS,
+              CSS.BE("line", "end"),
+              Diagram.LIVE_ZOOM_CLASS,
+            )}
             style={{ left: p.x, top: p.y }}
             onPointerDown={startDrag}
           />
         ))}
+      {anchor != null && selected && draggable !== false && (
+        <Grid.Readout
+          anchor={anchor}
+          label={Grid.resizeLabel({ label: "Length", value: xy.distance(start, end) })}
+        />
+      )}
     </>
   );
 };
 
-/** Renders the line in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the line in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   start: _start,

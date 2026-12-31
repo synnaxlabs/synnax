@@ -93,11 +93,26 @@ func (c channelParams) written(g graph.Graph) []channel.Key {
 }
 
 // eachNodeKey calls f with the inputs, param, and channel of each channel param that a
-// node of g sets. A function of g shadows a flow function of the same name, and a value
-// that is no channel key counts for nothing.
+// node of g sets, as eachNodeParam finds them. A value that is no channel key counts
+// for nothing.
 func (c channelParams) eachNodeKey(
 	g graph.Graph,
 	f func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key),
+) {
+	c.eachNodeParam(g, func(_ string, inputs msgpack.EncodedJSON, p types.Param) {
+		// The zero key names no channel.
+		if k, ok := graph.ChannelKey(inputs[p.Name]); ok && k != 0 {
+			f(inputs, p, channel.Key(k))
+		}
+	})
+}
+
+// eachNodeParam calls f with the key and inputs of a node of g and each channel param
+// that the node sets, whatever its value. A function of g shadows a flow function of
+// the same name.
+func (c channelParams) eachNodeParam(
+	g graph.Graph,
+	f func(node string, inputs msgpack.EncodedJSON, p types.Param),
 ) {
 	for _, n := range g.Nodes {
 		inputs := g.Inputs[n.Key]
@@ -112,16 +127,39 @@ func (c channelParams) eachNodeKey(
 			continue
 		}
 		for _, p := range params {
-			v, set := inputs[p.Name]
-			if !set || p.Type.Kind != types.KindChan {
-				continue
-			}
-			// The zero key names no channel.
-			if k, ok := graph.ChannelKey(v); ok && k != 0 {
-				f(inputs, p, channel.Key(k))
+			if _, set := inputs[p.Name]; set && p.Type.Kind == types.KindChan {
+				f(n.Key, inputs, p)
 			}
 		}
 	}
+}
+
+// NodeInput is an input of a graph node that holds a channel.
+type NodeInput struct {
+	// Type is the function that the node calls.
+	Type string
+	// Param is the name of the input.
+	Param string
+	// Channel is the channel that the input holds.
+	Channel channel.Key
+}
+
+// NodeInputs returns each input of a graph node in src that holds a channel, in the
+// order of the nodes. A text source has none.
+func (s *Service) NodeInputs(src Source) []NodeInput {
+	g, ok := src.Variant.(GraphSource)
+	if !ok {
+		return nil
+	}
+	var inputs []NodeInput
+	s.params().eachNodeKey(
+		g.Graph,
+		func(values msgpack.EncodedJSON, p types.Param, k channel.Key) {
+			called, _ := values["type"].(string)
+			inputs = append(inputs, NodeInput{Type: called, Param: p.Name, Channel: k})
+		},
+	)
+	return inputs
 }
 
 // heldChannels reads and edits the channels that an Arc holds: its reads and writes
@@ -147,6 +185,19 @@ func (c heldChannels) reads(a *Arc) []channel.Key {
 }
 
 func (heldChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
+
+// all returns every channel that an Arc with base b holds: its lists and, in a graph
+// Arc, the channel of each node input.
+func (c heldChannels) all(b Base) []channel.Key {
+	lists := slices.Concat(b.Reads, b.Writes)
+	src, ok := b.Source.Variant.(GraphSource)
+	if !ok {
+		return lists
+	}
+	return c.params().nodeKeys(lists, src.Graph, func(types.Param, channel.Key) bool {
+		return true
+	})
+}
 
 // writeInputs returns the channel of each node input of a graph Arc whose param can
 // write.
@@ -245,8 +296,8 @@ func newChannelReference(
 	targets func(*Arc) []channel.Key,
 	detach func(*Arc, channel.Key),
 	retarget func(context.Context, gorp.Tx, *Arc, map[channel.Key]channel.Key) error,
-) gorp.Reference[Key, Arc] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Arc, channel.Key]{
+) *gorp.KeyReference[Key, *Arc, channel.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
 		Name:     name,
 		Table:    string(resource.TypeChannel),
 		OnDelete: gorp.Weak,
@@ -258,33 +309,48 @@ func newChannelReference(
 	})
 }
 
+// channelReferences are the references from each Arc to the channels it uses.
+type channelReferences struct {
+	reads, writes, writeInputs *gorp.KeyReference[Key, *Arc, channel.Key]
+}
+
+func (r channelReferences) all() []gorp.Reference[Key, *Arc] {
+	return []gorp.Reference[Key, *Arc]{r.reads, r.writes, r.writeInputs}
+}
+
 // newChannelReferences returns the references from each Arc to the channels it uses:
 // reads, its reads list and the graph inputs that only read; writes, its writes list;
 // and write_inputs, the graph inputs that can write. The lists only cache the channels
 // that the text or functions name, so they follow a heal, as the inputs that only read
 // do. write_inputs cannot retarget, so no heal moves the output of a node. params
 // returns the channel params of the flow functions that a graph node can be.
-func newChannelReferences(params func() channelParams) []gorp.Reference[Key, Arc] {
+func newChannelReferences(params func() channelParams) channelReferences {
 	c := heldChannels{params: params}
 	read, write := channel.DirectionRead.Tag(), channel.DirectionWrite.Tag()
-	return []gorp.Reference[Key, Arc]{
-		newChannelReference("reads", read, c.reads, c.detach, c.retargetReads),
-		newChannelReference("writes", write, c.writes, c.detach, c.retargetWrites),
-		newChannelReference("write_inputs", write, c.writeInputs, c.detach, nil),
+	return channelReferences{
+		reads: newChannelReference(
+			"reads", read, c.reads, c.detach, c.retargetReads,
+		),
+		writes: newChannelReference(
+			"writes", write, c.writes, c.detach, c.retargetWrites,
+		),
+		writeInputs: newChannelReference(
+			"write_inputs", write, c.writeInputs, c.detach, nil,
+		),
 	}
 }
 
 // newDeployedReferences returns the references from each drift record to the channels
 // that the program its task last ran reads and writes. A deleted channel stays in the
 // record.
-func newDeployedReferences() []gorp.Reference[drift.Key, drift.Record] {
+func newDeployedReferences() []gorp.Reference[drift.Key, *drift.Record] {
 	deployed := func(
 		name string,
 		tag uint8,
 		list func(*drift.Record) []channel.Key,
-	) gorp.Reference[drift.Key, drift.Record] {
+	) gorp.Reference[drift.Key, *drift.Record] {
 		return gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[drift.Key, drift.Record, channel.Key]{
+			gorp.KeyReferenceConfig[drift.Key, *drift.Record, channel.Key]{
 				Name:     name,
 				Table:    string(resource.TypeChannel),
 				OnDelete: gorp.Weak,
@@ -294,7 +360,7 @@ func newDeployedReferences() []gorp.Reference[drift.Key, drift.Record] {
 			},
 		)
 	}
-	return []gorp.Reference[drift.Key, drift.Record]{
+	return []gorp.Reference[drift.Key, *drift.Record]{
 		deployed(
 			"reads",
 			channel.DirectionRead.Tag(),

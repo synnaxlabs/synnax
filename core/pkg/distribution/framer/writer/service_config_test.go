@@ -28,13 +28,13 @@ var _ = Describe("ServiceConfig", func() {
 	DescribeTable(
 		"Should refuse a config that lacks a dependency",
 		func(ctx SpecContext, drop func(*writer.ServiceConfig), field string) {
-			db := MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+			db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 			cfg := writer.ServiceConfig{
-				TS:                db,
-				Writes:            confluence.NewStream[relay.Response](1),
-				RelayStopped:      make(chan struct{}),
-				Clock:             timetestutil.NewClock(time.Unix(0, 0)),
-				PointerLogEnabled: new(false),
+				TS:           db,
+				Writes:       confluence.NewStream[relay.Response](1),
+				RelayStopped: make(chan struct{}),
+				Clock:        timetestutil.NewClock(time.Unix(0, 0)),
+				DiskFull:     func() bool { return false },
 			}
 			Expect(cfg.Validate()).To(Succeed())
 			drop(&cfg)
@@ -51,9 +51,9 @@ var _ = Describe("ServiceConfig", func() {
 		),
 		Entry("clock", func(c *writer.ServiceConfig) { c.Clock = nil }, "clock"),
 		Entry(
-			"pointer log enabled",
-			func(c *writer.ServiceConfig) { c.PointerLogEnabled = nil },
-			"pointer_log_enabled",
+			"disk full",
+			func(c *writer.ServiceConfig) { c.DiskFull = nil },
+			"disk_full",
 		),
 	)
 })

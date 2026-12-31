@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type resource } from "@synnaxlabs/client";
+import "@/feature/channel/search.css";
+
+import { channel, impact, type resource } from "@synnaxlabs/client";
+import { Description } from "@synnaxlabs/lyra/description";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -18,43 +21,65 @@ import {
   type MenuItemKey,
 } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
+import { Preview } from "@/feature/channel/Preview";
+import { useSettled } from "@/feature/channel/useSettled";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
+import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
+import { UsedBy } from "@/platform/used-by";
+import { Session } from "@/session";
 
 const ICON = <Icon.Channel />;
 
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
+const VIEW_LABELS: Record<Open.View, string> = {
+  plot: "Plot",
+  log: "Log",
+  video: "Video",
+};
+
 /**
- * Enter plots the channel, or logs one that only a log shows, in the plot or log that
- * has focus when it fits. Cmd+Enter always makes a new one.
+ * Enter adds the channel to a focused log the user can edit, or to a focused plot that
+ * fits it. Otherwise Enter opens it in a new view, as Cmd+Enter always does, and as
+ * both do for a video channel and for a channel of another project.
  */
 const useActions = (item: resource.Resource): Palette.Action[] => {
   const ch = useChannel(item);
   const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
-  const rename = Search.useRenameAction(item, PChannel.useRename(), "Channel", Number);
+  const plan = Impact.useDialog();
+  const planRename: Search.Rename<channel.Key> = {
+    update: ({ key, name }) =>
+      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
+  };
+  const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
-  const log = ch != null && Open.opensInLog(ch.payload);
-  const noun = log ? "log" : "plot";
-  const fits = focused?.type === (log ? "log" : "lineplot");
+  const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
+  const selected = Session.Project.useSelectOptionalSelected();
+  const view = ch == null ? "plot" : Open.viewOf(ch.payload);
+  const addable = view !== "video" && (ch?.project == null || ch.project === selected);
+  let target: Open.View | undefined;
+  if (addable && focused?.type === "log" && focusedEditable) target = "log";
+  else if (addable && view === "plot" && focused?.type === "lineplot") target = "plot";
   const enter: Palette.Action = {
     slot: "enter",
-    label: fits ? `Add to ${noun}` : log ? "Log" : "Plot",
+    label: target != null ? `Add to ${target}` : VIEW_LABELS[view],
     onClick: () => open(item),
   };
   const beside: Palette.Action = {
     slot: "beside",
-    label: `New ${noun}`,
+    label: `Create ${view}`,
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];
-  if (channel.isCalculated(ch.payload))
+  if (channel.isCalculationReadable(ch.payload))
     return [
       enter,
       beside,
@@ -78,6 +103,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -93,11 +119,52 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   );
 };
 
+interface FactsProps {
+  channel: channel.Channel;
+}
+
+const Uses = ({ channel: ch }: FactsProps): ReactElement => {
+  const { data } = PChannel.useResultMultiple({
+    where: { key: { in: [ch.key] } },
+    includeUses: true,
+  });
+  const { calculation } = ch.payload;
+  // The code in the pane already says what writes a calculated channel.
+  const uses = data?.[0]?.uses?.filter(
+    ({ id, direction }) =>
+      direction !== "write" || id.type !== "calculation" || id.key !== calculation,
+  );
+  return <UsedBy.Summary uses={uses ?? []} />;
+};
+
+const Facts = ({ channel: ch }: FactsProps): ReactElement => {
+  const { calculation: key } = ch.payload;
+  const calculation = Calculation.useResult(key == null ? null : { key }).data;
+  const folder = PChannel.useFolder(ch);
+  const settled = useSettled();
+  return (
+    <div className={CSS.BE("channel-pane", "facts")}>
+      {ch.description !== "" && (
+        <Search.Description>{ch.description}</Search.Description>
+      )}
+      {calculation != null && (
+        <Code.Preview code={calculation.expression} language={Arc.NAME} />
+      )}
+      <Description.List level="small" className={CSS.BE("channel-pane", "list")}>
+        {folder != null && (
+          <Description.Item>
+            <Description.Label>Folder</Description.Label>
+            <Description.Value>{folder}</Description.Value>
+          </Description.Item>
+        )}
+        {settled && <Uses channel={ch} />}
+      </Description.List>
+    </div>
+  );
+};
+
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const ch = useChannel(item);
-  const index = PChannel.useResult(
-    ch == null || ch.index === 0 || ch.isIndex ? null : { key: ch.index },
-  ).data;
   const actions = useActions(item);
   return (
     <>
@@ -105,20 +172,21 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         icon={ICON}
         title={item.name}
         aside={
-          ch == null ? undefined : (PChannel.resolveKindName(ch.payload) ?? "Data")
+          ch == null ? undefined : (
+            <>
+              {PChannel.resolveKindName(ch.payload)}
+              <Text.Text el="span" level="small" variant="code" color={9}>
+                {ch.dataType.toString()}
+              </Text.Text>
+            </>
+          )
         }
       >
         {ch != null && (
-          <Search.Fields
-            fields={[
-              { value: index == null ? null : `Indexed by ${index.name}` },
-              {
-                value: channel.isCalculated(ch.payload) ? (
-                  <Code.Preview code={ch.expression} language={Arc.NAME} />
-                ) : null,
-              },
-            ]}
-          />
+          <div className={CSS.B("channel-pane")}>
+            {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
+            <Facts channel={ch} />
+          </div>
         )}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />
@@ -126,7 +194,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated"];
+const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

@@ -11,6 +11,7 @@ package icd_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"uuid"
@@ -20,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -46,12 +48,74 @@ var icdType = resource.ID{Type: resource.TypeICD}
 
 var _ = Describe("ICD", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiicd.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apiicd.CreateRequest{
+					ICDs: []icd.ICD{{Name: name}},
+				})
+			}
+
+			It("Should return the same ICD for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.ICDs).To(HaveLen(1))
+				Expect(second.ICDs[0].Key).To(Equal(first.ICDs[0].Key))
+			})
+
+			It("Should send no broadcast for a retry", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				rec := &Recorder[icd.Key, icd.Action]{}
+				DeferCleanup(svc.ICD.OnAction(rec.Record))
+				MustSucceed(send(ctx, key))
+				Expect(rec.Snapshot()).To(BeEmpty())
+			})
+
+			It("Should return a not found error for a deleted ICD", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.ICD.NewWriter(tx).Delete(ctx, first.ICDs[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should deny a retry without retrieve on the ICD", func(
+				ctx SpecContext,
+			) {
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+				first := MustSucceed(send(ctx, key))
+				Expect(send(ctx, key)).Error().To(
+					Denied(u, access.ActionRetrieve, icd.ResourceID(first.ICDs[0].Key)),
+				)
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(
+					send(ctx, "other"),
+				).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It("Should create an ICD when create is granted", func(ctx SpecContext) {
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
 			res := MustSucceed(create(
 				AuthedCtx(ctx, u),
-				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: "Bus"}}},
+				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: uuid.New().String()}}},
 			))
 			Expect(res.ICDs).To(HaveLen(1))
 			Expect(res.ICDs[0].Key).ToNot(BeZero())
@@ -67,7 +131,7 @@ var _ = Describe("ICD", func() {
 			MustSucceed(create(
 				AuthedCtx(ctx, u),
 				apiicd.CreateRequest{
-					ICDs:        []icd.ICD{{Name: "Bus"}},
+					ICDs:        []icd.ICD{{Name: uuid.New().String()}},
 					DispatchKey: "dk-create",
 				},
 			))
@@ -79,7 +143,7 @@ var _ = Describe("ICD", func() {
 		It("Should reject a create that is not granted", func(ctx SpecContext) {
 			Expect(create(
 				AuthedCtx(ctx, createUser(ctx)),
-				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: "Bus"}}},
+				apiicd.CreateRequest{ICDs: []icd.ICD{{Name: uuid.New().String()}}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 	})
@@ -174,7 +238,7 @@ var _ = Describe("ICD", func() {
 		})
 
 		It("Should reject a retrieve that is not granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Hidden")
+			ic := createICD(ctx, uuid.New().String())
 			Expect(retrieve(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.RetrieveRequest{
@@ -189,12 +253,12 @@ var _ = Describe("ICD", func() {
 				ic           icd.ICD
 				saved, draft task.Task
 			)
-			createUsing := func(ctx SpecContext, r rack.Key) task.Task {
+			createUsing := func(ctx SpecContext, r *rack.Key) task.Task {
 				GinkgoHelper()
 				t := task.Task{
 					Type: kafka.WriteTaskType,
 					Rack: r,
-					Name: "Setpoints",
+					Name: uuid.New().String(),
 					Config: msgpack.EncodedJSON{"targets": []any{
 						map[string]any{
 							"key":   "plant",
@@ -220,7 +284,7 @@ var _ = Describe("ICD", func() {
 				}
 			}
 			BeforeEach(func(ctx SpecContext) {
-				ic = icd.ICD{Name: "Plant", Messages: []icd.Message{{
+				ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 					Key:     uuid.New(),
 					Name:    "Setpoint",
 					Payload: icd.Payload{Variant: icd.JSONPayload{}},
@@ -228,8 +292,8 @@ var _ = Describe("ICD", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.ICD.NewWriter(tx).Create(ctx, &ic)
 				})).To(Succeed())
-				saved = createUsing(ctx, svc.Rack.EmbeddedKey)
-				draft = createUsing(ctx, 0)
+				saved = createUsing(ctx, new(svc.Rack.EmbeddedKey))
+				draft = createUsing(ctx, nil)
 				u = createUser(ctx)
 				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ic.ResourceID())
 			})
@@ -332,7 +396,7 @@ var _ = Describe("ICD", func() {
 			BeforeEach(func(ctx SpecContext) {
 				valve := []enumeration.Enumeration{
 					{
-						Name: "Valve",
+						Name: uuid.New().String(),
 						Entries: []enumeration.Entry{
 							{Key: "half", Value: 0.5, Name: "Half"},
 						},
@@ -341,7 +405,7 @@ var _ = Describe("ICD", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Enumeration.NewWriter(tx).CreateMany(ctx, valve)
 				})).To(Succeed())
-				halved = icd.ICD{Name: "Bus", Messages: []icd.Message{{
+				halved = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 					Name: "Status",
 					Payload: icd.Payload{Variant: icd.JSONPayload{
 						Fields: []icd.JSONField{{Variant: icd.IntegerJSONField{
@@ -396,7 +460,7 @@ var _ = Describe("ICD", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, granted.ResourceID())
 			Expect(check(
 				AuthedCtx(ctx, u),
-				apiicd.CheckRequest{ICD: createICD(ctx, "Hidden")},
+				apiicd.CheckRequest{ICD: createICD(ctx, uuid.New().String())},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
@@ -476,28 +540,29 @@ var _ = Describe("ICD", func() {
 	})
 
 	Describe("Dispatch", func() {
-		rename := []icd.Action{icd.NewSetAction(icd.SetPayload{
-			Path:  []string{"name"},
-			Value: "New",
-		})}
+		rename := func(key icd.Key) apiicd.DispatchRequest {
+			return apiicd.DispatchRequest{
+				Key:         key,
+				DispatchKey: "dk",
+				Actions: []icd.Action{icd.NewSetAction(icd.SetPayload{
+					Path:  []string{"name"},
+					Value: "New " + key.String(),
+				})},
+			}
+		}
 
 		It("Should apply the actions when update is granted", func(ctx SpecContext) {
 			ic := createICD(ctx, "Old")
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, ic.ResourceID())
-			MustSucceed(dispatch(
-				AuthedCtx(ctx, u),
-				apiicd.DispatchRequest{Key: ic.Key, DispatchKey: "dk", Actions: rename},
-			))
-			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("New"))
+			MustSucceed(dispatch(AuthedCtx(ctx, u), rename(ic.Key)))
+			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("New " + ic.Key.String()))
 		})
 
 		It("Should reject a dispatch that is not granted", func(ctx SpecContext) {
 			ic := createICD(ctx, "Fixed")
-			Expect(dispatch(
-				AuthedCtx(ctx, createUser(ctx)),
-				apiicd.DispatchRequest{Key: ic.Key, DispatchKey: "dk", Actions: rename},
-			)).Error().To(MatchError(access.ErrDenied))
+			Expect(dispatch(AuthedCtx(ctx, createUser(ctx)), rename(ic.Key))).Error().
+				To(MatchError(access.ErrDenied))
 			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("Fixed"))
 		})
 
@@ -505,16 +570,14 @@ var _ = Describe("ICD", func() {
 			u := createUser(ctx)
 			key := uuid.New()
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, icd.ResourceID(key))
-			Expect(dispatch(
-				AuthedCtx(ctx, u),
-				apiicd.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
-			)).Error().To(MatchError(query.ErrNotFound))
+			Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
 	Describe("Import", func() {
 		It("Should import a DBC file when update is granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Vehicle")
+			ic := createICD(ctx, uuid.New().String())
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionUpdate, ic.ResourceID())
 			data := MustSucceed(os.ReadFile("../../service/icd/testdata/basic.dbc"))
@@ -558,8 +621,30 @@ var _ = Describe("ICD", func() {
 			}))
 		})
 
+		It("Should number the taken name of a new ICD on request", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			createICD(ctx, "Fridge bus")
+			req := apiicd.ImportRequest{
+				Name:   "Fridge bus",
+				Format: icd.ImportFormatDBC,
+				Data: MustSucceed(
+					os.ReadFile("../../service/icd/testdata/basic.dbc"),
+				),
+			}
+			Expect(importFile(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Fridge bus already exists")),
+			))
+			req.RenameIfTaken = true
+			res := MustSucceed(importFile(AuthedCtx(ctx, u), req))
+			Expect(res.ICD.Name).To(Equal("Fridge bus (1)"))
+		})
+
 		It("Should reject an import that is not granted", func(ctx SpecContext) {
-			ic := createICD(ctx, "Locked")
+			ic := createICD(ctx, uuid.New().String())
 			Expect(importFile(
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{Key: ic.Key, Format: icd.ImportFormatDBC},
@@ -577,13 +662,13 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, u),
 				apiicd.ImportRequest{
 					Key:    key,
-					Name:   "Vehicle",
+					Name:   key.String(),
 					Format: icd.ImportFormatDBC,
 					Data:   data,
 				},
 			))
 			Expect(res.ICD.Key).To(Equal(key))
-			Expect(res.ICD.Name).To(Equal("Vehicle"))
+			Expect(res.ICD.Name).To(Equal(key.String()))
 			Expect(lo.Map(res.ICD.Messages, func(m icd.Message, _ int) string {
 				return m.Name
 			})).To(ConsistOf("Engine", "Battery", "Imu", "Position", "Bulk"))
@@ -620,7 +705,7 @@ var _ = Describe("ICD", func() {
 				AuthedCtx(ctx, createUser(ctx)),
 				apiicd.ImportRequest{
 					Key:    uuid.New(),
-					Name:   "Locked",
+					Name:   uuid.New().String(),
 					Format: icd.ImportFormatDBC,
 					Data:   data,
 				},

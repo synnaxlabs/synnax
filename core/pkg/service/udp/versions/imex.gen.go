@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/versions/v0"
@@ -29,6 +30,40 @@ const Latest = v0.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "udp_socket"},
+		{Path: "entries.*.icd", Type: "icd"},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+		{
+			Path:     "entries.*.start_request.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.start_request.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -36,10 +71,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[ReadConfig](data, "udp.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "udp.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("udp.ReadConfig", version, Latest)
 }
@@ -49,6 +85,22 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "udp_socket"},
+		{Path: "targets.*.icd", Type: "icd"},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -56,10 +108,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[WriteConfig](data, "udp.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "udp.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("udp.WriteConfig", version, Latest)
 }

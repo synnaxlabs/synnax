@@ -14,11 +14,9 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
@@ -26,27 +24,40 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/spatial/types.gen.h"
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
-#include "core/pkg/service/ni/device/pb/ni_device.pb.h"
+namespace api::ni_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ni_device::pb {
+class AnalogInputPort;
+class AnalogOutputPort;
+class Configuration;
+class CounterPort;
+class Device;
+class DigitalPort;
+class Hardware;
+class Identity;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ni::device {
 
-struct AnalogInputPorts;
-struct AnalogOutputChannels;
-struct CounterInputChannels;
-struct DigitalInputChannels;
-struct DigitalOutputChannels;
+struct Configuration;
 struct DigitalPort;
 struct Where;
 struct StatusDetails;
 struct Cursor;
-struct Configuration;
 struct AnalogInputPort;
 struct AnalogOutputPort;
 struct CounterPort;
@@ -67,38 +78,22 @@ constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE = "ai_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL = "ai_accel";
 constexpr const char *AI_CHANNEL_TYPE_AI_BRIDGE = "ai_bridge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT = "ai_current";
-constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE = "ai_force_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN = "ai_force_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_IEPE = "ai_force_iepe";
 constexpr const char *AI_CHANNEL_TYPE_AI_MICROPHONE = "ai_microphone";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE = "ai_pressure_bridge_table";
-constexpr const char *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN =
-    "ai_pressure_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_RESISTANCE = "ai_resistance";
 constexpr const char *AI_CHANNEL_TYPE_AI_RTD = "ai_rtd";
 constexpr const char *AI_CHANNEL_TYPE_AI_STRAIN_GAUGE = "ai_strain_gauge";
 constexpr const char *AI_CHANNEL_TYPE_AI_TEMP_BUILTIN = "ai_temp_builtin";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMOCOUPLE = "ai_thermocouple";
-constexpr const char *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE = "ai_torque_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN = "ai_torque_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_VELOCITY_IEPE = "ai_velocity_iepe";
 constexpr const char
     *AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE = "ai_accel_4_wire_dc_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL_CHARGE = "ai_accel_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CHARGE = "ai_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT_RMS = "ai_current_rms";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL = "ai_force_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE = "ai_freq_voltage";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL = "ai_pressure_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_IEX = "ai_thermistor_iex";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_VEX = "ai_thermistor_vex";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL = "ai_torque_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_RMS = "ai_voltage_rms";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT = "ai_voltage_with_excit";
 
@@ -122,99 +117,22 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
-/// @brief AnalogInputPorts holds the channels that a device reads analog input into.
-struct AnalogInputPorts {
-    /// @brief index is the index channel of the analog input channels.
-    std::optional<::synnax::channel::Key> index;
-    /// @brief temperature is the channel that holds the built-in temperature of the
-    /// device.
-    std::optional<::synnax::channel::Key> temperature;
-    /// @brief channels maps a port number to the channel that holds its samples.
-    std::unordered_map<std::uint16_t, ::synnax::channel::Key> channels = {};
+/// @brief Configuration holds the device fields that the user owns.
+struct Configuration {
+    /// @brief name is a human-readable name for the device.
+    std::string name;
+    /// @brief identifier is the prefix of the device's channel names. Absent while the
+    /// device is unconfigured.
+    std::optional<std::string> identifier;
 
-    static AnalogInputPorts parse(x::json::Parser parser);
+    static Configuration parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::ni_device::pb::AnalogInputPorts;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
-        to_proto() const;
-    static std::pair<AnalogInputPorts, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::AnalogInputPorts &pb);
-};
-
-/// @brief AnalogOutputChannels holds the channels of one analog output port.
-struct AnalogOutputChannels {
-    /// @brief state_index is the index channel of the state channel.
-    std::optional<::synnax::channel::Key> state_index;
-    /// @brief command is the channel that commands the port.
-    std::optional<::synnax::channel::Key> command;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<::synnax::channel::Key> state;
-
-    static AnalogOutputChannels parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::AnalogOutputChannels;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::AnalogOutputChannels, x::errors::Error>
-        to_proto() const;
-    static std::pair<AnalogOutputChannels, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::AnalogOutputChannels &pb);
-};
-
-/// @brief CounterInputChannels holds the channels of one counter input.
-struct CounterInputChannels {
-    /// @brief index is the index channel of the counter.
-    std::optional<::synnax::channel::Key> index;
-    /// @brief channel is the channel that holds the samples of the counter.
-    std::optional<::synnax::channel::Key> channel;
-
-    static CounterInputChannels parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::CounterInputChannels;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::CounterInputChannels, x::errors::Error>
-        to_proto() const;
-    static std::pair<CounterInputChannels, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::CounterInputChannels &pb);
-};
-
-/// @brief DigitalInputChannels holds the channels of one digital input port.
-struct DigitalInputChannels {
-    /// @brief index is the index channel of the port.
-    std::optional<::synnax::channel::Key> index;
-    /// @brief lines maps a line number to the channel that holds its samples.
-    std::unordered_map<std::uint8_t, ::synnax::channel::Key> lines = {};
-
-    static DigitalInputChannels parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::DigitalInputChannels;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::DigitalInputChannels, x::errors::Error>
-        to_proto() const;
-    static std::pair<DigitalInputChannels, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::DigitalInputChannels &pb);
-};
-
-/// @brief DigitalOutputChannels holds the channels of one digital output port.
-struct DigitalOutputChannels {
-    /// @brief state_index is the index channel of the state channels.
-    std::optional<::synnax::channel::Key> state_index;
-    /// @brief lines maps a line number to the channels that write to it.
-    std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair> lines = {};
-
-    static DigitalOutputChannels parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::DigitalOutputChannels;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
-        to_proto() const;
-    static std::pair<DigitalOutputChannels, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::DigitalOutputChannels &pb);
+    using proto_type = ::service::ni_device::pb::Configuration;
+    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
+    to_proto() const;
+    static std::pair<Configuration, x::errors::Error>
+    from_proto(const ::service::ni_device::pb::Configuration &pb);
 };
 
 /// @brief DigitalPort is a digital port of an NI device.
@@ -248,6 +166,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief serial selects by serial.
@@ -260,6 +180,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+    /// @brief chassis selects by chassis.
+    ::x::filter::Field<::x::filter::Set<::synnax::ni::chassis::Key>> chassis;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -332,34 +254,6 @@ struct Cursor {
     to_proto() const;
     static std::pair<Cursor, x::errors::Error>
     from_proto(const ::api::ni_device::pb::Cursor &pb);
-};
-
-/// @brief Configuration holds the device fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the device.
-    std::string name;
-    /// @brief identifier is the prefix of the device's channel names. Absent while the
-    /// device is unconfigured.
-    std::optional<std::string> identifier;
-    /// @brief analog_input are the channels of the analog input ports.
-    AnalogInputPorts analog_input = {};
-    /// @brief analog_output maps an analog output port number to its channels.
-    std::unordered_map<std::uint16_t, AnalogOutputChannels> analog_output = {};
-    /// @brief counter_input maps a counter number to its channels.
-    std::unordered_map<std::uint16_t, CounterInputChannels> counter_input = {};
-    /// @brief digital_input maps a digital port number to its input channels.
-    std::unordered_map<std::uint16_t, DigitalInputChannels> digital_input = {};
-    /// @brief digital_output maps a digital port number to its output channels.
-    std::unordered_map<std::uint16_t, DigitalOutputChannels> digital_output = {};
-
-    static Configuration parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Configuration &pb);
 };
 
 /// @brief AnalogInputPort is an analog input port of an NI device.
@@ -549,6 +443,9 @@ struct RetrieveRequest {
 struct Device {
     /// @brief key uniquely identifies the device.
     Key key;
+    /// @brief handle names the device in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack the device is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the device.
@@ -572,16 +469,6 @@ struct Device {
     /// @brief identifier is the prefix of the device's channel names. Absent while the
     /// device is unconfigured.
     std::optional<std::string> identifier;
-    /// @brief analog_input are the channels of the analog input ports.
-    AnalogInputPorts analog_input = {};
-    /// @brief analog_output maps an analog output port number to its channels.
-    std::unordered_map<std::uint16_t, AnalogOutputChannels> analog_output = {};
-    /// @brief counter_input maps a counter number to its channels.
-    std::unordered_map<std::uint16_t, CounterInputChannels> counter_input = {};
-    /// @brief digital_input maps a digital port number to its input channels.
-    std::unordered_map<std::uint16_t, DigitalInputChannels> digital_input = {};
-    /// @brief digital_output maps a digital port number to its output channels.
-    std::unordered_map<std::uint16_t, DigitalOutputChannels> digital_output = {};
     /// @brief status is the current operational status of the device.
     std::optional<Status> status;
 

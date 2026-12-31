@@ -12,10 +12,10 @@ package framer_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,12 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Reference changes at open", func() {
-	// The TypeScript and Python clients read the first response of a stream as its
-	// open ack.
+	// The TypeScript and Python clients read the first response of a stream as its open
+	// ack.
 	It("Should send the open ack before any reference change", func(ctx SpecContext) {
 		var references channel.Channel
 		Expect(channelSvc.NewRetrieve().
@@ -42,7 +41,7 @@ var _ = Describe("Reference changes at open", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		proj := project.Project{Name: "reference-open"}
+		proj := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
 				return err
@@ -54,7 +53,7 @@ var _ = Describe("Reference changes at open", func() {
 			resource.ID{Type: resource.TypeChannel},
 			resource.ID{Type: resource.TypeSchematic},
 		)...)
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = shown.Key()
 		// Writers commit links while the stream opens, so a change waits to be sent
@@ -69,7 +68,7 @@ var _ = Describe("Reference changes at open", func() {
 						return svc.Schematic.NewWriter(tx).Create(
 							wCtx,
 							&schematic.Schematic{
-								Name:    "reference-open",
+								Name:    uuid.New().String(),
 								Project: &proj.Key,
 								Nodes: []schematic.Node{{
 									Key:    "value",
@@ -94,21 +93,10 @@ var _ = Describe("Reference changes at open", func() {
 					Should(Receive(BeNil()))
 			}
 		})
-		client, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		DeferCleanup(func() {
-			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-		})
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{references.Key()},
-		})).To(Succeed())
-		first := MustSucceed(client.Receive())
+		openStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{Keys: channel.Keys{references.Key()}},
+		)
 		stop()
-		Expect(first.Frame.Empty()).To(BeTrue())
 	})
 })

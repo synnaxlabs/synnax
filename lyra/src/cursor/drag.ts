@@ -9,8 +9,8 @@
 
 import "@/cursor/drag.css";
 
-import { box, xy } from "@synnaxlabs/x";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { box, scheduler, xy } from "@synnaxlabs/x";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
 import { useDragListener } from "@/cursor/DragScope";
@@ -33,6 +33,11 @@ export interface UseDragProps {
   /** Called once when the drag ends (pointer up or cancel). Not called for a click. */
   onEnd?: (box: box.Box, e: PointerEvent) => void;
   /**
+   * Called once in place of `onEnd` when Escape, a lost pointer, or an unmount cancels
+   * the drag. Without it, only a lost pointer ends the drag early, and calls `onEnd`.
+   */
+  onCancel?: () => void;
+  /**
    * Cancels the press's default action. WebKit otherwise anchors a text selection on
    * the press and extends it across whatever the pointer passes over. Only for an
    * element with nothing focusable inside it: the cancelled default also places the
@@ -46,6 +51,15 @@ export type UseDragStart = (e: ReactPointerEvent) => void;
 /** Distance in pixels the pointer must travel before a press is treated as a drag. */
 const DRAG_THRESHOLD = 4;
 
+// Outside the hook, because the React Compiler cannot compile finally.
+const callBoth = (first: () => void, second: () => void): void => {
+  try {
+    first();
+  } finally {
+    second();
+  }
+};
+
 /**
  * Returns a handler to spread onto an element's `onPointerDown` that drives a pointer
  * drag. The gesture activates only after the pointer moves past {@link DRAG_THRESHOLD},
@@ -58,9 +72,12 @@ export const useDrag = ({
   onMove,
   onStart,
   onEnd,
+  onCancel,
   preventDefault = false,
 }: UseDragProps): UseDragStart => {
   const listener = useDragListener();
+  const cancelRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelRef.current?.(), []);
   return (e) => {
     if (e.button !== 0 || e.isPrimary === false) return;
     if (preventDefault) e.preventDefault();
@@ -71,17 +88,11 @@ export const useDrag = ({
     let started = false;
     const listeners = new AbortController();
 
-    // Moves are coalesced to one onMove per animation frame: WebKit delivers
-    // pointermove at input rate, not display rate, so forwarding each event
-    // would run multiple render passes per frame.
-    let frame: number | null = null;
-    let latest: PointerEvent | null = null;
-
-    const flush = (): void => {
-      frame = null;
-      if (latest == null) return;
-      onMove?.(box.construct(start, xy.construct(latest)), latest);
-    };
+    // WebKit sends pointermove at input rate, not display rate, so a call per event
+    // would draw more than once per frame.
+    const move = scheduler.throttleToFrame((me: PointerEvent) =>
+      onMove?.(box.construct(start, xy.construct(me)), me),
+    );
 
     const handleMove = (me: PointerEvent): void => {
       if (me.pointerId !== pointerId) return;
@@ -93,28 +104,51 @@ export const useDrag = ({
         listener?.onStart();
         onStart?.(start, el, press);
       }
-      latest = me;
-      if (frame == null) frame = requestAnimationFrame(flush);
+      move(me);
     };
+
+    const finish = (report: () => void): void => {
+      listeners.abort();
+      cancelRef.current = null;
+      if (!started) return;
+      callBoth(report, () => listener?.onEnd());
+    };
+
+    // The capture stays until the pointer is up, so the click that follows Escape lands
+    // on the element, and not on what is under the pointer.
+    const cancel = (): void =>
+      finish(() => {
+        move.cancel();
+        onCancel?.();
+      });
 
     const handleEnd = (ee: PointerEvent): void => {
       if (ee.pointerId !== pointerId) return;
-      listeners.abort();
-      // A move queued for the next frame must still reach onMove: consumers
-      // persist move-built state on end, and a release can outrun the frame.
-      if (frame != null) {
-        cancelAnimationFrame(frame);
-        flush();
-      }
-      if (!started) return;
-      if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
-      onEnd?.(box.construct(start, xy.construct(ee)), ee);
-      listener?.onEnd();
+      if (ee.type === "pointercancel" && onCancel != null) return cancel();
+      finish(() =>
+        // A move queued for the next frame must still reach onMove: consumers
+        // persist move-built state on end, and a release can outrun the frame.
+        callBoth(move.flush, () => {
+          if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+          onEnd?.(box.construct(start, xy.construct(ee)), ee);
+        }),
+      );
+    };
+
+    const handleKey = (ke: KeyboardEvent): void => {
+      if (!started || ke.key !== "Escape") return;
+      // The key ends the drag only, so the selection stays.
+      ke.stopPropagation();
+      ke.preventDefault();
+      cancel();
     };
 
     const { signal } = listeners;
     window.addEventListener("pointermove", handleMove, { signal });
     window.addEventListener("pointerup", handleEnd, { signal });
     window.addEventListener("pointercancel", handleEnd, { signal });
+    if (onCancel == null) return;
+    window.addEventListener("keydown", handleKey, { capture: true, signal });
+    cancelRef.current = cancel;
   };
 };

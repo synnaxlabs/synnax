@@ -20,6 +20,7 @@
 #include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
+#include "driver/logix/logix.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -29,6 +30,7 @@
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
 #include "driver/version/version.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 bool Config::integration_enabled(const std::string &i) const {
@@ -63,7 +65,7 @@ constexpr auto MISMATCH_DESCRIPTION = "Install the Driver release that matches t
                                       "Core, then restart the Driver.";
 
 std::string mismatch_message(const std::string &core_version) {
-    return "Driver " + std::string(SYNNAX_DRIVER_VERSION) + " cannot work with Core " +
+    return "Driver " + std::string(driver::version::get()) + " cannot work with Core " +
            core_version;
 }
 
@@ -72,14 +74,18 @@ std::string mismatch_message(const std::string &core_version) {
 void configure_state(const Config &config, FactoryList &factories) {
     if (!config.incompatible_core_version && config.outbox_err) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{
-                .variant = synnax::status::VARIANT_ERROR,
-                .message = OUTBOX_FAILURE_MSG,
-                .description =
-                    config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses or use ranges fail to "
-                    "start.",
-            })
+            std::make_unique<status::Factory>(
+                status::Health{
+                    .variant = synnax::status::VARIANT_ERROR,
+                    .message = OUTBOX_FAILURE_MSG,
+                    .description = config.outbox_err.data() +
+                                   " Until then, Arc tasks that set statuses or use "
+                                   "ranges fail to start.",
+                },
+                std::vector<std::shared_ptr<status::Alert>>{},
+                std::vector{config.spool_alert},
+                config.hold
+            )
         );
         return;
     }
@@ -87,7 +93,14 @@ void configure_state(const Config &config, FactoryList &factories) {
         factories.push_back(
             std::make_unique<status::Factory>(
                 status::Health{},
-                std::vector{config.outbox_alert, config.keys_alert}
+                std::vector{
+                    config.outbox_alert,
+                    config.outbox_write_alert,
+                    config.keys_alert,
+                    config.api_key_alert
+                },
+                std::vector{config.spool_alert, config.outbox_lost_alert},
+                config.hold
             )
         );
         return;
@@ -95,11 +108,16 @@ void configure_state(const Config &config, FactoryList &factories) {
     const auto message = mismatch_message(*config.incompatible_core_version);
     LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
     factories.push_back(
-        std::make_unique<status::Factory>(status::Health{
-            .variant = synnax::status::VARIANT_ERROR,
-            .message = message,
-            .description = MISMATCH_DESCRIPTION,
-        })
+        std::make_unique<status::Factory>(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = message,
+                .description = MISMATCH_DESCRIPTION,
+            },
+            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector{config.outbox_lost_alert},
+            config.hold
+        )
     );
 }
 
@@ -204,9 +222,19 @@ void configure_file(const Config &config, FactoryList &factories) {
     });
 }
 
-void configure_http(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, http::INTEGRATION_NAME, []() {
-        return std::make_unique<http::Factory>();
+void configure_http(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, http::INTEGRATION_NAME, [&reader]() {
+        return std::make_unique<http::Factory>(reader);
+    });
+}
+
+void configure_logix(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, logix::INTEGRATION_NAME, []() {
+        return std::make_unique<logix::Factory>();
     });
 }
 
@@ -228,6 +256,16 @@ void configure_udp(const Config &config, FactoryList &factories) {
     });
 }
 
+void configure_websocket(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, websocket::INTEGRATION_NAME, [&reader]() {
+        return websocket::create_factory(reader);
+    });
+}
+
 std::unique_ptr<task::Factory> Config::new_factory(
     const std::shared_ptr<synnax::Synnax> &client,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
@@ -239,16 +277,18 @@ std::unique_ptr<task::Factory> Config::new_factory(
     );
     configure_state(*this, factories);
     configure_opcua(*this, factories, reader);
-    configure_ni(*this, factories);
+    configure_ni(*this, factories, rt_manager);
     configure_labjack(*this, factories);
     configure_arc(*this, factories, rt_manager);
     configure_ethercat(*this, factories, client, rt_manager);
-    configure_http(*this, factories);
+    configure_http(*this, factories, reader);
     configure_file(*this, factories);
     configure_modbus(*this, factories);
+    configure_logix(*this, factories);
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);
+    configure_websocket(*this, factories, reader);
     configure_can(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type bus, type device, icd, type Synnax, type task } from "@synnaxlabs/client";
+import { type bus, icd, type rack, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,13 +15,14 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
-import { createSerialDevice } from "@/feature/serial/testutil";
+import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
-import { createUDPDevice } from "@/feature/udp/testutil";
-import { Bus } from "@/platform/bus";
-import { ICD } from "@/platform/icd";
+import { createSocket } from "@/feature/udp/testutil";
+import { WebSocket } from "@/feature/websocket";
+import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
+import type { Bus } from "@/platform/bus";
 import {
   createEntry,
   createICDReaderClient,
@@ -54,33 +55,44 @@ interface Make {
     WRITE_TYPE: string;
     WRITE_SCHEMAS: Bus.WriteSchemas;
   };
-  /** Reads the channels that deploys keep on a device of the make. */
-  channels: Pick<Bus.ChannelStore<unknown>, "retrieve">;
-  createDevice: (client: Synnax) => Promise<device.Device>;
+  createDevice: (
+    client: Synnax,
+  ) => Promise<{ key: string; name: string; rack: rack.Key }>;
 }
 
 const MAKES: Make[] = [
   {
     name: "Serial",
     task: Serial.Task,
-    channels: Bus.createDeviceChannels(Serial.Device.SCHEMAS),
-    createDevice: createSerialDevice,
+    createDevice: async (client) =>
+      await createPort(client, (await createPortRack(client)).key),
   },
   {
     name: "TCP",
     task: TCP.Task,
-    channels: Bus.createDeviceChannels(TCP.Device.SCHEMAS),
-    createDevice: createTCPDevice,
+    createDevice: async (client) =>
+      await createServer(
+        client,
+        (await client.racks.create({ name: uniqueName("tcp_rack") })).key,
+      ),
   },
   {
     name: "UDP",
     task: UDP.Task,
-    channels: Bus.createDeviceChannels(UDP.Device.SCHEMAS),
-    createDevice: createUDPDevice,
+    createDevice: createSocket,
+  },
+  {
+    name: "WebSocket",
+    task: WebSocket.Task,
+    createDevice: async (client) =>
+      await createWebSocketServer(
+        client,
+        (await client.racks.create({ name: uniqueName("websocket_rack") })).key,
+      ),
   },
 ];
 
-for (const { task } of MAKES) preloadForms(task.FORMS);
+await Promise.all(MAKES.map(async ({ task }) => await preloadForms(task.FORMS)));
 
 const client = createTestClient();
 
@@ -91,18 +103,18 @@ const TEXT = icd.textPayloadZ.parse({
   ],
 });
 
-describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) => {
+describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
   const { FORMS, READ_SCHEMAS, READ_TYPE } = task;
 
-  /** Renders, as the user of as, the form of a draft read task on device. */
+  /** Renders, as the user of as, the form of a draft read task on device, if any. */
   const renderDraft = async (
-    device: string,
+    device: string | undefined,
     entries: bus.ReadEntry[] = [],
     as: Synnax = client,
   ) => {
     const draft = await client.tasks.create(
       {
-        name: "read task",
+        name: uniqueName("read task"),
         type: READ_TYPE,
         config: READ_SCHEMAS.config.parse({ device, entries }),
       },
@@ -128,7 +140,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
 
   it("should ask for a device while the task has none", async () => {
     await createDevice(client);
-    await renderDraft("");
+    await renderDraft(undefined);
     await screen.findByText("No device selected");
   });
 
@@ -168,7 +180,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 
@@ -181,15 +193,20 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
     expect((await client.channels.retrieve(binding.channel)).name).toBe(
       `${dev.name}_1_temperature`,
     );
-    const { read } = await channels.retrieve(client, dev.key);
-    const stored =
-      read[
-        ICD.Stored.key(
-          deployed.config.entries[0].key,
-          deployed.config.entries[0].messages[0].message,
-        )
-      ];
-    expect(Object.values(stored.channels)).toContain(binding.channel);
+  });
+
+  it("should show and give a new channel the numbered name when its name is taken", async () => {
+    const dev = await createDevice(client);
+    const name = `${dev.name}_1_temperature`;
+    await client.channels.create({ name, dataType: "float64", virtual: true });
+    const entry = await createEntry(client, TEXT);
+    const { container, key } = await renderDraft(dev.key, [entry]);
+    await awaitEditableForm();
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(`${name}_2`);
+    const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
+    const [{ channel }] = config.entries[0].messages[0].bindings;
+    expect((await client.channels.retrieve(channel)).name).toBe(`${name}_2`);
   });
 });
 
@@ -214,7 +231,7 @@ const PERIOD = Number(TimeSpan.milliseconds(250).valueOf());
 const boundChannels = ({ message }: bus.WriteTarget): number[] =>
   message.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
 
-describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice }) => {
+describe.each(MAKES)("$name write task form", ({ task: t, createDevice }) => {
   const { FORMS, WRITE_SCHEMAS, WRITE_TYPE } = t;
 
   const retrieveTargets = async (key: task.Key) =>
@@ -228,7 +245,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     const dev = await createDevice(client);
     const draft = await client.tasks.create(
       {
-        name: "write task",
+        name: uniqueName("write task"),
         type: WRITE_TYPE,
         config: WRITE_SCHEMAS.config.parse({ device: dev.key, targets }),
       },
@@ -244,9 +261,6 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
 
   const deployWrite = async (container: HTMLElement, key: task.Key) =>
     (await deployAndAwaitTask(client, container, key, WRITE_SCHEMAS)).config.targets;
-
-  const retrieveWrite = async (key: device.Key) =>
-    (await channels.retrieve(client, key)).write;
 
   /** Adds a target in the form and waits for the tree to show it. */
   const addTarget = async () => {
@@ -288,7 +302,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 
@@ -308,7 +322,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     expect((await client.icds.retrieve(target.icd)).messages).toEqual(ic.messages);
   });
 
-  it("should give a field added to a new target a command channel that the device keeps", async () => {
+  it("should give a field added to a new target a command channel named after the device", async () => {
     const { container, dev, key } = await renderWrite();
     await addTarget();
     fireEvent.click(await findDetailsButton("Add field"));
@@ -323,9 +337,6 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     expect((await client.channels.retrieve(binding.channel)).name).toMatch(
       new RegExp(`^${dev.name}_1_\\w+_cmd$`),
     );
-    expect(await retrieveWrite(dev.key)).toEqual({
-      [`${deployed.key}#${binding.field}`]: binding.channel,
-    });
   });
 
   it("should set the period of a target to the cycle time of a message it picks", async () => {
@@ -351,7 +362,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
   it("should remove the empty message that a new target made when it sends a new message of another format", async () => {
     const { key } = await renderWrite();
     await addTarget();
-    await pickNewMessage("Message 1", "New text message");
+    await pickNewMessage("Message 1", "Create text message");
     await waitFor(async () => {
       const [target] = await retrieveTargets(key);
       const { messages } = await client.icds.retrieve(target.icd);
@@ -426,15 +437,12 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
   it("should give a disabled target no command channels on deploy", async () => {
     const on = await createTarget(client, createValve());
     const off = await createTarget(client, createValve(), { disabled: true });
-    const { container, dev, key } = await renderWrite([on, off]);
+    const { container, key } = await renderWrite([on, off]);
     await waitFor(() =>
       expect(screen.getAllByRole("treeitem", { name: /^BINARY/ })).toHaveLength(2),
     );
     const [[sent], [skipped]] = (await deployWrite(container, key)).map(boundChannels);
     expect(sent).not.toBe(0);
     expect(skipped).toBe(0);
-    expect(await retrieveWrite(dev.key)).toEqual({
-      [`${on.key}#${on.message.bindings[0].field}`]: sent,
-    });
   });
 });

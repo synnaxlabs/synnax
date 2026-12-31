@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/LinePlot.css";
 
-import { lineplot, ranger } from "@synnaxlabs/client";
+import { type color, lineplot, ranger } from "@synnaxlabs/client";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -19,24 +19,18 @@ import {
   Channel,
   LinePlot as Base,
   Panel as PlutoPanel,
+  Problem,
   Ranger,
   Viewport,
 } from "@synnaxlabs/pluto";
 import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import {
-  box,
-  type color,
-  location,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type xy,
-} from "@synnaxlabs/x";
+import { box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { Controls } from "@/feature/lineplot/Controls";
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
 import { Zoom } from "@/feature/lineplot/zoom";
@@ -52,37 +46,22 @@ const CLEAR_OVERSCAN: xy.XY = { x: 5, y: 5 };
 const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 
 interface RangeAnnotationContextMenuProps {
-  lines: CSV.DownloadLine[];
   range: Base.Range.MenuProps;
 }
 
 const RangeAnnotationContextMenu = ({
-  lines,
   range,
-}: RangeAnnotationContextMenuProps): ReactElement => {
-  const downloadAsCSV = CSV.useDownload();
-  return (
-    <Range.ContextMenu
-      keys={[range.key]}
-      primaryMenuItems={
-        <Menu.Item itemKey="zoom" onClick={range.onZoom}>
-          {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
-          {range.zoomed ? "Zoom out" : "Zoom to range"}
-        </Menu.Item>
-      }
-      onDownloadCSV={(ranges) =>
-        downloadAsCSV({
-          timeRanges: ranges.map((r) => r.timeRange),
-          lines,
-          name: range.name,
-        })
-      }
-      extraMenuItems={
-        <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
-      }
-    />
-  );
-};
+}: RangeAnnotationContextMenuProps): ReactElement => (
+  <RangeMenu
+    rangeKey={range.key}
+    primaryMenuItems={
+      <Menu.Item itemKey="zoom" onClick={range.onZoom}>
+        {range.zoomed ? <Icon.Expand /> : <Icon.Zoom />}
+        {range.zoomed ? "Zoom out" : "Zoom to range"}
+      </Menu.Item>
+    }
+  />
+);
 
 interface BreaksMenuItemsProps {
   linePlotRef: RefObject<Base.FrameRef | null>;
@@ -196,9 +175,9 @@ const CompareMenuItems = ({
       const t0 = await setT0Modal({
         name: range.label ?? "",
         timeRange,
-        value: Number(zero.valueOf()),
+        value: zero,
       });
-      if (t0 != null) applyT0(new TimeStamp(t0));
+      if (t0 != null && !t0.equals(zero)) applyT0(t0);
     }, "Failed to set T0");
   const handleZoom = () =>
     handleError(async () => {
@@ -286,7 +265,7 @@ const CompareMenuItems = ({
 };
 
 interface ContextMenuContentProps {
-  csvLines: CSV.DownloadLine[];
+  lines: Download.Line[];
   linePlotRef: RefObject<Base.FrameRef | null>;
   editable: boolean;
   breaks: pLineplot.BreakCounts;
@@ -296,7 +275,7 @@ interface ContextMenuContentProps {
 }
 
 const ContextMenuContent = ({
-  csvLines,
+  lines,
   linePlotRef,
   editable,
   breaks,
@@ -311,7 +290,7 @@ const ContextMenuContent = ({
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
-  const downloadAsCSV = CSV.useDownload();
+  const download = Download.use();
   const getTimeRange = async (): Promise<TimeRange> => {
     const bounds = await linePlotRef.current?.getXBounds(box.xBounds(selection));
     if (bounds == null) throw new Error("No bounds available");
@@ -322,13 +301,13 @@ const ContextMenuContent = ({
   const handleCreateRange = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      await openCreateRange({ timeRange: tr.numeric });
+      await openCreateRange({ timeRange: tr.string });
     }, "Failed to create range from selection");
-  const handleDownloadCSV = () =>
+  const handleDownload = () =>
     handleError(async () => {
       const tr = await getTimeRange();
-      downloadAsCSV({ timeRanges: [tr], lines: csvLines, name });
-    }, "Failed to download region as CSV");
+      download({ timeRanges: [tr], lines, name });
+    }, "Failed to download region");
   return (
     <ContextMenu.Menu>
       {editable && (
@@ -387,8 +366,8 @@ const ContextMenuContent = ({
             </Menu.Item>
           )}
           <Menu.Divider />
-          <Menu.Item itemKey="download" onClick={handleDownloadCSV}>
-            <Icon.CSV /> Download region as CSV
+          <Menu.Item itemKey="download" onClick={handleDownload}>
+            <Icon.DownloadData /> Download region
           </Menu.Item>
           <Sift.Range.UploadRegionMenuItem name={name} getTimeRange={getTimeRange} />
           <Menu.Divider />
@@ -445,22 +424,18 @@ const Internal = (): ReactElement => {
   };
   const handleRangeVisibleChange = (range: string, v: boolean, isolated: boolean) =>
     handleLegendChange({ variant: "range", range }, v, isolated);
-  const handleRangeColorChange = (rangeKey: string, c: color.Color) => {
+  const handleRangeColorChange = (rangeKey: string, color: color.Ref) => {
     const ref = refs.find((r) => Session.Range.keyOf(r) === rangeKey);
     if (ref == null) return;
     dispatchPlot({
       key,
-      actions: [
-        lineplot.setRangeColor({ range: ref, color: { type: "fixed", value: c } }),
-      ],
+      actions: [lineplot.setRangeColor({ range: ref, color })],
     });
   };
   const handleHoveredChange = (h: Base.Hovered | null) => {
     hoveredRef.current = h;
   };
-  const csvLines: CSV.DownloadLine[] = derived.map((d) => ({
-    channels: { x: d.xChannel, y: d.yChannel },
-  }));
+  const downloadLines = Download.useLines(key);
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
@@ -469,28 +444,25 @@ const Internal = (): ReactElement => {
   // Only setViewport bumps the trigger. A stored viewport came from the plot itself.
   const [applied, setApplied] = useState(vis.viewport);
   if (applied.renderTrigger !== vis.viewport.renderTrigger) setApplied(vis.viewport);
-  const initialViewport = box.reRoot(
-    box.construct(applied.pan, applied.zoom),
-    location.BOTTOM_LEFT,
-  );
 
   Zoom.useResetOnRangeChange({ key });
+  const linePlotRef = useRef<Base.FrameRef | null>(null);
+
+  const handleError = Status.useErrorHandler();
 
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
-      if (stage !== "end") return;
+      // A reset that the plot makes, such as at the end of a pause, only starts.
+      if (stage !== "end" && mode !== "zoomReset") return;
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
-        dispatch(
-          Session.LinePlot.storeViewport({
-            key,
-            pan: box.bottomLeft(b),
-            zoom: box.dims(b),
-          }),
-        );
+        handleError(async () => {
+          const view = await linePlotRef.current?.getPersistedView(b);
+          if (view != null) dispatch(Session.LinePlot.storeViewport({ key, view }));
+        }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
-    [dispatch, key],
+    [dispatch, key, handleError],
   );
 
   const handleOpenBreaksChange = ({
@@ -500,15 +472,11 @@ const Internal = (): ReactElement => {
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
     handleViewportChange.flush();
-    dispatch(
-      Session.LinePlot.storeBreaks({
-        key,
-        open,
-        pan: box.bottomLeft(viewport),
-        zoom: box.dims(viewport),
-        selection,
-      }),
-    );
+    handleError(async () => {
+      const view = await linePlotRef.current?.getPersistedView(viewport);
+      if (view != null)
+        dispatch(Session.LinePlot.storeBreaks({ key, open, selection, view }));
+    }, "Failed to store the breaks of the plot");
   };
 
   const handleSelectRule = (ruleKey: string) =>
@@ -529,22 +497,19 @@ const Internal = (): ReactElement => {
     setMenuHovered(hoveredRef.current);
     menuProps.open(e);
   };
-  const linePlotRef = useRef<Base.FrameRef | null>(null);
   const [hasAnnotations, setHasAnnotations] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
 
   const rangeProviderProps = {
     visible: vis.annotations.visible,
     onHasAnnotationsChange: setHasAnnotations,
-    menu: (p: Base.Range.MenuProps) => (
-      <RangeAnnotationContextMenu lines={csvLines} range={p} />
-    ),
+    menu: (p: Base.Range.MenuProps) => <RangeAnnotationContextMenu range={p} />,
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
   const menuRenderProp = ({ keys }: Menu.ContextMenuMenuProps) => (
     <ContextMenuContent
-      csvLines={csvLines}
+      lines={downloadLines}
       linePlotRef={linePlotRef}
       editable={hasUpdatePermission}
       breaks={breaks}
@@ -569,49 +534,53 @@ const Internal = (): ReactElement => {
   );
 
   return (
-    <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
-      {hasUpdatePermission && <Hold.Handler pKey={key} />}
-      <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
-        <Base.LinePlot
-          ref={linePlotRef}
-          aetherKey={key}
-          editable={hasUpdatePermission}
-          ranges={ranges}
-          enableTooltip={enableTooltip}
-          enableMeasure={clickMode === "measure"}
-          measureMode={vis.measure.mode}
-          onMeasureModeChange={handleMeasureModeChange}
-          initialViewport={initialViewport}
-          onViewportChange={handleViewportChange}
-          viewportGestures={gestures}
-          rangeProviderProps={rangeProviderProps}
-          onSelectRule={handleSelectRule}
-          hiddenLines={new Set(hidden.lines)}
-          hiddenRanges={new Set(hidden.ranges)}
-          hiddenTraces={new Set(hidden.traces)}
-          onLineVisibleChange={handleLineVisibleChange}
-          onRangeVisibleChange={handleRangeVisibleChange}
-          onRangeColorChange={hasUpdatePermission ? handleRangeColorChange : undefined}
-          onHoveredChange={handleHoveredChange}
-          onZoomedChange={setZoomed}
-          hold={hold}
-          onHold={handleHold}
-          onContextMenu={handleContextMenu}
-          onDoubleClick={handleDoubleClick}
-          clearOverScan={CLEAR_OVERSCAN}
-          visible={visible}
-          breaksHidden={breaksHidden}
-          onBreakCountsChange={setBreaks}
-          initialOpenBreaks={vis.breaks.open}
-          onOpenBreaksChange={handleOpenBreaksChange}
-        >
-          <Controls
-            hasAnnotations={hasAnnotations}
-            hasBreaks={breaks.open + breaks.closed > 0}
-          />
-        </Base.LinePlot>
-      </Menu.ContextMenu>
-    </div>
+    // A plot has no edit mode: its lines keep reading while a person edits it.
+    <Problem.Provider visible={visible} editable={false}>
+      <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
+        {hasUpdatePermission && <Hold.Handler pKey={key} />}
+        <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
+          <Base.LinePlot
+            ref={linePlotRef}
+            editable={hasUpdatePermission}
+            ranges={ranges}
+            enableTooltip={enableTooltip}
+            enableMeasure={clickMode === "measure"}
+            measureMode={vis.measure.mode}
+            onMeasureModeChange={handleMeasureModeChange}
+            initialView={applied.view}
+            onViewportChange={handleViewportChange}
+            viewportGestures={gestures}
+            rangeProviderProps={rangeProviderProps}
+            onSelectRule={handleSelectRule}
+            hiddenLines={new Set(hidden.lines)}
+            hiddenRanges={new Set(hidden.ranges)}
+            hiddenTraces={new Set(hidden.traces)}
+            onLineVisibleChange={handleLineVisibleChange}
+            onRangeVisibleChange={handleRangeVisibleChange}
+            onRangeColorChange={
+              hasUpdatePermission ? handleRangeColorChange : undefined
+            }
+            onHoveredChange={handleHoveredChange}
+            onZoomedChange={setZoomed}
+            hold={hold}
+            onHold={handleHold}
+            onContextMenu={handleContextMenu}
+            onDoubleClick={handleDoubleClick}
+            clearOverScan={CLEAR_OVERSCAN}
+            visible={visible}
+            breaksHidden={breaksHidden}
+            onBreakCountsChange={setBreaks}
+            initialOpenBreaks={vis.breaks.open}
+            onOpenBreaksChange={handleOpenBreaksChange}
+          >
+            <Controls
+              hasAnnotations={hasAnnotations}
+              hasBreaks={breaks.open + breaks.closed > 0}
+            />
+          </Base.LinePlot>
+        </Menu.ContextMenu>
+      </div>
+    </Problem.Provider>
   );
 };
 

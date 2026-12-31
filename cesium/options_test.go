@@ -18,7 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -26,11 +28,13 @@ import (
 
 var _ = Describe("Log delete reserve", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 		}, opts...)...)
 	}
 
@@ -95,7 +99,7 @@ var _ = Describe("Log delete reserve", func() {
 				cesium.WithLogDeleteReserve(64<<10),
 			))
 			StartRun(db.Run)()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			var logs int
 			for _, info := range MustSucceed(fs.List("")) {
 				if strings.HasSuffix(info.Name(), ".log") {
@@ -106,10 +110,19 @@ var _ = Describe("Log delete reserve", func() {
 			Expect(logs).To(BeNumerically(">=", 1))
 		})
 
-	It("Should sync a writer once its records pass 4 times a delete reserve that is "+
-		"set", func(ctx SpecContext) {
-		largest := &atomic.Int64{}
-		fs = largestLogWriteFS{FS: fs, largest: largest}
+	It("Should fire SyncDue of a writer once its records pass 4 times a delete "+
+		"reserve that is set", func(ctx SpecContext) {
+		disk := fstestutil.Intercept(fs)
+		fs = disk
+		// largest is the length of the largest write of frames to a log file.
+		var largest atomic.Int64
+		disk.Add(logWrite, func(c *fstestutil.Call, next func() error) error {
+			// Only the owner of the log writes frames, one at a time.
+			if c.Offset >= log.FramesStart {
+				largest.Store(max(largest.Load(), int64(len(c.Data))))
+			}
+			return next()
+		})
 		db := MustSucceed(open(
 			ctx,
 			cesium.WithLogFileSize(512<<10),
@@ -118,20 +131,20 @@ var _ = Describe("Log delete reserve", func() {
 		stop := StartRun(db.Run)
 		const clock cesium.ChannelKey = 1
 		keys := []cesium.ChannelKey{clock}
-		channels := []cesium.Channel{
+		channels := []testutil.Channel{
 			{Key: clock, IsIndex: true, DataType: telem.TimestampT},
 		}
 		for key := cesium.ChannelKey(2); key <= 100; key++ {
 			keys = append(keys, key)
-			channels = append(channels, cesium.Channel{
+			channels = append(channels, testutil.Channel{
 				Key:      key,
 				Index:    clock,
 				DataType: telem.Int64T,
 			})
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    testutil.Types(channels...),
 			Clock:    clock,
 			Start:    telem.SecondTS,
 		}))
@@ -145,50 +158,17 @@ var _ = Describe("Log delete reserve", func() {
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
+			}
 		}
 		Expect(largest.Load()).To(
 			BeNumerically("<", log.EntryLimitAt(log.DeleteReserve)),
 		)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
-
-// largestLogWriteFS keeps in largest the length of the largest write of frames to a log
-// file.
-type largestLogWriteFS struct {
-	xfs.FS
-	largest *atomic.Int64
-}
-
-func (f largestLogWriteFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return sub, err
-	}
-	return largestLogWriteFS{FS: sub, largest: f.largest}, nil
-}
-
-func (f largestLogWriteFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return file, err
-	}
-	return largestLogWrite{File: file, largest: f.largest}, nil
-}
-
-type largestLogWrite struct {
-	xfs.File
-	largest *atomic.Int64
-}
-
-func (f largestLogWrite) WriteAt(p []byte, off int64) (int, error) {
-	for n := int64(len(p)); off >= log.FramesStart; {
-		last := f.largest.Load()
-		if n <= last || f.largest.CompareAndSwap(last, n) {
-			break
-		}
-	}
-	return f.File.WriteAt(p, off)
-}

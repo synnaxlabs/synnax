@@ -24,6 +24,7 @@ import type { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { color as aetherColor } from "@/color/aether";
+import { Custom } from "@/schematic/node/common/custom";
 import { Placement } from "@/schematic/placement";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
@@ -31,6 +32,8 @@ import { Synnax } from "@/synnax";
 import { synnax } from "@/synnax/aether";
 import { Telem } from "@/telem";
 import { telem } from "@/telem/aether";
+import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
 import { createAetherProvider } from "@/testutil/Aether";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
@@ -106,6 +109,8 @@ export interface CreateSynnaxWrapperParams {
    * telemTest source and sink specs.
    */
   telemFactories?: telem.Factory[];
+  /** Mounts a controller around the children, for each part that sends commands. */
+  controlled?: boolean;
   /** Connection status the Synnax context reports; defaults to disconnected. */
   connectionStatus?: connection.Status;
   /** Called with the root of the worker tree, to read component state in a spec. */
@@ -119,6 +124,7 @@ export const createSynnaxWrapper = ({
   additionalRegistry,
   renderContext,
   telemFactories,
+  controlled = false,
   connectionStatus,
   onRoot,
   log = quiet,
@@ -145,6 +151,7 @@ export const createSynnaxWrapper = ({
             ),
           }
         : {}),
+      ...(controlled ? control.REGISTRY : {}),
       ...additionalRegistry,
     },
     onRoot,
@@ -156,23 +163,32 @@ export const createSynnaxWrapper = ({
       ) : (
         <RenderContextSeed context={renderContext}>{children}</RenderContextSeed>
       );
+    if (controlled)
+      inner = (
+        <Control.Controller name="View" authority={1}>
+          {inner}
+        </Control.Controller>
+      );
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
     inner = <Placement.Provider>{inner}</Placement.Provider>;
     if (telemFactories != null) inner = <Telem.Provider>{inner}</Telem.Provider>;
+    // As in Pluto's provider, motion wraps everything, so a drawing that moves draws.
     return (
-      <AetherProvider>
-        <Status.Aggregator log={log}>
-          <Alamos.Provider level="warn">
-            <Synnax.TestProvider client={client} status={connectionStatus}>
-              <Suspense fallback={null}>
-                <ThemingSeed>
-                  <FixedSeries>{inner}</FixedSeries>
-                </ThemingSeed>
-              </Suspense>
-            </Synnax.TestProvider>
-          </Alamos.Provider>
-        </Status.Aggregator>
-      </AetherProvider>
+      <Custom.MotionProvider>
+        <AetherProvider>
+          <Status.Aggregator log={log}>
+            <Alamos.Provider level="warn">
+              <Synnax.TestProvider client={client} status={connectionStatus}>
+                <Suspense fallback={null}>
+                  <ThemingSeed>
+                    <FixedSeries>{inner}</FixedSeries>
+                  </ThemingSeed>
+                </Suspense>
+              </Synnax.TestProvider>
+            </Alamos.Provider>
+          </Status.Aggregator>
+        </AetherProvider>
+      </Custom.MotionProvider>
     );
   };
   return Wrapper;

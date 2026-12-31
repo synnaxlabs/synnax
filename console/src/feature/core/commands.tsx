@@ -15,6 +15,7 @@ import { Core } from "@/platform/core";
 const LogoutCommand = Command.create({
   key: "core_log_out",
   name: "Log out",
+  aliases: ["sign out", "logout", "disconnect"],
   icon: <Icon.Logout />,
   useVisible: () => true,
   useOnSelect: Core.useLogOut,

@@ -36,7 +36,7 @@ var _ = Describe("Migration", func() {
 	It("Should drop the args of every view tab in the tree", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Panel]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Panel]{DB: db}))
 		viewKey, resourceKey, nestedKey := uuid.New(), uuid.New(), uuid.New()
 		resource := resource.ID{Type: resource.TypeLineplot, Key: "lp"}
 		seed := v0.Panel{
@@ -74,7 +74,7 @@ var _ = Describe("Migration", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Panel]().Entry(&seed).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Panel]().Entry(&seed).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -82,9 +82,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v1.Migration},
 		})).To(Succeed())
 		var got v1.Panel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Panel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Panel](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Panel]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Panel](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.Panel{
 			Key:  seed.Key,
 			Name: "Main",

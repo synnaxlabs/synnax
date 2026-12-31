@@ -17,10 +17,11 @@ from x import spatial
 
 
 class MinMaxVal(BaseModel):
-    """Bounds the expected signal range in scaled units.
+    """Bounds the expected signal range.
 
     Attributes:
-        range: Is the expected signal range, in scaled units.
+        range: Is the expected range of the signal, in the unit of the port, such as
+            volts. The scale of the channel does not change it.
     """
 
     range: spatial.ClosedBounds = Field(

@@ -29,14 +29,9 @@ class Alignment(int):
     is called the 'sample index'. The domain index is the index of the array, and the
     sample index is the index of the sample within that array.
 
-    You may think a better design is to just use a single number that overflows the
-    arrays before it, i.e., the value of our previous example would be 50 + 14 = 64.
-    However, this requires us to know the size of all arrays, which is not always
-    possible.
-
-    While not as meaningful as a single number, Alignment is a uint64 that guarantees
-    that a larger value is, in fact, 'positionally' after a smaller value. This is
-    useful for ordering samples correctly.
+    Alignment packs both indexes into a uint64, so in one domain a larger value comes
+    after a smaller one. Domains have no order in time: a stream can step to a lower
+    domain, so order samples by time across domains.
 
     The Alignment constructor accepts various types:
 
@@ -75,7 +70,6 @@ class Alignment(int):
         elif sample_idx is not None:
             packed_value = _pack_alignment(int(value), sample_idx)
         elif isinstance(value, (int, np.integer)):
-            # Packed value or zero
             packed_value = int(value)
         else:
             raise TypeError(f"Cannot convert {type(value)} to Alignment")
@@ -86,29 +80,16 @@ class Alignment(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        return core_schema.no_info_after_validator_function(cls._validate, handler(int))
-
-    @classmethod
-    def _validate(cls, value: int) -> Alignment:
-        # Use the constructor to handle all conversion logic
-        return cls(value)
+        return core_schema.no_info_after_validator_function(cls, handler(int))
 
     @property
     def domain_index(self) -> int:
-        """Returns the domain index of the Alignment. This is the index
-        in the array of arrays.
-
-        :returns: The domain index.
-        """
+        """Returns the index of the array in the array of arrays."""
         return int(self) >> 32
 
     @property
     def sample_index(self) -> int:
-        """Returns the sample index of the Alignment. This is the index within
-        a particular array.
-
-        :returns: The sample index.
-        """
+        """Returns the index of the sample within its array."""
         return int(self) & 0xFFFFFFFF
 
     def add_samples(self, samples: int) -> Alignment:
@@ -119,12 +100,13 @@ class Alignment(int):
         """
         return Alignment(self.domain_index, self.sample_index + samples)
 
-    def add(self, other: Alignment) -> Alignment:
+    def add(self, other: CrudeAlignment) -> Alignment:
         """Adds another Alignment to this one.
 
         :param other: The other Alignment to add.
         :returns: A new Alignment with both domain and sample indices added.
         """
+        other = Alignment(other)
         return Alignment(
             self.domain_index + other.domain_index,
             self.sample_index + other.sample_index,
@@ -132,19 +114,11 @@ class Alignment(int):
 
     @override
     def __str__(self) -> str:
-        """Returns a string representation of the Alignment in the format
-        'domain-sample'.
-
-        :returns: A string representation of the Alignment.
-        """
+        """Returns the Alignment as 'domain-sample'."""
         return f"{self.domain_index}-{self.sample_index}"
 
     @override
     def __repr__(self) -> str:
-        """Returns a string representation of the Alignment for debugging.
-
-        :returns: A string representation of the Alignment.
-        """
         return f"Alignment({self.domain_index}, {self.sample_index})"
 
 

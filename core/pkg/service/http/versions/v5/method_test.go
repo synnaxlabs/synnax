@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,15 +45,15 @@ var _ = Describe("Method", func() {
 		Entry("CONNECT", http.Method("CONNECT")),
 	)
 
-	It("Should refuse a read endpoint that uses TRACE", func() {
-		Expect(v5.ReadEndpoint{Method: "TRACE"}.Validate()).To(SatisfyAll(
+	It("Should refuse a staged read endpoint that uses TRACE", func() {
+		Expect(v5.InlineEndpoint{Method: "TRACE"}.Validate()).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("method")),
 		))
 	})
 
-	It("Should refuse a write endpoint that uses CONNECT", func() {
-		Expect(v5.WriteEndpoint{Method: "CONNECT"}.Validate()).To(SatisfyAll(
+	It("Should refuse a staged write endpoint that uses CONNECT", func() {
+		Expect(v5.InlineWriteEndpoint{Method: "CONNECT"}.Validate()).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("method")),
 		))
@@ -60,27 +61,40 @@ var _ = Describe("Method", func() {
 })
 
 var _ = Describe("MigrateWriteConfig", func() {
-	It("Should keep the endpoints and their methods", func(ctx SpecContext) {
+	It("Should keep the endpoints and stage their requests", func(ctx SpecContext) {
 		old := v4.WriteConfig{
 			Device: "dev",
-			Endpoints: []v4.WriteEndpoint{
-				{Key: "ep", Method: v4.MethodPut, Path: "/valve"},
-			},
+			Endpoints: []v4.WriteEndpoint{{
+				Key:         "ep",
+				Method:      v4.MethodPut,
+				Path:        "/valve",
+				Headers:     []v4.Header{{Name: "X-Unit", Value: "7"}},
+				QueryParams: []v4.QueryParam{{Parameter: "mode", Value: "fast"}},
+			}},
 		}
 		cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
-		Expect(cfg.Device).To(Equal("dev"))
-		Expect(cfg.Endpoints).To(HaveLen(1))
-		Expect(cfg.Endpoints[0].Method).To(Equal(http.MethodPut))
-		Expect(cfg.Endpoints[0].Path).To(Equal("/valve"))
+		Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey("dev"))))
+		Expect(cfg.Endpoints).To(ConsistOf(v5.WriteEndpoint{Key: "ep"}))
+		Expect(cfg.Inline).ToNot(BeNil())
+		Expect(cfg.Inline.Endpoints).To(HaveLen(1))
+		staged := cfg.Inline.Endpoints[0]
+		Expect(staged.Method).To(Equal(http.MethodPut))
+		Expect(staged.Path).To(Equal("/valve"))
+		Expect(staged.Headers).To(Equal([]http.Header{{Name: "X-Unit", Value: "7"}}))
+		Expect(staged.QueryParams).
+			To(Equal([]http.QueryParam{{Parameter: "mode", Value: "fast"}}))
 	})
 
-	It("Should keep the method of an endpoint", func(ctx SpecContext) {
-		ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, v4.WriteEndpoint{
-			Key:    "ep",
-			Method: v4.MethodPatch,
-		}))
-		Expect(ep.Method).To(Equal(http.MethodPatch))
-	})
+	It("Should keep only the key and the disabled flag of an endpoint",
+		func(ctx SpecContext) {
+			ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, v4.WriteEndpoint{
+				Key:      "ep",
+				Method:   v4.MethodPatch,
+				Disabled: true,
+			}))
+			Expect(ep).To(Equal(v5.WriteEndpoint{Key: "ep", Disabled: true}))
+		},
+	)
 
 	It("Should store the shape that v4 stored under the same table name", func() {
 		Expect(v5.WriteConfig{}.CustomTypeName()).
@@ -129,13 +143,12 @@ var _ = Describe("Removed method quarantine", func() {
 				{Key: "get", Method: v4.MethodGet},
 				{Key: "connect", Method: v4.MethodConnect},
 			}}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_read_config", v5.ReadMigration)
 			var cfg v5.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Key).To(Equal("get"))
@@ -161,13 +174,12 @@ var _ = Describe("Removed method quarantine", func() {
 					{Key: "trace", Method: v4.MethodTrace},
 				},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_write_config", v5.WriteMigration)
 			var cfg v5.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v5.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v5.WriteConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v5.WriteConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Endpoints).To(HaveLen(1))
 			Expect(cfg.Endpoints[0].Key).To(Equal("post"))
@@ -189,7 +201,7 @@ var _ = Describe("Removed method quarantine", func() {
 			old := v4.ReadConfig{Key: uuid.New(), Endpoints: []v4.ReadEndpoint{
 				{Key: "get", Method: v4.MethodGet},
 			}}
-			Expect(gorp.WrapWriter[uuid.UUID, v4.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v4.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			migrate(ctx, "http_read_config", v5.ReadMigration)
 			Expect(db.Get(v5.QuarantinedReadEndpointsKVKey(old.Key))).

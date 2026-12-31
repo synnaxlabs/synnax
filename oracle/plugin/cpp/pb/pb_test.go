@@ -38,19 +38,12 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("cpp/pb"))
-		})
-
-		It("Should filter on cpp and pb domains", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"cpp", "pb"}))
-		})
-
-		It("Should require cpp/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"cpp/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"cpp/pb",
+		[]string{"cpp", "pb"},
+		[]string{"cpp/types", "pb/types"},
+	)
 
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
@@ -92,6 +85,57 @@ var _ = Describe("C++ PB Plugin", func() {
 						"auto [v, err] = uuid_set_from_proto(pb.key());",
 					).
 					ToNotContain("this->key->to_proto()")
+			},
+		)
+
+		It("Should skip an unknown value of an enum that drops unknown values", func() {
+			source := `
+				@cpp output "client/cpp/thing"
+				@pb
+
+				Tag enum {
+					alpha = "alpha"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					@go output "core/pkg/service/thing"
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, pbPlugin)
+			ExpectContent(resp, "thing/proto.gen.h").
+				ToContain("is_tag(item)) ").
+				ToNotContain("tag_from_pb(")
+		})
+
+		It(
+			"Should give a generic use the protobuf namespace of the struct that uses it",
+			func() {
+				AddFilterSchema(loader)
+				source := `
+				import "schemas/x/filter"
+
+				@cpp output "client/cpp/thing"
+				@pb
+
+				Kind struct {
+					name string
+					@go output "core/pkg/api/thing"
+				}
+				Thing struct {
+					keys filter.Set<uuid>?
+					@go output "core/pkg/service/thing"
+				}
+			`
+				resp := MustGenerate(source, "thing", loader, pbPlugin)
+				ExpectContent(resp, "thing/proto.gen.h").
+					ToContain(
+						"inline std::pair<::service::thing::pb::UuidSet, x::errors::Error> " +
+							"uuid_set_to_proto(const ::x::filter::Set<x::uuid::UUID>& self) {",
+					).
+					ToNotContain("::api::thing::pb::UuidSet")
 			},
 		)
 
@@ -851,10 +895,88 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		Context("Narrow integer handling", func() {
+			const header = `
+				@cpp output "client/cpp/types"
+				@pb output "core/pkg/service/types/pb"
+
+				Port uint16
+				Row = uint8[]
+
+				Ports struct {
+			`
+			DescribeTable(
+				"Should range-check a narrow integer on decode",
+				func(field string, expected ...string) {
+					resp := MustGenerate(header+field+"\n}", "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").ToContain(expected...)
+				},
+				Entry("a field", "length int8",
+					"pb.set_length(this->length)",
+					"auto [v, err] = x::pb::narrow<std::int8_t>(pb.length());",
+					"if (err) return {{}, err};",
+					"cpp.length = v;",
+				),
+				Entry("an optional field", "mask uint8?",
+					"if (this->mask.has_value()) pb.set_mask(*this->mask)",
+					"if (pb.has_mask()) {",
+					"auto [v, err] = x::pb::narrow<std::uint8_t>(pb.mask());",
+					"cpp.mask = v;",
+				),
+				Entry("a distinct field", "port Port",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());",
+					"cpp.port = v;",
+				),
+				Entry("a uint12 field", "node uint12",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(pb.node());",
+				),
+				Entry("an array", "ports Port[]",
+					"pb.add_ports(item);",
+					"auto [v, err] = x::pb::narrow<std::uint16_t>(item);",
+					"cpp.ports.push_back(v);",
+				),
+				Entry("an optional array", "levels int16[]?",
+					"wrapper->add_values(item);",
+					"auto [v, err] = x::pb::narrow<std::int16_t>(item);",
+					"cpp.levels->push_back(v);",
+				),
+				Entry("a nested array", "rows Row[]",
+					"auto& inner = cpp.rows.emplace_back();",
+					"auto [n, err] = x::pb::narrow<std::uint8_t>(v);",
+					"inner.push_back(n);",
+				),
+				Entry("a map value", "items map<string, uint8>",
+					"auto [cpp_v, err] = x::pb::narrow<std::uint8_t>(v);",
+					"cpp.items[k] = cpp_v;",
+				),
+				Entry("a distinct map key", "items map<Port, string>",
+					"auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);",
+					"cpp.items[key] = v;",
+				),
+			)
+
+			It("Should range-check each element of an array wrapper on decode", func() {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/types"
+					@go output "core/types"
+					@pb
+
+					Levels uint8[] {
+						@pb name "Levels"
+					}
+				`, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb.add_values(item)",
+					"auto [v, err] = x::pb::narrow<std::uint8_t>(item);",
+					"cpp.push_back(v);",
+				)
+			})
+		})
+
 		Context("Map type handling", func() {
 			DescribeTable(
 				"Should range-check a narrow map key on decode",
-				func(field, keyType, assign string) {
+				func(field, keyType, assign, forward string) {
 					source := `
 					@cpp output "client/cpp/types"
 					@pb output "core/pkg/service/types/pb"
@@ -872,16 +994,101 @@ var _ = Describe("C++ PB Plugin", func() {
 						"auto [key, key_err] = x::pb::narrow<"+keyType+">(k);",
 						"if (key_err) return {{}, key_err};",
 						assign,
-						"(*pb.mutable_items())[k] =",
+						forward,
 					)
 				},
-				Entry("a primitive value", "items map<uint8, uint32>",
-					"std::uint8_t", "cpp.items[key] = v;"),
+				Entry(
+					"a primitive value",
+					"items map<uint8, uint32>",
+					"std::uint8_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
 				Entry("a struct value", "items map<uint16, Pair>",
-					"std::uint16_t", "cpp.items[key] = cpp_v;"),
-				Entry("a signed key", "items map<int16, string>",
-					"std::int16_t", "cpp.items[key] = v;"),
+					"std::uint16_t", "cpp.items[key] = cpp_v;",
+					"(*pb.mutable_items())[k] ="),
+				Entry(
+					"a signed key",
+					"items map<int16, string>",
+					"std::int16_t",
+					"cpp.items[key] = v;",
+					"(*pb.mutable_items())[k] =",
+				),
+				Entry("a bytes value", "items map<uint16, bytes>",
+					"std::uint16_t", "cpp.items[key].assign(v.begin(), v.end());",
+					"(*pb.mutable_items())[k].assign(v.begin(), v.end())"),
 			)
+
+			DescribeTable(
+				"Should convert the UUID keys and values of a map through strings",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Ident uuid
+
+					Pair struct {
+						value uint32
+					}
+
+					Items struct {
+						`+field+`
+					}
+				`, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(expected...).
+						ToNotContain("(*pb.mutable_items())[k] = v;")
+				},
+				Entry("a UUID key", "items map<uuid, string>",
+					"(*pb.mutable_items())[k.to_string()] = v",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = v;",
+				),
+				Entry("a UUID key with a struct value", "items map<uuid, Pair>",
+					"(*pb.mutable_items())[k.to_string()] = pb_v;",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = cpp_v;",
+				),
+				Entry("a UUID key with a bytes value", "items map<uuid, bytes>",
+					"(*pb.mutable_items())[k.to_string()].assign(v.begin(), v.end())",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key].assign(v.begin(), v.end());",
+				),
+				Entry("a UUID value", "items map<string, uuid>",
+					"(*pb.mutable_items())[k] = v.to_string()",
+					"auto [cpp_v, err] = x::uuid::UUID::parse(v);",
+					"cpp.items[k] = cpp_v;",
+				),
+				Entry("a distinct UUID key and value", "items map<Ident, Ident>?",
+					"(*pb.mutable_items())[k.to_string()] = v.to_string()",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"(*cpp.items)[key] = cpp_v;",
+				),
+			)
+
+			It("Should convert each enum value of a map", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Mode enum {
+						fast = "fast"
+						slow = "slow"
+					}
+
+					Modes struct {
+						items map<string, Mode>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"auto [pb_v, err] = mode_to_pb(v);",
+					"(*pb.mutable_items())[k] = pb_v;",
+					"auto [cpp_v, err] = mode_from_pb(v);",
+					"cpp.items[k] = cpp_v;",
+				).ToNotContain("(*pb.mutable_items())[k] = v")
+			})
 
 			It("Should check a string enum map key on decode", func() {
 				source := `
@@ -910,6 +1117,62 @@ var _ = Describe("C++ PB Plugin", func() {
 				)
 				Expect(strings.Count(MustContentOf(resp, "proto.gen.h"), check)).
 					To(Equal(2))
+			})
+
+			It("Should guard an optional map field", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Ports = map<string, uint32>
+
+					Channels struct {
+						read    map<uint32, string>?
+						pairs   map<uint8, Pair>?
+						aliased Ports?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->read.has_value()) {",
+						"for (const auto& [k, v] : *this->read) "+
+							"(*pb.mutable_read())[k] = v;",
+						"if (!pb.read().empty()) {",
+						"cpp.read = std::decay_t<decltype(*cpp.read)>{};",
+						"for (const auto& [k, v] : pb.read()) (*cpp.read)[k] = v;",
+						"if (this->pairs.has_value()) {",
+						"for (const auto& [k, v] : *this->pairs) {",
+						"auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);",
+						"(*cpp.pairs)[key] = cpp_v;",
+						"for (const auto& [k, v] : *this->aliased)",
+						"(*cpp.aliased)[k] = v;",
+					).
+					ToNotContain("cpp.read[k]", " : this->read)")
+			})
+
+			It("Should assign a recursive optional map field", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Node struct {
+						children map<string, Node>?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (!pb.children().empty()) {",
+						"cpp.children = std::decay_t<decltype(*cpp.children)>{};",
+						"(*cpp.children)[k] = cpp_v;",
+						"#include <type_traits>",
+					).
+					ToNotContain("emplace()")
 			})
 
 			It("Should iterate and insert for map fields", func() {
@@ -975,7 +1238,142 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should convert each element that proto holds as a Struct or as bytes",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Doc record
+					Blob bytes
+					Val any
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;", "cpp.items[k] = v;")
+			},
+			Entry("an array of records", "items record[]",
+				`#include "x/cpp/json/struct.h"`,
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"auto [v, err] = x::json::from_struct(item);",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an array of a distinct record", "items Doc[]",
+				"auto [v, err] = x::json::to_struct(item);",
+				"*pb.add_items() = v;",
+				"cpp.items.push_back(v);",
+			),
+			Entry("an optional array of a distinct record", "items Doc[]?",
+				"*wrapper->add_values() = v;",
+				"cpp.items->push_back(v);",
+			),
+			Entry("an array of any", "items any[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("an array of a distinct any", "items Val[]",
+				"pb.add_items(item.dump());",
+				"cpp.items.push_back(x::json::json::parse(item, nullptr, false));",
+			),
+			Entry("a map value of a distinct record", "items map<string, Doc>",
+				"auto [pb_v, err] = x::json::to_struct(v);",
+				"auto [cpp_v, err] = x::json::from_struct(v);",
+			),
+			Entry("a map value of any", "items map<string, any>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of a distinct any", "items map<string, Val>",
+				"(*pb.mutable_items())[k] = v.dump()",
+				"cpp.items[k] = x::json::json::parse(v, nullptr, false);",
+			),
+			Entry("a map value of bytes", "items map<string, bytes>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+			Entry("a map value of a distinct bytes", "items map<string, Blob>",
+				"(*pb.mutable_items())[k].assign(v.begin(), v.end())",
+				"cpp.items[k].assign(v.begin(), v.end());",
+			),
+		)
+
+		DescribeTable(
+			"Should convert a container of a distinct type over a struct as the struct",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;")
+			},
+			Entry("an array", "items Wrapped[]",
+				"auto [v, err] = item.to_proto();",
+				"x::pb::from_proto_repeated<Pair>(cpp.items, pb.items())",
+			),
+			Entry("a map value", "items map<string, Wrapped>",
+				"auto [pb_v, err] = v.to_proto();",
+				"auto [cpp_v, err] = Pair::from_proto(v);",
+			),
+		)
+
 		Context("nested array handling (array of arrays)", func() {
+			DescribeTable(
+				"Should read an optional nested array through its value",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Pairs = Pair[]
+					Words = string[]
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->items.has_value()) {",
+							"for (const auto& item : *this->items) {",
+							"if (!pb.items().empty()) {",
+							"cpp.items.emplace();",
+						).
+						ToContain(expected...).
+						ToNotContain(
+							"for (const auto& item : this->items)",
+							"cpp.items.push_back",
+						)
+				},
+				Entry("of structs", "items Pairs[]?",
+					"cpp.items->push_back(std::move(inner));"),
+				Entry("of primitives", "items Words[]?",
+					"cpp.items->push_back({wrapper.values().begin()"),
+			)
+
 			It(
 				"Should use wrapper messages for nested arrays via alias",
 				func() {
@@ -1335,6 +1733,27 @@ var _ = Describe("C++ PB Plugin", func() {
 
 				ExpectContent(resp, "proto.gen.h").
 					ToContain("payload")
+			})
+
+			It("Should translate an optional bytes field only when it is set", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Frame struct {
+						payload bytes?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->payload.has_value()) "+
+							"pb.set_payload(this->payload->data(), this->payload->size());",
+						"if (pb.has_payload()) "+
+							"cpp.payload.emplace(pb.payload().begin(), pb.payload().end());",
+					).
+					ToNotContain("this->payload.data()", "cpp.payload.assign(")
 			})
 
 			It(
@@ -1847,67 +2266,6 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
-		Context("packages without JSON content", func() {
-			It(
-				"Should include its own types.gen.h instead of json.gen.h",
-				func() {
-					source := `
-					@cpp output "client/cpp/resource"
-					@pb output "core/pkg/service/resource/pb"
-
-					Type enum {
-						channel = "channel"
-						device = "device"
-					}
-				`
-					resp := MustGenerate(source, "resource", loader, pbPlugin)
-
-					ExpectContent(resp, "proto.gen.h").
-						ToContain(`#include "client/cpp/resource/types.gen.h"`).
-						ToNotContain(`#include "client/cpp/resource/json.gen.h"`)
-				},
-			)
-
-			It(
-				"Should include types.gen.h for references into packages with only hand-written structs",
-				func() {
-					loader.Add("schemas/telem", `
-					@cpp output "x/cpp/telem"
-					@pb output "x/go/telem/pb"
-
-					TimeRange struct {
-						start uint64
-						end   uint64
-
-						@cpp hand
-					}
-				`)
-
-					source := `
-					import "schemas/telem"
-
-					@cpp output "client/cpp/ranger"
-					@pb output "core/pkg/service/ranger/pb"
-
-					Range struct {
-						name       string
-						time_range telem.TimeRange
-					}
-				`
-					resp := MustGenerate(source, "ranger", loader, pbPlugin)
-
-					ExpectContent(resp, "proto.gen.h").
-						ToContain(`#include "x/cpp/telem/types.gen.h"`).
-						ToNotContain(
-							`#include "x/cpp/telem/json.gen.h"`,
-							// The target emits no proto.gen.h either: its conversions
-							// are hand-written next to the type.
-							`#include "x/cpp/telem/proto.gen.h"`,
-						)
-				},
-			)
-		})
-
 		Context("cross-namespace string enum reference", func() {
 			BeforeEach(func() {
 				loader.Add("schemas/geo", `
@@ -2027,7 +2385,7 @@ var _ = Describe("C++ PB Plugin", func() {
 					@cpp output "client/cpp/types"
 					@pb output "core/pkg/service/types/pb"
 
-					Priority uint16
+					Priority uint32
 
 					Task struct {
 						priority Priority
@@ -2067,6 +2425,73 @@ var _ = Describe("C++ PB Plugin", func() {
 							"std::copy(pb.hash().begin(), pb.hash().end(), cpp.hash.begin());",
 						)
 				},
+			)
+
+			It(
+				"Should translate an optional fixed-size uint8 array only when it is set",
+				func() {
+					source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Hash uint8[32]
+
+					Digest struct {
+						hash Hash?
+					}
+				`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->hash.has_value()) "+
+								"pb.set_hash(this->hash->data(), this->hash->size());",
+							"if (pb.has_hash()) std::copy(pb.hash().begin(), "+
+								"pb.hash().end(), cpp.hash.emplace().begin());",
+						).
+						ToNotContain("this->hash.data()", "cpp.hash.begin()")
+				},
+			)
+		})
+
+		Context("C++ field name", func() {
+			DescribeTable(
+				"Should read the C++ member of a field that C++ renames",
+				func(field string, expected ...string) {
+					source := `
+						@cpp output "client/cpp/types"
+						@pb output "core/pkg/service/types/pb"
+
+						Hash uint8[32]
+
+						Thing struct {
+							` + field + `
+						}
+					`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").ToContain(expected...)
+				},
+				Entry(
+					"a map named with a keyword",
+					"default map<string, string>",
+					"for (const auto& [k, v] : this->default_) "+
+						"(*pb.mutable_default_())[k] = v",
+					"for (const auto& [k, v] : pb.default_()) cpp.default_[k] = v;",
+				),
+				Entry(
+					"a map with a C++ name",
+					`labels map<string, string> { @cpp name "tags" }`,
+					"for (const auto& [k, v] : this->tags) "+
+						"(*pb.mutable_labels())[k] = v",
+					"for (const auto& [k, v] : pb.labels()) cpp.tags[k] = v;",
+				),
+				Entry(
+					"a fixed-size byte array named with a keyword",
+					"register Hash",
+					"pb.set_register_(this->register_.data(), this->register_.size())",
+					"std::copy(pb.register_().begin(), pb.register_().end(), "+
+						"cpp.register_.begin());",
+				),
 			)
 		})
 
@@ -2241,9 +2666,53 @@ var _ = Describe("C++ PB Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should declare each type parameter of a translator as a typename",
+				func() {
+					source := `
+					@cpp output "x/cpp/pair"
+					@pb output "x/go/pair/pb"
+
+					Pair struct<A, B> {
+						first  A
+						second B
+					}
+				`
+					resp := MustGenerate(source, "pair", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"template <typename A, typename B>\n"+
+								"inline std::pair<pb::Pair, x::errors::Error> "+
+								"Pair<A, B>::to_proto() const {",
+							"template <typename A, typename B>\n"+
+								"inline std::pair<Pair<A, B>, x::errors::Error> "+
+								"Pair<A, B>::from_proto(",
+						).
+						ToNotContain("template <typename A, B>")
+				},
+			)
 		})
 
 		Context("generic struct instance field", func() {
+			It("Should convert the parent fields of a generic struct", func() {
+				resp := MustGenerate(`
+					@cpp output "x/cpp/status"
+					@pb output "x/go/status/pb"
+
+					Base struct {
+						name string
+					}
+
+					Gen struct<T> extends Base {
+						item T
+					}
+				`, "status", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb::Gen pb;\n    pb.set_name(this->name);",
+					"Gen<T> cpp;\n    cpp.name = pb.name();",
+				)
+			})
 			DescribeTable(
 				"Should convert a use through its own message unless an Any holds it",
 				func(arg, expected string) {
@@ -2349,7 +2818,7 @@ var _ = Describe("C++ PB Plugin unions", func() {
 					"switch (pb.variant_case()) {",
 					"case ::arc::ir::pb::Target::kScope: {",
 					"auto [v, err] = ScopeTarget::from_proto(pb.scope());",
-					`x::errors::Error(x::errors::VALIDATION, "Target: no variant set")`,
+					`x::errors::Error(x::errors::DECODE, "Target: no variant set")`,
 				)
 		},
 	)
@@ -2418,6 +2887,7 @@ var _ = Describe("C++ PB Plugin unions", func() {
 				"inline std::pair<::service::hw::pb::Valve, x::errors::Error> "+
 					"ValveNode::to_proto() const {",
 				"::service::hw::pb::Valve pb;",
+				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
 			)
 		},
 	)

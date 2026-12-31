@@ -25,6 +25,13 @@ describe("Avatar", () => {
       ["Test Stand 2", "T2"],
       ["stand_1", "S1"],
       ["  ", "?"],
+      ["\u{1F680} Launch", "\u{1F680}L"],
+      ["\u{1F680}", "\u{1F680}"],
+      ["\u{1F680}x", "\u{1F680}X"],
+      ["\u{1F1E9}\u{1F1EA} Berlin", "\u{1F1E9}\u{1F1EA}B"],
+      ["\u{1F1E9}\u{1F1EA}x", "\u{1F1E9}\u{1F1EA}X"],
+      ["\u{1F469}\u200D\u{1F680} Crew", "\u{1F469}\u200D\u{1F680}C"],
+      ["\u{1F44D}\u{1F3FD} Good", "\u{1F44D}\u{1F3FD}G"],
     ])("should show %j as %s", (name, initials) => {
       const c = render(<Avatar.Avatar name={name} />);
       expect(c.container.textContent).toEqual(initials);

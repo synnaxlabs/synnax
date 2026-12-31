@@ -94,6 +94,8 @@ class Runner:
         self.state: bool | None = None
         # A stop held back while a job runs.
         self.pending: bool | None = None
+        # Why the runner stays stopped until the instance stops, set by hold().
+        self.held: str | None = None
         self.attempted = 0.0
         self.stopping = threading.Event()
         self.thread: threading.Thread | None = None
@@ -165,9 +167,25 @@ class Runner:
     def busy(self) -> bool:
         return self.process(WORKER)
 
+    def hold(self, why: str) -> None:
+        """Stops the runner after its job and keeps it stopped for the life of this
+        process: a start command is refused, a stop that did not take is sent again,
+        and a dead listener is not started again."""
+        if self.held is not None:
+            return
+        self.held = why
+        self.apply(False, why)
+
     def tick(self) -> None:
         if self.pending is not None and not self.busy():
             self.apply(self.pending, "job done")
+        elif self.held is not None:
+            if (
+                self.pending is None
+                and time.monotonic() - self.attempted >= RETRY
+                and self.process(LISTENER)
+            ):
+                self.apply(False, self.held)
         elif (
             self.state
             and time.monotonic() - self.attempted >= RETRY
@@ -182,10 +200,15 @@ class Runner:
             if enabled
             else ("stop", "stopping", "stopped")
         )
+        if enabled and self.held is not None:
+            self.log(f"gh_cmd=True ({why}): held stopped ({self.held})")
+            return
         self.pending = None
-        if enabled == self.process(LISTENER):
+        # The service or task can start with no listener yet, while it waits for the
+        # security updates or the boot jobs, so a stop always goes through.
+        if enabled and self.process(LISTENER):
             self.state = enabled
-            self.log(f"gh_cmd={enabled} ({why}): runner already {done}")
+            self.log(f"gh_cmd={enabled} ({why}): runner already started")
             return
         if not enabled and self.busy():
             self.pending = False
@@ -204,7 +227,9 @@ class Runner:
             )
             cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
         else:
-            cmd = ["systemctl", verb, SERVICE]
+            # The start waits for the security updates of the boot, which can take
+            # longer than SERVICE_TIMEOUT.
+            cmd = ["systemctl", verb, *(["--no-block"] if enabled else []), SERVICE]
         try:
             out = subprocess.run(
                 cmd,

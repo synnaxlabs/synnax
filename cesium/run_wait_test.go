@@ -23,20 +23,17 @@ import (
 
 var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 	var db *cesium.DB
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(
+		db = MustOpenContext(
 			cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 	})
 
 	It("Should return the error of the caller's context from a writer open at its "+
@@ -47,6 +44,7 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 			Channels: []cesium.ChannelKey{1},
 			Clock:    1,
 			Start:    telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 		})).Error().To(MatchError(context.DeadlineExceeded))
 	})
 
@@ -58,21 +56,19 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 		Consistently(deleted).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		stop := GoRun(ctx, db.Run)
 		Eventually(deleted).Should(Receive(Succeed()))
-		Expect(db.RetrieveChannel(ctx, 1)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
 		Expect(stop()).To(Succeed())
 	})
 
 	It(
 		"Should return ErrDBClosed from a Delete that waits for Run, at a Close",
-		func() {
+		func(ctx SpecContext) {
 			deleted := make(chan error, 1)
 			go func() { deleted <- db.Delete([]cesium.ChannelKey{1}) }()
 			Consistently(
 				deleted,
 			).WithTimeout(100 * time.Millisecond).
 				ShouldNot(Receive())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Eventually(deleted).Should(Receive(MatchError(cesium.ErrDBClosed)))
 		},
 	)

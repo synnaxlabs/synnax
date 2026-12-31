@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A LabJack read task reads the inputs of one LabJack device into channels. For example,
@@ -34,6 +34,14 @@ A read task has three types of channels:
 A task streams: the device samples the inputs on its own clock. A T7 task with
 thermocouple channels polls instead: the Driver reads one sample of each channel at a
 time, on its own clock. See [timing](/reference/hardware/tasks#timing).
+
+When a T7 restarts during a polling task, the Driver sends the channel settings to it
+again. The Driver writes no value for the samples that it read without those settings.
+This needs T7 firmware 1.0071 or later.
+
+On a T4, `AIN0` to `AIN3` read -10 to 10 V, and `AIN4` to `AIN11` read only 0 to 2.5 V.
+`AIN4` to `AIN11` are on the same terminals as `DIO4` to `DIO11`, so use each terminal
+for one of the two.
 
 A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
 1.0038 or later and LJM 1.2304 or later.
@@ -63,31 +71,22 @@ Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` t
    **Port** grid.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `lj1`, the channel
-for `AIN0` is `lj1_AIN0`, with the index channel `lj1_time`. To use a different name,
-enter it in the channel list before you start the task.
+The Core creates the channels. For a device with the identifier `lj1`, the channel for
+`AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before you
+start the task.
 
 <Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```python
-import synnax as sy
 from synnax import labjack
 
-dev = client.devices.retrieve(key="<serial number>")
-time = client.channels.create(
-    name="lj1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="lj1_AIN0", index=time.key, data_type=sy.DataType.FLOAT32
-)
-switch = client.channels.create(
-    name="lj1_DIO4", index=time.key, data_type=sy.DataType.UINT8
-)
+dev = client.labjack.devices.retrieve(name="T7-8422")
 
 task = labjack.ReadTask(
     name="Test stand inputs",
@@ -95,8 +94,8 @@ task = labjack.ReadTask(
     sample_rate=1000,
     stream_rate=25,
     channels=[
-        labjack.AnalogReadChannel(port="AIN0", channel=pressure.key),
-        labjack.DigitalReadChannel(port="DIO4", channel=switch.key),
+        labjack.AnalogReadChannel(port="AIN0", name="tank_pressure"),
+        labjack.DigitalReadChannel(port="DIO4"),
     ],
 )
 client.tasks.configure(task)
@@ -104,29 +103,19 @@ task.start()
 ```
 
 For a thermocouple on a T7 or a T8, use
-`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C", channel=...)`.
+`labjack.ThermocoupleReadChannel(port="AIN2", thermocouple_type="K", units="C")`.
 
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates a channel for each entry that has no
+`channel`. To choose its name, set `name` on the entry.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<serial number>" });
-const time = await client.channels.create({
-  name: "lj1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
-const pressure = await client.channels.create({
-  name: "lj1_AIN0",
-  index: time.key,
-  dataType: "float32",
-});
-
-const task = await client.tasks.create({
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
+const task = await client.tasks.configure({
   name: "Test stand inputs",
   rack: dev.rack,
   type: "labjack_read",
@@ -134,7 +123,7 @@ const task = await client.tasks.create({
     device: dev.key,
     sampleRate: 1000,
     streamRate: 25,
-    channels: [{ type: "analog", port: "AIN0", channel: pressure.key }],
+    channels: [{ type: "analog", port: "AIN0", name: "tank_pressure" }],
   }),
 });
 await task.start();
@@ -153,24 +142,26 @@ Tare sets the current value of an analog channel to zero. The task must be runni
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device        | `device`               |         | The serial number of the device.                          |
-| Sample rate   | `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
-| Stream rate   | `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Each channel has a `channel`, the Synnax channel that records the value. Each table
-shows the Console label of a setting, with its Python field under it.
+Each channel has a `channel`, the Synnax channel that records the value.
 
 <Channel.Types>
 
@@ -182,12 +173,13 @@ shows the Console label of a setting, with its Python field under it.
 
 Reads a voltage.
 
-| Setting                                    | Default | Notes                                                                                    |
-| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------- |
-| Port <small>`port`</small>                 | `AIN0`  | An `AIN` port.                                                                           |
-| Max voltage <small>`range`</small>         | `10`    | The input uses the smallest range of the device that covers this voltage. Not on the T4. |
-| Negative channel <small>`neg_chan`</small> | Ground  | Absent for ground, or the pair of the port for a differential reading. On the T7 only.   |
-| Scale <small>`scale`</small>               | None    | See [scale](#scale).                                                                     |
+| Field      | Default  | Notes                                                                                                                    |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `port`     | `"AIN0"` | An `AIN` port.                                                                                                           |
+| `range`    | `10`     | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
+| `neg_chan` |          | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
+| `scale`    |          | The key of a [scale](/reference/hardware/scales). Absent writes the voltage as it is.                                    |
+| `raw`      |          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                              |
 
 </Channel.Type>
 
@@ -199,9 +191,9 @@ Reads a voltage.
 
 Reads the state of a digital line as 0 or 1, as `uint8`.
 
-| Setting                    | Default | Notes         |
-| -------------------------- | ------- | ------------- |
-| Port <small>`port`</small> | `DIO4`  | A `DIO` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
 
 </Channel.Type>
 
@@ -215,34 +207,21 @@ Reads a temperature from a thermocouple. The Driver reads the voltage of the
 thermocouple and the temperature of its cold junction, then converts the two to a
 temperature.
 
-| Setting                                              | Default                | Notes                                                                                         |
-| ---------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
-| Port <small>`port`</small>                           | `AIN0`                 | An `AIN` port.                                                                                |
-| Thermocouple type <small>`thermocouple_type`</small> | `K`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                  |
-| Temperature units <small>`units`</small>             | `K`                    | `C`, `F`, `K`.                                                                                |
-| Negative channel <small>`neg_chan`</small>           | Ground                 | Absent for ground, or the pair of the port. On the T7 only.                                   |
-| CJC source <small>`cjc_source`</small>               | `TEMPERATURE_DEVICE_K` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor. |
-| CJC slope <small>`cjc_slope`</small>                 | `1`                    | The CJC sensor scale, in kelvin per volt.                                                     |
-| CJC offset <small>`cjc_offset`</small>               | `0`                    | The CJC sensor offset, in kelvin.                                                             |
-| Scale <small>`scale`</small>                         | None                   | Applied after the conversion to temperature. See [scale](#scale).                             |
+| Field               | Default                  | Notes                                                                                            |
+| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `port`              | `"AIN0"`                 | An `AIN` port.                                                                                   |
+| `thermocouple_type` | `"K"`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                     |
+| `units`             | `"K"`                    | `C`, `F`, `K`.                                                                                   |
+| `neg_chan`          |                          | Absent for ground, or the pair of the port. On the T7 only.                                      |
+| `cjc_source`        | `"TEMPERATURE_DEVICE_K"` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor.    |
+| `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                        |
+| `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                                |
+| `scale`             |                          | The key of a [scale](/reference/hardware/scales) for the temperature. Absent writes it as it is. |
+| `raw`               |                          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.      |
 
 </Channel.Type>
 
 </Channel.Types>
-
-### Scale
-
-Analog input and thermocouple channels can scale the value before the Driver writes it.
-In the Console, the options are in the **Scale** section of the channel. In code, set
-`scale` to one of these classes from `synnax.labjack`:
-
-| Console option | Python class      | Fields                                                                                                                         |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| None           | `NoneScale`       | No scaling. This is the default.                                                                                               |
-| Linear         | `LinearScale`     | **Slope** (`slope`, 1) and **Offset** (`offset`, 0).                                                                           |
-| Map            | `MapScale`        | **Pre-scaled min** and **max** to **Scaled min** and **max** (`pre_scaled_min`, `pre_scaled_max`, `scaled_min`, `scaled_max`). |
-| Polynomial     | `PolynomialScale` | **Coefficients** (`coeffs`), from c0 up.                                                                                       |
-| Table          | `TableScale`      | **Pre-scaled** and **Scaled** pairs (`pre_scaled_vals`, `scaled_vals`). A CSV file can fill them.                              |
 
 <Divider.Divider x />
 
@@ -273,6 +252,22 @@ value for a skipped sample.
 <Problem.Fix>
 
 Lower the **Sample rate**, or check the USB cable or the network.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Device restarted"}>
+<Problem.Cause>
+
+The T7 of a polling task restarted, for example after a power loss, and lost its channel
+settings. The Driver sent the settings again, and the task continues to record data. The
+warning shows until the task stops, while the task has no other warning.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the power supply and the cable of the device. To clear the warning, stop the task
+and start it again.
 
 </Problem.Fix>
 </Problem.Item>
@@ -376,7 +371,7 @@ Set **CJC source** to **Device**, or to the `AIN` port of a CJC sensor.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"... has a max voltage of ..., but the largest range of the device is ..."}>
+<Problem.Item message={"... V is above the largest range of a ..., ... V"}>
 <Problem.Cause>
 
 The **Max voltage** of the channel is larger than the largest input range of the device:

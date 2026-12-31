@@ -135,8 +135,6 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_NI_DEVICE, nil
 	case resource.TypeOPCUAServer:
 		return Type_TYPE_OPCUA_SERVER, nil
-	case resource.TypeArcDirectory:
-		return Type_TYPE_ARC_DIRECTORY, nil
 	case resource.TypeSecret:
 		return Type_TYPE_SECRET, nil
 	case resource.TypeCertificate:
@@ -159,6 +157,30 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_UDP_SOCKET, nil
 	case resource.TypeSerialPort:
 		return Type_TYPE_SERIAL_PORT, nil
+	case resource.TypeCANBus:
+		return Type_TYPE_CAN_BUS, nil
+	case resource.TypeCalculation:
+		return Type_TYPE_CALCULATION, nil
+	case resource.TypeWebsocketServer:
+		return Type_TYPE_WEBSOCKET_SERVER, nil
+	case resource.TypeRTSPCamera:
+		return Type_TYPE_RTSP_CAMERA, nil
+	case resource.TypeVideo:
+		return Type_TYPE_VIDEO, nil
+	case resource.TypeLogixController:
+		return Type_TYPE_LOGIX_CONTROLLER, nil
+	case resource.TypeCommit:
+		return Type_TYPE_COMMIT, nil
+	case resource.TypeScale:
+		return Type_TYPE_SCALE, nil
+	case resource.TypeGitRemote:
+		return Type_TYPE_GIT_REMOTE, nil
+	case resource.TypeRetentionRule:
+		return Type_TYPE_RETENTION_RULE, nil
+	case resource.TypeTextStyle:
+		return Type_TYPE_TEXT_STYLE, nil
+	case resource.TypeArcFolder:
+		return Type_TYPE_ARC_FOLDER, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -229,8 +251,6 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeNIDevice, nil
 	case Type_TYPE_OPCUA_SERVER:
 		return resource.TypeOPCUAServer, nil
-	case Type_TYPE_ARC_DIRECTORY:
-		return resource.TypeArcDirectory, nil
 	case Type_TYPE_SECRET:
 		return resource.TypeSecret, nil
 	case Type_TYPE_CERTIFICATE:
@@ -253,6 +273,30 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeUDPSocket, nil
 	case Type_TYPE_SERIAL_PORT:
 		return resource.TypeSerialPort, nil
+	case Type_TYPE_CAN_BUS:
+		return resource.TypeCANBus, nil
+	case Type_TYPE_CALCULATION:
+		return resource.TypeCalculation, nil
+	case Type_TYPE_WEBSOCKET_SERVER:
+		return resource.TypeWebsocketServer, nil
+	case Type_TYPE_RTSP_CAMERA:
+		return resource.TypeRTSPCamera, nil
+	case Type_TYPE_VIDEO:
+		return resource.TypeVideo, nil
+	case Type_TYPE_LOGIX_CONTROLLER:
+		return resource.TypeLogixController, nil
+	case Type_TYPE_COMMIT:
+		return resource.TypeCommit, nil
+	case Type_TYPE_SCALE:
+		return resource.TypeScale, nil
+	case Type_TYPE_GIT_REMOTE:
+		return resource.TypeGitRemote, nil
+	case Type_TYPE_RETENTION_RULE:
+		return resource.TypeRetentionRule, nil
+	case Type_TYPE_TEXT_STYLE:
+		return resource.TypeTextStyle, nil
+	case Type_TYPE_ARC_FOLDER:
+		return resource.TypeArcFolder, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

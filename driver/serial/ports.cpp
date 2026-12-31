@@ -13,7 +13,6 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/serial/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
@@ -29,12 +28,12 @@ namespace {
 /// @brief Held is an open port and the claim of its device on the port, which ends when
 /// the port closes.
 class Held final : public transport::Transport {
-    std::unique_ptr<bus::Holders::Claim> claim;
+    std::unique_ptr<common::Holders::Claim> claim;
     std::unique_ptr<transport::Transport> port;
 
 public:
     Held(
-        std::unique_ptr<bus::Holders::Claim> claim,
+        std::unique_ptr<common::Holders::Claim> claim,
         std::unique_ptr<transport::Transport> port
     ):
         claim(std::move(claim)), port(std::move(port)) {}
@@ -46,9 +45,10 @@ public:
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        const transport::FrameKind kind,
         const x::telem::TimeSpan timeout
     ) override {
-        return this->port->write(data, timeout);
+        return this->port->write(data, kind, timeout);
     }
 };
 }
@@ -60,16 +60,21 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
         dev.props.to_json(),
         {.open = [devices = this->devices, dev]()
              -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-             auto [key, key_err] = native::identity(dev.props.port);
+             auto [key, key_err] = native::identity(dev.props.path);
              if (key_err) return {nullptr, key_err};
-             auto [claim, holder] = bus::Holders::take(devices, key, dev.key, dev.name);
+             auto [claim, holder] = common::Holders::take(
+                 devices,
+                 key,
+                 dev.key,
+                 dev.name
+             );
              if (holder.has_value())
                  return {
                      nullptr,
                      x::errors::Error(
                          transport::CONFIG_ERROR,
                          "The device '" + *holder + "' has serial port " +
-                             dev.props.port +
+                             dev.props.path +
                              " open. Two devices cannot share one port. Change the "
                              "port of one of them."
                      ),

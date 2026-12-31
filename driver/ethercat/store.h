@@ -94,14 +94,14 @@ std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
 /// @brief gives a key to each found slave that matches by bus position, and to each
 /// found slave whose serial number a stored slave holds, so that match_key and find
 /// use the key. A slave matches by bus position when it has no serial number, when its
-/// serial number repeats among the found slaves of its model on the rack or among the
-/// stored slaves, as on hardware with a fixed serial number, or when its bus position
-/// holds a stored slave of its model with no serial number and no stored slave has its
-/// serial number. It takes the key of a stored slave of its model with no serial number
-/// or with its own: first the one at its bus position, then one that no position
-/// claimed, and a new key when none is left. found holds the slaves of one master in
-/// bus order, stored_slaves the stored slaves of that master, and rack the found slaves
-/// of every master on the rack.
+/// serial number repeats among the found slaves of its model on the rack or on its
+/// master, or among the stored slaves, as on hardware with a fixed serial number, or
+/// when its bus position holds a stored slave of its model with no serial number and
+/// no stored slave has its serial number. It takes the key of a stored slave of its
+/// model with no serial number or with its own: first the one at its bus position,
+/// then one that no position claimed, and a new key when none is left. found holds the
+/// slaves of one master in bus order, stored_slaves the stored slaves of that master,
+/// and rack the found slaves of every master on the rack.
 inline void assign_bus_keys(
     std::vector<SlaveResource> &found,
     const MasterResource &stored,
@@ -128,7 +128,7 @@ inline void assign_bus_keys(
                        return same_serial(o, s);
                    }) > 1;
         };
-        if (repeats(rack) || repeats(stored_slaves)) return true;
+        if (repeats(rack) || repeats(found) || repeats(stored_slaves)) return true;
         const auto at = stored_at(pos);
         return at != stored_slaves.end() && at->serial == 0 && same_model(*at, s) &&
                std::ranges::none_of(stored_slaves, [&](const auto &st) {
@@ -171,49 +171,12 @@ inline void assign_bus_keys(
     }
 }
 
-/// @brief keeps the stored PDOs of each found slave whose new PDOs leave out an entry
-/// that a read or write binding of its stored slave addresses, and gives that slave a
-/// warning status. The Core refuses a binding to an entry that the slave lacks. Call
-/// it after assign_bus_keys, which sets the keys it matches by.
-inline void keep_bound_pdos(
-    std::vector<SlaveResource> &found,
-    const std::vector<SlaveResource> &stored_slaves
-) {
-    const auto holds = [](const auto &entries, const auto &binding) {
-        return std::ranges::any_of(entries, [&](const auto &e) {
-            return e.index == binding.index && e.sub_index == binding.sub_index;
-        });
-    };
-    const auto drops = [&](const SlaveResource &s, const SlaveResource &st) {
-        return std::ranges::any_of(
-                   st.read_bindings,
-                   [&](const auto &b) { return !holds(s.pdos.inputs, b); }
-               ) ||
-               std::ranges::any_of(st.write_bindings, [&](const auto &b) {
-                   return !holds(s.pdos.outputs, b);
-               });
-    };
-    for (auto &s: found) {
-        if (s.key.is_nil()) continue;
-        const auto st = std::ranges::find_if(stored_slaves, [&](const auto &o) {
-            return o.key == s.key;
-        });
-        if (st == stored_slaves.end() || !drops(s, *st)) continue;
-        s.pdos = st->pdos;
-        auto &status = s.status.emplace();
-        status.variant = synnax::status::VARIANT_WARNING;
-        status.message = "PDO map changed";
-        status.description = "The slave no longer has PDO entries that its channels "
-                             "use. Reconfigure the slave to use its new PDO map.";
-    }
-}
-
 /// @brief returns the most recently reported row. Two Drivers that first find the same
 /// hardware in one scan window can each create it.
 template<typename D>
 D pick(std::vector<D> matches) {
     const auto reported = [](const D &d) {
-        return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
+        return d.status.has_value() ? d.status->time : x::telem::Timestamp(0);
     };
     const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
         return reported(a) < reported(b);
@@ -265,7 +228,7 @@ public:
     }
 
     x::errors::Error create(std::vector<MasterResource> &created) override {
-        return this->masters().create(created);
+        return this->masters().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error update_identity(
@@ -355,7 +318,7 @@ public:
     }
 
     x::errors::Error create(std::vector<SlaveResource> &created) override {
-        return this->slaves().create(created);
+        return this->slaves().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error

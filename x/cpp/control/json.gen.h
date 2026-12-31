@@ -21,11 +21,27 @@
 
 namespace x::control {
 
+inline Reference Reference::parse(x::json::Parser parser) {
+    return Reference{
+        .type = parser.required_field<std::string>("type"),
+        .key = parser.required_field<std::string>("key"),
+    };
+}
+
+inline x::json::json Reference::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    j["key"] = this->key;
+    return j;
+}
+
 inline Subject Subject::parse(x::json::Parser parser) {
     return Subject{
         .key = parser.required_field<std::string>("key"),
         .name = parser.required_field<std::string>("name"),
         .group = parser.field<std::uint32_t>("group", 0),
+        .source = parser.field<std::optional<Reference>>("source"),
+        .owner = parser.field<std::optional<Reference>>("owner"),
     };
 }
 
@@ -34,6 +50,24 @@ inline x::json::json Subject::to_json() const {
     j["key"] = this->key;
     j["name"] = this->name;
     j["group"] = this->group;
+    if (this->source.has_value()) j["source"] = this->source->to_json();
+    if (this->owner.has_value()) j["owner"] = this->owner->to_json();
+    return j;
+}
+
+inline WriterSubject WriterSubject::parse(x::json::Parser parser) {
+    return WriterSubject{
+        .name = parser.field<std::string>("name", ""),
+        .group = parser.field<std::uint32_t>("group", 0),
+        .source = parser.field<std::optional<Reference>>("source"),
+    };
+}
+
+inline x::json::json WriterSubject::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["name"] = this->name;
+    j["group"] = this->group;
+    if (this->source.has_value()) j["source"] = this->source->to_json();
     return j;
 }
 

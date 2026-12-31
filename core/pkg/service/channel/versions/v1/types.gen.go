@@ -22,18 +22,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Key is a unique identifier for a channel in the Synnax database. Composed of a node
-// key (first 12 bits) and a local key (last 20 bits), enabling distributed assignment
-// while maintaining global uniqueness.
+// Key is a unique identifier for a channel in the Synnax database. Only a free key, or
+// a key of v0.62, holds a node in its first 12 bits.
 type Key = v0.Key
 
-// LocalKey is a 20-bit unsigned integer representing the locally-unique portion of a
-// channel key within a node. Combined with a node.Key to form the global channel Key.
+// LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
+// it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v0.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = v0.Name
 
 // OperationType is the type of aggregation operation to apply to channel data over
@@ -97,27 +95,11 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
-	return v.Error()
-}
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	// Command is the channel that commands the port.
-	Command Key `json:"command" msgpack:"command"`
-	// State is the channel that holds the state of the port.
-	State *Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c CommandStatePair) Validate() error {
-	v := validate.New("CommandStatePair")
-	v.NonZero("command", c.Command)
 	return v.Error()
 }

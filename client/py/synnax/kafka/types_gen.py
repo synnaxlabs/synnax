@@ -16,7 +16,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import device as device_, icd as icd_, task
+from synnax import icd as icd_, task
+from synnax.kafka import cluster
+from x.sensitive import SensitiveModel
 
 START_OFFSET_LATEST: Literal["latest"] = "latest"
 
@@ -28,7 +30,7 @@ START_OFFSET_NONE: Literal["none"] = "none"
 StartOffset = Literal["latest", "earliest", "none"]
 
 
-class Credentials(BaseModel):
+class Credentials(SensitiveModel):
     """Carries the username and password of a SASL mechanism.
 
     Attributes:
@@ -37,7 +39,7 @@ class Credentials(BaseModel):
     """
 
     username: str = ""
-    password: str = ""
+    password: str = Field(default="", repr=False)
 
 
 class ScanConfig(task.ScanConfig):
@@ -153,11 +155,11 @@ class WriteConfig(task.StartConfig):
     topic.
 
     Attributes:
-        device: Is the key of the Kafka cluster device to produce to.
+        device: Is the key of the Kafka cluster to produce to, if any.
         targets: Contains the topics and ICD messages to produce.
     """
 
-    device: device_.Key = ""
+    device: cluster.Key | None = None
     targets: list[WriteTarget] = Field(default_factory=list)
 
     @_override
@@ -165,7 +167,7 @@ class WriteConfig(task.StartConfig):
         return hash(self.key)
 
 
-class Properties(BaseModel):
+class Properties(SensitiveModel):
     """Configures the connection to a Kafka cluster device.
 
     Attributes:
@@ -187,14 +189,14 @@ class ReadConfig(task.PersistConfig):
     messages into channels.
 
     Attributes:
-        device: Is the key of the Kafka cluster device to consume from.
+        device: Is the key of the Kafka cluster to consume from, if any.
         group: Is the consumer group the task joins. Empty derives the group from the
             task key.
         start_offset: Is where the group starts when it has no committed offset.
         topics: Contains the topics the task consumes.
     """
 
-    device: device_.Key = ""
+    device: cluster.Key | None = None
     group: str = ""
     start_offset: StartOffset = "latest"
     topics: list[ReadTopic] = Field(default_factory=list)

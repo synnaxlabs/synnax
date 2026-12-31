@@ -80,7 +80,7 @@ func (ResourceTab) isTabVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ResourceTab) Validate() error {
-	v := validate.New("ResourceTab")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.Resource.Validate(), "resource") })
 	return v.Error()
 }
@@ -176,7 +176,7 @@ func (u *Tab) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Tab) Validate() error {
-	v := validate.New("Tab")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ResourceTab:
@@ -236,7 +236,7 @@ func (LeafNode) isNodeVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LeafNode) Validate() error {
-	v := validate.New("LeafNode")
+	v := validate.New()
 	for i := range l.Tabs {
 		v.Exec(func() error { return validate.PathedError(l.Tabs[i].Validate(), "tabs", strconv.Itoa(i)) })
 	}
@@ -261,7 +261,7 @@ func (SplitNode) isNodeVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SplitNode) Validate() error {
-	v := validate.New("SplitNode")
+	v := validate.New()
 	v.Ternaryf("direction", !s.Direction.IsValid(), "invalid direction: %v", s.Direction)
 	v.GreaterThanEq("size", s.Size, 0)
 	v.LessThanEq("size", s.Size, 1)
@@ -348,7 +348,7 @@ func (u *Node) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Node) Validate() error {
-	v := validate.New("Node")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case LeafNode:
@@ -406,7 +406,7 @@ func (p *Panel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Panel) Validate() error {
-	v := validate.New("Panel")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Root.Validate(), "root") })
 	if p.Parent != nil {
 		v.Exec(func() error { return validate.PathedError(p.Parent.Validate(), "parent") })

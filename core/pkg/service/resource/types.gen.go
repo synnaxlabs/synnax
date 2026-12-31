@@ -74,7 +74,6 @@ const (
 	TypeNIChassis      Type = versions.TypeNIChassis
 	TypeNIDevice       Type = versions.TypeNIDevice
 	TypeOPCUAServer    Type = versions.TypeOPCUAServer
-	TypeArcDirectory   Type = versions.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = versions.TypeSecret
 	// TypeCertificate identifies a certificate.
@@ -97,6 +96,30 @@ const (
 	TypeUDPSocket Type = versions.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = versions.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = versions.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = versions.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = versions.TypeWebsocketServer
+	// TypeRTSPCamera identifies an RTSP camera.
+	TypeRTSPCamera Type = versions.TypeRTSPCamera
+	// TypeVideo identifies a video view.
+	TypeVideo Type = versions.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = versions.TypeLogixController
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = versions.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = versions.TypeScale
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = versions.TypeGitRemote
+	// TypeRetentionRule identifies a retention rule.
+	TypeRetentionRule Type = versions.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = versions.TypeTextStyle
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = versions.TypeArcFolder
 )
 
 // ID is a unique identifier for a Resource. An example:
@@ -120,7 +143,7 @@ type Resource struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Resource) Validate() error {
-	v := validate.New("Resource")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.ID.Validate(), "id") })
 	return v.Error()
 }

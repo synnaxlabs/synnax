@@ -1,0 +1,119 @@
+{
+  "messages": [
+    {
+      "key": "60f37b18-0599-46fc-bfa6-9749d4dcdd23",
+      "name": "status",
+      "payload": {
+        "format": "binary",
+        "length": 8,
+        "identifier": {
+          "type": "can",
+          "id": 257,
+          "extended": false,
+          "fd": false,
+          "bitrate_switched": false
+        },
+        "fields": [
+          {
+            "key": "2f08cacc-c849-42ab-bac4-de5e8a275c96",
+            "name": "mode",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "start_bit": 0,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned",
+            "multiplex_values": []
+          },
+          {
+            "key": "3d56b780-891d-4bd7-8eaa-983010e5847c",
+            "name": "rpm",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "start_bit": 8,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned",
+            "multiplex_values": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "5c28915f-3b56-4488-bf4d-da5d43a5d8ef",
+      "name": "faults",
+      "payload": {
+        "format": "binary",
+        "length": 39,
+        "identifier": {
+          "type": "can",
+          "id": 419351040,
+          "extended": true,
+          "fd": true,
+          "bitrate_switched": false,
+          "mask": 67108608
+        },
+        "fields": [
+          {
+            "key": "98fdc516-6257-44b4-8bc5-38ffa93d4c09",
+            "name": "lamps",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "start_bit": 0,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned",
+            "multiplex_values": []
+          },
+          {
+            "key": "8b3dd87f-38c7-4136-8f1f-40a1de802ffd",
+            "name": "last",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "start_bit": 304,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned",
+            "multiplex_values": []
+          }
+        ]
+      }
+    },
+    {
+      "key": "e8894964-e59e-492e-a70e-15d749cf01cc",
+      "name": "burst",
+      "payload": {
+        "format": "binary",
+        "length": 64,
+        "identifier": {
+          "type": "can",
+          "id": 2047,
+          "extended": false,
+          "fd": true,
+          "bitrate_switched": true
+        },
+        "fields": [
+          {
+            "key": "02fcfaec-d2a8-4f48-967d-dcb19d67dcd0",
+            "name": "a",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "start_bit": 0,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned",
+            "multiplex_values": []
+          }
+        ]
+      }
+    }
+  ],
+  "name": "Vessel",
+  "type": "icd",
+  "version": 0
+}

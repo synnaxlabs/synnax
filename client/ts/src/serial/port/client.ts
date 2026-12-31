@@ -43,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_serial_port_delete";
 
 type Stored = Omit<Port, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -59,7 +55,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new port a pending status. It throws a ValidationError if a port is
  * invalid, its rack does not exist, or another port holds its key.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -81,12 +77,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...port }: Port): Stored => port,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });

@@ -437,4 +437,23 @@ TEST(AppendTest, AppendsObjectsAndPadding) {
     EXPECT_EQ(pdos[2].name, "Input (uint32) 0x6000:02");
     EXPECT_EQ(pdos[2].data_type, x::telem::UINT32_T);
 }
+
+/// @brief it should skip an object with no bits, so that no offset points past the end
+/// of the process image.
+TEST(AppendTest, SkipsZeroBitObjects) {
+    std::vector<pdo::Properties> pdos;
+    append(
+        pdos,
+        false,
+        {
+            .index = 0x1600,
+            .entries = {
+                {.index = 0x7000, .sub_index = 1, .bit_length = 8},
+                {.index = 0x7000, .sub_index = 2, .bit_length = 0}
+            },
+        }
+    );
+    ASSERT_EQ(pdos.size(), 1);
+    EXPECT_EQ(pdos[0].sub_index, 1);
+}
 }

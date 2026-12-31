@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, QueryError, type rack } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
+import type { z } from "zod";
 
 import { Device } from "@/feature/ni/device";
 import { Channel } from "@/feature/ni/task/channel";
+import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { counterReadHardwareZ } from "@/feature/ni/task/checks";
 import { CIChannelForm } from "@/feature/ni/task/CIChannelForm";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
@@ -31,19 +33,17 @@ import {
   deployCounterReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<CounterReadSchemas>>();
-
-// Each device has its own ports.
-const portOf = (c: CIChannel): string => `${c.device}/${c.port}`;
 
 const Properties = () => (
   <>
     <Task.Fields.SampleRate />
     <Flex.Box x grow>
       <Task.Fields.StreamRate />
+      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -52,9 +52,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = root.config.channels[itemKey];
   const value = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
   const { port, type, channel } = value;
-  const skipped = Task.useSkipped(root.config.channels, itemKey, portOf);
   const Icon = CI_CHANNEL_TYPE_ICONS[type];
   return (
     <Task.Views.ListAndDetailsChannelItem
@@ -62,8 +60,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={port}
       path={entry}
       channel={channel}
-      defaultName={device == null ? undefined : COUNTER_INPUT.name(value, device)}
-      skipped={skipped}
+      skipped={value.disabled}
       icon={{ icon: <Icon />, name: CI_CHANNEL_TYPE_NAMES[type] }}
       portMaxChars={2}
     />
@@ -83,7 +80,6 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<CIChannel>) => {
   const device = useChannelDevice(path);
   const Icon = CI_CHANNEL_TYPE_ICONS[value.type];
   const own = channels.filter((c) => c.device === value.device);
-  const skipped = Task.useSkipped(root.config.channels, value.key, portOf);
   return (
     <Title
       port={{
@@ -94,10 +90,10 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<CIChannel>) => {
       type={{ icon: <Icon />, name: CI_CHANNEL_TYPE_NAMES[value.type] }}
       name={{
         channel: value.channel,
-        path: path.name,
-        defaultName: device == null ? undefined : COUNTER_INPUT.name(value, device),
+        path: path.channel,
+        namePath: path.name,
       }}
-      skipped={skipped}
+      skipped={value.disabled}
       model={device?.model}
     />
   );
@@ -113,16 +109,8 @@ const hasPortList = (devices: Device.View[]): boolean =>
   devices.some(({ hardware }) => hardware != null);
 
 const Form: FC = () => {
-  const devices = Device.useTargets(
-    Task.useChannelDeviceKeys(root.config.channels),
-    "counterInput",
-  );
+  const devices = Device.useViews(Task.useChannelDeviceKeys(root.config.channels));
   PForm.useCheck(root.config, counterReadHardwareZ(devices ?? []));
-  const resolve = (ch: CIChannel) => {
-    const dev = devices?.find(({ key }) => key === ch.device);
-    if (dev == null) return null;
-    return { channel: dev.channels.channels[ch.port.toString()] ?? 0 };
-  };
   const ports =
     devices != null && hasPortList(devices)
       ? (props: Task.Views.PortsProps<CIChannel>) => (
@@ -149,94 +137,26 @@ const Form: FC = () => {
       }
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={resolve}
       ports={ports}
     />
   );
 };
 
-const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
-  client,
-  config,
-) => {
-  const devices = unique.unique(
-    config.channels.map((c) => c.device).filter((key) => key != null),
-  );
-  const allDevices = await Device.retrieveTargets(client, devices, "counterInput");
-  PlatformDevice.checkFound(devices, allDevices);
-  const rackKey: rack.Key = allDevices[0].rack;
+const checkDevice = (client: Synnax, config: z.infer<typeof counterReadConfigZ>) =>
+  checkDevices(client, config, counterReadHardwareZ);
 
-  for (const dev of allDevices) {
-    PlatformDevice.checkConfigured(dev);
-    const ci = dev.channels;
-    const before = deep.copy(ci);
-    let devModified = false;
-
-    let shouldCreateIndex = primitive.isZero(ci.index);
-    if (!shouldCreateIndex)
-      try {
-        await client.channels.retrieve(ci.index);
-      } catch (e) {
-        if (NotFoundError.matches(e)) shouldCreateIndex = true;
-        else throw errors.fromUnknown(e);
-      }
-    const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-    try {
-      if (shouldCreateIndex) {
-        devModified = true;
-        const ciIndex = await client.channels.create({
-          name: `${identifier}_ctr_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        ci.index = ciIndex.key;
-        ci.channels = {};
-      }
-
-      const deviceChannels = config.channels.filter((c) => c.device === dev.key);
-      const toCreate: CIChannel[] = [];
-      for (const channel of Task.firstPerPort(deviceChannels, portOf)) {
-        const key = channel.port.toString();
-        const exKey = ci.channels[key];
-        if (primitive.isZero(exKey)) toCreate.push(channel);
-        else
-          try {
-            await client.channels.retrieve(exKey);
-          } catch (e) {
-            if (QueryError.matches(e)) toCreate.push(channel);
-            else throw errors.fromUnknown(e);
-          }
-      }
-
-      if (toCreate.length > 0) {
-        devModified = true;
-        const channels = await client.channels.create(
-          toCreate.map((c) => ({
-            name: COUNTER_INPUT.name(c, dev),
-            dataType: "float64",
-            index: ci.index,
-          })),
-        );
-        channels.forEach((c, i) => (ci.channels[toCreate[i].port.toString()] = c.key));
-      }
-      deviceChannels.forEach((c) => {
-        c.channel = ci.channels[c.port.toString()];
-      });
-    } finally {
-      if (devModified)
-        await Device.writeChannels(client, dev.key, "counterInput", before, ci);
-    }
-  }
-
-  if (rackKey == null) throw new Error("No devices selected");
-  return [config, rackKey];
-};
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const CounterRead = Task.wrapForm({
   Properties,
   Form,
   schemas: COUNTER_READ_SCHEMAS,
   deployConfigZ: deployCounterReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ni_counter_read",
-  onConfigure,
+  checkDevice,
+  useRedeployTooltip,
 });

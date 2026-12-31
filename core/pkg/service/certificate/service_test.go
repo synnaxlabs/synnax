@@ -43,7 +43,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	xaddress "github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/filter"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -65,7 +64,7 @@ const (
 // clock that each spec controls. The DB holds coreRack and otherRack.
 type env struct {
 	db      *gorp.DB
-	racks   *gorp.Table[rack.Key, rack.Rack]
+	racks   *gorp.Table[rack.Key, *rack.Rack]
 	secrets *secret.Service
 	status  *status.Service
 	svc     *certificate.Service
@@ -93,7 +92,7 @@ func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	e.db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(e.db.Run)
 	e.status = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: e.db}))
-	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   e.db,
 		Name: "rack",
 	}))
@@ -509,10 +508,10 @@ var _ = Describe("Service", func() {
 		e := newStore(ctx)
 		old := MustSucceed(gorp.OpenTable(
 			ctx,
-			gorp.TableConfig[v0.Key, v0.Certificate]{DB: e.db, Name: "certificate"},
+			gorp.TableConfig[v0.Key, *v0.Certificate]{DB: e.db, Name: "certificate"},
 		))
 		base := v0.Base{Key: uuid.New(), Name: "Plant"}
-		Expect(gorp.NewCreate[v0.Key, v0.Certificate]().
+		Expect(gorp.NewCreate[v0.Key, *v0.Certificate]().
 			Entry(&v0.Certificate{Variant: v0.FileCertificate{
 				Base:            base,
 				CertificatePath: "/c.pem",
@@ -687,10 +686,6 @@ var _ = Describe("Service", func() {
 			Expect(certificate.ResourceID(key)).To(Equal(c.ResourceID()))
 			Expect(certificate.ResourceIDs([]certificate.Key{key})).
 				To(Equal([]resource.ID{c.ResourceID()}))
-			Expect(
-				certificate.ResourceIDsFromCertificates([]certificate.Certificate{c}),
-			).
-				To(Equal([]resource.ID{c.ResourceID()}))
 		})
 	})
 
@@ -702,7 +697,7 @@ var _ = Describe("Service", func() {
 				pemText := newCertificate(newKey(), "a", time.Hour)
 				renamed := e.create(ctx, stored("Before", pemText), nil)
 				deleted := e.create(ctx, stored("Deleted", pemText), nil)
-				var changes []gorp.EntryChange[certificate.Key, certificate.Certificate]
+				var changes []gorp.EntryChange[certificate.Key, *certificate.Certificate]
 				DeferCleanup(
 					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
@@ -723,7 +718,10 @@ var _ = Describe("Service", func() {
 				kinds := make(map[certificate.Key]gorp.ChangeKind, len(changes))
 				names := make(map[certificate.Key]string, len(changes))
 				for _, ch := range changes {
-					kinds[ch.Key], names[ch.Key] = ch.Kind, ch.Value.Base().Name
+					kinds[ch.Key] = ch.Kind
+					if ch.Kind != gorp.ChangeDelete {
+						names[ch.Key] = ch.Value.Base().Name
+					}
 				}
 				Expect(kinds).To(Equal(map[certificate.Key]gorp.ChangeKind{
 					created.Base().Key: gorp.ChangeCreate,
@@ -732,6 +730,44 @@ var _ = Describe("Service", func() {
 				}))
 				Expect(names[created.Base().Key]).To(Equal("Created"))
 				Expect(names[renamed.Base().Key]).To(Equal("After"))
+			},
+		)
+	})
+
+	Describe("Observe", func() {
+		It("Should notify on each committed create, replace, and delete",
+			func(ctx SpecContext) {
+				e := newEnv(ctx, telem.Hour)
+				var kinds []gorp.ChangeKind
+				DeferCleanup(e.svc.Observe().OnChange(func(
+					_ context.Context,
+					r gorp.TxReader[certificate.Key, *certificate.Certificate],
+				) {
+					for ch := range r {
+						kinds = append(kinds, ch.Kind)
+					}
+				}))
+				c := e.create(
+					ctx, stored("CA", newCertificate(newKey(), "a", time.Hour)), nil,
+				)
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					_, err := w.Apply(
+						ctx,
+						c.Base().Key,
+						certificate.NewReplacePemAction(
+							certificate.ReplacePemPayload{
+								Pem: newCertificate(newKey(), "b", time.Hour),
+							},
+						),
+					)
+					return err
+				})).To(Succeed())
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Delete(ctx, c.Base().Key)
+				})).To(Succeed())
+				Expect(kinds).To(Equal([]gorp.ChangeKind{
+					gorp.ChangeCreate, gorp.ChangeUpdate, gorp.ChangeDelete,
+				}))
 			},
 		)
 	})
@@ -803,7 +839,7 @@ var _ = Describe("Service", func() {
 				start.Add(-time.Hour),
 				time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 			)), nil)
-			details := MustBeOk(c.Details())
+			details := MustBeOK(c.Details())
 			Expect(details.NotAfter).To(Equal(telem.TimeStampMax))
 			s := e.expiry(ctx, c.Base().Key)
 			Expect(s.Variant).To(Equal(status.VariantSuccess))
@@ -876,9 +912,9 @@ var _ = Describe("Service", func() {
 		var dir string
 		BeforeEach(func() { dir = GinkgoT().TempDir() })
 
-		// listen returns a listener at address that presents a certificate that
+		// listen returns a listener at localhost:9090 that presents a certificate that
 		// expires after lifetime, from files that writeListener replaces.
-		listen := func(address string, lifetime time.Duration) certificate.Listener {
+		listen := func(lifetime time.Duration) certificate.Listener {
 			GinkgoHelper()
 			writeListener(dir, lifetime, time.Now())
 			src := MustSucceed(certfile.NewSource(
@@ -886,7 +922,7 @@ var _ = Describe("Service", func() {
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
 			))
-			return certificate.Listener{Address: xaddress.Address(address), Source: src}
+			return certificate.Listener{Address: "localhost:9090", Source: src}
 		}
 
 		It("Should report the expiry of each CA in the CA file", func(ctx SpecContext) {
@@ -931,7 +967,7 @@ var _ = Describe("Service", func() {
 		It("Should report the certificate of each listener", func(ctx SpecContext) {
 			e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
 				Listeners: []certificate.Listener{
-					listen("localhost:9090", -24*time.Hour),
+					listen(-24 * time.Hour),
 				},
 			})
 			Eventually(func(g Gomega) {
@@ -1344,7 +1380,7 @@ var _ = Describe("Service", func() {
 						cert.NewLoader(cert.LoaderConfig{CertsDir: dir}),
 					),
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				Eventually(func() []status.Key { return lo.Keys(e.own(ctx)) }).
@@ -1355,7 +1391,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				message := func() string {
@@ -1413,7 +1449,7 @@ var _ = Describe("Service", func() {
 						cert.NewLoader(cert.LoaderConfig{CertsDir: dir}),
 					),
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				e.setOwn(ctx, caKey)
@@ -1428,7 +1464,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				e.setOwn(ctx, "node:1:certificate:localhost:9091")
@@ -1441,5 +1477,18 @@ var _ = Describe("Service", func() {
 					Entry(&other).
 					Exec(ctx, e.db)).To(Succeed())
 			})
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		e := newEnv(ctx, telem.Hour)
+		tx := DeferClose(e.db.OpenTx())
+		rec := gorp.IdempotencyRecord[certificate.Key]{
+			Keys: []certificate.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

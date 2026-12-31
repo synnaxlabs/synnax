@@ -46,9 +46,8 @@ var _ = Describe("Check: switch", func() {
 		go func() { ran <- l.Run(ctx) }()
 		DeferCleanup(func() {
 			fs.Free()
-			Expect(l.Close()).To(Succeed())
-			Eventually(ran).Should(Receive(BeNil()))
 			cancel()
+			Eventually(ran).Should(Receive(BeNil()))
 		})
 		const (
 			limit = logSize - 2*log.BlockSize

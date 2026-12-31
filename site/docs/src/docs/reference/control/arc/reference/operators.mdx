@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the operators of Arc expressions. For `:=` and `$=`, see
@@ -28,7 +28,10 @@ This page lists the operators of Arc expressions. For `:=` and `$=`, see
 | `^`      | Power     | `2 ^ 8`  | `256`  |
 
 - Integer `/` truncates toward zero: `-10 / 3` is `-3`. `10.0 / 4.0` is `2.5`.
-- `%` takes integers only. A float `%` fails with `float modulo not yet implemented`.
+- `%` takes integers and floats. The result has the sign of the left operand: `-10 % 3`
+  is `-1`, and `5.5 % 2.0` is `1.5`.
+- `-x` fails for a series of an unsigned type, such as `series u8`. A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - `^` is right-associative: `2 ^ 3 ^ 2` is `2 ^ 9`.
 - `^` takes single numbers only. A `bool` operand fails with
   `invalid operand: cannot use bool in ^ operation`, and a `series f64` operand with
@@ -38,10 +41,10 @@ This page lists the operators of Arc expressions. For `:=` and `$=`, see
 
 ### Division by zero
 
-A float division by zero gives `Infinity`, `-Infinity`, or `NaN`. To test for these
-values, see [NaN and infinity](#nan-and-infinity). An integer `/` or `%` by zero is a
-runtime error, and the compiler does not check for it. See
-[runtime errors](/reference/control/arc/execution-model#runtime-errors).
+A float division by zero gives `Infinity`, `-Infinity`, or `NaN`, and a float `%` by
+zero gives `NaN`. To test for these values, see [NaN and infinity](#nan-and-infinity).
+An integer `/` or `%` by zero is a runtime error, and the compiler does not check for
+it. See [runtime errors](/reference/control/arc/execution-model#runtime-errors).
 
 <Divider.Divider x />
 
@@ -59,9 +62,10 @@ runtime error, and the compiler does not check for it. See
 A comparison gives a `bool`. `<`, `>`, `<=`, and `>=` take numbers only. `==` and `!=`
 also take `str` and `bool`.
 
-Comparisons do not chain. Arc uses only the first two operands of a chain of `<`, `>`,
-`<=`, and `>=`, or of `==` and `!=`. `1.0 < x < 3.0` compiles, but it tests only
-`1.0 < x`. With `a` equal to `1`, `a == 1 == 5` is `true`. Write `x > 1.0 and x < 3.0`.
+Comparisons do not chain. The compiler rejects `1.0 < x < 3.0` and `a == 1 == 5` with
+error E2004:
+`invalid operand: comparisons cannot be chained, join each comparison with 'and'`. Write
+`1.0 < x and x < 3.0`.
 
 ### NaN and infinity
 
@@ -71,7 +75,7 @@ NaN fails every comparison except `!=`. If `pump_speed` is NaN, `pump_speed < 15
 ```arc channels="pump_speed, pump_stopped"
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }
@@ -150,8 +154,8 @@ From highest to lowest:
 
 ## Operand types
 
-Both sides of an operator must have the same type. Arc does not convert one type to
-another:
+Both sides of an operator, except `^`, must have the same type. Arc does not convert one
+type to another:
 
 | Expression                   | Result                                                                             |
 | ---------------------------- | ---------------------------------------------------------------------------------- |
@@ -163,6 +167,11 @@ another:
 
 To mix types, cast one side. See [casts](/reference/control/arc/reference/types#casts).
 
+`^` is the exception. Its exponent can have any number type. Arc converts the exponent
+to the type of the base, and the result has the type of the base. A float exponent of an
+integer base truncates toward zero: if `x` is an `i64` and `y` is an `f64` of `2.9`,
+`x ^ y` is `x ^ 2`.
+
 <Divider.Divider x />
 
 ## Truthiness
@@ -173,4 +182,4 @@ A non-boolean value before `=>` or in an `if` condition gives the warning
 
 In an `if` or a `for` condition, a number of any type is true when it is not zero. A
 future release accepts only a `bool` there, so compare explicitly: `if x != 0`,
-`start_cmd == 1 => fill`.
+`start_cmd == 1 => fill()`.

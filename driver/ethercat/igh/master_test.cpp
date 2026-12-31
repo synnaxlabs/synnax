@@ -294,7 +294,7 @@ TEST_F(IGHMasterTest, ScanFailsWhenTheMasterCannotBeOpened) {
     EXPECT_EQ(
         err.data(),
         "failed to open igh:0. Check that libethercat comes from the EtherLab version "
-        "of the ec_master kernel module"
+        "of the ec_master kernel module."
     );
 }
 
@@ -854,11 +854,11 @@ TEST_F(IGHMasterTest, ActivateFailsWhenTheMasterCannotBeReserved) {
     this->api->add_slave();
     ASSERT_NIL_P(this->master.scan());
     const std::vector<std::pair<int, std::string>> cases{
-        {-EBUSY, "another program uses igh:0. Stop it, then start the task again"},
+        {-EBUSY, "another program uses igh:0. Stop it, then start the task again."},
         {-ENODEV,
          "no network port is attached to igh:0. Set MASTER0_DEVICE in the IgH "
          "configuration to the MAC address of the port, then restart IgH with 'sudo "
-         "systemctl restart ethercat'"},
+         "systemctl restart ethercat'."},
         {-EINTR, "failed to reserve igh:0: Interrupted system call"},
     };
     for (const auto &[ret, msg]: cases) {
@@ -1676,6 +1676,18 @@ TEST_F(IGHMasterTest, ReadReturnsTheAbortOfAMissingObject) {
     ASSERT_OCCURRED_AS_P(this->master.read(1, 0x8040, 0x15), coe::OBJECT_MISSING);
 }
 
+/// @brief it should fail a read without a call to IgH once a scan after deactivate()
+/// fails, since the master is closed.
+TEST_F(IGHMasterTest, ReadFailsWhenTheMasterIsClosed) {
+    this->api->add_slave().objects[{0x8040, 0x15}] = 1;
+    ASSERT_NIL_P(this->master.scan());
+    this->master.deactivate();
+    this->api->scan_reads = 1000000;
+    ASSERT_OCCURRED_AS_P(this->master.scan(), errors::MASTER_INIT_ERROR);
+    ASSERT_OCCURRED_AS_P(this->master.read(1, 0x8040, 0x15), coe::NO_REPLY);
+    EXPECT_EQ(this->api->uploads_without_master, 0);
+}
+
 /// @brief it should write nothing on the running bus for a value that the slave holds,
 /// but add it to the startup parameters, so the slave gets it back when it restarts.
 TEST_F(IGHMasterTest, WriteKeepsAValueThatTheSlaveHolds) {
@@ -1727,7 +1739,7 @@ TEST_F(IGHMasterTest, WriteRefusesAValueThatIgHCannotKeep) {
     EXPECT_EQ(
         err.data(),
         "the IgH master cannot change 0x8000:15 (Filter) of module 1 (TestSlave) while "
-        "other tasks run the bus. Stop them, then start this task first"
+        "other tasks run the bus. Stop them, then start this task first."
     );
     const std::vector<MockAPI::SDO> expected{
         {0x8000, 0x15, {0x03, 0x00}},
@@ -2189,7 +2201,7 @@ TEST_F(IGHMasterTest, RecoverResetsTheMasterForAFaultedSlave) {
     slave.info.al_state = EC_AL_STATE_SAFEOP;
     slave.info.error_flag = 1;
     ASSERT_TRUE(this->master.check(this->brk)[0].faulted);
-    this->master.recover(this->brk);
+    EXPECT_FALSE(this->master.recover(this->brk));
     EXPECT_EQ(this->api->resets, 1);
 }
 

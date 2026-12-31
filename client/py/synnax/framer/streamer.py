@@ -9,10 +9,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from collections.abc import Callable
-from typing import overload, override
+from collections.abc import Callable, Coroutine
+from functools import partial
+from typing import Any, overload, override
 
 from pydantic import BaseModel
 
@@ -27,7 +29,12 @@ from freighter import (
 from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
-from synnax.framer.common import validate_downsample_factor
+from synnax.framer.common import (
+    drain,
+    drop,
+    drop_on_failure,
+    validate_downsample_factor,
+)
 from synnax.framer.frame import Frame, FramePayload
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from x.params import deprecate_positional
@@ -41,11 +48,16 @@ class _Request(BaseModel):
     throttle_rate: float | None = None
     exclude_groups: list[int] = []
     missed_requested: bool = False
+    units: channel.UnitSelection | None = None
+    ack_requested: bool = False
 
 
 class _Response(BaseModel):
     frame: FramePayload
     missed: bool = False
+    ack: bool = False
+    # The unit of each channel, in the reply to an open and in an ack.
+    units: channel.UnitSelection | None = None
 
 
 def _report_missed(on_missed: Callable[[], None] | None) -> None:
@@ -55,6 +67,11 @@ def _report_missed(on_missed: Callable[[], None] | None) -> None:
     )
     if on_missed is not None:
         on_missed()
+
+
+def _until(end: float | None) -> float | None:
+    """Returns the seconds until end on the monotonic clock, or None for no end."""
+    return None if end is None else max(end - time.monotonic(), 0)
 
 
 class _WSStreamerCodec(WSCodec):
@@ -95,6 +112,8 @@ class Streamer:
 
     _stream: Stream[_Request, _Response]
     _adapter: ReadFrameAdapter
+    # _dropped is True once a close gave up on the Core and dropped the connection.
+    _dropped: bool
 
     def __init__(
         self,
@@ -109,22 +128,24 @@ class Streamer:
         validate_downsample_factor(downsample_factor)
         self._on_missed = on_missed
         self._adapter = adapter
+        self._dropped = False
         client = client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = client.stream(_ENDPOINT, _Request, _Response)
-        self._downsample_factor = downsample_factor
-        self._throttle_rate = throttle_rate
-        self._exclude_groups = exclude_groups or []
+        self._request = partial(
+            _Request,
+            downsample_factor=downsample_factor,
+            throttle_rate=throttle_rate,
+            exclude_groups=exclude_groups or [],
+        )
         self._stream.send(
-            _Request(
+            self._request(
                 keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
                 missed_requested=True,
+                units=self._adapter.take_units(),
             )
         )
         try:
-            self._stream.receive()
+            self._adapter.fix_units(self._stream.receive().units)
         except BaseException:
             self._stream.close()
             raise
@@ -132,7 +153,7 @@ class Streamer:
     @overload
     def read(self, *, timeout: CrudeTimeSpan) -> Frame | None:
         """Reads the next frame of telemetry from the streamer, or returns None when no
-        frame arrives within the timeout. Raises an exception if the read fails.
+        frame arrives within the timeout.
 
         :param timeout: The maximum amount of time to wait for a frame to be received
         before returning None. This can be a float or integer representing the number
@@ -144,13 +165,12 @@ class Streamer:
     @overload
     def read(self) -> Frame:
         """Reads the next frame of telemetry from the streamer, blocking until a frame
-        arrives. Raises an exception if the read fails.
+        arrives.
         """
 
     @deprecate_positional("timeout")
     def read(self, *, timeout: CrudeTimeSpan | None = None) -> Frame | None:
-        """Reads the next frame of telemetry from the streamer. Raises an exception if
-        the read fails.
+        """Reads the next frame of telemetry from the streamer.
 
         :param timeout: The maximum amount of time to wait for a frame before returning
         None. With no timeout, the read blocks until a frame arrives.
@@ -166,23 +186,24 @@ class Streamer:
                 res = self._stream.receive(timeout=remaining)
             except TimeoutError:
                 return None
-            if not res.missed:
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
                 return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
 
-    def update_channels(self, channels: channel.Params) -> None:
+    def update(self, channels: channel.Params) -> None:
         """Replaces the list of channels to stream with the new list.
 
         :param channels: The list of channels to stream.
         :raises NotFoundError: If any of the channels in the list are not found.
         """
         self._adapter.update(channels)
+        units = self._adapter.take_units()
         self._stream.send(
-            _Request(
-                keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
+            self._request(
+                keys=self._adapter.keys, units=units, ack_requested=units is not None
             )
         )
 
@@ -194,12 +215,19 @@ class Streamer:
         the closure before raising a TimeoutError, as a number of seconds or a synnax
         TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
-        self._stream.close_send()
-        while True:
-            try:
-                self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
-            except EOF:
-                break
+        if self._dropped:
+            return
+        try:
+            self._stream.close_send()
+            while True:
+                try:
+                    self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
+                except EOF:
+                    return
+        except BaseException:
+            self._dropped = True
+            self._stream.close()
+            raise
 
     def __iter__(self) -> Streamer:
         """Returns an iterator object that can be used to iterate over the frames of
@@ -241,6 +269,11 @@ class AsyncStreamer:
     _stream: AsyncStream[_Request, _Response]
     _client: AsyncStreamClient
     _adapter: ReadFrameAdapter
+    _update_lock: asyncio.Lock
+    # _reading is held by the one task that reads the stream: a read or the close.
+    _reading: asyncio.Lock
+    # _dropped is True once a close gave up on the Core and dropped the connection.
+    _dropped: bool
 
     def __init__(
         self,
@@ -256,39 +289,105 @@ class AsyncStreamer:
         self._on_missed = on_missed
         self._client = client
         self._adapter = adapter
-        self._downsample_factor = downsample_factor
-        self._throttle_rate = throttle_rate
-        self._exclude_groups = exclude_groups or []
+        self._update_lock = asyncio.Lock()
+        self._reading = asyncio.Lock()
+        self._dropped = False
+        self._request = partial(
+            _Request,
+            downsample_factor=downsample_factor,
+            throttle_rate=throttle_rate,
+            exclude_groups=exclude_groups or [],
+        )
 
     async def _open(self) -> None:
         client = self._client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, _Request, _Response)
-        await self._stream.send(
-            _Request(
-                keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
-                missed_requested=True,
+        async with drop_on_failure(self._stream):
+            await self._stream.send(
+                self._request(
+                    keys=self._adapter.keys,
+                    missed_requested=True,
+                    units=self._adapter.take_units(),
+                )
             )
-        )
-        try:
-            await self._stream.receive()
-        except BaseException:
-            await self._stream.close()
-            raise
+            self._adapter.fix_units((await self._stream.receive()).units)
 
-    async def read(self) -> Frame:
-        """Reads the next frame of telemetry from the streamer. Raises an exception if
-        the read fails.
+    @overload
+    def read(self, *, timeout: CrudeTimeSpan) -> Coroutine[Any, Any, Frame | None]:
+        """Reads the next frame of telemetry from the streamer, or returns None when no
+        frame arrives within the timeout. A read that times out loses no frame.
 
+        :param timeout: The maximum amount of time to wait for a frame before returning
+            None, as a number of seconds or a synnax TimeSpan.
+        :returns: The next frame of telemetry, or None if no frame is received within
+            the timeout.
+        """
+
+    @overload
+    def read(self) -> Coroutine[Any, Any, Frame]:
+        """Reads the next frame of telemetry from the streamer, waiting until a frame
+        arrives.
+        """
+
+    def read(
+        self, *, timeout: CrudeTimeSpan | None = None
+    ) -> Coroutine[Any, Any, Frame | None]:
+        """Reads the next frame of telemetry from the streamer.
+
+        :param timeout: The maximum amount of time to wait for a frame before returning
+            None. With no timeout, the read waits until a frame arrives.
+        :returns: The next frame of telemetry, or None if no frame is received within
+            the timeout.
         :raises Unreachable: If the link stalls past the client's keep-alive timeout.
         """
+        return self._read(TimeSpan.to_seconds(timeout))
+
+    async def _read(self, seconds: float | None) -> Frame | None:
+        end = None if seconds is None else time.monotonic() + seconds
         while True:
-            res = await self._stream.receive()
-            if not res.missed:
-                return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
+            try:
+                async with asyncio.timeout(_until(end)):
+                    await self._reading.acquire()
+                try:
+                    res = await self._stream.receive(timeout=_until(end))
+                finally:
+                    self._reading.release()
+            except TimeoutError:
+                return None
+            except Exception as e:
+                if self._dropped:
+                    raise EOF from e
+                raise
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
+                fr = Frame(res.frame)
+                if not self._adapter.knows_units(fr):
+                    await asyncio.to_thread(self._adapter.learn_units, fr)
+                return self._adapter.adapt(fr)
+
+    async def update(self, channels: channel.Params) -> None:
+        """Replaces the list of channels to stream with the new list.
+
+        :param channels: The list of channels to stream.
+        :raises NotFoundError: If any of the channels in the list are not found.
+        """
+        # Overlapping updates take effect in call order.
+        async with self._update_lock:
+            # The retrieve is a blocking request, so it runs off the event loop. The
+            # apply runs on it, so that a concurrent read never sees half an update.
+            found = await asyncio.to_thread(self._adapter.retrieve, channels)
+            self._adapter.apply(found)
+            units = self._adapter.take_units()
+            await self._stream.send(
+                self._request(
+                    keys=self._adapter.keys,
+                    units=units,
+                    ack_requested=units is not None,
+                )
+            )
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all
@@ -297,16 +396,34 @@ class AsyncStreamer:
         """
         await self._stream.close_send()
 
-    async def close(self) -> None:
-        """Close the streamer and free all network resources, waiting for the server to
-        acknowledge the close request.
+    def close(
+        self, *, timeout: CrudeTimeSpan | None = None
+    ) -> Coroutine[Any, Any, None]:
+        """Closes the streamer and frees all network resources, also when the close
+        raises or is canceled. It is safe to close while another task waits in a read:
+        the read raises EOF, and an async for loop ends.
+
+        :param timeout: The maximum amount of time to wait for the server to acknowledge
+            the closure before raising a TimeoutError, as a number of seconds or a
+            synnax TimeSpan. With no timeout, the close waits until the server
+            acknowledges it.
         """
-        await self._stream.close_send()
-        while True:
-            try:
-                await self._stream.receive()
-            except EOF:
-                return
+        return self._close(TimeSpan.to_seconds(timeout))
+
+    async def _close(self, seconds: float | None) -> None:
+        try:
+            async with asyncio.timeout(seconds):
+                await drain(self._stream, self._reading)
+        except (TimeoutError, asyncio.CancelledError):
+            self._dropped = True
+            await drop(self._stream)
+            raise
+        except Exception:
+            # The connection that another close dropped has nothing left to close.
+            if not self._dropped:
+                raise
+        finally:
+            await self._stream.close()
 
     async def __aenter__(self) -> AsyncStreamer:
         """Returns the async streamer object when used as an async context manager."""

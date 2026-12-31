@@ -13,12 +13,14 @@ package user
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	serviceauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
@@ -40,6 +42,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
+	// Auth ends the sessions of a user that a dispatch disables.
+	//
+	// [REQUIRED]
+	Auth *serviceauth.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -49,15 +55,17 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.User = override.Nil(c.User, other.User)
+	c.Auth = override.Nil(c.Auth, other.Auth)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.user")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("user", c.User)
+	v.NotNil("auth", c.Auth)
 	return v.Error()
 }
 
@@ -66,6 +74,7 @@ type Service struct {
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
+	auth     *serviceauth.Service
 }
 
 // NewService opens a Service with the given configurations.
@@ -78,6 +87,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		db:       cfg.DB,
 		access:   cfg.RBAC,
 		internal: cfg.User,
+		auth:     cfg.Auth,
 	}, nil
 }
 
@@ -92,6 +102,39 @@ type (
 		Users []user.User `json:"users"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Users, func(e user.User, _ int) resource.ID {
+		return user.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the users of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, user.Key] {
+	return bind.Replay[CreateResponse, user.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []user.Key {
+			return lo.Map(res.Users, func(e user.User, _ int) user.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[user.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(user.MatchKeys(rec.Keys...)).
+				Entries(&res.Users).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates users and returns them. A user with a zero key gets a new one. It
 // returns a validation error for a root user, a missing role, or a key that already
@@ -113,18 +156,18 @@ func (s *Service) Create(
 	return CreateResponse{Users: created}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single user. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single user.
 type DispatchRequest = actions.DispatchRequest[user.Key, user.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
 // the Core adds none.
 type DispatchResponse = actions.DispatchResponse[user.Action]
 
-// Dispatch applies the action sequence to the target user atomically. It returns
-// access.ErrDenied when the subject cannot update the user, checked before the write
-// reads the user, and the errors of user.Writer.Apply.
+// Dispatch applies the action sequence to the target user atomically, and ends every
+// session of a user that it leaves disabled. It returns access.ErrDenied when the
+// subject cannot update the user, checked before the write reads the user, and the
+// errors of user.Writer.Apply. The binder checks delete on the user when Dispatch ends
+// its sessions.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -137,11 +180,21 @@ func (s *Service) Dispatch(
 	); err != nil {
 		return DispatchResponse{}, err
 	}
-	return actions.NoneAdded[user.Action](
-		s.internal.NewWriter(tx).
-			WithDispatchKey(req.DispatchKey).
-			Apply(ctx, req.Key, req.Actions...),
-	)
+	return actions.NoneAdded[user.Action](s.apply(ctx, tx, req))
+}
+
+func (s *Service) apply(ctx context.Context, tx gorp.Tx, req DispatchRequest) error {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...); err != nil {
+		return err
+	}
+	subject := user.ResourceID(req.Key)
+	disabled, err := s.internal.Disabled(ctx, tx, subject)
+	if err != nil || !disabled {
+		return err
+	}
+	return s.auth.NewWriter(tx).RevokeSubject(ctx, subject)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -178,7 +231,7 @@ type DeleteRequest struct {
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and
 // sessions. It returns access.ErrDenied when the subject cannot delete the users, and
-// an error when a user is a root user.
+// a validation error when a user is a root user.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

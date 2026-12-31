@@ -7,14 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from examples.mqtt_sim import MQTTSim
-
 import synnax as sy
 from console.task.mqtt import MQTTTask
 from console.task_page import TaskPage
 from synnax import mqtt
 from tests.console.task.task_case import ConsoleTaskCase
-from tests.driver.simulator_case import CORE_RACK_NAME
+from tests.driver.mqtt_task import MQTTBrokerCase
 from tests.driver.task import assert_sample_counts_in_range, collect_samples
 
 _Source = (
@@ -37,12 +35,10 @@ def _sources(task: sy.Task) -> list[_Source]:
     raise ValueError(f"{task.type!r} is not an MQTT read or write task")
 
 
-class MQTTCase(ConsoleTaskCase):
+class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
     """ConsoleTaskCase against the mock MQTT plant. MQTT tasks run on the driver
     inside the Core, which has its own rack."""
 
-    sim_classes = [MQTTSim]
-    rack_name = CORE_RACK_NAME
     # The rate at which the simulator publishes each topic.
     SAMPLE_RATE = 10 * sy.Rate.HZ
     STREAM_RATE = 10 * sy.Rate.HZ
@@ -61,7 +57,9 @@ class MQTTCase(ConsoleTaskCase):
         keys: list[int] = []
         if task.type == mqtt.EdgeTask.TYPE:
             for tag in mqtt.EdgeTask(task).config.tags:
-                keys.extend((tag.channel, tag.command_channel))
+                keys.append(tag.channel)
+                if isinstance(tag.command, mqtt.ChannelEdgeCommand):
+                    keys.append(tag.command.channel)
             return [k for k in keys if k != 0]
         for source in _sources(task):
             if isinstance(source, mqtt.PlainReadEntry):
@@ -72,6 +70,9 @@ class MQTTCase(ConsoleTaskCase):
                     for b in source.message.bindings
                     if isinstance(b, sy.icd.ChannelWriteBinding)
                 )
+            elif isinstance(source, mqtt.SparkplugWriteTarget):
+                if isinstance(source.command, mqtt.ChannelWriteCommand):
+                    keys.append(source.command.channel)
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]
@@ -110,8 +111,8 @@ class MQTTCase(ConsoleTaskCase):
 
     def assert_sample_count(self, page: TaskPage, keys: list[int]) -> None:
         """Hold the running task, stop it from the form, then check each channel
-        against the publish rate of the simulator. Topics publish on their own
-        indexes, so the channels are counted one at a time."""
+        against the publish rate of the simulator. Topics publish on their
+        own, so the channels are counted one at a time."""
         start = collect_samples(
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )

@@ -10,20 +10,18 @@
 package device_test
 
 import (
-	"encoding/json/v2"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -33,31 +31,47 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *device.Service
 	)
 	v = MustSucceed(vectors.Read[device.Device, device.Where]("ni_devices"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d device.Device,
-	) (device.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		chassisSvc := MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			d device.Device,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(d device.Device) rack.Key {
 			return d.Rack
-		}))...)
+		})...)
+		type holder struct {
+			key  chassis.Key
+			rack rack.Key
+		}
+		holders := vectors.Distinct(v, func(d device.Device) holder {
+			if d.Chassis == nil {
+				return holder{}
+			}
+			return holder{key: *d.Chassis, rack: d.Rack}
+		})
+		for _, h := range holders {
+			if h.key == uuid.Nil() {
+				continue
+			}
+			c := chassis.Chassis{
+				Key:          h.key,
+				Rack:         h.rack,
+				Name:         h.key.String(),
+				ResourceName: h.key.String(),
+				Model:        "cDAQ-9178",
+			}
+			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return chassisSvc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+		}
 		for _, d := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &d)
@@ -65,45 +79,12 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[device.Where]) {
-			f := MustSucceed(device.MatchWhere(c.Where))
-			var res []device.Device
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d device.Device, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[device.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		device.MatchWhere,
+		func() device.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w device.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"serial":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(device.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.serial.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(device.MatchWhere(device.Where{Model: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(device.MatchWhere, "serial")
 })

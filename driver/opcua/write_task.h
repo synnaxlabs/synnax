@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -22,9 +25,11 @@
 
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/connection/connection.h"
@@ -36,11 +41,9 @@ namespace driver::opcua {
 struct OutputChan {
     /// @brief the OPC UA node id.
     types::NodeId node;
-    /// @brief the corresponding channel key to write the variable for the node
-    /// from.
+    /// @brief the channel whose commands the task writes to the node.
     const synnax::channel::Key cmd_channel;
-    /// @brief the channel fetched from the Synnax server. This does not need to
-    /// be provided via the JSON configuration.
+    /// @brief the channel of cmd_channel, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     OutputChan(const ::synnax::opcua::WriteChannel &parsed, x::json::Parser &parser):
@@ -50,7 +53,9 @@ struct OutputChan {
     }
 };
 
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the OPC UA server to write to.
+    std::string device_key;
     /// @brief the enabled channels to write to the server.
     std::unordered_map<synnax::channel::Key, std::unique_ptr<OutputChan>> channels;
 
@@ -58,17 +63,24 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &parser
     ):
-        common::BaseWriteTaskConfig(parser) {
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(parser)),
+        device_key(parser.field<std::string>("device", "")) {
+        if (this->device_key.empty())
+            parser.field_err("device", "this field is required");
+        common::ChannelClaims claims;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
             auto chan = std::make_unique<OutputChan>(parsed, cp);
             if (parsed.cmd_channel == 0) return;
-            if (!channels.try_emplace(parsed.cmd_channel, std::move(chan)).second)
-                cp.field_err(
+            if (claims.claim(
+                    client->channels,
+                    cp,
                     "cmd_channel",
-                    "another channel in the task takes commands from it"
-                );
+                    parsed.cmd_channel,
+                    types::display_name(parsed)
+                ))
+                channels.emplace(parsed.cmd_channel, std::move(chan));
         });
         if (this->channels.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -91,7 +103,8 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             auto it = this->channels.find(sy_ch.key);
             if (it != this->channels.end()) it->second->ch = sy_ch;
         }
-        if (const auto err = device::retrieve_connection(*client, this->device).second)
+        if (const auto err = device::retrieve_connection(*client, this->device_key)
+                                 .second)
             parser.field_err("device", common::config_err_description(err));
     }
 
@@ -101,6 +114,15 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         for (const auto &[key, _]: channels)
             keys.push_back(key);
         return keys;
+    }
+
+    /// @returns the command channels.
+    [[nodiscard]] std::vector<synnax::channel::Channel> cmd_channels() const {
+        std::vector<synnax::channel::Channel> cmds;
+        cmds.reserve(channels.size());
+        for (const auto &[_, ch]: channels)
+            cmds.push_back(ch->ch);
+        return cmds;
     }
 
     static std::pair<WriteTaskConfig, x::errors::Error> parse(
@@ -113,6 +135,11 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
 };
 
 class WriteTaskSink final : public common::Sink {
+    /// @brief the longest time that write() waits for a connection and then still sends
+    /// its command. After a longer wait, the pipeline checks the age of the command
+    /// again.
+    static constexpr std::chrono::seconds MAX_CONNECT_WAIT{1};
+
     const WriteTaskConfig cfg;
     device::Connector connector;
     connection::Pool::Connection connection;
@@ -121,6 +148,7 @@ class WriteTaskSink final : public common::Sink {
     std::unordered_map<synnax::channel::Key, const UA_DataType *> targets;
     types::WriteRequestBuilder builder;
     std::vector<synnax::channel::Key> written_keys;
+    std::function<std::chrono::steady_clock::time_point()> now;
 
     /// @brief writes on conn from now on.
     /// @returns the error of reading the types of the nodes, after which the sink has
@@ -161,28 +189,32 @@ class WriteTaskSink final : public common::Sink {
     }
 
     x::errors::Error connect() {
-        auto [conn, err] = this->connector.connect();
+        auto [conn, err] = this->connector.connect(true);
         if (err) return err;
         return this->use(std::move(conn));
     }
 
 public:
+    /// @param now the clock that times the wait for a connection in write().
     WriteTaskSink(
         std::shared_ptr<synnax::Synnax> client,
         std::shared_ptr<connection::Pool> pool,
         std::shared_ptr<secret::Reader> reader,
-        WriteTaskConfig cfg
+        WriteTaskConfig cfg,
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     ):
-        Sink(cfg.cmd_keys()),
+        Sink(cfg.cmd_channels()),
         cfg(std::move(cfg)),
         connector(
             std::move(client),
             std::move(pool),
             std::move(reader),
-            this->cfg.device,
+            this->cfg.device_key,
             "[opc.write] "
         ),
-        connection(nullptr, nullptr, "") {}
+        connection(nullptr, nullptr, ""),
+        now(std::move(now)) {}
 
     /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
@@ -202,16 +234,26 @@ public:
 
     /// @brief writes the command to the server. A connection that breaks gets one new
     /// connection and one more attempt, so a Session the server closed while idle does
-    /// not drop the command.
+    /// not delay the command.
+    /// @returns errors::UNREACHABLE, with the connection open and nothing sent, when
+    /// the command waited past MAX_CONNECT_WAIT.
     x::errors::Error write(::x::telem::Frame &frame) override {
-        if (!this->connection)
+        const auto latest = this->now() + MAX_CONNECT_WAIT;
+        const x::errors::Error waited(
+            errors::UNREACHABLE,
+            "The server took too long to connect."
+        );
+        if (!this->connection) {
             if (const auto err = this->connect()) return err;
+            if (this->now() > latest) return waited;
+        }
         auto err = this->perform_write(frame);
         if (!err.matches(errors::UNREACHABLE)) return err;
         LOG(WARNING) << "[opc.write_task] lost the connection, connecting again: "
                      << err;
         this->connection = connection::Pool::Connection(nullptr, nullptr, "");
         if (const auto conn_err = this->connect()) return conn_err;
+        if (this->now() > latest) return waited;
         return this->perform_write(frame);
     }
 
@@ -232,7 +274,7 @@ private:
             const auto id = ch.node.resolve(namespaces);
             if (!id.has_value()) {
                 problems.push_back(
-                    ch.ch.name + ": the server has no namespace " +
+                    "Channel " + ch.ch.name + ": the server has no namespace " +
                     ch.node.namespace_uri() + "."
                 );
                 continue;
@@ -243,7 +285,7 @@ private:
                     s,
                     target == this->targets.end() ? nullptr : target->second
                 )) {
-                problems.push_back(ch.ch.name + ": " + err.data() + ".");
+                problems.push_back("Channel " + ch.ch.name + ": " + err.data() + ".");
                 continue;
             }
             this->written_keys.push_back(key);
@@ -309,19 +351,27 @@ private:
     }
 
     /// @brief writes the frame's values. A value that the Driver cannot convert, or
-    /// that the server rejects, is not written, and the other values still are.
+    /// that the server rejects, is not written, and the other values still are. The
+    /// task then warns and does not wait, since the connection works.
     x::errors::Error perform_write(const ::x::telem::Frame &frame) {
         std::vector<std::string> problems;
         auto [res, send_err] = this->send(frame, problems);
         if (send_err) return send_err;
+        for (const auto &[key, _]: frame)
+            if (!std::ranges::contains(this->written_keys, key)) this->refuse(key);
         for (std::size_t i = 0; i < res.get().resultsSize; ++i) {
             const auto status = res.get().results[i];
             if (!UA_StatusCode_isBad(status)) continue;
+            this->refuse(this->written_keys[i]);
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
-            problems.push_back(errors::channel_status(ch->ch.name, status));
+            problems.push_back(errors::value_status("Channel " + ch->ch.name, status));
         }
-        if (problems.empty()) return x::errors::NIL;
-        return {errors::COMMAND_REJECTED, x::strings::join(problems, " ")};
+        if (!problems.empty())
+            this->warn({
+                .message = "Failed to write commands",
+                .description = x::strings::join(problems, " "),
+            });
+        return x::errors::NIL;
     }
 };
 }

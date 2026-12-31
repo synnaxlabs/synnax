@@ -92,6 +92,9 @@ Kind enum {
     bool                         = 23 {
         @doc value "is a boolean."
     }
+    struct                       = 24 {
+        @doc value "is a struct, a group of named fields."
+    }
 
     @doc value """
         is the type category for Arc's type system, including primitives, compound
@@ -232,7 +235,10 @@ Unit struct {
         @doc value "contains physical dimension exponents."
     }
     scale      float64    {
-        @doc value "is the scale factor relative to SI base units."
+        @doc value """
+            is the scale factor relative to SI base units, or zero for a unit that
+            converts to no other, such as °C.
+        """
     }
     name       string     {
         @doc value "is the unit name (e.g., 'psi', 'ns', 'm/s')."

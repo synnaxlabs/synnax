@@ -11,14 +11,22 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import rack as rack_, secret, status as status_, tls
+from synnax import (
+    group as group_,
+    project as project_,
+    rack as rack_,
+    secret,
+    status as status_,
+    tls,
+)
 from synnax.resource import ID
-from x import filter, net, validate
+from x import filter, handle as handle_, net
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -81,8 +89,12 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the environments in any of the given groups.
+        grouped: Matches the environments in a group, or in no group when false.
+        projects: Matches the environments in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -91,8 +103,17 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("groups", "projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -104,8 +125,12 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -156,21 +181,31 @@ class Environment(BaseModel):
 
     Attributes:
         key: Uniquely identifies the environment.
+        handle: Names the environment in files, links, and scripts. It is unique among
+            the devices of its project.
         rack: Is the key of the rack that connects to the environment.
         name: Is a human-readable name for the environment.
         address: Is the address of the Sift gRPC API. Absent port takes 443.
         transport: Is the transport that the Core connects to the Sift API over.
-        api_key: Is the secret that holds the Sift API key.
+        api_key: Is the secret that holds the Sift API key, if any.
         status: Is the current connection status of the environment.
+        group: Is the group the environment sits in, if any.
+        project: Is the project that holds the environment. Absent when the environment
+            is global.
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Address
     transport: Transport = Field(default_factory=lambda: TLSTransport(type="tls"))
-    api_key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
+    api_key: secret.Key | None = None
     status: Status | None = None
+    group: group_.Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

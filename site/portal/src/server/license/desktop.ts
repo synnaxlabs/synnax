@@ -14,6 +14,7 @@ import { and, desc, eq, inArray, isNull, max } from "drizzle-orm";
 import { type Reader, schema, type Store } from "@/server/db";
 import { badRequest, concealed, forbidden, notFound } from "@/server/errors";
 import { build } from "@/server/license/claims";
+import { scheme } from "@/server/license/fingerprint";
 import { changes, requireChannels } from "@/server/license/issue";
 import { desktopCap } from "@/server/license/limits";
 import { sign, type Signer } from "@/server/license/sign";
@@ -160,6 +161,7 @@ export const link = async (
       .values({
         license: lic.key,
         fingerprint,
+        fingerprintScheme: scheme(fingerprint),
         name: machineName,
         renewalSecretHash: hashSecret(secret),
         firstSeen: now,
@@ -223,8 +225,7 @@ export interface Renewed {
  * renew slides the expiry of a machine's license, gives it the channel cap of its
  * organization, and returns a fresh license key. Throws a 403 with the code `unlinked`
  * when the machine was unlinked after `resolve` found it, or when its owner is banned,
- * so it logs out as an unlinked machine does.
- * Nothing is stored when signing fails.
+ * so it logs out as an unlinked machine does. Nothing is stored when signing fails.
  */
 export const renew = async (
   store: Store,
@@ -282,7 +283,12 @@ export const renew = async (
     });
     const signed = await sign(
       signer,
-      build({ license: lic, fingerprint: row.activation.fingerprint, now }),
+      build({
+        license: lic,
+        fingerprint: row.activation.fingerprint,
+        scheme: row.activation.fingerprintScheme,
+        now,
+      }),
     );
     return { key: signed, license: lic, owner: org.owner, previous };
   });

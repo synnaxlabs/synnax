@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/pb/types"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -197,6 +198,51 @@ var _ = Describe("Plugin", func() {
 			},
 		)
 
+		It("Should refer to an enum of its schema that has another output", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Request struct {
+					level Level?
+
+					@go output "core/pkg/api/thing"
+				}
+				Thing struct {
+					level Level
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "core/pkg/api/thing/pb/thing.proto").
+				ToContain("optional .service.thing.pb.Level level = 1;").
+				ToNotContain("enum Level {")
+			ExpectContent(resp, "core/pkg/service/thing/pb/thing.proto").
+				ToContain("enum Level {", "Level level = 1;")
+		})
+
+		It("Should hold an enum that drops unknown values as strings", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Port enum {
+					dio0 = "DIO0"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					ports Port[]
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").
+				ToContain("repeated string ports = 1;").
+				ToNotContain("enum Port")
+		})
+
 		It("Should key a map by a string for a string enum key", func() {
 			resp := MustGenerate(`
 				@go output "core/pkg/service/thing"
@@ -251,6 +297,24 @@ var _ = Describe("Plugin", func() {
 				)))
 			},
 		)
+
+		It("Should not mark an optional map field optional", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Ports = map<string, uint32>
+
+				Thing struct {
+					ports   map<string, uint32>?
+					aliased Ports?
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+				"\n  map<string, uint32> ports = 1;",
+				"\n  map<string, uint32> aliased = 2;",
+			)
+		})
 
 		It("Should fail on a list map value", func() {
 			req := MustGenerateRequest(`
@@ -1218,10 +1282,55 @@ var _ = Describe("Plugin", func() {
 				resp := MustSucceed(p.Generate(req))
 				content := string(resp.Files[0].Content)
 				// Should have wrapper message and use it
-				Expect(content).To(ContainSubstring("message ArrayWrapper"))
+				Expect(content).To(ContainSubstring("message Float64ArrayWrapper"))
 				Expect(content).To(ContainSubstring("repeated double values = 1;"))
-				Expect(content).To(ContainSubstring("repeated ArrayWrapper rows = 1;"))
+				Expect(
+					content,
+				).To(ContainSubstring("repeated Float64ArrayWrapper rows = 1;"))
 			})
+
+			It(
+				"Should give nested arrays of different elements their own wrappers",
+				func() {
+					nested := func(elem string) resolution.TypeRef {
+						return resolution.TypeRef{
+							Name: "Array",
+							TypeArgs: []resolution.TypeRef{{
+								Name:     "Array",
+								TypeArgs: []resolution.TypeRef{{Name: elem}},
+							}},
+						}
+					}
+					table := resolution.NewTable()
+					Expect(table.Add(resolution.Type{
+						Name:          "Grid",
+						Namespace:     "math",
+						QualifiedName: "math.Grid",
+						Form: resolution.StructForm{
+							Fields: []resolution.Field{
+								{Name: "values", Type: nested("float64")},
+								{Name: "labels", Type: nested("string")},
+							},
+						},
+						Domains: pbDomains("core/pkg/api/grpc/v1"),
+					})).To(Succeed())
+					req := &plugin.Request{Resolutions: table, RepoRoot: "/tmp/test"}
+					resp := MustSucceed(p.Generate(req))
+					content := string(resp.Files[0].Content)
+					Expect(content).To(ContainSubstring(
+						"message Float64ArrayWrapper {\n  repeated double values = 1;\n}",
+					))
+					Expect(content).To(ContainSubstring(
+						"message StringArrayWrapper {\n  repeated string values = 1;\n}",
+					))
+					Expect(content).To(ContainSubstring(
+						"repeated Float64ArrayWrapper values = 1;",
+					))
+					Expect(content).To(ContainSubstring(
+						"repeated StringArrayWrapper labels = 2;",
+					))
+				},
+			)
 		})
 
 		Context("optional fields", func() {
@@ -1729,6 +1838,44 @@ var _ = Describe("Protobuf Union Generation", func() {
 			))
 		},
 	)
+
+	It("Should generate one file for a schema of enums and unions", func() {
+		loader.Add("schemas/scale", `
+			@pb
+			@go output "core/pkg/service/scale"
+
+			LinearParams struct { slope float64 }
+			NoneParams struct {}
+		`)
+		source := `
+			import "schemas/scale"
+
+			@pb
+			@go output "core/pkg/service/ni"
+
+			Kind enum {
+				linear = "linear"
+				none   = "none"
+			}
+
+			Scale union on type {
+				linear scale.LinearParams
+				none   scale.NoneParams
+			}
+		`
+		resp := MustGenerate(source, "ni", loader, p)
+		paths := lo.Map(resp.Files, func(f plugin.File, _ int) string {
+			return f.Path
+		})
+		Expect(paths).To(ConsistOf(
+			"core/pkg/service/scale/pb/scale.proto",
+			"core/pkg/service/ni/pb/ni.proto",
+		))
+		ExpectContent(resp, "ni/pb/ni.proto").ToContain(
+			"enum Kind {",
+			"message Scale {",
+		)
+	})
 
 	It("Should generate messages for inline variant payloads", func() {
 		source := `

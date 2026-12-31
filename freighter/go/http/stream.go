@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fasthttp/websocket"
+	"github.com/gorilla/websocket"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/encoding"
@@ -68,6 +68,7 @@ func newStreamCore[RQ, RS freighter.Payload](
 ) streamCore[RQ, RS] {
 	c := streamCore[RQ, RS]{
 		peerMu:             &sync.Mutex{},
+		readMu:             &sync.Mutex{},
 		serverShutdownSig:  serverShutdownSig,
 		normalShutdownSig:  make(chan struct{}),
 		successfulShutdown: make(chan struct{}),
@@ -84,26 +85,25 @@ type streamCoreConfig struct {
 	alamos.Instrumentation
 	writeDeadline time.Duration
 	// forced closes when a server middleware ends the handler's context with a cause.
-	// Nil on a client.
 	forced <-chan struct{}
-	// cause is nil on a client.
-	cause func() error
+	cause  func() error
 }
 
-// streamCore is the common functionality implemented by both the client and server
-// streams.
+// streamCore reads and writes the messages of a server stream.
 type streamCore[I, O freighter.Payload] struct {
 	// peerMu guards peerCloseErr, which Send and Receive can touch from different
 	// goroutines.
-	peerMu             *sync.Mutex
-	peerCloseErr       error
+	peerMu       *sync.Mutex
+	peerCloseErr error
+	// readMu lets one goroutine read the connection at a time. A handler can return
+	// while a Receive that it started still reads, and the close then drains the
+	// connection.
+	readMu             *sync.Mutex
 	serverShutdownSig  <-chan struct{}
 	normalShutdownSig  chan struct{}
 	successfulShutdown chan struct{}
 	streamCoreConfig
 }
-
-func (c *streamCore[I, O]) peerClosed() bool { return c.peerError() != nil }
 
 func (c *streamCore[I, O]) peerError() error {
 	c.peerMu.Lock()
@@ -127,33 +127,56 @@ func (c *streamCore[I, O]) setWriteDeadline() error {
 	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
 }
 
-func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
-	if err := c.setWriteDeadline(); err != nil {
-		return err
+// receiveRaw reads the next message. It returns readErr when the connection fails, and
+// decodeErr when the message arrives whole but does not decode.
+func (c *streamCore[I, O]) receiveRaw() (msg WSMessage[I], decodeErr, readErr error) {
+	_, r, readErr := c.conn.NextReader()
+	if readErr != nil {
+		return msg, nil, readErr
 	}
-	w, err := c.conn.NextWriter(websocket.BinaryMessage)
-	if err != nil {
-		return err
+	cr := &connReader{Reader: r}
+	if err := c.codec.DecodeStream(cr, &msg); err != nil {
+		if cr.err != nil {
+			return WSMessage[I]{}, nil, cr.err
+		}
+		// A decoder returns io.EOF for an empty message, which callers would take for
+		// a clean end of the stream.
+		if errors.Is(err, io.EOF) {
+			err = errors.Newf("incomplete stream message: %s", err.Error())
+		}
+		return WSMessage[I]{}, err, nil
 	}
-	err = c.codec.EncodeStream(w, msg)
-	return errors.Combine(err, w.Close())
+	return msg, nil, nil
 }
 
-func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
-	_, r, err := c.conn.NextReader()
-	if err != nil {
-		return WSMessage[I]{}, err
+// connReader keeps the error of a failed read, so that a codec error that a broken
+// connection causes is not taken for a message that does not decode.
+type connReader struct {
+	io.Reader
+	err error
+}
+
+func (r *connReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
 	}
-	var msg WSMessage[I]
-	return msg, c.codec.DecodeStream(r, &msg)
+	return n, err
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
 	if err := c.peerError(); err != nil {
 		var i I
 		return i, err
 	}
-	msg, err := c.receiveRaw()
+	msg, decodeErr, err := c.receiveRaw()
+	if decodeErr != nil {
+		var i I
+		c.setPeerError(decodeErr)
+		return i, c.peerError()
+	}
 	if err != nil {
 		var peerErr error
 		cause := c.forcedCause()
@@ -195,9 +218,6 @@ func (c *streamCore[I, O]) close() error {
 }
 
 func (c *streamCore[I, O]) forcedCause() error {
-	if c.cause == nil {
-		return nil
-	}
 	cause := c.cause()
 	if cause == nil || errors.Is(cause, context.Canceled) {
 		return nil

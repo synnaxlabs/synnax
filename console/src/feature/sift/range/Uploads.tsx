@@ -17,10 +17,11 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Ranger, Status as PStatus } from "@synnaxlabs/pluto";
-import { bounds, TimeRange } from "@synnaxlabs/x";
+import { bounds, primitive, TimeRange } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { useList } from "@/feature/sift/range/list";
+import { useQueueUpload } from "@/feature/sift/range/useQueueUpload";
 import { useUploadModal } from "@/feature/sift/range/useUploadModal";
 
 const { useResult: useUpload } = PStatus.createRetrieve(sift.uploadDetailsZ);
@@ -40,6 +41,29 @@ const progress = ({ timeRange, positions }: sift.UploadDetails): number => {
   return bounds.clamp({ lower: 0, upper: 1 }, Number(done) / Number(tr.span.valueOf()));
 };
 
+interface UploadAgainButtonProps {
+  name: string;
+  details: sift.UploadDetails;
+}
+
+const UploadAgainButton = ({ name, details }: UploadAgainButtonProps) => {
+  const { queue, pending } = useQueueUpload();
+  const { device, asset, channels, range, timeRange } = details;
+  return (
+    <Button.Button
+      variant="text"
+      tooltip="Upload again"
+      aria-label="Upload again"
+      status={pending ? "loading" : undefined}
+      onClick={() =>
+        void queue({ name, source: range ?? timeRange, device, asset, channels })
+      }
+    >
+      <Icon.Refresh />
+    </Button.Button>
+  );
+};
+
 const UploadListItem = (props: List.ItemProps<status.Key>) => {
   const upload = useUpload({ key: props.itemKey }).data;
   const { update: del } = PStatus.useDelete();
@@ -47,7 +71,9 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
   const { variant, message, description } = upload;
   // The status cache holds the details as they arrived, without the schema's types.
   const details = sift.uploadDetailsZ.parse(upload.details);
-  const pending = variant === "loading" || variant === "warning";
+  const pending = !details.ended && (variant === "loading" || variant === "warning");
+  // An upgrade of the Core can leave an upload with no channels to send again.
+  const repeatable = variant === "error" && details.channels.length > 0;
   return (
     <List.Item {...props} justify="between" align="center">
       <Flex.Box y gap="tiny">
@@ -61,20 +87,23 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
             </Text.Text>
           )}
         </Flex.Box>
-        {description != null && description !== "" && (
-          <Text.Text level="small" color={9}>
+        {primitive.isNonZero(description) && (
+          <Status.Description level="small" color={9}>
             {description}
-          </Text.Text>
+          </Status.Description>
         )}
       </Flex.Box>
-      <Button.Button
-        variant="text"
-        tooltip={pending ? "Cancel upload" : "Delete upload"}
-        aria-label={pending ? "Cancel upload" : "Delete upload"}
-        onClick={() => del(upload.key)}
-      >
-        <Icon.Close />
-      </Button.Button>
+      <Flex.Box x gap="tiny">
+        {repeatable && <UploadAgainButton name={upload.name} details={details} />}
+        <Button.Button
+          variant="text"
+          tooltip={pending ? "Cancel upload" : "Delete upload"}
+          aria-label={pending ? "Cancel upload" : "Delete upload"}
+          onClick={() => del(upload.key)}
+        >
+          <Icon.Close />
+        </Button.Button>
+      </Flex.Box>
     </List.Item>
   );
 };
@@ -87,12 +116,12 @@ export interface UploadsProps {
 
 /**
  * The Sift uploads of a range, with their progress, and an action that uploads the
- * range. It renders nothing until the range has an upload or a Sift device exists, or
- * the uploads fail to list.
+ * range. It renders nothing until the range has an upload or a Sift environment exists,
+ * or the uploads fail to list.
  */
 export const Uploads = ({ rangeKey }: UploadsProps) => {
   const rangeName = Ranger.useResult({ key: rangeKey }).data?.name ?? "";
-  const connected = Device.useConnected();
+  const connected = Environment.useConnected();
   const open = useUploadModal();
   const uploads = useList(rangeKey);
   const data = uploads.data ?? [];

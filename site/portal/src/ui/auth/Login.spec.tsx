@@ -22,19 +22,12 @@ const clerk = vi.hoisted(() => ({
   client: { signIn: { create: vi.fn() } },
 }));
 
-vi.mock("@clerk/astro/client", () => {
-  const store = <T,>(value: () => T) => ({
-    subscribe: (listener: (value: T) => void) => {
-      listener(value());
-      return () => {};
-    },
-  });
-  return {
-    $isLoadedStore: store(() => true),
-    $clerkStore: store(() => clerk),
-    $userStore: store(() => null),
-  };
-});
+vi.mock("@clerk/astro/client", async () =>
+  (await import("@/ui/testutil")).createClerkStores(
+    () => true,
+    () => clerk,
+  ),
+);
 
 const EMAIL_CODE = {
   strategy: "email_code",

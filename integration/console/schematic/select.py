@@ -14,7 +14,6 @@ from console.schematic.symbol import Symbol
 class Select(Symbol):
     """Schematic select symbol (dropdown, Set button, and optional read-back)"""
 
-    _symbol_group: str | None = "General"
     _enumeration_tab: str = "control"
 
     def __init__(
@@ -32,38 +31,15 @@ class Select(Symbol):
         :param state_channel_name: Channel name for the read-back (optional)
         :param enumeration: Name of the enumeration whose entries the symbol draws
         """
-        super().__init__(label=label, symbol_type="Select", rotatable=False)
+        super().__init__(label=label, symbol_type="Select")
         self.channel_name = channel_name
         self.state_channel_name = state_channel_name
         self.enumeration = enumeration
 
     def _apply_properties(self) -> None:
-        self.set_properties(
-            channel_name=self.channel_name,
-            state_channel_name=self.state_channel_name,
-        )
+        self.bind_output(command=self.channel_name, state=self.state_channel_name)
         if self.enumeration is not None:
             self.set_enumeration(self.enumeration)
-
-    def set_properties(
-        self,
-        *,
-        channel_name: str | None = None,
-        state_channel_name: str | None = None,
-    ) -> None:
-        self.click()
-        self.notifications.close_all()
-
-        if channel_name is not None:
-            self.set_label(channel_name)
-            self.page.get_by_text("Properties").dispatch_event("click")
-            self.page.get_by_text("Control").last.dispatch_event("click")
-            self.set_channel(section="Command", channel_name=channel_name)
-
-        if state_channel_name is not None:
-            self.page.get_by_text("Properties").dispatch_event("click")
-            self.page.get_by_text("Control").last.dispatch_event("click")
-            self.set_channel(section="State", channel_name=state_channel_name)
 
     def send(self, option_name: str) -> None:
         """Select an option from the dropdown and click Set.

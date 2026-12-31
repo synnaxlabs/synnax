@@ -47,8 +47,9 @@ func (a KeyAlgorithm) validate() error {
 	switch a {
 	case KeyAlgorithmRSA, KeyAlgorithmMLDSA44, KeyAlgorithmMLDSA65, KeyAlgorithmMLDSA87:
 		return nil
+	default:
+		return errors.Wrapf(errUnsupportedKeyAlgorithm, "%q", a)
 	}
-	return errors.Wrapf(errUnsupportedKeyAlgorithm, "%q", a)
 }
 
 // GenerateKey generates a private key for the algorithm. keySize sizes an RSA key and
@@ -64,6 +65,7 @@ func (a KeyAlgorithm) GenerateKey(keySize int) (crypto.Signer, error) {
 		return mldsa.GenerateKey(mldsa.MLDSA65())
 	case KeyAlgorithmMLDSA87:
 		return mldsa.GenerateKey(mldsa.MLDSA87())
+	default:
+		return nil, errors.Wrapf(errUnsupportedKeyAlgorithm, "%q", a)
 	}
-	return nil, errors.Wrapf(errUnsupportedKeyAlgorithm, "%q", a)
 }

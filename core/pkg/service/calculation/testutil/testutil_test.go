@@ -12,12 +12,11 @@ package testutil_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -25,8 +24,9 @@ import (
 
 var _ = Describe("Creator", Ordered, func() {
 	var (
-		creator Creator
-		input   string
+		creator  Creator
+		input    string
+		inputKey channel.Key
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -34,27 +34,26 @@ var _ = Describe("Creator", Ordered, func() {
 		statusSvc := MustOpen(
 			status.OpenService(ctx, status.ServiceConfig{DB: dist.DB}),
 		)
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
-			Framer:  dist.Framer,
+		groupSvc := channeltestutil.OpenGroups(ctx, dist.DB)
+		svc := channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
+		creator = Creator{
 			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
-		creator = Creator{DB: dist.DB, Channel: svc}
+			Channel: svc,
+			Calculation: MustOpen(calculation.OpenService(
+				ctx,
+				calculation.ServiceConfig{
+					DB:      dist.DB,
+					Channel: svc,
+				},
+			)),
+		}
 		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, dist.DB, svc, 1))
 		var ch channel.Channel
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input = ch.Name
+		input, inputKey = ch.Name, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -67,23 +66,14 @@ var _ = Describe("Creator", Ordered, func() {
 					Expression: "return " + input + " * 2",
 				}))
 				Expect(out.Name).To(Equal(name))
-				Expect(out.Expression).To(Equal("return " + input + " * 2"))
+				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Expression).
+					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
-				Expect(out.Leaseholder).To(Equal(node.KeyFree))
-				var stored channel.Channel
+				Expect(out.Key().Free()).To(BeTrue())
 				Expect(creator.Channel.NewRetrieve().
 					Where(channel.MatchKeys(out.Key())).
-					Entry(&stored).
-					Exec(ctx, creator.DB)).To(Succeed())
-				Expect(stored.Expression).To(Equal(out.Expression))
-				var index channel.Channel
-				Expect(creator.Channel.NewRetrieve().
-					Where(channel.MatchKeys(out.Index())).
-					Entry(&index).
-					Exec(ctx, creator.DB)).To(Succeed())
-				Expect(index.Name).To(Equal(name + "_time"))
-				Expect(index.IsIndex).To(BeTrue())
+					Exists(ctx, creator.DB)).To(BeTrue())
 			},
 		)
 		It(
@@ -97,6 +87,15 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.DataType).To(Equal(telem.Float64T))
 			},
 		)
+		It("Should store the named primary input", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, Calculation{
+				Name:       channeltestutil.UniqueChannelName(),
+				Expression: "return " + input + " * 2",
+				Primary:    new(inputKey),
+			}))
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(HaveValue(Equal(inputKey)))
+		})
 		It(
 			"Should return the error of a calculation that does not compile",
 			func(ctx SpecContext) {
@@ -120,39 +119,12 @@ var _ = Describe("Creator", Ordered, func() {
 					{Name: names[0], Expression: "return " + input + " + 1"},
 					{Name: names[1], Expression: "return " + input + " + 2"},
 				}))
-				Expect(channel.Names(outs)).To(Equal(names))
+				Expect(channeltestutil.Names(outs)).To(Equal(names))
 				Expect(outs).To(HaveEach(HaveField("Virtual", BeTrue())))
 			},
 		)
 		It("Should create nothing for no calculations", func(ctx SpecContext) {
 			Expect(creator.CreateMany(ctx, nil)).To(BeEmpty())
-		})
-	})
-
-	Describe("Indexes", func() {
-		It(
-			"Should return the index channel of each output in order",
-			func(ctx SpecContext) {
-				outs := MustSucceed(creator.CreateMany(ctx, []Calculation{
-					{
-						Name:       channeltestutil.UniqueChannelName(),
-						Expression: "return " + input,
-					},
-					{
-						Name:       channeltestutil.UniqueChannelName(),
-						Expression: "return " + input,
-					},
-				}))
-				indexes := MustSucceed(creator.Indexes(ctx, outs))
-				Expect(channel.KeysFromChannels(indexes)).
-					To(Equal(channel.Keys{outs[0].Index(), outs[1].Index()}))
-				Expect(indexes).To(HaveEach(HaveField("IsIndex", BeTrue())))
-				Expect(channel.Names(indexes)).
-					To(Equal([]string{outs[0].Name + "_time", outs[1].Name + "_time"}))
-			},
-		)
-		It("Should return no channels for no outputs", func(ctx SpecContext) {
-			Expect(creator.Indexes(ctx, nil)).To(BeEmpty())
 		})
 	})
 })

@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_
+from synnax import group as group_, project as project_
 from synnax.resource import ID
-from x import color, filter
+from x import color, filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -47,20 +47,27 @@ class Named(BaseModel):
 
     Attributes:
         key: Is the key of the named color.
+        handle: Names the color in files, links, and scripts. It is unique in its
+            folder.
         name: Is the name of the color.
         light: Is the color in the light theme.
         dark: Is the color in the dark theme. When absent, the theme derives it.
         group: Is the palette that holds the color, if any.
+        project: Is the project that holds the color. Absent when global.
         position: Is where the color sits in its palette, as a fractional index. A
             palette sorts its colors by position, compared by code point, and a color
             with none comes last.
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     name: str = Field(min_length=1)
     light: color.Color
     dark: color.Color | None = None
     group: group_.Key | None = None
+    project: project_.Key | None = None
     position: str | None = None
 
     @_override
@@ -76,9 +83,11 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         groups: Matches the named colors in any of the given palettes.
         grouped: Matches the named colors in a palette, or in no palette when false.
+        projects: Matches the named colors in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -87,11 +96,13 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -106,9 +117,11 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )

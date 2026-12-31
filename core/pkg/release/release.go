@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore Dwfvabp
+
 // Package release downloads the files of a Synnax release and checks their signatures.
 package release
 
 import (
 	"context"
-	"crypto/mldsa"
 	"crypto/sha512"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"maps"
@@ -26,25 +26,28 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"golang.org/x/crypto/blake2b"
 )
 
 // Config sets where Download gets release files and the keys that check them.
 type Config struct {
 	// URL is the base URL of the release files: <URL>/<product>/v<version>/<name> holds
-	// a File, the same URL plus .sig holds its minisign signature, and the same URL
+	// a File, the same URL plus .ed25519 holds its Ed25519 signature, and the same URL
 	// plus .mldsa holds its ML-DSA signature.
 	URL string
-	// PublicKeys are the minisign public keys that check each signature. A signature
-	// passes when any one of them checks it.
-	PublicKeys []string
+	// Ed25519Keys are the base64 raw Ed25519 public keys that check each Ed25519
+	// signature, keyed by key ID. A signature passes when one statement in it is signed
+	// by the key of its key ID.
+	Ed25519Keys map[string]string
 	// MLDSAKeys are the base64 ML-DSA-87 public keys that check each ML-DSA signature,
-	// keyed by key ID. A signature passes when one statement in it is signed by the
-	// key of its key ID.
+	// keyed by key ID. A signature passes when one statement in it is signed by the key
+	// of its key ID.
 	MLDSAKeys map[string]string
 	// StallTimeout is how long Download waits for data before it fails.
 	StallTimeout time.Duration
+	// Clock times StallTimeout.
+	Clock xtime.Clock
 }
 
 // mlDSAKey is the public key of the ML-DSA-87 release signing key, with key ID 1.
@@ -98,43 +101,62 @@ const mlDSAKey = "cCcftfOK8LsLzSgZrpZKe7SjC/2F0EBFgNb7/CnMD5E2V6JlmxSQlyVX" +
 	"FVOmTl7Y8BXp2tF+esLVyn3RGCXiY8qjjf2zH2QVLFtofaqOC++UAXmZAgvXQo9Ft41kgUJ9" +
 	"+4ptRWPDwfvabp71"
 
-// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign keys are
-// the updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
+// ed25519Key is the public key of the Ed25519 release signing key, with key ID 1.
+const ed25519Key = "wgkDiRGa4D0nkhcFBL81lK7EPCUzXLSZBrn7dwtSbpU="
+
+// DefaultConfig gets the files of the Synnax releases on GitHub.
 var DefaultConfig = Config{
-	URL: "https://github.com/synnaxlabs/synnax/releases/download",
-	PublicKeys: []string{
-		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
-		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
-	},
+	URL:          "https://github.com/synnaxlabs/synnax/releases/download",
+	Ed25519Keys:  map[string]string{"1": ed25519Key},
 	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
+	Clock:        xtime.Real,
 }
 
-// Validate returns an error when c has no URL, no minisign or ML-DSA public keys, a
-// public key that does not parse, or a stall timeout that is not positive.
+// Validate returns an error when c has no URL, no Ed25519 or ML-DSA public keys, a
+// public key that does not parse, a stall timeout that is not positive, or no clock.
 func (c Config) Validate() error {
-	v := validate.New("release.Config")
+	v := validate.New()
 	v.NotEmptyString("url", c.URL)
-	v.NotEmptySlice("public_keys", c.PublicKeys)
-	for i, text := range c.PublicKeys {
-		_, err := parsePublicKey(text)
-		v.Ternary(
-			fmt.Sprintf("public_keys.%d", i),
-			err != nil,
-			"must be a minisign public key",
-		)
-	}
-	v.Ternary("mldsa_keys", len(c.MLDSAKeys) == 0, "must not be empty")
-	for _, kid := range slices.Sorted(maps.Keys(c.MLDSAKeys)) {
-		_, err := parseMLDSAKey(c.MLDSAKeys[kid])
-		v.Ternary(
-			"mldsa_keys."+kid,
-			err != nil,
-			"must be a base64 ML-DSA-87 public key",
-		)
-	}
+	validateKeys(v, "ed25519_keys", c.Ed25519Keys, parseEd25519Key, Ed25519)
+	validateKeys(v, "mldsa_keys", c.MLDSAKeys, parseMLDSAKey, MLDSA87)
 	v.Positive("stall_timeout", c.StallTimeout)
+	v.NotNil("clock", c.Clock)
 	return v.Error()
+}
+
+func validateKeys(
+	v *validate.Validator,
+	field string,
+	keys map[string]string,
+	parse func(string) (verifier, error),
+	alg string,
+) {
+	v.Ternary(field, len(keys) == 0, "must not be empty")
+	for _, kid := range slices.Sorted(maps.Keys(keys)) {
+		_, err := parse(keys[kid])
+		v.Ternary(
+			field+"."+kid,
+			err != nil,
+			"must be a base64 "+alg+" public key",
+		)
+	}
+}
+
+// parseKeys parses the public keys of alg in keys, keyed by key ID.
+func parseKeys(
+	alg string,
+	keys map[string]string,
+	parse func(string) (verifier, error),
+) (keyring, error) {
+	ring := keyring{alg: alg, keys: make(map[string]verifier, len(keys))}
+	for kid, text := range keys {
+		var err error
+		if ring.keys[kid], err = parse(text); err != nil {
+			return keyring{}, err
+		}
+	}
+	return ring, nil
 }
 
 // Product is a Synnax product that has release files.
@@ -192,73 +214,43 @@ var (
 	ErrSignature = errors.New("release file does not match its signature")
 )
 
-const (
-	// maxSignatureSize is far above the size of a signature file, about 500 bytes.
-	maxSignatureSize = 4096
-	// maxMLDSASize is far above the size of an ML-DSA statement, about 6.5 kB.
-	maxMLDSASize = 32 << 10
-)
+// maxStatementsSize is far above the size of an ML-DSA statement, about 6.5 kB, and of
+// an Ed25519 statement, about 300 bytes.
+const maxStatementsSize = 32 << 10
 
 // Download downloads file to dst, with mode 0600, and checks it against both of its
-// signatures. The minisign signature file holds the base64 text of a minisign
-// signature, as the Tauri signer writes it, and its trusted comment must name the file.
-// A key of cfg.PublicKeys must check it. The ML-DSA signature file holds statements,
-// one per line, and one of them must be signed by the key of cfg.MLDSAKeys that its
-// key ID names, with the name, version, and SHA-512 hash of the file. A file of a
-// release that has no ML-DSA signature fails with ErrSignature. Download returns the
-// error of cfg.Validate first. On any error, Download removes dst.
+// signatures. The Ed25519 and the ML-DSA signature files each hold statements, one per
+// line, and one statement in each must be signed by the key of cfg.Ed25519Keys or
+// cfg.MLDSAKeys that its key ID names, with the name, version, and SHA-512 hash of the
+// file. A file of a release that has no Ed25519 or no ML-DSA signature fails with
+// ErrSignature. Download returns the error of cfg.Validate first. On any error,
+// Download removes dst.
 func Download(ctx context.Context, cfg Config, file File, dst string) (err error) {
 	if err = cfg.Validate(); err != nil {
 		return err
 	}
-	keys := make([]publicKey, len(cfg.PublicKeys))
-	for i, text := range cfg.PublicKeys {
-		if keys[i], err = parsePublicKey(text); err != nil {
-			return err
-		}
+	ed25519Keys, err := parseKeys(Ed25519, cfg.Ed25519Keys, parseEd25519Key)
+	if err != nil {
+		return err
 	}
-	mldsaKeys := make(map[string]*mldsa.PublicKey, len(cfg.MLDSAKeys))
-	for kid, text := range cfg.MLDSAKeys {
-		if mldsaKeys[kid], err = parseMLDSAKey(text); err != nil {
-			return err
-		}
+	mldsaKeys, err := parseKeys(MLDSA87, cfg.MLDSAKeys, parseMLDSAKey)
+	if err != nil {
+		return err
 	}
 	name := file.Name()
 	url := fmt.Sprintf("%s/%s/v%s/%s", cfg.URL, file.Product, file.Version, name)
-	encoded, err := fetchSignature(ctx, url+".sig", maxSignatureSize, cfg.StallTimeout)
-	if err != nil {
-		return err
-	}
-	sig, err := decodeSignature(encoded)
-	if err != nil || !sig.names(name) {
-		return errors.Wrapf(ErrSignature, "%s", url)
-	}
-	statements, err := fetchSignature(
-		ctx,
-		url+".mldsa",
-		maxMLDSASize,
-		cfg.StallTimeout,
-	)
-	if errors.Is(err, ErrNotFound) {
-		return errors.Wrapf(
-			ErrSignature,
-			"%s has no ML-DSA signature; install it by hand with --file",
-			url,
-		)
-	}
-	if err != nil {
-		return err
-	}
-	hash, err := blake2b.New512(nil)
-	if err != nil {
-		return err
-	}
-	sha := sha512.New()
-	body, err := fetch(ctx, url, cfg.StallTimeout)
+	// The file comes first, so a version or platform with no release fails with
+	// ErrNotFound and not with ErrSignature.
+	hash := sha512.New()
+	body, err := fetch(ctx, cfg, url)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, body.Close()) }()
+	signed, err := fetchSignatures(ctx, cfg, url)
+	if err != nil {
+		return err
+	}
 	f, err := os.OpenFile(
 		filepath.Clean(dst),
 		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
@@ -272,33 +264,74 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	_, err = io.Copy(f, io.TeeReader(body, io.MultiWriter(hash, sha)))
+	if _, err = io.Copy(f, io.TeeReader(body, hash)); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}
-	sum := hash.Sum(nil)
-	if !slices.ContainsFunc(keys, func(key publicKey) bool {
-		return sig.verify(key, sum)
-	}) {
-		return errors.Wrapf(ErrSignature, "%s", url)
-	}
 	want := Statement{File: name, Version: file.Version}
-	copy(want.SHA512[:], sha.Sum(nil))
-	if err = verifyStatement(mldsaKeys, statements, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+	copy(want.SHA512[:], hash.Sum(nil))
+	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
+		return errors.Wrapf(err, "failed to verify %s", url)
+	}
+	if err = verifyStatement(mldsaKeys, signed.mldsa, want); err != nil {
+		return errors.Wrapf(err, "failed to verify %s", url)
 	}
 	return nil
+}
+
+// signatures holds the statements of each signature of a file.
+type signatures struct{ ed25519, mldsa []byte }
+
+// fetchSignatures returns the statements of both signatures of the file at url. It
+// fails as fetchStatements does.
+func fetchSignatures(
+	ctx context.Context,
+	cfg Config,
+	url string,
+) (signatures, error) {
+	ed25519, err := fetchStatements(ctx, cfg, url, ".ed25519", "Ed25519")
+	if err != nil {
+		return signatures{}, err
+	}
+	mldsa, err := fetchStatements(ctx, cfg, url, ".mldsa", "ML-DSA")
+	if err != nil {
+		return signatures{}, err
+	}
+	return signatures{ed25519: ed25519, mldsa: mldsa}, nil
+}
+
+// fetchStatements returns the body of the signature file at url plus ext, which holds
+// the statements of the signature that kind names. It fails with ErrSignature when the
+// release has no such file or the body is larger than maxStatementsSize.
+func fetchStatements(
+	ctx context.Context,
+	cfg Config,
+	url, ext, kind string,
+) ([]byte, error) {
+	b, err := fetchSignature(ctx, cfg, url+ext, maxStatementsSize)
+	if errors.Is(err, ErrNotFound) {
+		return nil, errors.Wrapf(
+			ErrSignature,
+			"the file %s has no %s signature; install it by hand with --file",
+			url,
+			kind,
+		)
+	}
+	return b, err
 }
 
 // fetchSignature returns the body of the signature file at url. It fails with
 // ErrSignature when the body is larger than limit.
 func fetchSignature(
 	ctx context.Context,
+	cfg Config,
 	url string,
 	limit int64,
-	stall time.Duration,
 ) ([]byte, error) {
-	body, err := fetch(ctx, url, stall)
+	body, err := fetch(ctx, cfg, url)
 	if err != nil {
 		return nil, err
 	}
@@ -307,31 +340,19 @@ func fetchSignature(
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.Wrapf(ErrSignature, "%s is larger than %d bytes", url, limit)
+		return nil, errors.Wrapf(
+			ErrSignature, "the file %s is larger than %d bytes", url, limit,
+		)
 	}
 	return b, nil
 }
 
-// parseMLDSAKey parses the base64 text of an ML-DSA-87 public key.
-func parseMLDSAKey(text string) (*mldsa.PublicKey, error) {
-	b, err := base64.StdEncoding.DecodeString(text)
-	if err != nil {
-		return nil, err
-	}
-	return mldsa.NewPublicKey(mldsa.MLDSA87(), b)
-}
-
-// fetch returns the body of url. The request fails when no data arrives for stall.
-func fetch(
-	ctx context.Context,
-	url string,
-	stall time.Duration,
-) (io.ReadCloser, error) {
+// fetch returns the body of url. The request fails when no response arrives for
+// cfg.StallTimeout, or when a read of the body waits that long for data.
+func fetch(ctx context.Context, cfg Config, url string) (io.ReadCloser, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	timer := time.AfterFunc(stall, func() {
-		cancel(errors.Newf("failed to download %s: no data for %s", url, stall))
-	})
-	r := &stallReader{cancel: cancel, timer: timer, stall: stall}
+	r := &stallReader{cancel: cancel, cfg: cfg, url: url}
+	defer r.startTimer().Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, errors.Combine(err, r.Close())
@@ -353,32 +374,37 @@ func body(res *http.Response, url string) (io.ReadCloser, error) {
 	case http.StatusOK:
 		return res.Body, nil
 	case http.StatusNotFound:
-		err = errors.Wrapf(ErrNotFound, "%s", url)
+		err = errors.Wrapf(ErrNotFound, "failed to download %s", url)
 	default:
 		err = errors.Newf("failed to download %s: %s", url, res.Status)
 	}
 	return nil, errors.Combine(err, res.Body.Close())
 }
 
-// stallReader reads a response body and cancels its request when no data arrives for
-// stall.
+// stallReader reads the response body of url and cancels its request when a read waits
+// for data for cfg.StallTimeout.
 type stallReader struct {
 	io.ReadCloser
 	cancel context.CancelCauseFunc
-	timer  *time.Timer
-	stall  time.Duration
+	cfg    Config
+	url    string
+}
+
+// startTimer cancels the request after cfg.StallTimeout, unless the caller stops the
+// timer first.
+func (r *stallReader) startTimer() xtime.Timer {
+	stall := r.cfg.StallTimeout
+	return r.cfg.Clock.RunAt(r.cfg.Clock.Now().Add(stall), func() {
+		r.cancel(errors.Newf("failed to download %s: no data for %s", r.url, stall))
+	})
 }
 
 func (r *stallReader) Read(p []byte) (int, error) {
-	n, err := r.ReadCloser.Read(p)
-	if n > 0 {
-		r.timer.Reset(r.stall)
-	}
-	return n, err
+	defer r.startTimer().Stop()
+	return r.ReadCloser.Read(p)
 }
 
 func (r *stallReader) Close() (err error) {
-	r.timer.Stop()
 	r.cancel(nil)
 	if r.ReadCloser != nil {
 		err = r.ReadCloser.Close()

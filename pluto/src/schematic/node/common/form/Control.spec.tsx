@@ -12,7 +12,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Control } from "@/schematic/node/common/control";
 import { Form } from "@/schematic/node/common/form";
@@ -31,7 +31,7 @@ const renderField = (control: Control.StateConfig) => {
     const methods = Base.use({ values: { control }, schema });
     return (
       <Base.Form<typeof schema> {...methods}>
-        <Form.ControlChipField />
+        <Form.ControlIconField />
         <Stored />
       </Base.Form>
     );
@@ -42,7 +42,7 @@ const renderField = (control: Control.StateConfig) => {
 const stored = (c: ReturnType<typeof render>): Control.StateConfig =>
   Control.stateConfigZ.parse(JSON.parse(c.getByTestId("stored").textContent ?? ""));
 
-describe("ControlChipField", () => {
+describe("ControlIconField", () => {
   it("should read as on for the default control state", () => {
     const c = renderField(Control.stateConfigZ.parse({}));
     expect(c.getByRole("checkbox")).toHaveProperty("checked", true);

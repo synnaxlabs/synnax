@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -16,11 +17,19 @@
 
 #include "open62541/types.h"
 
+#include "client/cpp/opcua/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/series.h"
 
 namespace driver::opcua::types {
+/// @returns the browse name of the node of a channel with its ID, or only its ID when
+/// it has no name.
+inline std::string display_name(const ::synnax::opcua::BaseChannel &channel) {
+    if (channel.node_name.empty()) return channel.node_id;
+    return std::format("{} ({})", channel.node_name, channel.node_id);
+}
+
 // NOLINTBEGIN(misc-explicit-constructor): each wrapper converts to the open62541 type
 // it holds.
 struct Node {
@@ -132,7 +141,7 @@ public:
     static std::string to_string(const UA_NodeId &node_id);
     /// @returns the node ID as `nsu=<uri>;<id>`, which stays valid when the server
     /// changes its namespace indexes. A node in namespace 0, or in a namespace that
-    /// namespaces lacks, keeps its index.
+    /// namespaces lacks or names with invalid UTF-8, keeps its index.
     /// @param namespaces the namespace URIs of the server, by index.
     static std::string
     to_string(const UA_NodeId &node_id, const std::vector<std::string> &namespaces);
@@ -157,6 +166,9 @@ struct BrowseResult {
     /// @brief whether the browse stopped at its limit before the server listed every
     /// child, so references holds only the first ones.
     bool truncated = false;
+    /// @brief the number of children that references leaves out because their string
+    /// identifiers are not valid UTF-8, so no node ID text can name them.
+    std::size_t unnamed = 0;
 };
 
 class Variant {

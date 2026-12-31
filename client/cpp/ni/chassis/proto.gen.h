@@ -47,7 +47,13 @@ order_field_from_pb(::api::ni_chassis::pb::OrderField pb) {
         case ::api::ni_chassis::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -121,10 +127,12 @@ inline std::pair<::service::ni_chassis::pb::Chassis, x::errors::Error>
 Chassis::to_proto() const {
     ::service::ni_chassis::pb::Chassis pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     pb.set_serial(this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -142,10 +150,12 @@ Chassis::from_proto(const ::service::ni_chassis::pb::Chassis &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
@@ -184,6 +194,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -198,6 +213,11 @@ Where::to_proto() const {
         auto [v, err] = this->resource_name->to_proto();
         if (err) return {{}, err};
         *pb.mutable_resource_name() = v;
+    }
+    if (this->alias.has_value()) {
+        auto [v, err] = this->alias->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_alias() = v;
     }
     if (this->model.has_value()) {
         auto [v, err] = this->model->to_proto();
@@ -235,6 +255,11 @@ Where::from_proto(const ::service::ni_chassis::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
+    }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
         if (err) return {{}, err};
@@ -249,6 +274,11 @@ Where::from_proto(const ::service::ni_chassis::pb::Where &pb) {
         auto [v, err] = ::x::filter::String::from_proto(pb.resource_name());
         if (err) return {{}, err};
         cpp.resource_name = v;
+    }
+    if (pb.has_alias()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.alias());
+        if (err) return {{}, err};
+        cpp.alias = v;
     }
     if (pb.has_model()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.model());
@@ -289,6 +319,7 @@ Identity::to_proto() const {
     pb.set_rack(this->rack);
     pb.set_serial(this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     return {pb, x::errors::NIL};
 }
@@ -299,6 +330,7 @@ Identity::from_proto(const ::service::ni_chassis::pb::Identity &pb) {
     cpp.rack = pb.rack();
     cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     return {cpp, x::errors::NIL};
 }

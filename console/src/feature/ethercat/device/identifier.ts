@@ -25,15 +25,13 @@ const prefixOf = ({ identifier }: Pick<Holder, "identifier">): string | null =>
   Device.channelPrefix({ properties: { identifier } });
 
 /**
- * @returns every EtherCAT slave, typed NI and LabJack device, and generic device, as
- * holders of identifiers.
+ * @returns every EtherCAT slave and NI and LabJack device, as holders of identifiers.
  */
 export const retrieveHolders = async (client: Synnax): Promise<Holder[]> => {
-  const [slaves, niDevices, labjackDevices, devices] = await Promise.all([
+  const [slaves, niDevices, labjackDevices] = await Promise.all([
     client.ethercat.slaves.retrieve({}),
     client.ni.devices.retrieve({}),
     client.labjack.devices.retrieve({}),
-    client.devices.retrieve({}),
   ]);
   return [
     ...slaves.map(({ key, name, identifier }) => ({
@@ -46,12 +44,6 @@ export const retrieveHolders = async (client: Synnax): Promise<Holder[]> => {
       key,
       name,
       identifier,
-      module: false,
-    })),
-    ...devices.map(({ key, name, properties }) => ({
-      key,
-      name,
-      identifier: Device.channelPrefix({ properties }) ?? undefined,
       module: false,
     })),
   ];
@@ -72,12 +64,6 @@ export const findClash = <H extends Holder>(
 
 const nameOf = ({ name, module }: Holder): string =>
   `${module ? "module" : "device"} ${name}`;
-
-/** @returns why the slave cannot start while the other holder has its identifier. */
-export const clashProblem = (slave: Holder, other: Holder): string =>
-  `${strings.capitalize(nameOf(other))} has an identifier that gives the same ` +
-  `channel names as ${nameOf(slave)}. In Configure, change the identifier of one of ` +
-  "them.";
 
 /** @returns why a slave cannot take an identifier that the other holder has. */
 export const clashMessage = (other: Holder): string =>

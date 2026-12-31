@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import type { connection } from "@/connection";
 import { type Info, infoZ, type State } from "@/license/types.gen";
@@ -21,7 +22,7 @@ export const STATE_MESSAGES: Record<State, string> = {
   expired: "The license on this Core has expired",
 };
 
-const activateReqZ = z.object({ key: z.string() });
+const activateReqZ = z.object({ key: zod.sensitive(z.string()) });
 const deactivateReqZ = z.object({ jti: z.uuid() });
 
 const KEY = "license";
@@ -69,7 +70,7 @@ export class Client {
       name: "license",
       table,
       fetch: async () => {
-        table.ingest(await this.fetch());
+        await table.retrieve([KEY], { refresh: true });
         return [KEY];
       },
       compose: ([{ key: _, ...info }]) => info,

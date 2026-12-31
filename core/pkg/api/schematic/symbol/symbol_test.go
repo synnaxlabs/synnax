@@ -23,7 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
@@ -115,7 +117,7 @@ var _ = Describe("Create", func() {
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		grantCreateOn(ctx, u.ResourceID(), symbolType)
 		Expect(create(AuthedCtx(ctx, u), apisymbol.CreateRequest{
 			Symbols: defaults.Fill([]symbol.Symbol{inGroup("Inlet", g)}),
@@ -174,8 +176,8 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = createUser(ctx)
-		from = createGroup(ctx, "dispatch-from")
-		to = createGroup(ctx, "dispatch-to")
+		from = createGroup(ctx, uuid.New().String())
+		to = createGroup(ctx, uuid.New().String())
 		sym = createSymbol(ctx, from, "Inlet")
 	})
 	move := func(ctx SpecContext) (apisymbol.DispatchResponse, error) {
@@ -215,8 +217,36 @@ var _ = Describe("Dispatch", func() {
 			from.ResourceID(),
 			to.ResourceID(),
 		)
-		MustSucceed(move(ctx))
+		Expect(MustSucceed(move(ctx)).Actions).To(BeEmpty())
 		Expect(groupSymbols(ctx, to.Key)).To(ConsistOf(symbol.ResourceID(sym.Key)))
+	})
+	It("Should return the project of the new group", func(ctx SpecContext) {
+		proj := project.Project{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projSvc.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			to = group.Group{
+				Name:   uuid.New().String(),
+				Scope:  resource.TypeSchematicSymbol,
+				Parent: new(proj.ResourceID()),
+			}
+			return groupSvc.NewWriter(tx).Create(ctx, &to)
+		})).To(Succeed())
+		grantUpdateOn(
+			ctx,
+			u.ResourceID(),
+			sym.ResourceID(),
+			from.ResourceID(),
+			to.ResourceID(),
+			proj.ResourceID(),
+		)
+		Expect(MustSucceed(move(ctx)).Actions).To(Equal([]symbol.Action{
+			symbol.NewSetAction(symbol.SetPayload{
+				Path:  []string{"project"},
+				Value: proj.Key,
+			}),
+		}))
 	})
 })
 
@@ -315,11 +345,11 @@ func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
 // spec.
 func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 	GinkgoHelper()
-	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, holder]{
+	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
 		DB:   db,
 		Name: string(resource.TypeSchematic),
-		References: []gorp.Reference[string, holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, holder, symbol.Key]{
+		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *holder, symbol.Key]{
 				Name:     "symbol",
 				Table:    string(resource.TypeSchematicSymbol),
 				OnDelete: gorp.Restrict,
@@ -332,12 +362,12 @@ func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 		return holder{Key: k, Symbol: sym}
 	})
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(&entries).Exec(ctx, tx)
+		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return holders.NewDelete().
-				Where(gorp.MatchKeys[string, holder](keys...)).
+				Where(gorp.MatchKeys[string, *holder](keys...)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	})
@@ -351,7 +381,7 @@ func holderID(key string) resource.ID {
 var _ = Describe("Retrieve uses", func() {
 	var sym symbol.Symbol
 	BeforeEach(func(ctx SpecContext) {
-		sym = createSymbol(ctx, createGroup(ctx, "uses"), "Vessel")
+		sym = createSymbol(ctx, createGroup(ctx, uuid.New().String()), "Vessel")
 		createHolders(ctx, sym.Key, "a", "b")
 	})
 
@@ -462,7 +492,7 @@ var _ = Describe("ExportGroup", func() {
 					Key:      g.Key,
 					Encoding: apiimex.EncodingJSON,
 				},
-			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("Inlet.json")))
+			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("inlet.json")))
 		},
 	)
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {
@@ -476,7 +506,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should reject the request when retrieve is not granted on the group", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Outlet")
 		grantRetrieveOn(ctx, author.ResourceID(), symbol.ResourceID(sym.Key))
 		Expect(exportGroup(
@@ -487,7 +517,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should refuse the group before it names the child that is not a symbol", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-with-nested")
+		g := createGroup(ctx, uuid.New().String())
 		nested := group.Group{Name: "Nested", Parent: new(g.ResourceID())}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &nested)
@@ -500,7 +530,7 @@ var _ = Describe("ExportGroup", func() {
 	It("Should reject the request when retrieve is not granted on a member", func(
 		ctx SpecContext,
 	) {
-		g := createGroup(ctx, "ungranted-member")
+		g := createGroup(ctx, uuid.New().String())
 		createSymbol(ctx, g, "Vent")
 		grantRetrieveOn(ctx, author.ResourceID(), g.ResourceID())
 		Expect(exportGroup(
@@ -531,7 +561,7 @@ var _ = Describe("DeleteGroup", func() {
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-group")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Outlet")
 		grantDeleteOn(ctx, u.ResourceID(), symbol.ResourceID(sym.Key))
 		Expect(removeGroup(ctx, u, g)).Error().
@@ -540,7 +570,7 @@ var _ = Describe("DeleteGroup", func() {
 	})
 	It("Should reject the request when a member is not granted", func(ctx SpecContext) {
 		u := createUser(ctx)
-		g := createGroup(ctx, "ungranted-member")
+		g := createGroup(ctx, uuid.New().String())
 		sym := createSymbol(ctx, g, "Vent")
 		grantDeleteOn(ctx, u.ResourceID(), g.ResourceID())
 		Expect(removeGroup(ctx, u, g)).Error().To(denied(
@@ -553,7 +583,7 @@ var _ = Describe("DeleteGroup", func() {
 	It(
 		"Should refuse a group that holds another group before any access check",
 		func(ctx SpecContext) {
-			g := createGroup(ctx, "ungranted-with-nested")
+			g := createGroup(ctx, uuid.New().String())
 			nested := group.Group{Name: "Nested", Parent: new(g.ResourceID())}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &nested)
@@ -588,8 +618,9 @@ var _ = Describe("ImportGroup", func() {
 	) {
 		u := createUser(ctx)
 		grantCreateOn(ctx, u.ResourceID(), groupType, symbolType)
-		res := MustSucceed(importGroup(AuthedCtx(ctx, u), newBundle("Valves")))
-		Expect(res.Group.Name).To(Equal("Valves"))
+		name := uuid.New().String()
+		res := MustSucceed(importGroup(AuthedCtx(ctx, u), newBundle(name)))
+		Expect(res.Group.Name).To(Equal(name))
 		Expect(groupSymbols(ctx, res.Group.Key)).To(HaveLen(1))
 	})
 	It("Should reject the request when create is not granted on the types", func(
@@ -618,5 +649,6 @@ var _ = Describe("RetrieveBuiltins", func() {
 	It("Should return the symbols that the Core ships", func(ctx SpecContext) {
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))
 		Expect(res.Builtins).To(Equal(symbol.Builtins()))
+		Expect(res.Lines).To(Equal(schematic.Lines()))
 	})
 })

@@ -49,7 +49,7 @@ the browser under "Artifacts" at the bottom.
    server log. This is the highest-signal-per-token entry point. Read it first.
 2. **Cross-reference `summary.json`** for run-level stats and the exact per-test bundle
    path. Failures and timeouts are the ones to triage.
-3. **For each failure still ambiguous after step 1, drill into `tests/CASE/`**
+3. **For each failure still ambiguous after step 1, drill into its `bundle_dir`**
    (`trace.zip` + sliced `server.log` + screenshots/exports). The trace CLI cheatsheet
    below is for when you need to inspect DOM at a specific action or compare snapshots.
 4. **Cross-reference the server log slice** for backend cause of any 4xx/5xx the trace
@@ -72,9 +72,10 @@ integration/tests/results/
     └── tests/
         └── CASE/                      # "CASE (NAME)/" for a renamed test
             ├── trace.zip              # Playwright trace, only on FAILED/TIMEOUT/KILLED
+            ├── trace_console_N.zip    # trace of Console N, when the test opens several
             ├── server.log             # byte-sliced to this test's wall-clock window
             ├── *.png                  # screenshots from `console.screenshot()`
-            └── *.json, *.csv          # exports from `console.workspace.export()` etc.
+            └── *.json, *.csv          # exports from `console.project.export()` etc.
 ```
 
 Per-test artifacts only exist for tests that actually wrote them. A passing test
@@ -92,7 +93,10 @@ Fields:
 
 - `case` -> registry path like `console/pages/open_close`
 - `name` -> display name (a renamed test has the bundle `tests/<case> (<name>)/`)
-- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`
+- `status` -> `PASSED`, `FLAKY`, `SKIPPED`, `FAILED`, `TIMEOUT`, `KILLED`. A `FLAKY`
+  test failed, then passed on a retry. A test that ran again, as a retry or as a peer of
+  one, has a second bundle with ` (attempt 2)` after its name, such as
+  `tests/<case> (attempt 2)/`. `bundle_dir` names the bundle of the last attempt.
 - `started_at` / `ended_at` -> ISO UTC; use these to correlate with external logs
 - `duration_s` -> wall-clock seconds
 - `error_message` -> populated when the test called `self.fail(msg)`
@@ -102,8 +106,8 @@ Fields:
 ## Inspecting the trace
 
 The Playwright trace CLI is bundled with the Python `playwright` package and is
-invokable via `pnpm dlx` (matches the `@playwright/test` shipped CLI). Stay in shell.
-Don't open the GUI viewer for autonomous triage.
+invocable through `pnpm dlx` (matches the `@playwright/test` shipped CLI). Stay in
+shell. Don't open the GUI viewer for autonomous triage.
 
 ```bash
 # 1. Open the trace
@@ -160,8 +164,9 @@ that wall-clock window. Filter by request path or trace fields to attribute line
 - **Local dev has no `server.log` by default.** The conductor reads from
   `$SYNNAX_SERVER_LOG` (default `~/synnax-data/synnax-core.log`). CI's `start_core.sh`
   redirects there automatically. Locally, the user must redirect:
-  `synnax start -mi > ~/synnax-data/synnax-core.log 2>&1`. Absent the file, the bundle
-  is still valid; just no server log slice.
+  `synnax start -mi --password synnax-test-password > ~/synnax-data/synnax-core.log 2>&1`,
+  then pass the same `--password` to `tc`. Absent the file, the bundle is still valid;
+  just no server log slice.
 - **`trace.zip` only exists for failures.** A passing test's bundle dir is intentionally
   empty; `tracing.stop()` discards on pass.
 - **`bundle_dir` field is relative.** Resolve against the run dir, not the integration

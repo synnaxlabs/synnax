@@ -10,19 +10,15 @@
 package chassis_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -32,27 +28,18 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *chassis.Service
 	)
 	v = MustSucceed(vectors.Read[chassis.Chassis, chassis.Where]("ni_chassis"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		c chassis.Chassis,
-	) (chassis.Key, string) {
-		return c.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		svc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c chassis.Chassis,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(c chassis.Chassis) rack.Key {
 			return c.Rack
-		}))...)
+		})...)
 		for _, c := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &c)
@@ -60,45 +47,12 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[chassis.Where]) {
-			f := MustSucceed(chassis.MatchWhere(c.Where))
-			var res []chassis.Chassis
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(ch chassis.Chassis, _ int) string {
-				return aliases[ch.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[chassis.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		chassis.MatchWhere,
+		func() chassis.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w chassis.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"serial":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(chassis.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.serial.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(chassis.MatchWhere(chassis.Where{Model: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(chassis.MatchWhere, "serial")
 })

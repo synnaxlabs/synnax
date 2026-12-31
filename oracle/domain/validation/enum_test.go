@@ -46,7 +46,7 @@ var _ = Describe("ResolveEnumVariant", func() {
 
 	DescribeTable("Should resolve an identifier naming one of the enum's variants",
 		func(ident, expected string) {
-			ev := MustBeOk(validation.ResolveEnumVariant(ident, enumRef, table))
+			ev := MustBeOK(validation.ResolveEnumVariant(ident, enumRef, table))
 			Expect(ev.Variant.Name).To(Equal(expected))
 			Expect(ev.Type.QualifiedName).To(Equal("test.Concurrency"))
 		},

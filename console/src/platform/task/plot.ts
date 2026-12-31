@@ -58,8 +58,8 @@ export interface PlotSource extends Pick<task.Task, "key" | "name" | "config"> {
   plotChannels: PlotChannels;
 }
 
-const isPlottable = ({ isIndex, dataType }: channel.Channel): boolean =>
-  !isIndex && dataType.isNumeric && !dataType.equals(DataType.TIMESTAMP);
+const isPlottable = ({ dataType }: channel.Channel): boolean =>
+  dataType.isNumeric && !dataType.equals(DataType.TIMESTAMP);
 
 /**
  * @returns the trimmed units of the field of each plot channel, or "" for none. A field
@@ -140,7 +140,7 @@ const retrieveIfExists = async (
   key: lineplot.Key,
 ): Promise<lineplot.LinePlot | null> => {
   try {
-    return await client.lineplots.retrieve(key);
+    return await client.linePlots.retrieve(key);
   } catch (e) {
     if (NotFoundError.matches(e)) return null;
     throw errors.fromUnknown(e);
@@ -149,14 +149,15 @@ const retrieveIfExists = async (
 
 /**
  * @returns a function that opens the line plot of the tasks' numeric channels. Each
- * unit gets its own y axis. It reopens the plot that it made for the same tasks in the
- * active project, with any channel that the plot lacks added, and creates a plot when
+ * unit gets its own y axis. The plot goes in the project of the channels, or in the
+ * active project when they are all global. It reopens the plot that it made there for
+ * the same tasks, with any channel that the plot lacks added, and creates a plot when
  * there is none.
  */
 export const usePlot = (): ((tasks: PlotSource[]) => void) => {
   const client = Synnax.use();
   const create = LinePlot.useCreate();
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   const dispatch = Session.useDispatch();
   const getOfTasks = Session.LinePlot.useGetOfTasks();
   const getActiveProject = Session.Project.useGetSelected();
@@ -174,6 +175,11 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
       const shown = plotted.filter(({ channel }) => plottable.has(channel));
       if (shown.length === 0)
         throw new Error("The task has no enabled channels with numeric values.");
+      // The Core refuses a plot of channels from two projects.
+      const owner = retrieved.find(
+        ({ key, project }) => plottable.has(key) && project != null,
+      );
+      const project = owner?.project ?? getActiveProject();
       const units = await retrieveUnits(client, shown);
       const withUnits = shown.map(({ channel }, i) => ({
         key: channel,
@@ -192,7 +198,7 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
         linked = getOfTasks(ofTasks);
         found = linked == null ? null : await retrieveIfExists(client, linked);
       }
-      const plot = found?.project === getActiveProject() ? found : null;
+      const plot = found?.project === project ? found : null;
       if (plot == null) {
         const key = uuid.create();
         dispatch(Session.LinePlot.setOfTasks({ tasks: ofTasks, key }));
@@ -200,6 +206,7 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
         const names = tasks.map(({ name }) => name);
         create({
           key,
+          project,
           name: `Plot for ${strings.naturalLanguageJoin(names, "task")}`,
           channels,
           axes: Object.fromEntries(
@@ -227,7 +234,7 @@ export const usePlot = (): ((tasks: PlotSource[]) => void) => {
           ),
         ];
       });
-      if (actions.length > 0) await client.lineplots.dispatch(plot.key, actions);
-      openTab({ variant: "resource", resource: lineplot.resourceID(plot.key) });
+      if (actions.length > 0) await client.linePlots.dispatch(plot.key, actions);
+      openInProject({ resource: lineplot.resourceID(plot.key), project });
     }, "Failed to plot task");
 };

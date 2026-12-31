@@ -16,7 +16,7 @@
 package filter
 
 import (
-	"bytes"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/imports"
 	tspaths "github.com/synnaxlabs/oracle/plugin/ts/internal/paths"
@@ -155,6 +156,8 @@ type orderData struct {
 	Access string
 	// Compare is the function that orders two sort values.
 	Compare string
+	// Then is the order of records with the same sort value, for an enum's order.
+	Then *orderData
 }
 
 type lineData struct {
@@ -190,11 +193,7 @@ func generateFile(
 	if err != nil {
 		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func buildData(
@@ -247,7 +246,7 @@ func buildData(
 		}
 	}
 
-	data.AddImport("zod", "z")
+	data.AddNamespaceImport("zod", "z")
 	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/filter"), "filter")
 	data.AddImport(
 		tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
@@ -313,8 +312,10 @@ func (b lineBuilder) addLines(
 			if resolution.IsOperator(field.Type) {
 				ld.Input = b.operatorInput(field.Type)
 			}
-			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
-				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
+			if arrays.IsArray(field.Type, b.table) &&
+				arrays.Size(field.Type, b.table) == nil {
+				elem, _ := arrays.ElementType(field.Type, b.table)
+				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
 			}
 			data.Lines = append(data.Lines, ld)
 			continue
@@ -470,6 +471,13 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 		),
 	}
 	switch {
+	case sort.Then != nil:
+		od.Compare = "compare.ranked([" + strings.Join(
+			lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return strconv.Quote(v.StringValue())
+			}), ", ",
+		) + "])"
+		od.Then = new(orderOf(*sort.Then, data, outputPath))
 	case sort.Textual:
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
@@ -550,7 +558,7 @@ export const serverComputed = (where?: Where): boolean =>
   matcher.serverComputed({}, where);
 {{- end }}
 
-const inputs = {
+const inputsShape = {
 {{- range .Lines }}
 {{- if .Doc }}
   {{ formatDoc .Name .Doc 2 }}
@@ -558,6 +566,9 @@ const inputs = {
   {{ .Name }}: {{ .Input }}.exactOptional(),
 {{- end }}
 };
+type InputsShape = typeof inputsShape;
+interface Inputs extends InputsShape {}
+const inputs: Inputs = inputsShape;
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
 export type WhereInput = filter.Input<typeof inputs> & {
@@ -571,17 +582,26 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
   () => whereInputZ,
 );
 
+type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
+
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
-    .transform((input) =>
-      filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}],
+  );
 {{- if .Cursor }}
 {{- if .ListFields }}
 
@@ -601,9 +621,16 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
+{{- with .Then }}
+      {
+        field: "{{ .Name }}",
+        value: (cursor: Cursor) => cursor.{{ .Cursor }},
+        compare: {{ .Compare }},
+      },
+{{- end }}
     ),
 {{- end }}
   },

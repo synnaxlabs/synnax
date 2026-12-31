@@ -111,7 +111,7 @@ type Where struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w Where) Validate() error {
-	v := validate.New("Where")
+	v := validate.New()
 	for i := range w.And {
 		v.Exec(func() error { return validate.PathedError(w.And[i].Validate(), "and", strconv.Itoa(i)) })
 	}

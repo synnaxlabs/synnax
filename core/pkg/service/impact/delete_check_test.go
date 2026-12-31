@@ -15,13 +15,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,56 +42,61 @@ var _ = Describe("Delete checks", func() {
 		return impact.Plan{Records: channel.ResourceIDsFromKeys(keys)}
 	}
 
-	It(
-		"Should detach a record that holds the index the delete of a calculation removes",
+	It("Should keep the input of a deleted calculation, the time channel that v0.62 "+
+		"stored for the input, and the tare of a task on that channel",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
 			layer := MustOpenContext(svclayer.Open(ctx, node))
-			proj := project.Project{Name: "Impact checks"}
+			oldTime := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+			}
 			input := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
-				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				w := layer.Channel.NewWriter(tx)
+				if err := w.Create(ctx, &oldTime); err != nil {
 					return err
 				}
-				return layer.Channel.NewWriter(tx).Create(ctx, &input)
+				return w.Create(ctx, &input)
 			})).To(Succeed())
-			calc := channel.Channel{
+			calc := MustSucceed(calctestutil.Creator{
+				DB:          db,
+				Channel:     layer.Channel,
+				Calculation: layer.Calculation,
+			}.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: "return " + input.Name + " * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &calc)
-			})).To(Succeed())
-			Expect(calc.Index()).ToNot(BeZero())
-			// The plot holds the calculation's synthesized index, which the delete of
-			// the calculation also removes.
-			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
-			plot.Channels.Y1 = []channel.Key{calc.Index()}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
-			})).To(Succeed())
+			}))
+			tared := createTaredTask(ctx, layer, db, oldTime.Key())
+			held := taredChannelsOf(ctx, layer, db, tared.Key)
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = apply(ctx, layer, tx, calc.Key())
 				return err
 			})).To(Succeed())
-			Expect(MustSucceed(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(calc.Index())).
-				Exists(ctx, db))).To(BeFalse())
 			Expect(applied).To(Equal(emptyPlanOf(calc.Key())))
-			var stored lineplot.LinePlot
-			Expect(layer.LinePlot.NewRetrieve().
-				Where(lineplot.MatchKeys(plot.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Channels.Y1).To(BeEmpty())
+			kept := set.New(input.Key(), oldTime.Key())
+			for _, key := range []channel.Key{calc.Key(), input.Key(), oldTime.Key()} {
+				Expect(MustSucceed(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(key)).
+					Exists(ctx, db))).To(Equal(kept.Contains(key)))
+			}
+			Expect(held).To(ContainElement(oldTime.Key()))
+			Expect(taredChannelsOf(ctx, layer, db, tared.Key)).To(Equal(held))
+			// The delete of the time channel would take the tare off the task.
+			Expect(MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				channel.ResourceIDsFromKeys([]channel.Key{oldTime.Key()}),
+				impact.PlanOptions{},
+			)).Entries).To(ConsistOf(SatisfyAll(
+				HaveField("Record", task.ResourceID(tared.Key)),
+				HaveField("Effect", impact.EffectDetach),
+			)))
 		},
 	)
 })

@@ -10,20 +10,11 @@
 import { describe, expect, it } from "vitest";
 
 import { manifest, version } from "@/pages/releases/_manifest";
+import { createRelease, createReleases } from "@/testutil/releases";
 import { Releases } from "@/util/releases";
 
 const listing = (...tags: string[]): Releases =>
-  new Releases({
-    fetch: async () =>
-      Response.json(
-        tags.map((tag_name) => ({
-          tag_name,
-          draft: false,
-          prerelease: false,
-          published_at: null,
-        })),
-      ),
-  });
+  createReleases(tags.map(createRelease));
 
 const failing = new Releases({
   fetch: async () => new Response(null, { status: 500 }),

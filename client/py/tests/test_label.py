@@ -54,12 +54,13 @@ class TestLabelClient:
     ) -> None:
         """Should reject a keyword create that leaves out the name or the color."""
         with pytest.raises(sy.ValidationError, match="name and a color"):
-            client.labels.create(**kwargs)
+            untyped(client.labels.create)(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
-        """Should create a single label and return it."""
-        lbl = sy.Label(name=str(uuid4()), color=color.to_ref("#00FF00"))
-        assert client.labels.create(lbl) == lbl
+        """Should create a single label and return it with a handle from its name."""
+        lbl = sy.Label(name=f"Abort {uuid4()}", color=color.to_ref("#00FF00"))
+        handle = lbl.name.lower().replace(" ", "_").replace("-", "_")
+        assert client.labels.create(lbl) == lbl.model_copy(update={"handle": handle})
 
     def test_create_many(self, client: sy.Synnax) -> None:
         """Should create a list of labels and return a list."""
@@ -101,6 +102,12 @@ class TestLabelClient:
         lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
         assert client.labels.retrieve(name=lbl.name) == lbl
 
+    def test_retrieve_by_handle(self, client: sy.Synnax) -> None:
+        """Should retrieve the label that has the handle."""
+        lbl = client.labels.create(name=f"Abort {uuid4()}", color="#FF0000")
+        assert client.labels.retrieve(handle=lbl.handle) == lbl
+        assert client.labels.retrieve(handle=[lbl.handle]) == [lbl]
+
     def test_retrieve_by_names(self, client: sy.Synnax) -> None:
         """Should retrieve several labels by their names."""
         a = client.labels.create(name=str(uuid4()), color="#FF0000")
@@ -113,14 +120,6 @@ class TestLabelClient:
         lbl = client.labels.create(name=f"searchable {uuid4()}", color="#FF0000")
         res = client.labels.retrieve(search_term=lbl.name)
         assert lbl.key in {r.key for r in res}
-
-    def test_retrieve_name_multiple_found(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError when several labels share the name."""
-        name = str(uuid4())
-        client.labels.create(name=name, color="#FF0000")
-        client.labels.create(name=name, color="#00FF00")
-        with pytest.raises(sy.MultipleFoundError):
-            client.labels.retrieve(name=name)
 
     def test_retrieve_key_not_found(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no label has the key."""
@@ -189,6 +188,45 @@ class TestLabelClient:
         """Should reject a field that is not a label filter line."""
         with pytest.raises(pydantic.ValidationError, match="nme"):
             untyped(client.labels.retrieve)(nme="a")
+
+    def test_rename(self, client: sy.Synnax) -> None:
+        """Should rename a label and keep its color."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        name = str(uuid4())
+        client.labels.rename(lbl.key, name)
+        assert client.labels.retrieve(key=lbl.key) == lbl.model_copy(
+            update={"name": name}
+        )
+
+    def test_rename_empty(self, client: sy.Synnax) -> None:
+        """Should refuse an empty name and keep the stored label."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        with pytest.raises(sy.ValidationError, match="name"):
+            client.labels.rename(lbl.key, "")
+        assert client.labels.retrieve(key=lbl.key) == lbl
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply several actions to a label."""
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        name = str(uuid4())
+        ref = color.FixedRef(value=sy.Color("#00FF00"))
+        client.labels.dispatch(
+            lbl.key,
+            [
+                label.set(label.SetPayload(path=["name"], value=name)),
+                label.set(
+                    label.SetPayload(path=["color"], value=ref.model_dump(mode="json"))
+                ),
+            ],
+        )
+        got = client.labels.retrieve(key=lbl.key)
+        assert got.name == name
+        assert got.color == ref
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no label has the key."""
+        with pytest.raises(sy.NotFoundError):
+            client.labels.rename(uuid4(), f"Missing {uuid4()}")
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a label."""

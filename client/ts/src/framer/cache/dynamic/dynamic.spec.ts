@@ -7,21 +7,42 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { alamos } from "@synnaxlabs/alamos";
 import {
   DataType,
   MultiSeries,
   Series,
   sleep,
-  type TimeRange,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { dynamic } from "@/framer/cache/dynamic";
 
 const f32 = (data: number[]): Series =>
   new Series({ data: new Float32Array(data), dataType: DataType.FLOAT32 });
+
+const WALL = TimeStamp.seconds(100);
+
+/** Writes data stamped with the time range from start to end, in seconds. */
+const writeStamped = (
+  cache: dynamic.Dynamic,
+  data: number[],
+  start: number,
+  end: number,
+  alignment = 0n,
+): dynamic.WriteResponse =>
+  cache.write(
+    new MultiSeries([
+      new Series({
+        data: new Float32Array(data),
+        dataType: DataType.FLOAT32,
+        timeRange: TimeStamp.seconds(start).range(TimeStamp.seconds(end)),
+        alignment,
+      }),
+    ]),
+  );
 
 describe("DynamicCache", () => {
   describe("fixed density channel", () => {
@@ -109,6 +130,37 @@ describe("DynamicCache", () => {
         expect(next.flushed).toHaveLength(0);
         expect(cache.length).toEqual(2);
       });
+      it("should start a new buffer with no warning for a lower stretch", () => {
+        const instrumentation = new alamos.Instrumentation({ key: "test" });
+        const warn = vi.spyOn(instrumentation.L, "warn").mockImplementation(() => {});
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100, instrumentation });
+        // A writer that stores after a stream-only writer streams in a lower stretch.
+        cache.write(new MultiSeries([f32([1, 2, 3]).reAlign(2n << 32n)]));
+        const { flushed } = cache.write(
+          new MultiSeries([f32([4, 5]).reAlign(1n << 32n)]),
+        );
+        expect(flushed).toHaveLength(3);
+        expect(cache.leadingBuffer?.alignment).toEqual(1n << 32n);
+        expect(Array.from(cache.leadingBuffer ?? [])).toEqual([4, 5]);
+        expect(warn).not.toHaveBeenCalled();
+      });
+      it("should keep every sample when frames of two stretches interleave", () => {
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
+        // A writer that stores, and a stream-only writer in the stretch above it.
+        const [stored, streamOnly] = [2n << 32n, 3n << 32n];
+        const turns = [stored, streamOnly, stored + 3n, streamOnly + 3n, stored + 6n];
+        const flushed: number[] = [];
+        turns.forEach((a, i) => {
+          const series = f32([1, 2, 3].map((v) => v + 3 * i)).reAlign(a);
+          const res = cache.write(new MultiSeries([series]));
+          flushed.push(...res.flushed.series.flatMap((s) => Array.from(s, Number)));
+        });
+        const leading = Array.from(cache.leadingBuffer ?? [], Number);
+        expect([...flushed, ...leading]).toEqual(
+          Array.from({ length: 15 }, (_, i) => i + 1),
+        );
+      });
+
       it("should reset the buffer when the incoming data type changes", () => {
         const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
         cache.write(new MultiSeries([f32([1, 2, 3])]));
@@ -131,42 +183,34 @@ describe("DynamicCache", () => {
         expect(flushed.series.map((s) => s.clock)).toEqual([1]);
         expect(cache.leadingBuffer?.clock).toEqual(2);
       });
+      it("should start a new buffer when the unit of the series changes", () => {
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
+        const data = new Float32Array([1]);
+        const volts = { unitKey: 2, unit: "V", targetUnit: "psi" };
+        cache.write(
+          new MultiSeries([
+            new Series({ data, unitKey: 1, unit: "psi", alignment: 0n }),
+            new Series({ data, unitKey: 1, unit: "psi", alignment: 1n }),
+          ]),
+        );
+        const { flushed } = cache.write(
+          new MultiSeries([new Series({ data, ...volts, alignment: 2n })]),
+        );
+        expect(flushed.series).toHaveLength(1);
+        expect(flushed.series[0]).toMatchObject({ unitKey: 1, unit: "psi", length: 2 });
+        expect(cache.leadingBuffer).toMatchObject(volts);
+      });
       describe("time range stamping", () => {
-        const WALL = TimeStamp.seconds(100);
-        const stamped = (data: number[], tr: TimeRange, alignment = 0n): Series =>
-          new Series({
-            data: new Float32Array(data),
-            dataType: DataType.FLOAT32,
-            timeRange: tr,
-            alignment,
-          });
-
         it("should stamp the buffer with the data's time range", () => {
           const cache = new dynamic.Dynamic({
             dynamicBufferSize: 100,
             now: () => WALL,
           });
-          const { allocated } = cache.write(
-            new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
-            ]),
-          );
+          const { allocated } = writeStamped(cache, [1, 2, 3], 10, 13);
           expect(allocated.series[0].timeRange.start).toEqual(TimeStamp.seconds(10));
-          cache.write(
-            new MultiSeries([
-              stamped(
-                [4, 5, 6],
-                TimeStamp.seconds(13).range(TimeStamp.seconds(16)),
-                3n,
-              ),
-            ]),
-          );
+          writeStamped(cache, [4, 5, 6], 13, 16, 3n);
           // A large alignment gap flushes the buffer and allocates a new one.
-          const { flushed } = cache.write(
-            new MultiSeries([
-              stamped([7], TimeStamp.seconds(30).range(TimeStamp.seconds(31)), 100n),
-            ]),
-          );
+          const { flushed } = writeStamped(cache, [7], 30, 31, 100n);
           expect(flushed.series[0].timeRange).toEqual(
             TimeStamp.seconds(10).range(TimeStamp.seconds(16)),
           );
@@ -189,11 +233,7 @@ describe("DynamicCache", () => {
             dynamicBufferSize: 100,
             now: () => WALL,
           });
-          cache.write(
-            new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
-            ]),
-          );
+          writeStamped(cache, [1, 2, 3], 10, 13);
           cache.write(new MultiSeries([f32([4, 5]).reAlign(3n)]));
           const { flushed } = cache.write(new MultiSeries([f32([7]).reAlign(100n)]));
           expect(flushed.series[0].timeRange).toEqual(
@@ -203,11 +243,7 @@ describe("DynamicCache", () => {
 
         it("should grow a buffer rather than split a series across two", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
-          const { flushed, allocated } = cache.write(
-            new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
-            ]),
-          );
+          const { flushed, allocated } = writeStamped(cache, [1, 2, 3], 10, 13);
           // Splitting would put the boundary at a timestamp the data does not carry.
           expect(flushed).toHaveLength(0);
           expect(allocated).toHaveLength(3);
@@ -218,18 +254,10 @@ describe("DynamicCache", () => {
 
         it("should stamp a rotation with the last written series' end", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
-          cache.write(
-            new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
-            ]),
-          );
+          writeStamped(cache, [1, 2], 10, 12);
           // The next series does not fit, so the full buffer is flushed at the end of
           // the series it holds, and the new one starts there.
-          const { flushed } = cache.write(
-            new MultiSeries([
-              stamped([3, 4], TimeStamp.seconds(12).range(TimeStamp.seconds(14)), 2n),
-            ]),
-          );
+          const { flushed } = writeStamped(cache, [3, 4], 12, 14, 2n);
           expect(flushed.series[0].timeRange).toEqual(
             TimeStamp.seconds(10).range(TimeStamp.seconds(12)),
           );
@@ -289,16 +317,8 @@ describe("DynamicCache", () => {
 
         it("should keep a rotation touching the buffer it follows", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
-          cache.write(
-            new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
-            ]),
-          );
-          const { flushed } = cache.write(
-            new MultiSeries([
-              stamped([3, 4], TimeStamp.seconds(13).range(TimeStamp.seconds(15)), 2n),
-            ]),
-          );
+          writeStamped(cache, [1, 2], 10, 12);
+          const { flushed } = writeStamped(cache, [3, 4], 13, 15, 2n);
           expect(cache.leadingBuffer?.timeRange.start).toEqual(
             flushed.series[0].timeRange.end,
           );
@@ -306,23 +326,11 @@ describe("DynamicCache", () => {
 
         it("should start a rotation after a trim where the flushed buffer ends", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
-          cache.write(
-            new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
-            ]),
-          );
+          writeStamped(cache, [1, 2], 10, 12);
           // The re-sent frame starts at second 11 but its first new sample is at
           // second 12. Trimming keeps the frame's own start, so the buffer would
           // claim a second of time it holds nothing for.
-          const { flushed } = cache.write(
-            new MultiSeries([
-              stamped(
-                [2, 3, 4],
-                TimeStamp.seconds(11).range(TimeStamp.seconds(14)),
-                1n,
-              ),
-            ]),
-          );
+          const { flushed } = writeStamped(cache, [2, 3, 4], 11, 14, 1n);
           expect(flushed.series[0].timeRange).toEqual(
             TimeStamp.seconds(10).range(TimeStamp.seconds(12)),
           );
@@ -510,15 +518,6 @@ describe("DynamicCache", () => {
   });
 
   describe("dataTimeRange", () => {
-    const WALL = TimeStamp.seconds(100);
-    const stamped = (data: number[], tr: TimeRange, alignment = 0n): Series =>
-      new Series({
-        data: new Float32Array(data),
-        dataType: DataType.FLOAT32,
-        timeRange: tr,
-        alignment,
-      });
-
     it("should be null when there is no buffer", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
       expect(cache.dataTimeRange).toBeNull();
@@ -526,16 +525,8 @@ describe("DynamicCache", () => {
 
     it("should end at the last stamped write, not the buffer's MAX end", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 100, now: () => WALL });
-      cache.write(
-        new MultiSeries([
-          stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
-        ]),
-      );
-      cache.write(
-        new MultiSeries([
-          stamped([4, 5], TimeStamp.seconds(13).range(TimeStamp.seconds(15)), 3n),
-        ]),
-      );
+      writeStamped(cache, [1, 2, 3], 10, 13);
+      writeStamped(cache, [4, 5], 13, 15, 3n);
       expect(cache.leadingBuffer?.timeRange.end).toEqual(TimeStamp.MAX);
       expect(cache.dataTimeRange).toEqual(
         TimeStamp.seconds(10).range(TimeStamp.seconds(15)),
@@ -551,16 +542,8 @@ describe("DynamicCache", () => {
     // A rotated buffer takes its range from its samples, not from the wall clock.
     it("should keep a rotated buffer's range inside its own data", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
-      cache.write(
-        new MultiSeries([
-          stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
-        ]),
-      );
-      cache.write(
-        new MultiSeries([
-          stamped([3, 4], TimeStamp.seconds(12).range(TimeStamp.seconds(14)), 2n),
-        ]),
-      );
+      writeStamped(cache, [1, 2], 10, 12);
+      writeStamped(cache, [3, 4], 12, 14, 2n);
       const range = cache.dataTimeRange;
       expect(range?.isValid).toBe(true);
       expect(range).toEqual(TimeStamp.seconds(12).range(TimeStamp.seconds(14)));
@@ -572,11 +555,7 @@ describe("DynamicCache", () => {
 
     it("should be null again after a flush", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
-      cache.write(
-        new MultiSeries([
-          stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
-        ]),
-      );
+      writeStamped(cache, [1, 2, 3], 10, 13);
       cache.flush();
       expect(cache.dataTimeRange).toBeNull();
     });

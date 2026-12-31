@@ -18,7 +18,7 @@ from console.task_page import TaskPage
 
 _SERVER_FIELD_LABEL = "OPC UA server"
 _BROWSER_SELECTOR = ".console-opc-browser"
-_BROWSER_LOADING_SELECTOR = ".console-opc-browser__loading-icon"
+_BROWSER_LOADING_SELECTOR = ".console-device-browser__loading-icon"
 _BROWSER_FILTER_PLACEHOLDER = "Filter, or enter a node ID"
 
 

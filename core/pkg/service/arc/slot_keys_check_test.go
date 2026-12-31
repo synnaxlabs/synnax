@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/telem"
@@ -37,27 +38,11 @@ var _ = Describe(
 				Name:   "sk_arc",
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			key := a.Base().Key
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
-			return key
-		}
-		stored := func(ctx SpecContext, key arc.Key) arc.Arc {
-			GinkgoHelper()
-			var a arc.Arc
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			return a
+			return createScoped(ctx, &a)
 		}
 		lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 			return func() [2][]channel.Key {
-				b := stored(ctx, key).Base()
+				b := retrieveArc(ctx, key).Base()
 				return [2][]channel.Key{b.Reads, b.Writes}
 			}
 		}
@@ -99,8 +84,8 @@ var _ = Describe(
 			}
 			return fmt.Sprintf(`func count(%s) {
 %s}
-%s => main
-sequence main {
+%s => main()
+sequence main() {
 	%s > 25.0 => count(%s)
 }`,
 				strings.Join(params, ", "),
@@ -114,10 +99,10 @@ sequence main {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			free = channel.Channel{
-				Name:        "sk_free",
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				DataType:    telem.Float64T,
+				Name:     "sk_free",
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				DataType: telem.Float64T,
 			}
 			low = channel.Channel{
 				Name:     "sk_low",
@@ -129,22 +114,32 @@ sequence main {
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
-			calc = channel.Channel{
-				Name:       "sk_calc",
-				Virtual:    true,
-				Expression: "total $= 0.0\ntotal = total + sk_low\nreturn total",
-			}
 			src = channel.Channel{
 				Name:     "sk_src",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for _, ch := range []*channel.Channel{&free, &low, &sink, &calc, &src} {
+				for _, ch := range []*channel.Channel{&free, &low, &sink, &src} {
 					if err := channelSvc.NewWriter(tx).Create(ctx, ch); err != nil {
 						return err
 					}
 				}
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				created, err := calculationSvc.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
+							"return total",
+					},
+					channel.Channel{Name: "sk_calc"},
+				)
+				if err != nil {
+					return err
+				}
+				calc = created[0]
 				return nil
 			})).To(Succeed())
 			Expect(free.Key().Lease()).To(Equal(node.KeyFree))
@@ -169,7 +164,7 @@ sequence main {
 					counter("sk_low", "sk_sink", slot),
 				)
 				fns := MustSucceed(svc.CompileProgram(ctx, key)).Program.Functions
-				Expect(MustBeOk(fns.Find("count"))).To(HaveField(
+				Expect(MustBeOK(fns.Find("count"))).To(HaveField(
 					"Channels.Write",
 					HaveKey(uint32(slot)),
 				))
@@ -185,7 +180,7 @@ sequence main {
 			func(ctx SpecContext, raw, fn string, reads, writes []*channel.Channel) {
 				key := create(ctx, arc.TypeAutomation, raw)
 				fns := MustSucceed(svc.CompileProgram(ctx, key)).Program.Functions
-				Expect(MustBeOk(fns.Find(fn))).
+				Expect(MustBeOK(fns.Find(fn))).
 					To(HaveField("Channels.Read", HaveKey(uint32(0))))
 				want := [2][]channel.Key{listed(reads...), listed(writes...)}
 				Eventually(lists(ctx, key)).Should(Equal(want))
@@ -197,8 +192,8 @@ sequence main {
 				`func copy(src chan f64, dst chan f64) {
 	dst = src
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => copy(src=sk_src, dst=sk_sink)
 	}
@@ -212,8 +207,8 @@ sequence main {
 				`func bump(c chan f64) {
 	c = c + 1.0
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => bump(c=sk_sink)
 	}
@@ -229,8 +224,8 @@ sequence main {
 		sk_sink = 1.0
 	}
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => high(sensor=sk_src)
 	}
@@ -247,8 +242,8 @@ sequence main {
 func outer(d chan f64, e chan f64) {
 	e = inner(d)
 }
-sk_low => main
-sequence main {
+sk_low => main()
+sequence main() {
 	stage first {
 		sk_low > 25.0 => outer(d=sk_src, e=sk_sink)
 	}
@@ -295,12 +290,12 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 				key := create(ctx, arc.TypeAutomation, counter("sk_low", "sk_sink", 0))
 				want := [2][]channel.Key{listed(&low), listed(&sink)}
 				Eventually(lists(ctx, key)).Should(Equal(want))
-				a := stored(ctx, key)
+				a := retrieveArc(ctx, key)
 				b := a.Base()
 				b.Reads, b.Writes = nil, nil
 				a.SetBase(b)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+					return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 				})).To(Succeed())
 				Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 				started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
@@ -312,8 +307,10 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 					MatchTasks:       arcTaskSvc.MatchArcs,
 					Status:           statusSvc,
 					ImEx:             imex.NewService(),
+					Calculation:      calculationSvc,
 					TaskSyncDebounce: 5 * telem.Millisecond,
 				}))
+				StartRun(started.Run)
 				Expect(started.FillLists(ctx)).To(Succeed())
 				Eventually(lists(ctx, key)).Should(Equal(want))
 			},
@@ -325,12 +322,12 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 			key := create(ctx, arc.TypeAutomation, counter("sk_low", "sk_sink", 0))
 			want := [2][]channel.Key{listed(&low), listed(&sink)}
 			Eventually(lists(ctx, key)).Should(Equal(want))
-			a := stored(ctx, key)
+			a := retrieveArc(ctx, key)
 			b := a.Base()
 			b.Writes = []channel.Key{0}
 			a.SetBase(b)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+				return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 			})).To(Succeed())
 			deploy(ctx, key)
 			Expect(lists(ctx, key)()).To(Equal(want))

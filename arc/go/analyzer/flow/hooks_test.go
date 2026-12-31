@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,7 +51,7 @@ var _ = Describe("AnalyzeArguments hook (flow form)", func() {
 			ast := MustSucceed(parser.Parse(`trig -> hooked(x=1)`))
 			ctx := acontext.NewRoot(bCtx, ast, NewRoot(nil, trig, hooked))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(called).To(Equal(1))
 			Expect(gotArgs).To(HaveLen(1))
 		},
@@ -75,7 +76,7 @@ var _ = Describe("AnalyzeArguments hook (flow form)", func() {
 			ast := MustSucceed(parser.Parse(`trig -> plain(x=1)`))
 			ctx := acontext.NewRoot(bCtx, ast, NewRoot(nil, trig, plain))
 			Expect(func() { analyzer.AnalyzeProgram(ctx) }).ToNot(Panic())
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 	)
 })

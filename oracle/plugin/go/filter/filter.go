@@ -14,7 +14,6 @@
 package filter
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 	"text/template"
@@ -162,6 +161,12 @@ type lineData struct {
 // Has reports whether the line's operator has the member.
 func (l lineData) Has(member string) bool { return lo.Contains(l.Members, member) }
 
+// checksEnum reports whether the line checks that a value is a member of its enum. An
+// any operator matches each value as written, so it checks none.
+func (l lineData) checksEnum() bool {
+	return l.Enum && (l.Typed || (!l.Text && (l.Has("eq") || l.Has("in"))))
+}
+
 // NoOperator returns the condition that the line sets no operator, wrapped to the line
 // width of the generated file.
 func (l lineData) NoOperator() string {
@@ -264,11 +269,7 @@ func generateFile(
 	}
 
 	addImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // failf returns an error about the filter where.
@@ -371,7 +372,7 @@ func typedLine(
 	ld.Pointer = !typemap.Nilable(field.Type, table)
 	value := field.Type
 	if ld.Variadic {
-		value = field.Type.TypeArgs[0]
+		value, _ = arrays.ElementType(field.Type, table)
 	}
 	ld.Enum = isStringEnum(value, table)
 	return ld, nil
@@ -515,6 +516,9 @@ type orderData struct {
 	Name string
 	// Const is the OrderField constant that selects the sort.
 	Const string
+	// Values are the sorts whose values the cursor holds: the sort itself and, for an
+	// enum, the text sort that breaks its ties.
+	Values []orderData
 	// Field is the Cursor field that holds the sort value.
 	Field string
 	// Func is the service function that returns the sort's Order.
@@ -558,11 +562,7 @@ func generateRequestFile(
 	}
 	data.Orders = orders
 	addRequestImports(data, req.RepoRoot)
-	var buf bytes.Buffer
-	if err := requestTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(requestTemplate, data)
 }
 
 // requestOrders returns the sorts that a request for the target of where can select.
@@ -577,15 +577,24 @@ func requestOrders(
 	}
 	var orders []orderData
 	for _, sort := range sorts {
-		goName := naming.ToPascalCase(sort.Name)
-		orders = append(orders, orderData{
-			Name:  sort.Name,
-			Const: "OrderField" + goName,
-			Field: goName,
-			Func:  "OrderBy" + goName,
-		})
+		order := orderOf(sort)
+		order.Values = []orderData{order}
+		if sort.Then != nil {
+			order.Values = append(order.Values, orderOf(*sort.Then))
+		}
+		orders = append(orders, order)
 	}
 	return orders, nil
+}
+
+func orderOf(sort resolution.Sort) orderData {
+	goName := naming.ToPascalCase(sort.Name)
+	return orderData{
+		Name:  sort.Name,
+		Const: "OrderField" + goName,
+		Field: goName,
+		Func:  "OrderBy" + goName,
+	}
 }
 
 func addRequestImports(data requestData, repoRoot string) {
@@ -632,18 +641,15 @@ func addImports(data templateData, repoRoot string) {
 	}
 	data.AddExternal("strconv")
 	internal("validate", "x/go/validate")
-	hasText := lo.SomeBy(data.Lines, func(l lineData) bool { return l.Text })
-	hasBare := lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed })
-	needsMatch := hasText || lo.SomeBy(data.Lines, func(l lineData) bool {
-		return len(l.Comparisons()) > 0
-	})
-	if hasBare {
+	if lo.SomeBy(data.Lines, func(l lineData) bool { return !l.Typed }) {
 		internal("filter", "x/go/filter")
 	}
-	if lo.SomeBy(data.Lines, func(l lineData) bool { return l.Enum }) {
+	if lo.SomeBy(data.Lines, lineData.checksEnum) {
 		internal("errors", "x/go/errors")
 	}
-	if needsMatch {
+	if lo.SomeBy(data.Lines, func(l lineData) bool {
+		return l.Text || len(l.Comparisons()) > 0
+	}) {
 		internal("gorp", "gorp")
 	}
 }
@@ -866,7 +872,7 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 {{- end}}
 {{- if .Orders}}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return {{$.Service}}Retrieve{{$.Args}}{}, err
 		}
@@ -890,9 +896,9 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 }
 {{- if .Orders}}
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() ({{$.Service}}Order{{$.Args}}, error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) ({{$.Service}}Order{{$.Args}}, error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc
@@ -903,19 +909,29 @@ func (r RetrieveRequest) order() ({{$.Service}}Order{{$.Args}}, error) {
 		if r.After == nil {
 			return {{$.Service}}{{.Func}}(dir), nil
 		}
+{{- $order := .}}
+{{- if gt (len .Values) 1}}
+		if err := r.After.Validate(); err != nil {
+			return nil, validate.PathedError(err, "after")
+		}
+{{- end}}
+{{- range .Values}}
 		if r.After.{{.Field}} == nil {
 			return nil, validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
-					"is required to resume an order by {{.Name}}",
+					"is required to resume an order by {{$order.Name}}",
 				),
 				"after",
 				"{{.Name}}",
 			)
 		}
+{{- end}}
 		return {{$.Service}}{{.Func}}After(
 			dir,
+{{- range .Values}}
 			*r.After.{{.Field}},
+{{- end}}
 			r.After.Key,
 		), nil
 {{- end}}

@@ -17,14 +17,14 @@ import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
-import { Gauge as VisGauge } from "@/vis/gauge";
+import { Gauge } from "@/vis/gauge";
 import { Properties } from "@/vis/properties";
 import { Value } from "@/vis/value";
 
 const path = deep.path<schematic.GaugeNodeConfig>();
 
 export const colorFallbacks = {
-  strokeColor: VisGauge.colorFallback,
+  strokeColor: Gauge.colorFallback,
 } satisfies ColorFallbacks;
 
 const GAUGE_BAR_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
@@ -43,7 +43,7 @@ const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
   else set(path.barWidth, 10);
 };
 
-export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
+export const GaugeForm = ({ places, tab, onTabChange }: FormProps): ReactElement => (
   <Properties.Tabs
     tabs={["telemetry", "style", "label"]}
     tab={tab}
@@ -77,7 +77,7 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <Form.LabelSections />
+      <Form.LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>

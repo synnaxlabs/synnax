@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/modbus/server/json.gen.h"
 #include "client/cpp/modbus/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -107,6 +108,26 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
+    if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(
+            parser,
+            "sample_rate",
+            result.sample_rate.hz(),
+            result.stream_rate.hz(),
+            result.channels,
+            [](const auto &item) {
+                return std::visit([](const auto &v) { return !v.disabled; }, item);
+            },
+            100000000,
+            "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none"
+        );
     return result;
 }
 
@@ -126,9 +147,9 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::PersistConfig &>(
+    static_cast<::synnax::task::StartConfig &>(
         result
-    ) = ::synnax::task::PersistConfig::parse(parser);
+    ) = ::synnax::task::StartConfig::parse(parser);
     result.device = parser.field<std::optional<::synnax::modbus::server::Key>>(
         "device"
     );
@@ -145,8 +166,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::PersistConfig::to_json();
-        parent.is_object())
+    if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
     if (this->device.has_value()) j["device"] = this->device->to_json();
     {
@@ -243,6 +263,8 @@ HoldingRegisterReadChannel::parse(x::json::Parser parser) {
     HoldingRegisterReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -253,6 +275,8 @@ inline x::json::json HoldingRegisterReadChannel::to_json() const {
         j.update(parent);
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }
@@ -262,6 +286,8 @@ InputRegisterReadChannel::parse(x::json::Parser parser) {
     InputRegisterReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     static_cast<RegisterValue &>(result) = RegisterValue::parse(parser);
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -272,6 +298,8 @@ inline x::json::json InputRegisterReadChannel::to_json() const {
         j.update(parent);
     if (const auto parent = RegisterValue::to_json(); parent.is_object())
         j.update(parent);
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }

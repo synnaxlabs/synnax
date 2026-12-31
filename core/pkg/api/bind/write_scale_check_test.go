@@ -29,16 +29,13 @@ var _ = Describe("Write and large records", func() {
 			"about the time of the write",
 		func(ctx SpecContext) {
 			const n = 5_000
-			views := openTagged[tagged](ctx, string(resource.TypeFramer))
+			views := openTagged[*tagged](ctx, string(resource.TypeFramer))
 			labels := make([]label.Label, n)
 			reads := make([]string, n)
 			for i := range labels {
-				labels[i] = label.Label{
-					Key:   uuid.New(),
-					Name:  "read",
-					Color: labelColor,
-				}
-				reads[i] = labels[i].Key.String()
+				key := uuid.New()
+				reads[i] = key.String()
+				labels[i] = label.Label{Key: key, Name: reads[i], Color: labelColor}
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).CreateMany(ctx, &labels)
@@ -49,7 +46,7 @@ var _ = Describe("Write and large records", func() {
 			id := resource.ID{Type: resource.TypeFramer, Key: holder.Key}
 			u := newUser(ctx)
 			grant(ctx, u, access.ActionUpdate, id)
-			kept := change[tagged](holder.Key, func(t *tagged) { t.Name += "!" })
+			kept := change[*tagged](holder.Key, func(t *tagged) { t.Name += "!" })
 			unchecked := bind.WriteUnchecked(
 				db,
 				func(ctx context.Context, tx gorp.Tx, _ struct{}) (struct{}, error) {
@@ -57,6 +54,7 @@ var _ = Describe("Write and large records", func() {
 				},
 			)
 			timed := func(f func() error) time.Duration {
+				GinkgoHelper()
 				start := time.Now()
 				Expect(f()).To(Succeed())
 				return time.Since(start)

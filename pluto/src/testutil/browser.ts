@@ -34,5 +34,6 @@ declare module "vitest/browser" {
 // Testing Library unmounts each spec in an afterEach hook, which must run before the
 // pointer reset of setupBrowser. Hooks run last-in first-out, so it loads after.
 const { configure } = await import("@testing-library/react");
+const { createElementError } = await import("@synnaxlabs/lyra/testutil");
 // Waits allow 5 s, as in the jsdom setup.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 5000, getElementError: createElementError() });

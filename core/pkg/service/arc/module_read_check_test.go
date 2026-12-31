@@ -15,14 +15,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	arclang "github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,62 +29,21 @@ var _ = Describe("Check: a module read during a compile", func() {
 		textSource := func(raw string) arc.Source {
 			return arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}}
 		}
-		create := func(a *arc.Arc) arc.Key {
-			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, a)
-			})).To(Succeed())
-			key := a.Base().Key
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
-			return key
-		}
-		module := create(new(newArc(
+		module := createDeleted(ctx, newArc(
 			arc.TypeModule,
 			arc.Base{Name: "mrc_m", Source: textSource("")},
-		)))
-		importer := create(new(newArc(arc.TypeAutomation, arc.Base{
+		)).Base().Key
+		importer := createDeleted(ctx, newArc(arc.TypeAutomation, arc.Base{
 			Name:   "mrc_importer",
 			Source: textSource("import mrc_m\n\nfunc g() i64 { return mrc_m.f() }"),
-		})))
+		})).Base().Key
 		var compiles atomic.Int32
-		racing := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile: func(
-				cctx context.Context,
-				a arc.AutomationArc,
-				root *symbol.Symbol,
-				opts ...arclang.Option,
-			) (arclang.Program, error) {
-				var (
-					prog arclang.Program
-					err  error
-				)
-				switch src := a.Source.Variant.(type) {
-				case arc.TextSource:
-					prog, err = arclang.CompileText(
-						cctx,
-						src.Text.Materialize(),
-						root,
-						opts...,
-					)
-				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(cctx, src.Graph, root, opts...)
-				}
+		racing := openService(
+			ctx,
+			compileThen(func(cctx context.Context, a arc.AutomationArc) {
 				if cctx.Value(moduleReadMarker{}) == nil || a.Key != importer ||
 					compiles.Add(1) > 1 {
-					return prog, err
+					return
 				}
 				inserts := crdt.New(2).Insert(0, "export func f() i64 { return 1 }")
 				acts := make([]arc.Action, len(inserts))
@@ -102,9 +56,8 @@ var _ = Describe("Check: a module read during a compile", func() {
 					})
 				}
 				Expect(dispatch(cctx, module, "mrc", acts)).To(Succeed())
-				return prog, err
-			},
-		}))
+			}),
+		)
 		MustSucceed(racing.CompileProgram(
 			context.WithValue(ctx, moduleReadMarker{}, true),
 			importer,

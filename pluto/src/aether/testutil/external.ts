@@ -10,3 +10,5 @@
 export * from "@/aether/testutil/Composite";
 export * from "@/aether/testutil/driver";
 export * from "@/aether/testutil/Leaf";
+export * from "@/aether/testutil/standIn";
+export * from "@/aether/testutil/tree";

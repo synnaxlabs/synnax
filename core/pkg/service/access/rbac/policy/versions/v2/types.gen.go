@@ -25,8 +25,8 @@ import (
 type Key = v1.Key
 
 // Policy is an access control policy that defines which actions are permitted on which
-// resources. Each policy belongs to one role, and a subject holds the policies of each
-// role in its roles.
+// resources. Each policy belongs to one role, and a subject holds the policies of its
+// role.
 type Policy struct {
 	// Key is the unique identifier for this policy.
 	Key Key `json:"key" msgpack:"key"`
@@ -45,8 +45,7 @@ type Policy struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Policy) Validate() error {
-	v := validate.New("Policy")
-	v.NotEmptyString("name", p.Name)
+	v := validate.New()
 	for i := range p.Objects {
 		v.Exec(func() error { return validate.PathedError(p.Objects[i].Validate(), "objects", strconv.Itoa(i)) })
 	}

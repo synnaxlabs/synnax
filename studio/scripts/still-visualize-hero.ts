@@ -8,17 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { panel } from "@synnaxlabs/client";
-import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
-import {
-  fitOperator,
-  openOperator,
-  operationsLayout,
-  startColdflow,
-  zoomPressures,
-} from "./common/coldflow";
+import { operationsLayout, stageOperator, zoomPressures } from "./common/coldflow";
 
 export const viewport = { width: 1280, height: 800 };
 
@@ -56,23 +49,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   const client = fixtures.connect();
   try {
-    const { page } = session;
     await arrange(client);
     await capture.logIn(session, world.project);
-    const leaf = (text: string): Locator =>
-      page.locator(".pluto-mosaic__leaf:visible").filter({ hasText: text }).first();
-    const diagram = page.locator(".pluto-diagram:visible").first();
-
-    await openOperator(session);
-    await capture.control(diagram, "edit-off").click();
-    await fitOperator(session);
-
-    await startColdflow(session, world, client);
-    const table = leaf("Thermocouples").locator(".console-table").first();
-    await capture.contextMenu(session, table, "Align table to top left");
-    session.endZoom();
-    // Released, the schematic's controls fade out instead of staying pinned.
-    await capture.control(diagram, "circle").click();
+    await stageOperator(session, world, client);
     // Partway through the coldflow, the OX tank pressure swings with its regulation.
     // The stand safes about 12 seconds after the OX main valve opens, so the steps from
     // here to the still stay short.
@@ -80,12 +59,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // From just before pressurization, so both range labels fit.
     await zoomPressures(session, 0.5);
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
-    // Canvas content draws on wall time, which virtual ticks outrun.
-    await session.settleWall(1500);
-    await session.settle(600);
-    await session.still("window");
+    await capture.stillWindow(session, { settle: 600 });
     if (world.logged.includes("OX MPV closed"))
       throw new Error("the coldflow ended before the still");
   } finally {

@@ -82,14 +82,13 @@ class Keys {
 
 public:
     /// @brief loads the keys in the file at path that the Core cluster with the key
-    /// cluster gave, or none when the file does not exist or another cluster gave
-    /// them, and keeps the max most recently used. Writes nothing. Each save calls
-    /// on_create with the temp file before it takes the place of the old file.
+    /// cluster gave, or none when the file does not exist or another cluster gave them,
+    /// and keeps the max most recently used. Writes nothing. Each save calls on_create
+    /// with the temp file before it takes the place of the old file.
     /// @returns empty keys and journal::CORRUPT when the file is not whole, or
     /// UNKNOWN_MAGIC, UNKNOWN_VERSION, UNKNOWN_FLAG, or UNKNOWN_TYPE when it is not a
-    /// keys file this Driver reads. The first save then moves the file to
-    /// damaged_path. Returns no keys and an error from the file when it cannot read
-    /// it.
+    /// keys file this Driver reads. The first save then moves the file to damaged_path.
+    /// Returns no keys and an error from the file when it cannot read it.
     static std::pair<std::shared_ptr<Keys>, x::errors::Error> open(
         const std::filesystem::path &path,
         const std::string &cluster,
@@ -105,8 +104,8 @@ public:
     [[nodiscard]] std::string get(const std::string &name);
 
     /// @brief records key as the key of name. When it changes, replaces the file,
-    /// so a crash leaves the old file or the new one, and returns after the new file
-    /// is on the disk. get does not wait for the disk.
+    /// so a crash leaves the old file or the new one, and returns after the new file is
+    /// on the disk. get does not wait for the disk.
     /// @returns an error from the file, and then the keys still hold key in memory.
     x::errors::Error set(const std::string &name, const std::string &key);
 };

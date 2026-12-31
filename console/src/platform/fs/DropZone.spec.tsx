@@ -83,21 +83,23 @@ describe("FS.DropZone", () => {
     expect(entries[0].name).toBe("bundle.zip");
   });
 
-  it("highlights while a file drag hovers and clears when it leaves", async () => {
+  it("marks itself droppable during a file drag and over while one hovers", async () => {
     const { zone } = await renderZone();
     startFileDrag();
-    fireEvent.dragOver(zone);
-    expect(zone.className).toContain("dragging-over");
+    expect(zone.dataset.droppable).toBe("true");
+    fireEvent.dragEnter(zone);
+    expect(zone.dataset.dragOver).toBe("true");
     fireEvent.dragLeave(zone);
-    expect(zone.className).not.toContain("dragging-over");
+    expect(zone.dataset.dragOver).toBeUndefined();
   });
 
   it("ignores a drag carrying more than one item", async () => {
     const onDrop = vi.fn();
     const { zone } = await renderZone({ onDrop });
     fireEvent.dragStart(screen.getByText(TWO_FILE_DRAG));
-    fireEvent.dragOver(zone);
-    expect(zone.className).not.toContain("dragging-over");
+    fireEvent.dragEnter(zone);
+    expect(zone.dataset.droppable).toBeUndefined();
+    expect(zone.dataset.dragOver).toBeUndefined();
     fireFileDrop(zone, [fakeFileEntry(createFile("a.json", "{}"))]);
     expect(onDrop).not.toHaveBeenCalled();
   });

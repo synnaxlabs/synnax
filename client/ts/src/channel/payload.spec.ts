@@ -11,6 +11,7 @@ import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
+import { ValidationError } from "@/index";
 
 describe("nameZ", () => {
   describe("valid names", () => {
@@ -130,9 +131,41 @@ describe("lookups", () => {
   it("should read a payload as its key", () => {
     expect(channel.lookups([{ key: 7 } as channel.Payload])).toEqual([7]);
   });
+
+  it("should refuse a channel that was not created", () => {
+    const ch = new channel.Channel({ name: "pressure", dataType: DataType.FLOAT32 });
+    expect(() => channel.lookups(ch)).toThrow(ValidationError);
+    expect(() => channel.lookups(ch)).toThrow('channel "pressure" has no key');
+  });
 });
 
-describe("lookupOf", () => {
+describe("paramsZ", () => {
+  it("should hold keys and paths in one list", () => {
+    expect(channel.paramsZ.parse([12, "stand.pt", "12"])).toEqual([
+      12,
+      "stand.pt",
+      "12",
+    ]);
+  });
+
+  it("should hold lookups and payloads in one list", () => {
+    const payload = channel.payloadZ.parse({
+      key: 7,
+      name: "pressure",
+      dataType: DataType.FLOAT32,
+    });
+    expect(channel.paramsZ.parse(["time", payload, 12])).toEqual(["time", 7, 12]);
+  });
+
+  it("should refuse a payload with no key", () => {
+    const payload = { name: "pressure", dataType: DataType.FLOAT32 };
+    expect(() => channel.paramsZ.parse(["time", payload])).toThrow(
+      'channel "pressure" has no key',
+    );
+  });
+});
+
+describe("recordLookup", () => {
   it.each([
     ["12", 12],
     ["0012", 12],
@@ -142,6 +175,6 @@ describe("lookupOf", () => {
     [" 12", " 12"],
     ["stand.pt", "stand.pt"],
   ])("should read %j as %j", (text, lookup) => {
-    expect(channel.lookupOf(text)).toEqual(lookup);
+    expect(channel.recordLookup(text)).toEqual(lookup);
   });
 });

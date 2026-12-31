@@ -10,6 +10,8 @@
 package versions_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions"
@@ -17,6 +19,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -92,12 +95,13 @@ var _ = Describe("ReadConfigLadder", func() {
 			))
 			Expect(cfg.NaNFillEnabled).To(BeFalse())
 			Expect(cfg.Endpoints).To(HaveLen(1))
-			Expect(cfg.Endpoints[0].Path).To(Equal("/values"))
 			Expect(cfg.Endpoints[0].ICD).To(BeNil())
 			Expect(cfg.Inline).ToNot(BeNil())
 			Expect(cfg.Inline.Endpoints).To(HaveLen(1))
 			staged := cfg.Inline.Endpoints[0]
 			Expect(staged.Key).To(Equal("ep"))
+			Expect(staged.Method).To(Equal(http.MethodGet))
+			Expect(staged.Path).To(Equal("/values"))
 			Expect(staged.Index).To(Equal("t"))
 			Expect(staged.Fields).To(HaveLen(2))
 			Expect(staged.Fields[1].Optional).To(BeTrue())
@@ -105,12 +109,17 @@ var _ = Describe("ReadConfigLadder", func() {
 	)
 
 	It("Should decode a v5 body with no inline fields", func(ctx SpecContext) {
+		srv := uuid.New()
 		cfg := MustSucceed(versions.ReadConfigLadder.Decode(
 			ctx,
 			v5.Version,
-			msgpack.EncodedJSON{"device": "dev", "rate": 2, "endpoints": []any{}},
+			msgpack.EncodedJSON{
+				"device":    srv.String(),
+				"rate":      2,
+				"endpoints": []any{},
+			},
 		))
-		Expect(cfg.Device).To(BeEquivalentTo("dev"))
+		Expect(cfg.Device).To(HaveValue(Equal(srv)))
 		Expect(cfg.Inline).To(BeNil())
 	})
 })

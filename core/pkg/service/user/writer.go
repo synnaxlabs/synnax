@@ -23,7 +23,7 @@ import (
 // A Writer creates, updates, and deletes users in one transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, User]
+	table      *gorp.Table[Key, *User]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -65,27 +65,35 @@ func (w Writer) create(ctx context.Context, u User) (User, error) {
 // Apply applies the actions to the user with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
 // returns a validation error when an action is a create, changes the role of a root
-// user, or leaves the user invalid, and an error wrapping query.ErrNotFound when no
-// user has the key.
+// user or disables one, or leaves the user invalid, and an error wrapping
+// query.ErrNotFound when no user has the key. The caller must end the sessions of a
+// user it disables.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, User](key)).
-		ChangeErr(func(_ gorp.Context, u User) (User, error) {
-			next, err := Reduce(u, acts...)
+		Where(gorp.MatchKeys[Key, *User](key)).
+		ChangeErr(func(_ gorp.Context, u *User) (*User, error) {
+			next, err := Reduce(*u, acts...)
 			if err != nil {
-				return User{}, err
+				return nil, err
 			}
 			if u.RootUser && next.Role != u.Role {
-				return User{}, errors.Wrapf(
+				return nil, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the role of root user %s",
 					u.Name,
 				)
 			}
-			if err = next.Validate(); err != nil {
-				return User{}, err
+			if u.RootUser && next.Disabled {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"cannot disable root user %s",
+					u.Name,
+				)
 			}
-			return next, nil
+			if err := next.Validate(); err != nil {
+				return nil, err
+			}
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -99,8 +107,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // does not exist, and query.ErrNotFound when a user does not exist.
 func (w Writer) SetRole(ctx context.Context, r role.Key, keys ...Key) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, User](keys...)).
-		Change(func(_ gorp.Context, u User) User { u.Role = r; return u }).
+		Where(gorp.MatchKeys[Key, *User](keys...)).
+		Change(func(_ gorp.Context, u *User) *User { u.Role = r; return u }).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -112,10 +120,11 @@ func (w Writer) SetRole(ctx context.Context, r role.Key, keys ...Key) error {
 
 func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, User](key)).
-		Change(func(_ gorp.Context, u User) User {
+		Where(gorp.MatchKeys[Key, *User](key)).
+		Change(func(_ gorp.Context, u *User) *User {
 			u.RootUser = true
 			u.Role = r
+			u.Disabled = false
 			return u
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -126,14 +135,15 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 		key,
 		newSetAction("root_user", true),
 		newSetAction("role", r),
+		newSetAction("disabled", false),
 	)
 	return nil
 }
 
 func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, User](key)).
-		Change(func(_ gorp.Context, u User) User { u.RootUser = false; return u }).
+		Where(gorp.MatchKeys[Key, *User](key)).
+		Change(func(_ gorp.Context, u *User) *User { u.RootUser = false; return u }).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -141,13 +151,13 @@ func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 	return nil
 }
 
-// Delete removes the users with the given keys from the key-value store.
-// Deleting a root user is rejected.
+// Delete removes the users with the given keys from the key-value store. It returns a
+// validation error when a key names a root user.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.table.NewDelete().Where(gorp.MatchKeys[Key, User](keys...)).
-		Guard(func(_ gorp.Context, u User) error {
+	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *User](keys...)).
+		Guard(func(_ gorp.Context, u *User) error {
 			if u.RootUser {
-				return errors.New("cannot delete root user")
+				return errors.Wrap(validate.ErrValidation, "cannot delete root user")
 			}
 			return nil
 		}).Exec(ctx, w.tx)

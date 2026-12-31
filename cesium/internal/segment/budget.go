@@ -41,7 +41,7 @@ type Budget struct {
 // least 1, that runs each sync on exec. exec must run every function it gets, at once
 // or on another goroutine.
 func NewBudget(limit, width int, exec func(f func())) (*Budget, error) {
-	v := validate.New("segment.Budget")
+	v := validate.New()
 	v.Positive("limit", limit)
 	v.Positive("width", width)
 	v.NotNil("executor", exec)
@@ -77,6 +77,18 @@ func (b *Budget) CreateHeld(fs xfs.FS, name string) (*Handle, error) {
 	return h, nil
 }
 
+// OpenHeld opens the file name in fs, which exists, and returns its handle, which stays
+// open outside the limit of b until Close. When the file is missing, it returns the
+// error of the file system marked with place.ErrCorrupt.
+func (b *Budget) OpenHeld(fs xfs.FS, name string) (*Handle, error) {
+	h := &Handle{b: b, fs: fs, name: name, flag: openFlag, held: true}
+	if _, err := h.acquire(false); err != nil {
+		return nil, err
+	}
+	h.release(false)
+	return h, nil
+}
+
 // Open returns the handle of the file name in fs, which exists. The file opens on the
 // first call that uses it. When the file is missing, that call returns the error of the
 // file system marked with place.ErrCorrupt.
@@ -89,7 +101,11 @@ func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 // It returns once every sync returned, with the errors of the failed syncs in the order
 // of hs. A sync that fails, from any caller, marks its handle failed for good.
 // errors.Is matches a failed sync of a directory with ErrDirSync.
-func (b *Budget) Sync(hs []*Handle) error {
+func (b *Budget) Sync(hs []*Handle) error { return errors.Join(b.SyncEach(hs)...) }
+
+// SyncEach syncs hs as Sync does, and returns the error of each handle at its index in
+// hs, nil for a handle whose sync succeeded.
+func (b *Budget) SyncEach(hs []*Handle) []error {
 	var wg sync.WaitGroup
 	errs := make([]error, len(hs))
 	wg.Add(len(hs))
@@ -100,7 +116,7 @@ func (b *Budget) Sync(hs []*Handle) error {
 		})
 	}
 	wg.Wait()
-	return errors.Join(errs...)
+	return errs
 }
 
 // do runs f in a slot of the pool, on the calling goroutine.

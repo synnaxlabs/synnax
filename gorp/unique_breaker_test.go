@@ -64,91 +64,89 @@ func (g *gatedKV) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 var _ = Describe("UniqueIndex breaker", func() {
 	var (
 		db      *gorp.DB
-		items   *gorp.Table[uint32, uniqueItem]
-		folders *gorp.Table[string, uniqueFolder]
+		items   *gorp.Table[uint32, *uniqueItem]
+		folders *gorp.Table[string, *uniqueFolder]
 		openDB  = func(store kv.DB) {
+			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 		}
 		openFolders = func(ctx context.Context) {
 			GinkgoHelper()
 			folders = MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, uniqueFolder]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *uniqueFolder]{
 					DB:      db,
 					Name:    "folder",
-					Indexes: []gorp.Index[string, uniqueFolder]{newFolderIndex()},
+					Indexes: []gorp.Index[string, *uniqueFolder]{newFolderIndex()},
 				}),
 			)
 		}
 		openItems = func(ctx context.Context) {
 			GinkgoHelper()
-			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:         db,
 				Name:       "item",
-				Indexes:    []gorp.Index[uint32, uniqueItem]{newItemIndex()},
-				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{newItemIndex()},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 			}))
 		}
-		createItem = func(ctx context.Context, tx gorp.Tx, i uniqueItem) error {
-			return items.NewCreate().Entry(&i).Exec(ctx, tx)
+		createItem = func(ctx context.Context, tx gorp.Tx, i *uniqueItem) error {
+			return items.NewCreate().Entry(i).Exec(ctx, tx)
 		}
-		createFolder = func(ctx context.Context, tx gorp.Tx, f uniqueFolder) error {
-			return folders.NewCreate().Entry(&f).Exec(ctx, tx)
+		createFolder = func(ctx context.Context, tx gorp.Tx, f *uniqueFolder) error {
+			return folders.NewCreate().Entry(f).Exec(ctx, tx)
 		}
 		deleteFolder = func(ctx context.Context, tx gorp.Tx, k string) error {
 			return folders.NewDelete().
-				Where(gorp.MatchKeys[string, uniqueFolder](k)).
+				Where(gorp.MatchKeys[string, *uniqueFolder](k)).
 				Exec(ctx, tx)
+		}
+		// openFolderAndNamesake creates folder "a" and item 1 in it with the same name.
+		openFolderAndNamesake = func(ctx context.Context) {
+			GinkgoHelper()
+			openDB(memkv.New())
+			openFolders(ctx)
+			openItems(ctx)
+			Expect(
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "pt"}),
+			).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+		}
+		expectNamesakeDetached = func(ctx context.Context) {
+			GinkgoHelper()
+			var item *uniqueItem
+			Expect(items.NewRetrieve().
+				Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
+				Entry(&item).
+				Exec(ctx, db)).To(Succeed())
+			Expect(item.Folder).To(BeEmpty())
 		}
 	)
 
 	It(
 		"Should delete a folder whose child takes the folder's own name",
 		func(ctx SpecContext) {
-			openDB(memkv.New())
-			openFolders(ctx)
-			openItems(ctx)
-			Expect(
-				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "pt"}),
-			).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			openFolderAndNamesake(ctx)
 			Expect(deleteFolder(ctx, db, "a")).To(Succeed())
-			var item uniqueItem
-			Expect(items.NewRetrieve().
-				Where(gorp.MatchKeys[uint32, uniqueItem](1)).
-				Entry(&item).
-				Exec(ctx, db)).To(Succeed())
-			Expect(item.Folder).To(BeEmpty())
+			expectNamesakeDetached(ctx)
 		},
 	)
 
 	It(
 		"Should apply a planned delete of a folder whose child takes the folder's name",
 		func(ctx SpecContext) {
-			openDB(memkv.New())
-			openFolders(ctx)
-			openItems(ctx)
-			Expect(
-				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "pt"}),
-			).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			openFolderAndNamesake(ctx)
 			tx := db.OpenTx()
 			DeferClose(tx)
 			effects := MustSucceed(folders.PlanDelete(ctx, tx, []string{"a"}))
 			Expect(effects.Detaches).To(HaveLen(1))
 			Expect(folders.NewDelete().
-				Where(gorp.MatchKeys[string, uniqueFolder]("a")).
+				Where(gorp.MatchKeys[string, *uniqueFolder]("a")).
 				Planned(effects).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
-			var item uniqueItem
-			Expect(items.NewRetrieve().
-				Where(gorp.MatchKeys[uint32, uniqueItem](1)).
-				Entry(&item).
-				Exec(ctx, db)).To(Succeed())
-			Expect(item.Folder).To(BeEmpty())
+			expectNamesakeDetached(ctx)
 		},
 	)
 
@@ -158,10 +156,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 			openDB(memkv.New())
 			openFolders(ctx)
 			breakers := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[uint32, breakerItem]{
+				gorp.OpenTable(ctx, gorp.TableConfig[uint32, *breakerItem]{
 					DB:   db,
 					Name: "breaker",
-					Indexes: []gorp.Index[uint32, breakerItem]{
+					Indexes: []gorp.Index[uint32, *breakerItem]{
 						gorp.NewUniqueIndex(
 							"sibling",
 							uniqueSpaceName,
@@ -173,9 +171,9 @@ var _ = Describe("UniqueIndex breaker", func() {
 							},
 						),
 					},
-					References: []gorp.Reference[uint32, breakerItem]{
+					References: []gorp.Reference[uint32, *breakerItem]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[uint32, breakerItem, string]{
+							gorp.KeyReferenceConfig[uint32, *breakerItem, string]{
 								Name:     "folder",
 								Table:    "folder",
 								OnDelete: gorp.Detach,
@@ -190,7 +188,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 							},
 						),
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[uint32, breakerItem, string]{
+							gorp.KeyReferenceConfig[uint32, *breakerItem, string]{
 								Name:     "owner",
 								Table:    "folder",
 								OnDelete: gorp.Cascade,
@@ -207,7 +205,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 				}),
 			)
 			Expect(
-				createFolder(ctx, db, uniqueFolder{Key: "x", Name: "x"}),
+				createFolder(ctx, db, &uniqueFolder{Key: "x", Name: "x"}),
 			).To(Succeed())
 			Expect(breakers.NewCreate().
 				Entry(&breakerItem{Key: 1, Folder: "x", Name: "pt"}).
@@ -226,10 +224,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 			openDB(memkv.New())
 			openFolders(ctx)
 			Expect(folders.Close()).To(Succeed())
-			t := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			t := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:   db,
 				Name: "item",
-				Indexes: []gorp.Index[uint32, uniqueItem]{
+				Indexes: []gorp.Index[uint32, *uniqueItem]{
 					gorp.NewUniqueIndex(
 						"name",
 						uniqueSpaceName,
@@ -262,10 +260,10 @@ var _ = Describe("UniqueIndex breaker", func() {
 			opened := make(chan error, 1)
 			go func() {
 				// Two indexes of one table in one space: the second join fails.
-				_, err := gorp.OpenTable(ctx, gorp.TableConfig[uint32, breakerFailing]{
+				_, err := gorp.OpenTable(ctx, gorp.TableConfig[uint32, *breakerFailing]{
 					DB:   db,
 					Name: "failing",
-					Indexes: []gorp.Index[uint32, breakerFailing]{
+					Indexes: []gorp.Index[uint32, *breakerFailing]{
 						gorp.NewUniqueIndex("a", uniqueSpaceName, sibling),
 						gorp.NewUniqueIndex("b", uniqueSpaceName, sibling),
 					},
@@ -278,7 +276,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 			defer cancel()
 			written := make(chan error, 1)
 			go func() {
-				written <- createFolder(timeout, db, uniqueFolder{Key: "a", Name: "pt"})
+				written <- createFolder(timeout, db, &uniqueFolder{Key: "a", Name: "pt"})
 			}()
 			var err error
 			Eventually(written).WithTimeout(5 * time.Second).Should(Receive(&err))

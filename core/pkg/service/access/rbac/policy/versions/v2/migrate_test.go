@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
@@ -30,7 +31,7 @@ var _ = Describe("RoleMigration", func() {
 	createRoleWithKey := func(ctx SpecContext, key role.Key) role.Key {
 		GinkgoHelper()
 		r := role.Role{Key: key, Name: "role"}
-		Expect(gorp.NewCreate[role.Key, role.Role]().Entry(&r).Exec(ctx, db)).
+		Expect(gorp.NewCreate[role.Key, *role.Role]().Entry(&r).Exec(ctx, db)).
 			To(Succeed())
 		return r.Key
 	}
@@ -50,7 +51,7 @@ var _ = Describe("RoleMigration", func() {
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Policy]().Entry(&p).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Policy]().Entry(&p).Exec(ctx, db)).
 			To(Succeed())
 		edges := make([]ontology.Relationship, len(parents))
 		for i, r := range parents {
@@ -60,8 +61,8 @@ var _ = Describe("RoleMigration", func() {
 				Type: ontology.RelationshipTypeParentOf,
 			}
 		}
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).
-			Set(ctx, edges...)).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).
+			Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 		return p
 	}
 	createPolicy := func(ctx SpecContext, parents ...role.Key) v2.Policy {
@@ -76,13 +77,13 @@ var _ = Describe("RoleMigration", func() {
 			Migrations: []gorp.Migration{v2.RoleMigration},
 		})).To(Succeed())
 		var edges []ontology.Relationship
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&edges).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &edges).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(edges).To(BeEmpty())
 		var policies []v2.Policy
-		Expect(gorp.NewRetrieve[v2.Key, v2.Policy]().
-			Entries(&policies).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Policy](), &policies).
 			Exec(ctx, db)).To(Succeed())
 		return policies
 	}

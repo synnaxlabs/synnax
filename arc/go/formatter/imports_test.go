@@ -145,7 +145,7 @@ var _ = Describe("RemoveToken", func() {
 
 var _ = Describe("ReplaceToken", func() {
 	It("Should change the token to the text", func() {
-		source := "stage s {}\nx := 1"
+		source := "stage s() {}\nx := 1"
 		token := MustSucceed(parser.Parse(source)).
 			TopLevelItem(1).
 			VariableDeclaration().
@@ -154,7 +154,7 @@ var _ = Describe("ReplaceToken", func() {
 			GetSymbol()
 		Expect(
 			applied(source, formatter.ReplaceToken(token, "$=")),
-		).To(Equal("stage s {}\nx $= 1"))
+		).To(Equal("stage s() {}\nx $= 1"))
 	})
 
 	It("Should give a token with no place in the source an empty range at 0", func() {

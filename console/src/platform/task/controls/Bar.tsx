@@ -41,12 +41,14 @@ export interface BarProps extends Flex.BoxProps {
   settings?: ReactNode;
   /** Unused when the actions hide. */
   onDeploy?: () => void;
+  /** Redeploys a running task. Defaults to onDeploy. */
+  onRedeploy?: () => void;
   onStop?: () => void;
 }
 
 /**
- * Presentational task controls bar: an expandable status next to the task settings,
- * the redeploy action, and the start/stop action. Start deploys; stop stops.
+ * Presentational task controls bar: an expandable status next to the task settings, the
+ * redeploy action, and the start/stop action.
  */
 export const Bar = ({
   status: stat,
@@ -61,6 +63,7 @@ export const Bar = ({
   extraActions,
   settings,
   onDeploy,
+  onRedeploy = onDeploy,
   onStop,
   ...props
 }: BarProps): ReactElement => {
@@ -88,7 +91,7 @@ export const Bar = ({
               <RedeployButton
                 visible={drifted}
                 tooltip={redeployTooltip}
-                onClick={() => onDeploy?.()}
+                onClick={() => onRedeploy?.()}
                 disabled={disabled || loading}
               />
               <StartStopButton

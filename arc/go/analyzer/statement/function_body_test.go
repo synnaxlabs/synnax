@@ -18,11 +18,11 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("AnalyzeFunctionBody", func() {
-	// Helper to create a context with a global resolver
 	createContextWithResolver := func(
 		bCtx SpecContext,
 		block parser.IBlockContext,
@@ -31,15 +31,13 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 		return context.NewRoot(bCtx, block, NewRoot(nil, resolver...))
 	}
 
-	// Helper to create a context without a resolver
 	createContext := func(bCtx SpecContext, block parser.IBlockContext) context.Context[parser.IBlockContext] {
 		return context.NewRoot(bCtx, block, NewRoot(nil))
 	}
 
-	// Helper to analyze function body and expect success
 	analyzeBodySuccess := func(ctx context.Context[parser.IBlockContext]) types.Type {
 		result := statement.AnalyzeFunctionBody(ctx)
-		ExpectWithOffset(1, ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 		return result
 	}
 
@@ -337,6 +335,43 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				}
 				return 4
 			}`, types.U32()),
+		)
+
+		DescribeTable("should infer the type of a return in a nested scope",
+			func(bCtx SpecContext, code string, expected types.Type) {
+				block := MustSucceed(parser.ParseBlock(code))
+				inferredType := analyzeBodySuccess(createContext(bCtx, block))
+				Expect(inferredType).To(Equal(expected))
+			},
+			Entry("variable declared in an if block", `{
+				x f32 := 1.5
+				if x > 1.0 {
+					y := x
+					return y
+				}
+				return 0
+			}`, types.F32()),
+			Entry("return in a range loop", `{
+				x f32 := 1.5
+				for i := range(3) {
+					if x > 1.0 { return x }
+				}
+				return 0
+			}`, types.F32()),
+			Entry("loop variable of a series", `{
+				s := [1.5, 2.5]
+				for v := s { return v }
+				return 0
+			}`, types.F64()),
+			Entry("return in a condition loop", `{
+				x u8 := 1
+				for x > 0 { return x }
+				return 0
+			}`, types.U8()),
+			Entry("return in a loop with no condition", `{
+				x i32 := 1
+				for { return x }
+			}`, types.I32()),
 		)
 
 		It("should handle if-else-if chains", func(bCtx SpecContext) {

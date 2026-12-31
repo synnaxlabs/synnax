@@ -16,14 +16,12 @@
 # Each constraint is derived from the depended-on package's own version, not the
 # depending package's. This keeps the published metadata satisfiable even when versions
 # diverge: if synnax is 0.55.2 but synnax-x is still 0.55.1, synnax pins
-# "synnax-x>=0.55.1,<0.56.0" (the release that actually exists) rather than demanding a
-# nonexistent 0.55.2.
+# "synnax-x>=0.55.1,<0.56.0" rather than demanding a nonexistent 0.55.2.
 #
-# uv does not rewrite workspace dependency constraints at publish time, and the
-# pyproject.toml entries are intentionally left unconstrained for local development.
-# This script is run by the deploy pipeline immediately before `uv build` so the
-# published wheel metadata pins matching releases (see SY-4246). It is not meant to be
-# committed: it mutates the working tree of an ephemeral release checkout.
+# uv does not rewrite workspace dependency constraints at build time, and the
+# pyproject.toml entries stay unconstrained for local development. build_py.sh runs this
+# script before `uv build`, so the wheel metadata pins matching releases, and restores
+# the files after.
 
 set -euo pipefail
 
@@ -79,9 +77,8 @@ constraint_for() {
     echo ">=${version},<${major}.$((minor + 1)).0"
 }
 
-# Fails if any internal package is still listed as an unconstrained dependency. This
-# guards against a silent sed no-op (e.g. an unexpected pyproject.toml format) leaving a
-# release with the very unconstrained metadata this script exists to prevent.
+# Fails when sed left an internal package unconstrained, such as for an unexpected
+# pyproject.toml format.
 verify_pinned() {
     local pyproject="$1" name
     for name in "${INTERNAL_PACKAGES[@]}"; do

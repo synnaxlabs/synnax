@@ -17,20 +17,20 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -48,19 +48,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -91,7 +81,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
@@ -101,24 +91,14 @@ var _ = Describe("Service", func() {
 		var c cluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
 		return c
-	}
-	read := func(topic string, recordKey *string, pointer string, message uuid.UUID) cluster.Read {
-		return cluster.Read{
-			Topic:     topic,
-			RecordKey: recordKey,
-			Message:   message,
-			Pointer:   pointer,
-			Index:     1,
-			Channel:   2,
-		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -126,7 +106,7 @@ var _ = Describe("Service", func() {
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     r,
 		}}
@@ -145,7 +125,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Cluster CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -160,7 +140,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		pemText, keyText := certtestutil.NewPair()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Cluster client"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		var key []byte
@@ -213,6 +193,48 @@ var _ = Describe("Service", func() {
 		})
 	}
 
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[cluster.Key, *cluster.Cluster] {
+		return svctestutil.Handles[cluster.Key, *cluster.Cluster]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *cluster.Cluster {
+				r := newCluster()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *cluster.Cluster) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *cluster.Cluster, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *cluster.Cluster) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key cluster.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, cluster.NewSetAction(
+					cluster.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*cluster.Cluster, error) {
+				match, err := cluster.MatchWhere(cluster.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []cluster.Cluster
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
@@ -258,6 +280,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[cluster.Key]{
+				Keys: []cluster.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key, store the cluster, and write a pending status", func(
 			ctx SpecContext,
@@ -293,7 +326,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
-		It("Should accept brokers and reads that differ in one part of their key", func(
+		It("Should accept brokers that differ in one part of their key", func(
 			ctx SpecContext,
 		) {
 			c := newCluster()
@@ -301,14 +334,6 @@ var _ = Describe("Service", func() {
 				{Host: "kafka.example.com"},
 				{Host: "kafka.example.com", Port: new(uint16(9093))},
 				{Host: "kafka-2.example.com"},
-			}
-			message := uuid.New()
-			c.Reads = []cluster.Read{
-				read("plant", nil, "/t", message),
-				read("plant", new("pump"), "/t", message),
-				read("plant", nil, "/p", message),
-				read("plant", nil, "/t", uuid.New()),
-				read("other", nil, "/t", message),
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
@@ -361,23 +386,6 @@ var _ = Describe("Service", func() {
 			Entry("a broker that repeats another IPv6 form", func(c *cluster.Cluster) {
 				c.Brokers = []net.Address{{Host: "::1"}, {Host: "0:0:0:0:0:0:0:1"}}
 			}, "brokers.1"),
-			Entry("a duplicate read", func(c *cluster.Cluster) {
-				m := uuid.New()
-				c.Reads = []cluster.Read{
-					read("plant", new("pump"), "/t", m),
-					read("plant", new("pump"), "/t", m),
-				}
-			}, "reads.1"),
-			Entry("a duplicate read with no record key", func(c *cluster.Cluster) {
-				m := uuid.New()
-				c.Reads = []cluster.Read{
-					read("plant", nil, "", m),
-					read("plant", nil, "", m),
-				}
-			}, "reads.1"),
-			Entry("an empty record key", func(c *cluster.Cluster) {
-				c.Reads = []cluster.Read{read("plant", new(""), "", uuid.New())}
-			}, "record_key"),
 		)
 
 		It("Should reject a rack that does not run Kafka", func(ctx SpecContext) {
@@ -628,10 +636,10 @@ var _ = Describe("Service", func() {
 			changed := make(chan cluster.Cluster, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[cluster.Key, cluster.Cluster],
+				r gorp.TxReader[cluster.Key, *cluster.Cluster],
 			) {
 				for ch := range r {
-					changed <- ch.Value
+					changed <- *ch.Value
 				}
 			}))
 			c := create(ctx)
@@ -662,16 +670,6 @@ var _ = Describe("Service", func() {
 			Expect(got.Name).To(Equal("Mixer"))
 			Expect(got.Brokers).To(Equal(brokers))
 			Expect(retrieveStatus(ctx, c.Key).Name).To(Equal("Mixer"))
-		})
-
-		It("Should write the reads and keep the brokers", func(ctx SpecContext) {
-			c := create(ctx)
-			reads := []cluster.Read{read("plant", nil, "/t", uuid.New())}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
-				To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Reads).To(Equal(reads))
-			Expect(got.Brokers).To(Equal(c.Brokers))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -745,18 +743,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
-		It("Should reject a duplicate read", func(ctx SpecContext) {
-			c := create(ctx)
-			m := uuid.New()
-			reads := []cluster.Read{
-				read("plant", nil, "", m),
-				read("plant", nil, "", m),
-			}
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("reads", reads))).
-				To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, c.Key)).To(Equal(c))
-		})
-
 		It("Should return not found for a missing cluster", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Mixer"))).
 				To(MatchError(query.ErrNotFound))
@@ -799,31 +785,13 @@ var _ = Describe("Service", func() {
 			})
 		}
 
-		DescribeTable(
-			"Should walk the clusters by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, cluster.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"clusters",
+			cluster.OrderByName,
+			func(dir gorp.Direction) cluster.Order {
+				return cluster.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := cluster.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(
@@ -900,4 +868,35 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"cluster",
+		func() racktestutil.Groups[cluster.Key, cluster.Action] {
+			return racktestutil.Groups[cluster.Key, cluster.Action]{
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{cluster.Integration},
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (cluster.Key, rack.Key, error) {
+					e := newCluster()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) cluster.Action {
+					return cluster.NewSetAction(
+						cluster.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key cluster.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

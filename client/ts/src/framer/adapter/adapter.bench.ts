@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { allocSuiteAsync } from "@synnaxlabs/bench";
 import { DataType, Series } from "@synnaxlabs/x";
-import { allocSuiteAsync } from "@synnaxlabs/x/bench";
 import { test } from "vitest";
 
 import { channel } from "@/channel";
@@ -42,6 +42,9 @@ const data = new Float32Array(SAMPLES);
 const record: Record<string, Float32Array> = Object.fromEntries(
   payloads.map((p) => [p.name, data]),
 );
+const values: Record<string, number> = Object.fromEntries(
+  payloads.map((p, i) => [p.name, i]),
+);
 const keyedFrame = new framer.Frame(
   keys,
   keys.map(() => new Series({ data, dataType: DataType.FLOAT32 })),
@@ -53,6 +56,9 @@ test("write adapt", async ({ bench }) => {
   await bench.compare(
     bench("record by name", async () => {
       await adapter.adapt(record);
+    }),
+    bench("record of single values", async () => {
+      await adapter.adapt(values);
     }),
     bench("frame by key", async () => {
       await adapter.adapt(keyedFrame);

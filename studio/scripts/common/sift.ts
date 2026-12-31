@@ -13,14 +13,12 @@ import { capture, fixtures } from "@/index";
 
 import { openProject } from "./desktop";
 import { CORE_RACK, type Server } from "./server";
+import { fieldItem } from "./task";
 
-/** The port of the fake Sift server. */
 const SIFT_PORT = 50551;
+const SIFT_HOST = "localhost";
 
-/** The URI of the fake Sift server, as a Sift connection gives it. */
-const SIFT_URI = `localhost:${SIFT_PORT}`;
-
-/** The name of the Sift connection that `siftScript` creates. */
+/** The name of the Sift environment that `siftScript` creates. */
 export const CONNECTION = "Sift";
 
 /** The Sift asset the videos send data to. */
@@ -36,17 +34,22 @@ export const SIFT: Server = {
   command: "Connect Sift",
   title: "Sift",
   name: CONNECTION,
+  treePrefix: "sift_environment:",
   fill: async (session, modal) => {
     const { page } = session;
-    await session.click(modal.getByLabel(/^URI/).first());
-    await session.type(SIFT_URI);
-    await session.hold(400);
+    await session.click(modal.getByLabel(/^Host/).first());
+    await session.type(SIFT_HOST);
+    await session.hold(300);
+    await session.click(fieldItem(modal, "Port").locator("input").first());
+    await session.press("ControlOrMeta+a");
+    await session.type(`${SIFT_PORT}`);
+    await session.hold(300);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
       text: true,
     });
     const newSecret = page
       .locator(".lyra-select__dialog:visible")
-      .getByText("New secret", { exact: true })
+      .getByText("Create secret", { exact: true })
       .first();
     await session.waitFor(newSecret);
     await session.hold(400);
@@ -60,11 +63,15 @@ export const SIFT: Server = {
     await session.hold(500);
     await session.click(secret.getByRole("button", { name: "Create", exact: true }));
     await session.waitFor(modal.getByText(`${CONNECTION} API key`, { exact: true }));
+    await session.click(
+      fieldItem(modal, "Encryption").getByText("None", { exact: true }),
+      { text: true },
+    );
   },
 };
 
-/** createConnection creates a Sift connection to the fake on the rack of the Core. */
-const createConnection = async (): Promise<void> => {
+/** createEnvironment creates a Sift environment for the fake on the Core rack. */
+const createEnvironment = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
     const [rack] = await client.racks.retrieve({ integrations: "sift" });
@@ -73,15 +80,12 @@ const createConnection = async (): Promise<void> => {
       name: "Sift API key",
       value: "studio",
     });
-    await client.devices.create({
-      key: "sift",
-      name: CONNECTION,
-      make: "sift",
-      model: "sift",
-      location: SIFT_URI,
+    await client.sift.environments.create({
       rack: rack.key,
-      configured: true,
-      properties: { uri: SIFT_URI, api_key: key.key },
+      name: CONNECTION,
+      address: { host: SIFT_HOST, port: SIFT_PORT },
+      transport: { type: "plaintext" },
+      apiKey: key.key,
     });
   } finally {
     await client.close();
@@ -90,7 +94,7 @@ const createConnection = async (): Promise<void> => {
 
 /**
  * siftScript returns a script that runs the fake Sift server and the TPC world, creates
- * a Sift connection to the fake, opens the TPC project, and records `shot`. It stops
+ * a Sift environment for the fake, opens the TPC project, and records `shot`. It stops
  * each fixture that started, also when a later one fails. The script module must export
  * `desktop = true`, so the video shows only the features of a release.
  */
@@ -101,7 +105,7 @@ export const siftScript =
     try {
       const world = await fixtures.testStand({ now: () => session.now() });
       try {
-        await createConnection();
+        await createEnvironment();
         await openProject(session, world.project);
         await shot(session, world);
       } finally {
@@ -113,8 +117,33 @@ export const siftScript =
   };
 
 /**
+ * chooseChannels searches the channel list inside `within` and checks each channel.
+ * `search` is text that lists every one of them.
+ */
+export const chooseChannels = async (
+  session: capture.CaptureSession,
+  within: Locator,
+  search: string,
+  channels: string[],
+): Promise<void> => {
+  await session.click(within.getByPlaceholder("Search channels...").first());
+  await session.type(search);
+  await session.hold(500);
+  for (const name of channels) {
+    const check = within.getByRole("checkbox", { name: `Select ${name}`, exact: true });
+    await session.waitFor(check);
+    // A line below the visible part of the list is in the page, under the footer.
+    await check.scrollIntoViewIfNeeded();
+    await session.settle(200);
+    await session.click(check);
+    await session.hold(250);
+  }
+};
+
+/**
  * fillUpload picks the asset and the channels in the open Upload to Sift dialog, then
- * clicks Upload. `search` is text that lists every one of the channels.
+ * clicks Upload and waits until the dialog closes. `search` is text that lists every
+ * one of the channels.
  */
 export const fillUpload = async (
   session: capture.CaptureSession,
@@ -133,20 +162,11 @@ export const fillUpload = async (
   const tpc = page.getByRole("option", { name: ASSET, exact: true }).first();
   await session.waitFor(tpc);
   await session.click(tpc, { text: true });
-  const select = modal.getByText("Select channels to upload").first();
-  await session.click(select, { text: true });
-  await session.hold(500);
-  await session.type(search);
-  for (const name of channels) {
-    const option = page.getByRole("option", { name, exact: true }).first();
-    await session.waitFor(option);
-    await session.click(option, { text: true });
-    await session.hold(250);
-  }
-  await page.keyboard.press("Escape");
+  await chooseChannels(session, modal, search, channels);
   // The camera followed the clicks in the channel list, so frame the modal again.
   await session.zoom(modal);
   await session.hold(900);
   await session.click(modal.getByRole("button", { name: "Upload", exact: true }));
   session.endZoom();
+  await session.waitForHidden(modal);
 };

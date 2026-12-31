@@ -10,6 +10,9 @@
 package set_test
 
 import (
+	"math"
+	"math/rand/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/set"
@@ -419,5 +422,57 @@ var _ = Describe("Integer", func() {
 			s.Remove(10, 20)
 			Expect(s.Size()).To(Equal(3))
 		})
+	})
+
+	Describe("Bounds of the type", func() {
+		It("Should hold the largest value of the type", func() {
+			var u set.Integer[uint8]
+			u.Insert(254, 255)
+			Expect(u.Contains(254)).To(BeTrue())
+			Expect(u.Contains(255)).To(BeTrue())
+			Expect(u.Contains(0)).To(BeFalse())
+			Expect(u.Size()).To(Equal(uint8(2)))
+		})
+
+		It("Should not join the largest and the smallest values", func() {
+			var i set.Integer[int8]
+			i.Insert(math.MaxInt8, math.MinInt8)
+			Expect(i).To(HaveLen(2))
+			Expect(i.Contains(math.MaxInt8)).To(BeTrue())
+			Expect(i.Contains(math.MinInt8)).To(BeTrue())
+			Expect(i.Contains(0)).To(BeFalse())
+		})
+
+		It("Should remove the largest value of the type", func() {
+			var u set.Integer[uint32]
+			u.Insert(math.MaxUint32-2, math.MaxUint32-1, math.MaxUint32)
+			u.Remove(math.MaxUint32)
+			Expect(u.Contains(math.MaxUint32)).To(BeFalse())
+			Expect(u.Contains(math.MaxUint32 - 1)).To(BeTrue())
+			Expect(u.Size()).To(Equal(uint32(2)))
+		})
+	})
+
+	It("Should hold the same integers as a map set", func() {
+		r := rand.New(rand.NewPCG(1, 2))
+		var u set.Integer[uint8]
+		ref := set.New[uint8]()
+		for range 2000 {
+			nums := make([]uint8, r.IntN(6))
+			start := uint8(r.IntN(256))
+			for j := range nums {
+				nums[j] = start + uint8(j)
+			}
+			if r.IntN(2) == 0 {
+				u.Insert(nums...)
+				ref.Add(nums...)
+			} else {
+				u.Remove(nums...)
+				ref.Remove(nums...)
+			}
+			for n := range 256 {
+				Expect(u.Contains(uint8(n))).To(Equal(ref.Contains(uint8(n))))
+			}
+		}
 	})
 })

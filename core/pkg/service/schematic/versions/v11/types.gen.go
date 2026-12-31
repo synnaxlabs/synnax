@@ -1440,7 +1440,7 @@ type Schematic struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Schematic) Validate() error {
-	v := validate.New("Schematic")
+	v := validate.New()
 	for key, value := range s.Configs {
 		v.Exec(func() error { return validate.PathedError(value.Validate(), "configs", key) })
 	}

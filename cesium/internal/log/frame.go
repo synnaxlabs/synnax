@@ -38,18 +38,19 @@ const (
 	DeleteReserve = 1 << 20
 	// MinDeleteReserve is the smallest Config.DeleteReserve. At it, the file start and
 	// an entry at EntryLimitAt, with a margin of one commit, end before the switch at
-	// three quarters of the smallest log file. Reserves this small are for tests: the
-	// take-back of a writer of about 2,000 or more channels may not fit in it, so
-	// DeleteReserve is the production value.
+	// three quarters of the smallest log file. Reserves this small are for tests.
 	MinDeleteReserve = 64 << 10
-	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of
-	// it does not overflow.
+	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of it
+	// does not overflow.
 	MaxDeleteReserve = 1 << 30
 
 	headerVersion uint16 = 1
 	frameMagic    uint32 = 0x464C5043
 	flagClean     uint32 = 1
 )
+
+// NextBlock returns the start of the first log block at or after off.
+func NextBlock(off int64) int64 { return (off + BlockSize - 1) &^ (BlockSize - 1) }
 
 var (
 	fileMagic  = []byte("CSPTRLOG")
@@ -284,6 +285,23 @@ func DecodeFrame(b []byte, db, generation, offset uint64) (Frame, error) {
 		)
 	}
 	return f, nil
+}
+
+// DecodeUnchecked returns the entry count and the entries of the frame at the start of
+// b, a frame that fails its checks, so that a repair can list what it held. It checks
+// the magic and the bounds, and no checksum. It bounds the count by the entries that
+// the bytes can hold. It returns false when b holds no frame magic or a frame longer
+// than b.
+func DecodeUnchecked(b []byte) (count uint32, entries []byte, ok bool) {
+	size, ok := FrameSize(b)
+	if !ok || size > len(b) {
+		return 0, nil, false
+	}
+	entries = b[FrameHeaderSize:size]
+	count = binary.LittleEndian.Uint32(b[12:])
+	return uint32(
+		min(uint64(count), uint64(len(entries))/entryHeaderSize),
+	), entries, true
 }
 
 func allZero(b []byte) bool {

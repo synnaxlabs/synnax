@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { deep } from "@/deep";
+import { TimeStamp } from "@/telem";
 
 describe("deep/difference", () => {
   it("should return a map of differences between two objects", () => {
@@ -43,5 +44,54 @@ describe("deep/difference", () => {
 
   it("should report a null value against an object", () => {
     expect(deep.difference({ a: null }, { a: {} })).toEqual({ a: [null, {}] });
+  });
+  it("should report two dates with different times", () => {
+    const a = new Date(1);
+    const b = new Date(2);
+    expect(deep.difference({ t: a }, { t: b })).toEqual({ t: [a, b] });
+  });
+
+  it("should not report two dates with the same time", () => {
+    expect(deep.difference({ t: new Date(1) }, { t: new Date(1) })).toEqual({});
+  });
+
+  it("should report an array against an object", () => {
+    expect(deep.difference({ a: [] }, { a: {} })).toEqual({ a: [[], {}] });
+  });
+
+  it("should report two maps with different entries at the map's path", () => {
+    const a = new Map([["k", 1]]);
+    const b = new Map([["k", 2]]);
+    expect(deep.difference({ m: a }, { m: b })).toEqual({ m: [a, b] });
+  });
+
+  it("should not report two maps with the same entries", () => {
+    expect(
+      deep.difference({ m: new Map([["k", 1]]) }, { m: new Map([["k", 1]]) }),
+    ).toEqual({});
+  });
+
+  it("should report two sets with different members at the set's path", () => {
+    const a = new Set([1]);
+    const b = new Set([2]);
+    expect(deep.difference({ s: a }, { s: b })).toEqual({ s: [a, b] });
+  });
+
+  it("should not report two sets with the same members", () => {
+    expect(deep.difference({ s: new Set([1]) }, { s: new Set([1]) })).toEqual({});
+  });
+
+  it("should report two timestamps with different values at the instance's path", () => {
+    const a = new TimeStamp(1);
+    const b = new TimeStamp(2);
+    const diff = deep.difference({ t: a }, { t: b });
+    expect(Object.keys(diff)).toEqual(["t"]);
+    expect(diff.t).toEqual([a, b]);
+  });
+
+  it("should not report two timestamps with the same value", () => {
+    expect(deep.difference({ t: new TimeStamp(1) }, { t: new TimeStamp(1) })).toEqual(
+      {},
+    );
   });
 });

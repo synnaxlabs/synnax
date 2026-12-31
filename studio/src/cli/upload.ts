@@ -13,10 +13,15 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { compare } from "@synnaxlabs/x";
+import type { z } from "zod";
 
 import {
   BUCKET,
   bucket,
+  CDN,
+  IMAGES,
+  type Images,
+  imagesZ,
   OUT_ROOT,
   type Put,
   readStamp,
@@ -30,13 +35,14 @@ import {
 } from "@/cli/common";
 import { versionOf } from "@/cli/hash";
 import { dimensions } from "@/cli/mp4";
+import { webp } from "@/cli/webp";
 import { stillKey, stillsDir, videoKey, videoName } from "@/manifest";
 
 const usage = `usage: pnpm upload [filter] [options]
 Uploads produced videos and stills for manifest entries whose id contains [filter]
 to the docs CDN bucket (synnax/docs on DigitalOcean Spaces), where the docs site's
 Video and Image components serve them, and writes each video's version and size to
-the docs site. Requires credentials in the environment:
+the docs site, and each still's size to the sites. Requires credentials in the environment:
   DO_SPACES_KEY     Spaces access key id
   DO_SPACES_SECRET  Spaces secret key
 Options:
@@ -64,6 +70,7 @@ const main = async (): Promise<void> => {
   const uploads: Put[] = [];
   const missing: string[] = [];
   const videos: Videos = {};
+  const images: Images = {};
   for (const entry of entries) {
     if (!values["allow-draft"] && (await readStamp(entry.id))?.draft === true) {
       console.error(
@@ -78,13 +85,12 @@ const main = async (): Promise<void> => {
         missing.push(stillsDir(entry.id));
         continue;
       }
-      for (const file of await readdir(dir, { recursive: true }))
-        if (file.endsWith(".webp"))
-          uploads.push({
-            file: path.join(dir, file),
-            key: stillKey(entry.id, file),
-            contentType: "image/webp",
-          });
+      for (const file of await readdir(dir, { recursive: true })) {
+        if (!file.endsWith(".webp")) continue;
+        const key = stillKey(entry.id, file);
+        uploads.push({ file: path.join(dir, file), key, contentType: "image/webp" });
+        images[`${CDN}/${key}`] = webp.dimensions(await readFile(path.join(dir, file)));
+      }
       continue;
     }
     // An unthemed page requests one file, so only the dark render ships.
@@ -129,16 +135,28 @@ const main = async (): Promise<void> => {
     console.log("done");
   }
   console.log(`${uploads.length} files uploaded`);
-  if (Object.keys(videos).length === 0) return;
+  await merge(VIDEOS, videosZ, videos, compare.text);
+  // The sites' image-sizes command writes this file in code point order.
+  await merge(IMAGES, imagesZ, images, compare.codePoints);
+};
+
+// Adds the records to the JSON file, with the keys in the order of cmp.
+const merge = async <T>(
+  file: string,
+  schema: z.ZodType<Record<string, T>>,
+  records: Record<string, T>,
+  cmp: compare.Comparator<string>,
+): Promise<void> => {
+  if (Object.keys(records).length === 0) return;
   const merged = {
-    ...videosZ.parse(JSON.parse(await readFile(VIDEOS, "utf8"))),
-    ...videos,
+    ...schema.parse(JSON.parse(await readFile(file, "utf8"))),
+    ...records,
   };
   const sorted = Object.fromEntries(
-    Object.entries(merged).sort(compare.by(([id]) => id)),
+    Object.entries(merged).sort(compare.by(([key]) => key, cmp)),
   );
-  await writeFile(VIDEOS, `${JSON.stringify(sorted, null, 2)}\n`);
-  console.log(`wrote ${path.relative(ROOT, VIDEOS)}`);
+  await writeFile(file, `${JSON.stringify(sorted, null, 2)}\n`);
+  console.log(`wrote ${path.relative(ROOT, file)}`);
 };
 
 run(main);

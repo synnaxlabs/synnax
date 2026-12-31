@@ -54,7 +54,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -73,12 +73,17 @@ type RetrieveRequest struct {
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
 	// IncludeStatus includes the status of each record.
 	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	// IncludeChannelSlots includes the channel_slots of each record.
+	IncludeChannelSlots bool `json:"include_channel_slots" msgpack:"include_channel_slots"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
+	if r.Where != nil {
+		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
+	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -97,7 +102,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Tasks {
 		v.Exec(func() error { return validate.PathedError(r.Tasks[i].Validate(), "tasks", strconv.Itoa(i)) })
 	}

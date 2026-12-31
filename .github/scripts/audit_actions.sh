@@ -102,7 +102,6 @@ cut -f1,2 "$TMP" | sort | uniq -c \
         }
     }'
 
-# Detail block for any action pinned to more than one version.
 multi=$(cut -f1,2 "$TMP" | sort -u | cut -f1 | uniq -c \
     | awk '$1 > 1 { print $2 }')
 

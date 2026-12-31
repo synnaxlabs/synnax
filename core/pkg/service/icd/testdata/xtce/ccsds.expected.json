@@ -1,0 +1,66 @@
+{
+  "packets": [
+    {
+      "message": "Housekeeping",
+      "data": "0864c4d2000e6553f100ffff2dce5941ac0000febf",
+      "values": {
+        "VERSION": 0,
+        "TYPE": 0,
+        "SEC_HDR_FLG": 1,
+        "PKT_APID": 100,
+        "SEQ_FLGS": 3,
+        "SRC_SEQ_CTR": 1234,
+        "PKT_LEN": 14,
+        "TIME_SEC": 1700000000,
+        "TIME_SUB": 65535,
+        "HK_MODE": 2,
+        "HK_HEATER": 1,
+        "HK_SPARE": 5,
+        "HK_BUS_V": 28.009999999999998,
+        "HK_STATUS": 9,
+        "HK_TEMP": 21.5,
+        "HK_COUNT": -321
+      }
+    },
+    {
+      "message": "Housekeeping",
+      "data": "0864c4d2000e00000000000110000fc221000003e8",
+      "values": {
+        "VERSION": 0,
+        "TYPE": 0,
+        "SEC_HDR_FLG": 1,
+        "PKT_APID": 100,
+        "SEQ_FLGS": 3,
+        "SRC_SEQ_CTR": 1234,
+        "PKT_LEN": 14,
+        "TIME_SEC": 0,
+        "TIME_SUB": 1,
+        "HK_MODE": 1,
+        "HK_HEATER": 0,
+        "HK_SPARE": 0,
+        "HK_BUS_V": -5.0,
+        "HK_STATUS": 15,
+        "HK_TEMP": -40.25,
+        "HK_COUNT": 1000
+      }
+    },
+    {
+      "message": "Science",
+      "data": "08c8c4d20013ffffffff0200efbeadde0000df80e774a6c28000",
+      "values": {
+        "VERSION": 0,
+        "TYPE": 0,
+        "SEC_HDR_FLG": 1,
+        "PKT_APID": 200,
+        "SEQ_FLGS": 3,
+        "SRC_SEQ_CTR": 1234,
+        "PKT_LEN": 19,
+        "TIME_SEC": 4294967295,
+        "TIME_SUB": 512,
+        "SCI_COUNTS": 3735928559,
+        "SCI_VALUE": -12345678000000.0,
+        "SCI_DELTA": -32768
+      }
+    }
+  ]
+}

@@ -25,8 +25,15 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/secret/pb/secret.pb.h"
-#include "core/pkg/transport/grpc/secret/secret.pb.h"
+namespace api::secret::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::secret {
+class ResolveRequest;
+class ResolveResponse;
+}
 
 namespace synnax::secret {
 /// @brief Freighter retrieve transport.

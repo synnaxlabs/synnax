@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -57,7 +59,6 @@ func openTargets(ctx SpecContext) (
 	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statuses,
-		Rack:   racks,
 	}))
 	return db, devices, statuses, racks.EmbeddedKey, tasktestutil.NewTargets(
 		tasktestutil.TargetsConfig{
@@ -85,7 +86,7 @@ var _ = Describe("Tasks", func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}},
 		}
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, db)).
 			To(Succeed())
 		return a.Base().Key
 	}
@@ -109,6 +110,22 @@ var _ = Describe("Tasks", func() {
 		data := MustSucceed(svc.Config.Read(ctx, db, key))
 		Expect(data["arc_key"]).To(Equal(arcKey.String()))
 		Expect(data["performance"]).To(Equal("auto"))
+	})
+
+	It("Should give each task a name of its own", func(ctx SpecContext) {
+		names := make(set.Set[string])
+		for range 2 {
+			key := MustSucceed(tasks.Create(ctx, svc.Config, msgpack.EncodedJSON{
+				"arc_key": arcKey.String(),
+			}))
+			names.Add(MustSucceed(tasks.Name(ctx, key)))
+		}
+		Expect(names).To(HaveLen(2))
+		Expect(names).ToNot(ContainElement(""))
+	})
+
+	It("Should return no name for a task that does not exist", func(ctx SpecContext) {
+		Expect(tasks.Name(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return the error of a config the store rejects", func(ctx SpecContext) {
@@ -142,10 +159,11 @@ var _ = Describe("CreateDevice", func() {
 		db, devices, _, rackKey, targets := openTargets(ctx)
 		Expect(targets.CreateDevice(ctx, "dev-1")).To(Succeed())
 		var d device.Device
-		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys("dev-1")).
-			Entry(&d).
-			Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(
+			devices.NewRetrieve().
+				Where(gorp.MatchKeys[device.Key, *device.Device]("dev-1")),
+			&d,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(d.Rack).To(Equal(rackKey))
 		Expect(d.Name).To(Equal("dev-1"))
 	})

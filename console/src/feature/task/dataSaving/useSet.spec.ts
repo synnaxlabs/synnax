@@ -31,22 +31,23 @@ describe("DataSaving.useSet", () => {
     rack = await client.racks.create({ name: `test-rack-${id.create()}` });
   });
 
+  const setDataSaving = async (key: task.Key, dataSaving: boolean) => {
+    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    await act(async () => {
+      await result.current.updateAsync({ key, dataSaving });
+    });
+    await waitFor(() => expect(result.current.variant).toEqual("success"));
+    return await client.tasks.retrieve(key);
+  };
+
   it("should enable data saving on a task with the field in config", async () => {
     const t = await rack.createTask({
-      name: "read-task",
+      name: `read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: true, sampleRate: 100 },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, true);
     expect(updated.config).toMatchObject({
       dataSavingDisabled: false,
       sampleRate: 100,
@@ -55,20 +56,12 @@ describe("DataSaving.useSet", () => {
 
   it("should disable data saving on a task with the field in config", async () => {
     const t = await rack.createTask({
-      name: "read-task",
+      name: `read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: false, sampleRate: 100 },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: false });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, false);
     expect(updated.config).toMatchObject({
       dataSavingDisabled: true,
       sampleRate: 100,
@@ -77,7 +70,7 @@ describe("DataSaving.useSet", () => {
 
   it("should restart a running task with the config hash of the edit", async () => {
     const t = await rack.createTask({
-      name: "running-read-task",
+      name: `running-read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: true, sampleRate: 100 },
     });
@@ -102,41 +95,55 @@ describe("DataSaving.useSet", () => {
     }
   });
 
+  it("should save the setting when a stop replaces the restart", async () => {
+    const t = await rack.createTask({
+      name: `replaced-read-task ${id.create()}`,
+      type: NI.Task.ANALOG_READ_TYPE,
+      config: { dataSavingDisabled: true, sampleRate: 100 },
+    });
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(t.key),
+        details: { running: true, configHash: t.configHash, rack: t.rack },
+      }),
+    );
+    await client.statuses.set({
+      owner: { type: "rack", key: rack.key.toString() },
+      name: "Rack Status",
+      variant: "loading",
+      message: "Driver is starting",
+      details: { running: false },
+    });
+    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    act(() => result.current.update({ key: t.key, dataSaving: true }));
+    await waitFor(() =>
+      expect(client.statuses.ownedBy(task.resourceID(t.key))?.message).toBe(
+        "Waiting for the Driver to start",
+      ),
+    );
+    await act(async () => await t.stop());
+    await waitFor(() => expect(result.current.variant).toEqual("success"));
+  });
+
   it("should skip tasks without the field in config", async () => {
     const alertTask = await rack.createTask({
-      name: "alert-task",
+      name: `alert-task ${id.create()}`,
       type: PagerDuty.Task.ALERT_TYPE,
       config: {},
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: alertTask.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(alertTask.key);
+    const updated = await setDataSaving(alertTask.key, true);
     expect(updated.config).not.toHaveProperty("dataSavingDisabled");
   });
 
   it("should skip tasks already at the desired dataSaving value", async () => {
     const t = await rack.createTask({
-      name: "already-enabled",
+      name: `already-enabled ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: false },
     });
 
-    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-
-    await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: true });
-    });
-
-    await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-    const updated = await client.tasks.retrieve(t.key);
+    const updated = await setDataSaving(t.key, true);
     expect(updated.config).toMatchObject({ dataSavingDisabled: false });
   });
 });

@@ -100,8 +100,10 @@ resource "aws_iam_role_policy" "describe_instances" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = ["ec2:DescribeInstances", "ec2:DescribeVolumes"]
+      Effect = "Allow"
+      Action = [
+        "ec2:DescribeInstances", "ec2:DescribeVolumes", "ec2:DescribeSpotPriceHistory",
+      ]
       Resource = "*"
     }]
   })
@@ -194,7 +196,7 @@ resource "aws_iam_role_policy" "runner_power" {
           }
         }
       },
-      # An agent or review seat stops itself, so the controller only starts it.
+      # An agent, review, or issue seat stops itself, so the controller only starts it.
       {
         Sid      = "SandboxSeatStart"
         Effect   = "Allow"
@@ -204,7 +206,7 @@ resource "aws_iam_role_policy" "runner_power" {
           StringEquals = {
             "aws:userid"              = local.sandbox_session
             "ec2:ResourceTag/project" = "synnax-agents"
-            "ec2:ResourceTag/pool"    = ["agent", "review"]
+            "ec2:ResourceTag/pool"    = ["agent", "review", "issue"]
           }
         }
       },
@@ -305,7 +307,7 @@ resource "aws_iam_role_policy" "seat_logins" {
           StringEquals = {
             "aws:userid"              = local.sandbox_session
             "ec2:ResourceTag/project" = "synnax-agents"
-            "ec2:ResourceTag/pool"    = ["agent", "review"]
+            "ec2:ResourceTag/pool"    = ["agent", "review", "issue"]
           }
           "ForAllValues:StringEquals" = {
             "aws:TagKeys" = ["login", "limited-until", "login-broken"]
@@ -409,7 +411,16 @@ import {
   id = "EC2-SSM-Role:DenyRunnerSecrets"
 }
 
-# Runners run pull request content, so they must not read the secrets under /runners.
+# The agent on a runner reads its API key and its deployed commit from these, through
+# us-east-1 in every region.
+locals {
+  runner_parameters = [
+    for name in ["api-key", "commit"] :
+    "arn:aws:ssm:us-east-1:${local.account}:parameter/runner-agents/${name}"
+  ]
+}
+
+# Runners run pull request content, so they must read no parameter but their own.
 resource "aws_iam_role_policy" "deny_runner_secrets" {
   name = "DenyRunnerSecrets"
   role = aws_iam_role.runner.id
@@ -424,10 +435,7 @@ resource "aws_iam_role_policy" "deny_runner_secrets" {
         "ssm:GetParametersByPath",
         "ssm:GetParameterHistory",
       ]
-      Resource = [
-        "arn:aws:ssm:*:${local.account}:parameter/runners",
-        "arn:aws:ssm:*:${local.account}:parameter/runners/*",
-      ]
+      NotResource = local.runner_parameters
     }]
   })
 }
@@ -437,7 +445,6 @@ import {
   id = "EC2-SSM-Role:RunnerAgentRead"
 }
 
-# The agent on a runner reads its API key and its deployed commit from this path.
 resource "aws_iam_role_policy" "runner_agent_read" {
   name = "RunnerAgentRead"
   role = aws_iam_role.runner.id
@@ -446,7 +453,7 @@ resource "aws_iam_role_policy" "runner_agent_read" {
     Statement = [{
       Effect   = "Allow"
       Action   = "ssm:GetParameter"
-      Resource = "arn:aws:ssm:${var.region}:${local.account}:parameter/runner-agents/*"
+      Resource = local.runner_parameters
     }]
   })
 }

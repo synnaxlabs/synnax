@@ -70,6 +70,7 @@ var _ = Describe("Broadcasts", func() {
 			Key:         n.Key,
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
+			ID:          frames[0].ID,
 			Actions: []color.Action{
 				color.NewCreateAction(color.CreatePayload{Named: n}),
 			},
@@ -95,9 +96,10 @@ var _ = Describe("Broadcasts", func() {
 		})
 		apply := func(ctx context.Context, acts ...color.Action) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).
+				_, err := svc.NewWriter(tx).
 					WithDispatchKey("dk").
 					Apply(ctx, n.Key, acts...)
+				return err
 			})
 		}
 
@@ -110,6 +112,7 @@ var _ = Describe("Broadcasts", func() {
 				Key:         n.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     acts,
 			}))
 		})

@@ -50,8 +50,7 @@ func ReinterpretSlice[A, B types.Sized](in []A) []B {
 // reinterpreting data between types of different densities (e.g., []float64 to
 // []uint8).
 //
-// It reinterprets bytes and does no type conversion. The total byte count must divide
-// evenly by the target type size.
+// The total byte count must divide evenly by the target type size.
 func CastSlice[A, B types.Sized](in []A) []B {
 	if len(in) == 0 {
 		return nil
@@ -88,8 +87,6 @@ func CastSlice[A, B types.Sized](in []A) []B {
 
 // CastBytes reinterprets a byte slice as a single value of type T. Returns an error if
 // the byte slice is shorter than sizeof(T).
-//
-// It reinterprets bytes and does no type conversion.
 func CastBytes[T types.Sized](bytes []byte) (T, error) {
 	var t T
 	if uintptr(len(bytes)) < unsafe.Sizeof(t) {
@@ -101,36 +98,4 @@ func CastBytes[T types.Sized](bytes []byte) (T, error) {
 		)
 	}
 	return *(*T)(unsafe.Pointer(&bytes[0])), nil
-}
-
-// CastToBytes reinterprets a single value of type T as a byte slice. This is the
-// inverse of CastBytes. The returned slice will have length sizeof(T).
-//
-// It reinterprets bytes and does no type conversion. The byte order is that of the
-// platform (little-endian on x86 and ARM64).
-func CastToBytes[T types.Sized](in T) []byte {
-	size := int(unsafe.Sizeof(in))
-	out := make([]byte, size)
-	*(*T)(unsafe.Pointer(&out[0])) = in
-	return out
-}
-
-// ReinterpretMapKeys re-interprets a map's keys from one type to another while
-// preserving values of any type. A and B must have the same memory layout (e.g., uint32
-// -> type alias).
-func ReinterpretMapKeys[A, B types.Sized, V any](in map[A]V) map[B]V {
-	if len(in) == 0 {
-		return nil
-	}
-	return *(*map[B]V)(unsafe.Pointer(&in))
-}
-
-// ReinterpretMapValues re-interprets a map's values from one type to another while
-// preserving keys of any comparable type. A and B must have the same memory layout
-// (e.g., uint64 -> type alias).
-func ReinterpretMapValues[K comparable, A, B types.Sized](in map[K]A) map[K]B {
-	if len(in) == 0 {
-		return nil
-	}
-	return *(*map[K]B)(unsafe.Pointer(&in))
 }

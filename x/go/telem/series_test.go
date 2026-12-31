@@ -947,14 +947,6 @@ var _ = Describe("Series", func() {
 				Expect(ms.Series[0].DataType).To(Equal(telem.TimestampT))
 				Expect(ms.Series[1].DataType).To(Equal(telem.StringT))
 			})
-			It("Should panic on a read of the whole list across data types", func() {
-				ms := telem.NewMultiSeriesV(
-					telem.NewSeriesSecondsTSV(1),
-					telem.NewSeriesV("a"),
-				)
-				Expect(func() { ms.Data() }).
-					To(PanicWith("multi series holds both timestamp and string"))
-			})
 		})
 
 		Describe("AlignmentBounds", func() {
@@ -977,28 +969,6 @@ var _ = Describe("Series", func() {
 					Upper: 0,
 				}))
 			})
-		})
-
-		Describe("TimeRange", func() {
-			It("Should return the time range of the multi-series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s1.TimeRange = telem.TimeRange{Start: 0, End: 3}
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				s2.TimeRange = telem.TimeRange{Start: 3, End: 6}
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.TimeRange()).To(Equal(telem.TimeRange{
-					Start: s1.TimeRange.Start,
-					End:   s2.TimeRange.End,
-				}))
-			})
-
-			It(
-				"Should return a zero time range when the multi-series is empty",
-				func() {
-					ms := telem.MultiSeries{}
-					Expect(ms.TimeRange()).To(Equal(telem.TimeRangeZero))
-				},
-			)
 		})
 
 		Describe("Append", func() {
@@ -1040,26 +1010,49 @@ var _ = Describe("Series", func() {
 				Expect(ms.Len()).To(Equal(int64(0)))
 			})
 		})
+	})
 
-		Describe("Data", func() {
-			It(
-				"Should return the aggregate data of the multi-series as a single byte array",
-				func() {
-					s1 := telem.NewSeriesV[uint8](1, 2, 3)
-					s2 := telem.NewSeriesV[uint8](4, 5, 6)
-					ms := telem.NewMultiSeriesV(s1, s2)
-					Expect(ms.Data()).To(Equal([]byte{1, 2, 3, 4, 5, 6}))
-				},
-			)
+	Describe("SplitAt", func() {
+		DescribeTable("Should split at each position",
+			func(s telem.Series, samples ...string) {
+				s.Alignment = telem.NewAlignment(2, 5)
+				s.TimeRange = telem.NewRangeSeconds(1, 9)
+				text := func(part telem.Series) []string {
+					values := make([]string, 0, len(samples))
+					for sample := range part.Samples() {
+						values = append(values, string(sample))
+					}
+					return values
+				}
+				for n := range len(samples) + 1 {
+					head, tail := s.SplitAt(int64(n))
+					Expect(text(head)).To(Equal(samples[:n]))
+					Expect(text(tail)).To(Equal(samples[n:]))
+					Expect(head.Alignment).To(Equal(s.Alignment))
+					Expect(tail.Alignment).
+						To(Equal(telem.NewAlignment(2, 5+uint32(n)*s.Multiple())))
+					Expect(head.DataType).To(Equal(s.DataType))
+					Expect(tail.TimeRange).To(Equal(s.TimeRange))
+				}
+			},
+			Entry("of fixed samples",
+				telem.NewSeriesV[uint8]('a', 'b', 'c'), "a", "b", "c"),
+			Entry("of variable samples",
+				telem.NewSeriesV("one", "", "three"), "one", "", "three"),
+			Entry("of samples more than one step apart", func() telem.Series {
+				s := telem.NewSeriesV[uint8]('a', 'b', 'c')
+				s.AlignmentMultiple = 3
+				return s
+			}(), "a", "b", "c"),
+		)
 
-			It(
-				"Should return an empty byte array if there are no series in the frame",
-				func() {
-					ts := telem.NewMultiSeriesV()
-					Expect(ts.Data()).To(BeEmpty())
-				},
-			)
-		})
+		DescribeTable("Should panic past the end",
+			func(s telem.Series) {
+				Expect(func() { s.SplitAt(3) }).To(Panic())
+			},
+			Entry("of fixed samples", telem.NewSeriesV[int64](1, 2)),
+			Entry("of variable samples", telem.NewSeriesV("one", "two")),
+		)
 	})
 
 	Describe("Samples", func() {
@@ -1337,16 +1330,17 @@ var _ = Describe("Series", func() {
 		})
 	})
 
-	Describe("Clock", func() {
-		It("Should keep the series at 72 bytes", func() {
-			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(72)))
+	Describe("Clock and unit", func() {
+		It("Should keep the series at 80 bytes", func() {
+			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(80)))
 		})
 
-		DescribeTable("Should carry the clock into a derived series",
+		DescribeTable("Should carry the clock and the unit into a derived series",
 			func(derive func(telem.Series) telem.Series) {
 				s := telem.NewSeriesV[int64](1, 2, 3, 4)
-				s.Clock = 5
+				s.Clock, s.Unit = 5, 6
 				Expect(derive(s).Clock).To(Equal(uint32(5)))
+				Expect(derive(s).Unit).To(Equal(uint16(6)))
 			},
 			Entry("Last", telem.Series.Last),
 			Entry("DeepCopy", telem.Series.DeepCopy),
@@ -1356,8 +1350,19 @@ var _ = Describe("Series", func() {
 			}),
 			Entry("Downsample of a variable series", func(s telem.Series) telem.Series {
 				v := telem.NewSeriesV("a", "b", "c")
-				v.Clock = s.Clock
+				v.Clock, v.Unit = s.Clock, s.Unit
 				return v.Downsample(2)
+			}),
+			Entry("SplitAt, the head", func(s telem.Series) telem.Series {
+				head, _ := s.SplitAt(2)
+				return head
+			}),
+			Entry("SplitAt, the tail", func(s telem.Series) telem.Series {
+				_, tail := s.SplitAt(2)
+				return tail
+			}),
+			Entry("Convert", func(s telem.Series) telem.Series {
+				return MustSucceed(telem.Convert(s, telem.Float64T))
 			}),
 			Entry("CopiedFrom", func(s telem.Series) telem.Series {
 				return telem.Series{}.CopiedFrom(s)
@@ -1366,16 +1371,22 @@ var _ = Describe("Series", func() {
 				reduced, _, _ := s.ReduceCut(telem.AggregationMinMax, 2)
 				return reduced
 			}),
+			Entry("ReduceCutAt", func(s telem.Series) telem.Series {
+				reduced, _, _, _ := s.ReduceCutAt(telem.AggregationMinMax, 2, 0,
+					telem.Alignments{{Step: 1, Count: 4}})
+				return reduced
+			}),
 		)
 
-		It("Should leave a zero clock out of the JSON form", func() {
+		It("Should leave a zero clock and a zero unit out of the JSON form", func() {
 			encoded := MustSucceed(json.Codec.Encode(telem.NewSeriesV[int64](1)))
 			Expect(string(encoded)).ToNot(ContainSubstring(`"clock"`))
+			Expect(string(encoded)).ToNot(ContainSubstring(`"unit_key"`))
 		})
 
-		It("Should carry a set clock through the JSON form", func() {
+		It("Should carry a set clock and a set unit through the JSON form", func() {
 			s := telem.NewSeriesV[int64](1)
-			s.Clock = 300
+			s.Clock, s.Unit = 300, telem.UnknownUnit
 			var decoded telem.Series
 			Expect(json.Codec.Decode(
 				MustSucceed(json.Codec.Encode(s)),

@@ -10,6 +10,8 @@
 package environment_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -18,6 +20,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 )
 
@@ -44,7 +47,7 @@ var _ = Describe("Retrieve", func() {
 				return err
 			}
 			apiKey := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: "Sift API key"},
+				Base: secret.Base{Name: uuid.New().String()},
 			}}
 			if err := secrets.NewWriter(tx).
 				Create(ctx, &apiKey, []byte("key")); err != nil {
@@ -58,7 +61,7 @@ var _ = Describe("Retrieve", func() {
 					Transport: environment.Transport{
 						Variant: environment.PlaintextTransport{},
 					},
-					APIKey: apiKey.Base().Key,
+					APIKey: new(apiKey.Base().Key),
 				}
 				if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
 					return err
@@ -79,23 +82,14 @@ var _ = Describe("Retrieve", func() {
 		})
 	}
 
-	DescribeTable(
-		"Should walk the environments by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(environment.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"environments",
+		environment.OrderByName,
+		func(dir gorp.Direction) environment.Order {
+			return environment.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := environment.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o environment.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

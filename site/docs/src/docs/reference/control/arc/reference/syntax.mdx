@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the parts of an Arc program as you write them in the text editor.
@@ -18,11 +18,11 @@ This page lists the parts of an Arc program as you write them in the text editor
 `//` starts a comment that ends at the end of the line. `/* */` encloses a comment that
 can span lines.
 
-```arc channels="tank_pt, tank_pt_kpa"
-// Convert psi to kPa.
+```arc channels="tank_pt_1, tank_pt_2, tank_pt_mean"
+// Average two sensors.
 /* A block comment
    can span lines. */
-tank_pt * 6.895 -> tank_pt_kpa // A comment after code
+(tank_pt_1 + tank_pt_2) / 2 -> tank_pt_mean // A comment after code
 ```
 
 <Divider.Divider x />
@@ -36,18 +36,20 @@ An identifier names a variable, function, sequence, stage, or channel.
 - It is case-sensitive: `tank_pt` and `Tank_PT` are different names.
 - It cannot be a keyword.
 
-A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`. The exception
-is a Core that runs with channel name validation off (see the
-[CLI reference](/reference/enterprise/cli-reference)). Then `-` joins an identifier,
-except where it starts `->` or `-=`.
+A channel name can hold more than an identifier can. Write such a name in single quotes,
+such as `'ox pt 1'`. See [channels](/reference/control/arc/reference/types#channels).
+
+A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`.
 
 ### Keywords
 
-These words are reserved. You cannot use them as identifiers.
+These words are reserved. You cannot use them as identifiers: `struct := 5` fails with
+`'struct' is a reserved word and cannot be a name`. To name a channel that has such a
+name, write it in single quotes, such as `'struct'`.
 
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |
-| Declaration | `func` `sequence` `stage` `authority` `import` `export` `as`           |
+| Declaration | `func` `sequence` `stage` `struct` `authority` `import` `export` `as`  |
 | Control     | `if` `else` `for` `break` `continue` `return` `next`                   |
 | Operators   | `and` `or` `not`                                                       |
 | Literals    | `true` `false`                                                         |
@@ -200,10 +202,12 @@ that it writes. Values are integers from 0 to 255.
 
 Authority declarations come after the imports and before all other code. You can write
 more than one. A second default fails with `multiple default authority values`, and a
-repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`.
+repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`. Each name must be a
+channel or an alias of one. The name of a function `check` fails with
+`channel expected: check is not a channel`.
 
 With no declaration, the automation writes at 255. Always give a default. A per-channel
-form without a default leaves the other channels, and their index channels, at 255. See
+form without a default leaves the other channels at 255. See
 [set authority in an Arc automation](/reference/control/authority?client=arc#set-authority).
 
 <Divider.Divider x />
@@ -232,13 +236,13 @@ func over() {p f64} u8 {
 
 tank_pt -> over() -> high_alarm
 
-sequence press {
+sequence press() {
     1 -> press_vlv_cmd
     time.wait(duration=5s)
     0 -> press_vlv_cmd
 }
 
-start_cmd == 1 => press
+start_cmd == 1 => press()
 ```
 
 You cannot reassign a top-level variable. To change a value, declare it in a function,

@@ -32,8 +32,8 @@ export const createValveSchematic = async (
 
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());
-  // "Generic" is the catalog name of the plain valve; "Valve" is its label.
-  const symbol = await capture.place(session, "Generic", { x: 500, y: 200 });
+  // "Gate" is the catalog name of the plain valve; "Gate valve" is its label.
+  const symbol = await capture.place(session, "Gate", { x: 500, y: 200 });
 
   const properties = page.locator(".console-schematic__properties").first();
   await session.click(
@@ -85,7 +85,10 @@ export const frameLegend = async (
   session: capture.CaptureSession,
   valve: Locator,
 ): Promise<{ x: number; y: number }> => {
-  await session.zoom([session.page.locator(".pluto-legend-entry").first(), valve], 1.6);
+  await session.zoom(
+    [session.page.locator(".pluto-control-legend__entry").first(), valve],
+    1.6,
+  );
   const body = await valve.boundingBox();
   if (body == null) throw new Error("valve is hidden");
   return { x: body.x + body.width / 2 + 180, y: body.y + body.height + 120 };

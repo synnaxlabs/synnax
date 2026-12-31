@@ -18,9 +18,12 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -60,13 +63,14 @@ type deprecatedFactory struct{ mockFactory }
 func (d *deprecatedFactory) BareNames() []string { return []string{"interval"} }
 
 func newTestConfig(ctx context.Context, nodeType string) node.Config {
+	GinkgoHelper()
 	g := graph.Graph{
 		Nodes:     []graph.Node{{Key: "n1"}},
 		Inputs:    map[string]msgpack.EncodedJSON{"n1": {"type": nodeType}},
 		Functions: []ir.Function{{Key: nodeType}},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, symbol.NewRoot(nil, nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 	return node.Config{
 		Node:  ir.Node{Type: nodeType},
@@ -199,6 +203,48 @@ var _ = Describe("Node", func() {
 					To(MatchError(expectedErr))
 				Expect(host.createCalled).To(Equal(0))
 			},
+		)
+
+		DescribeTable(
+			"Should run a node with a referenced argument",
+			func(sourceType string, runsWithNoValue int) {
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{
+					{
+						Key:  "source",
+						Type: sourceType,
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.I32()},
+						},
+					},
+					{
+						Key:  "call",
+						Type: "f",
+						Inputs: types.Params{{
+							Name:  "count",
+							Type:  types.VarRef(types.I32(), "source"),
+							Value: int32(0),
+						}},
+					},
+				}}))
+				inner := &mockNode{}
+				compound := node.CompoundFactory{
+					&mockFactory{nodeType: "f", returnNode: inner},
+				}
+				n := MustSucceed(compound.Create(node.Config{
+					Node:  ir.Node{Key: "call", Type: "f"},
+					State: state.Node("call"),
+				}))
+				n.Next(node.Context{})
+				Expect(inner.nextCalled).To(Equal(runsWithNoValue))
+				*state.Node("source").Output(0) = telem.NewSeriesV[int32](5)
+				n.Next(node.Context{})
+				Expect(inner.nextCalled).To(Equal(runsWithNoValue + 1))
+			},
+			Entry("only when a computed argument has a value", "expression", 0),
+			Entry("also when a variable has no value", "variable", 1),
+			Entry(
+				"also when a stateful variable has no value", "stateful_variable", 1,
+			),
 		)
 
 		It("Should leave bare node types unchanged", func(ctx SpecContext) {
@@ -352,7 +398,7 @@ var _ = Describe("Node", func() {
 				Functions: []ir.Function{{Key: "constant"}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			cfg := node.Config{
 				Node:  irNode,
 				State: MustSucceed(node.New(analyzed)).Node("test"),

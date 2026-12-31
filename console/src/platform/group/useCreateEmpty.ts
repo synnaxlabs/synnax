@@ -9,12 +9,13 @@
 
 import { group, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type Flux, Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 
 import { placement } from "@/platform/group/placement";
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 
 export interface UseCreateEmptyProps {
   /** The node to create the group under. */
@@ -41,16 +42,18 @@ export const useCreateEmpty = ({
   root,
   state: { addDraft, expand },
 }: UseCreateEmptyProps): (() => void) => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = Group.useCreate({ beforeUpdate });
+  const tier = Tree.useTier();
   return () => {
     const id = group.resourceID(uuid.create());
     const key = resource.idToString(id);
     const parentKey = resource.idToString(parent);
     if (!resource.idsEqual(parent, root)) expand(parentKey);
     const done = addDraft({ resource: { key, id, name: "" }, parent: parentKey });
-    void (async () => {
-      await updateAsync({ key: id.key, name: "", ...placement(parent, root) });
+    handleError(async () => {
+      await updateAsync({ key: id.key, name: "", ...placement(parent, root, tier) });
       done();
-    })();
+    }, "Failed to create folder");
   };
 };

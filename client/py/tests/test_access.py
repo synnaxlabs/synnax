@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 import synnax as sy
-from tests.user import create_user
+from tests.user import create_user_client
 from x import filter
 
 
@@ -33,26 +33,28 @@ class TestAccessClient:
     @pytest.fixture(scope="class")
     @classmethod
     def role(cls, client: sy.Synnax) -> sy.Role:
-        return client.access.roles.create(sy.Role(name="Policy Owner"))
+        return client.access.roles.create(sy.Role(name=f"Policy Owner {uuid.uuid4()}"))
 
     @pytest.fixture(scope="class")
     @classmethod
     def two_policies(cls, client: sy.Synnax, role: sy.Role) -> list[sy.Policy]:
         return client.access.policies.create(
             [
-                _create_policy("Test Policy 1", role),
-                _create_policy("Test Policy 2", role),
+                _create_policy(f"Test Policy 1 {uuid.uuid4()}", role),
+                _create_policy(f"Test Policy 2 {uuid.uuid4()}", role),
             ]
         )
 
     def test_create_list(self, two_policies: list[sy.Policy]) -> None:
-        assert [p.name for p in two_policies] == ["Test Policy 1", "Test Policy 2"]
+        first, second = two_policies
+        assert first.name.startswith("Test Policy 1")
+        assert second.name.startswith("Test Policy 2")
         for policy in two_policies:
             assert "create" in policy.actions
             assert policy.key is not None
 
     def test_create_single(self, client: sy.Synnax, role: sy.Role) -> None:
-        p = _create_policy("Single Test Policy", role)
+        p = _create_policy(f"Single Test Policy {uuid.uuid4()}", role)
         policy = client.access.policies.create(p)
         assert policy.key != ""
         assert policy.actions == ["create"]
@@ -64,7 +66,7 @@ class TestAccessClient:
         with pytest.raises(sy.ValidationError, match="does not exist"):
             client.access.policies.create(
                 sy.Policy(
-                    name="Orphan Policy",
+                    name=f"Orphan Policy {uuid.uuid4()}",
                     actions=["retrieve"],
                     role=uuid.uuid4(),
                 )
@@ -72,21 +74,33 @@ class TestAccessClient:
 
     def test_retrieve_by_role(self, client: sy.Synnax) -> None:
         """Should retrieve the policies of a role."""
-        role = client.access.roles.create(sy.Role(name="Policy Holder"))
+        role = client.access.roles.create(sy.Role(name=f"Policy Holder {uuid.uuid4()}"))
         policy = client.access.policies.create(
-            sy.Policy(name="Role Policy", actions=["retrieve"], role=role.key)
+            sy.Policy(
+                name=f"Role Policy {uuid.uuid4()}", actions=["retrieve"], role=role.key
+            )
         )
         policies = client.access.policies.retrieve(roles=[role.key])
         assert [p.key for p in policies] == [policy.key]
 
     def test_retrieve_by_subject(self, client: sy.Synnax) -> None:
         """Should keep the policies of the roles that a subject holds."""
-        role = client.access.roles.create(sy.Role(name="holder", description=""))
-        other_role = client.access.roles.create(sy.Role(name="other", description=""))
+        role = client.access.roles.create(
+            sy.Role(name=f"holder {uuid.uuid4()}", description="")
+        )
+        other_role = client.access.roles.create(
+            sy.Role(name=f"other {uuid.uuid4()}", description="")
+        )
         held, other = client.access.policies.create(
             [
-                sy.Policy(name="held", actions=["retrieve"], role=role.key),
-                sy.Policy(name="other", actions=["retrieve"], role=other_role.key),
+                sy.Policy(
+                    name=f"held {uuid.uuid4()}", actions=["retrieve"], role=role.key
+                ),
+                sy.Policy(
+                    name=f"other {uuid.uuid4()}",
+                    actions=["retrieve"],
+                    role=other_role.key,
+                ),
             ]
         )
         user = client.users.create(name=str(uuid.uuid4()), role=role.key)
@@ -146,7 +160,7 @@ class TestAccessClient:
         """Should filter policies by internal flag."""
         created = client.access.policies.create(
             sy.Policy(
-                name="Test Non-Internal Policy",
+                name=f"Test Non-Internal Policy {uuid.uuid4()}",
                 objects=[sy.resource.ID(type="channel", key=str(uuid.uuid4()))],
                 actions=["retrieve"],
                 role=role.key,
@@ -154,7 +168,6 @@ class TestAccessClient:
         )
         assert created.key is not None
 
-        # Retrieve only internal policies (built-in system policies)
         internal_policies = client.access.policies.retrieve(internal=True)
         assert len(internal_policies) > 0
         assert all(p.internal is True for p in internal_policies)
@@ -173,28 +186,31 @@ class TestRoleClient:
     def two_roles(cls, client: sy.Synnax) -> list[sy.Role]:
         return client.access.roles.create(
             [
-                sy.Role(name="Admin", description="Administrator role"),
-                sy.Role(name="Auditor", description="Read-only auditor role"),
+                sy.Role(name=f"Admin {uuid.uuid4()}", description="Administrator role"),
+                sy.Role(
+                    name=f"Auditor {uuid.uuid4()}", description="Read-only auditor role"
+                ),
             ]
         )
 
     def test_create_list(self, two_roles: list[sy.Role]) -> None:
         """Should create multiple roles."""
         assert len(two_roles) == 2
-        assert two_roles[0].name == "Admin"
+        assert two_roles[0].name.startswith("Admin ")
         assert two_roles[0].description == "Administrator role"
         assert two_roles[0].key is not None
-        assert two_roles[1].name == "Auditor"
+        assert two_roles[1].name.startswith("Auditor ")
         assert two_roles[1].description == "Read-only auditor role"
         assert two_roles[1].key is not None
 
     def test_create_single(self, client: sy.Synnax) -> None:
         """Should create a single role."""
+        name = f"Editor {uuid.uuid4()}"
         role = client.access.roles.create(
-            sy.Role(name="Editor", description="Can edit resources")
+            sy.Role(name=name, description="Can edit resources")
         )
         assert role.key is not None
-        assert role.name == "Editor"
+        assert role.name == name
         assert role.description == "Can edit resources"
 
     def test_retrieve_by_key(self, two_roles: list[sy.Role], client: sy.Synnax) -> None:
@@ -255,7 +271,7 @@ class TestRoleClient:
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a role."""
         role = client.access.roles.create(
-            sy.Role(name="Temporary", description="Test role")
+            sy.Role(name=f"Temporary {uuid.uuid4()}", description="Test role")
         )
         assert role.key is not None
         client.access.roles.delete(role.key)
@@ -266,20 +282,24 @@ class TestRoleClient:
 
     def test_delete_cascades(self, client: sy.Synnax) -> None:
         """Should delete the policies of a role."""
-        role = client.access.roles.create(sy.Role(name="Doomed"))
+        role = client.access.roles.create(sy.Role(name=f"Doomed {uuid.uuid4()}"))
         policy = client.access.policies.create(
-            sy.Policy(name="Doomed Policy", actions=["retrieve"], role=role.key)
+            sy.Policy(
+                name=f"Doomed Policy {uuid.uuid4()}",
+                actions=["retrieve"],
+                role=role.key,
+            )
         )
         client.access.roles.delete(role.key)
         assert client.access.policies.retrieve(keys=[policy.key]) == []
 
     def test_delete_held(self, client: sy.Synnax) -> None:
         """Should reject deleting a role that a user holds."""
-        role = client.access.roles.create(sy.Role(name="Held"))
+        role = client.access.roles.create(sy.Role(name=f"Held {uuid.uuid4()}"))
         user = client.users.create(name=str(uuid.uuid4()), role=role.key)
         with pytest.raises(
             sy.ValidationError,
-            match=f"cannot delete role Held because user {user.name} uses it",
+            match=f"cannot delete role {role.name} because user {user.name} uses it",
         ):
             client.access.roles.delete(role.key)
         assert client.access.roles.retrieve(key=role.key).key == role.key
@@ -330,7 +350,7 @@ class TestRoleClient:
         self, client: sy.Synnax, empty_role: sy.Role
     ) -> None:
         """Should retrieve the users that hold a role."""
-        role = client.access.roles.create(sy.Role(name="Holders"))
+        role = client.access.roles.create(sy.Role(name=f"Holders {uuid.uuid4()}"))
         holder = client.users.create(name=str(uuid.uuid4()), role=role.key)
         client.users.create(name=str(uuid.uuid4()), role=empty_role.key)
         users = client.users.retrieve(roles=[role.key])
@@ -339,11 +359,12 @@ class TestRoleClient:
     def test_retrieve_by_internal_flag(self, client: sy.Synnax) -> None:
         """Should filter roles by internal flag."""
         created = client.access.roles.create(
-            sy.Role(name="Test Non-Internal Role", description="Test role")
+            sy.Role(
+                name=f"Test Non-Internal Role {uuid.uuid4()}", description="Test role"
+            )
         )
         assert created.key is not None
 
-        # Retrieve only internal roles (built-in system roles)
         internal_roles = client.access.roles.retrieve(internal=True)
         assert {r.name for r in internal_roles} >= {"Owner", "Engineer", "Driver"}
         assert all(r.internal is True for r in internal_roles)
@@ -358,22 +379,123 @@ class TestRoleClient:
 @pytest.mark.auth
 class TestAccessAuthClient:
     def test_new_user_cannot_create_users(
-        self,
-        client: sy.Synnax,
-        login_info: tuple[str, int, str, str],
-        empty_role: sy.Role,
+        self, client: sy.Synnax, empty_role: sy.Role
     ) -> None:
         """Should prevent a user with no permissions from creating other users."""
-        host, port, _, _ = login_info
-        username = str(uuid.uuid4())
-        create_user(client, username, "pwd2", empty_role.key)
-        client2 = sy.Synnax(
-            host=host,
-            port=port,
-            username=username,
-            password="pwd2",
-            insecure=True,
-        )
-
+        _, client2 = create_user_client(client, empty_role.key)
         with pytest.raises(sy.AccessDenied):
             client2.users.create(name="Test User", role=empty_role.key)
+
+
+_SUBJECT = sy.user.resource_id(uuid.uuid4())
+_RANGES = sy.resource.ID(type="range")
+
+
+def _create_range_reader(client: sy.Synnax) -> sy.Role:
+    """Creates a role that can retrieve every range."""
+    role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
+    client.access.policies.create(
+        sy.Policy(
+            name=str(uuid.uuid4()),
+            objects=[_RANGES],
+            actions=["retrieve"],
+            role=role.key,
+        )
+    )
+    return role
+
+
+def _range(key: str) -> sy.resource.ID:
+    return sy.resource.ID(type="range", key=key)
+
+
+def _policy(
+    objects: list[sy.resource.ID], actions: list[sy.access.Action]
+) -> sy.Policy:
+    return sy.Policy(name="test", objects=objects, actions=actions, role=uuid.uuid4())
+
+
+class TestAllowRequest:
+    """Tests for deciding a request from policies, as the Core does."""
+
+    def test_instance_match(self) -> None:
+        """Should allow an object that a policy names."""
+        p = _policy([_range("a")], ["retrieve"])
+        assert sy.access.allow_request(_SUBJECT, _range("a"), "retrieve", [p])
+        assert not sy.access.allow_request(_SUBJECT, _range("b"), "retrieve", [p])
+
+    def test_type_match(self) -> None:
+        """Should allow every object of a type that a policy names with no key."""
+        p = _policy([_RANGES], ["retrieve"])
+        objects = [_range("a"), _range("b")]
+        assert sy.access.allow_request(_SUBJECT, objects, "retrieve", [p])
+        channel = sy.resource.ID(type="channel", key="1")
+        assert not sy.access.allow_request(_SUBJECT, channel, "retrieve", [p])
+
+    def test_action(self) -> None:
+        """Should deny an action that no policy holds."""
+        p = _policy([_RANGES], ["retrieve"])
+        assert not sy.access.allow_request(_SUBJECT, _range("a"), "delete", [p])
+
+    def test_every_object(self) -> None:
+        """Should deny the request when one object is not covered."""
+        p = _policy([_range("a")], ["retrieve"])
+        objects = [_range("a"), _range("b")]
+        assert not sy.access.allow_request(_SUBJECT, objects, "retrieve", [p])
+
+    def test_own_records(self) -> None:
+        """Should let a subject retrieve itself and its policies, and nothing more."""
+        p = _policy([], [])
+        assert sy.access.allow_request(_SUBJECT, _SUBJECT, "retrieve", [p])
+        assert not sy.access.allow_request(_SUBJECT, _SUBJECT, "update", [p])
+        own = sy.access.policy.resource_id(p.key)
+        assert sy.access.allow_request(_SUBJECT, own, "retrieve", [p])
+        assert not sy.access.allow_request(_SUBJECT, own, "delete", [p])
+
+    def test_empty(self) -> None:
+        """Should deny with no policies, and allow with no objects."""
+        assert not sy.access.allow_request(_SUBJECT, _range("a"), "retrieve", [])
+        assert sy.access.allow_request(_SUBJECT, [], "retrieve", [])
+
+
+@pytest.mark.access
+class TestGranted:
+    """Tests for permission questions about a user."""
+
+    def test_retrieve(self, client: sy.Synnax) -> None:
+        """Should answer from the policies of the grantee's role."""
+        role = _create_range_reader(client)
+        grantee = client.users.create(name=str(uuid.uuid4()), role=role.key)
+        assert client.access.granted.retrieve(grantee, _RANGES, "retrieve")
+        assert not client.access.granted.retrieve(grantee, _RANGES, "delete")
+
+    def test_retrieve_own_role(self, client: sy.Synnax) -> None:
+        """Should answer for a user whose role cannot retrieve policies."""
+        role = _create_range_reader(client)
+        grantee, user_client = create_user_client(client, role.key)
+        assert user_client.access.granted.retrieve(grantee, _RANGES, "retrieve")
+        user_client.close()
+
+    def test_retrieve_other_user_without_policy_access(self, client: sy.Synnax) -> None:
+        """Should raise AccessDenied when the caller cannot retrieve every policy and
+        asks about a user of another role, since the Core leaves out the policies it
+        cannot see.
+        """
+        role = _create_range_reader(client)
+        other_role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
+        _, user_client = create_user_client(client, role.key)
+        other = client.users.create(name=str(uuid.uuid4()), role=other_role.key)
+        with pytest.raises(sy.AccessDenied):
+            user_client.access.granted.retrieve(other, _RANGES, "retrieve")
+        user_client.close()
+
+    def test_retrieve_other_user_same_role(self, client: sy.Synnax) -> None:
+        """Should answer for another user that holds the caller's role, since a caller
+        can retrieve the policies of its own role.
+        """
+        role = _create_range_reader(client)
+        _, user_client = create_user_client(client, role.key)
+        coworker = client.users.create(name=str(uuid.uuid4()), role=role.key)
+        assert user_client.access.granted.retrieve(coworker, _RANGES, "retrieve")
+        assert not user_client.access.granted.retrieve(coworker, _RANGES, "delete")
+        user_client.close()

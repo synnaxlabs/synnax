@@ -10,6 +10,7 @@
 package group_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -67,11 +68,7 @@ func newGroup(ctx SpecContext, scope resource.Type, parent *group.Group) group.G
 }
 
 func keys(gs []group.Group) []group.Key {
-	out := make([]group.Key, len(gs))
-	for i, g := range gs {
-		out[i] = g.Key
-	}
-	return out
+	return lo.Map(gs, func(g group.Group, _ int) group.Key { return g.Key })
 }
 
 func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
@@ -80,6 +77,50 @@ func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
 
 var _ = Describe("Group", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = newUser(ctx, grant(
+					[]access.Action{access.ActionCreate, access.ActionRetrieve},
+					groups,
+				))
+				key = uuid.New().String()
+			})
+			send := func(
+				ctx context.Context,
+				name string,
+			) (apigroup.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apigroup.CreateRequest{
+					Groups: []group.Group{{Name: name, Scope: resource.TypeChannel}},
+				})
+			}
+
+			It("Should return the same group for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Groups).To(HaveLen(1))
+				Expect(second.Groups[0].Key).To(Equal(first.Groups[0].Key))
+				var stored []group.Group
+				Expect(svc.Group.NewRetrieve().
+					Where(group.MatchNames(key)).
+					Entries(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored).To(HaveLen(1))
+			})
+
+			ItFailsStaleReplay(
+				send,
+				func(ctx context.Context, res apigroup.CreateResponse) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Group.NewWriter(tx).Delete(ctx, res.Groups[0].Key)
+					})).To(Succeed())
+				},
+			)
+		})
+
 		It("Should need create access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			key := uuid.New()
@@ -324,7 +365,8 @@ var _ = Describe("Group", func() {
 			sc                   schematic.Schematic
 		)
 		BeforeEach(func(ctx SpecContext) {
-			from, to = project.Project{Name: "From"}, project.Project{Name: "To"}
+			from = project.Project{Name: uuid.New().String()}
+			to = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Project.NewWriter(tx).Create(ctx, &from)
 			})).To(Succeed())

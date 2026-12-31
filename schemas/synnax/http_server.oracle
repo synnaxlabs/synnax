@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
+import "schemas/synnax/group"
+import "schemas/synnax/http_auth"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
-import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/http"
 import "schemas/x/net"
 import "schemas/x/patch"
@@ -27,63 +29,6 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "uniquely identifies an HTTP server."
-}
-
-Auth union on type {
-    none {
-        @doc value "sends no credentials."
-    }
-    bearer {
-        token secret.Key {
-            @doc value         "is the secret that holds the bearer token."
-            @validate required
-        }
-
-        @doc value "sends a bearer token in the Authorization header."
-    }
-    basic {
-        username string     {
-            @doc value         "is the user name to authenticate with."
-            @go validate       pattern "^[^:[:cntrl:]]*$" "User name must not contain a colon or a control character"
-            @validate required
-        }
-        password secret.Key {
-            @doc value         "is the secret that holds the password."
-            @validate required
-        }
-
-        @doc value "sends a user name and password with HTTP basic authentication."
-    }
-    api_key_header {
-        key    secret.Key {
-            @doc value         "is the secret that holds the API key."
-            @validate required
-        }
-        header string     {
-            @doc value         "is the name of the header that carries the key."
-            @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header must be a token, with no spaces or separators"
-            @validate required
-        }
-
-        @doc value "sends an API key in a request header."
-    }
-    api_key_query_param {
-        key       secret.Key {
-            @doc value         "is the secret that holds the API key."
-            @validate required
-        }
-        parameter string     {
-            @doc value         """
-                is the name of the URL query parameter that carries the key.
-            """
-            @validate required
-        }
-
-        @doc value "sends an API key in a URL query parameter."
-    }
-
-    @doc value  "holds the credentials that the Driver sends with each request."
-    @go marshal
 }
 
 BaseResponse struct {
@@ -153,86 +98,6 @@ HealthCheck struct {
     @go marshal
 }
 
-Request struct {
-    method http.Method = post {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a write task sends."
-    @go marshal
-}
-
-ReadRequest struct {
-    method http.Method = get {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a read task polls."
-    @go marshal
-}
-
-Read struct {
-    key     string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    request ReadRequest     {
-        @doc value "is the request whose responses hold the value."
-    }
-    pointer payload.Pointer = "" {
-        @doc value "is the JSON Pointer to the value in the response body."
-    }
-    index   channel.Key     {
-        @doc value         "is the index channel of the channel."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
-    channel channel.Key     {
-        @doc value         "is the channel that holds the samples of the value."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
-
-    @doc value  "binds a value in the responses of a request to a channel."
-    @go marshal
-}
-
-Write struct {
-    key     string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    request Request     {
-        @doc value "is the request that commands send."
-    }
-    channel channel.Key {
-        @doc value         "is the channel whose commands send the request."
-        @ref direction     read
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
-
-    @doc value  "binds a request to the channel whose commands send it."
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
@@ -241,7 +106,7 @@ StatusDetails struct {
         @doc value "is the key of the server."
     }
     connected bool = false {
-        @doc value "is true when the server passed the last health check."
+        @doc value "is true when the server answered the last health check."
     }
 
     @doc value "identifies the server and rack that a status pertains to."
@@ -256,6 +121,16 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
+    handle                  handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack                    rack.Key       {
         @doc value     "is the key of the rack whose Driver connects to the server."
         @patch
@@ -265,7 +140,9 @@ Server struct {
     name                    string         {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sibling     project
         @index sorted
+        @index space       "device"
         @patch
         @search
         @validate required
@@ -301,7 +178,7 @@ Server struct {
         @validate max 64
         @validate min 1
     }
-    auth                    Auth = none {
+    auth                    http_auth.Auth = none {
         @doc value "holds the credentials that the Driver sends with each request."
         @patch
     }
@@ -309,18 +186,30 @@ Server struct {
         @doc value "is the request that the Driver checks the server with."
         @patch
     }
-    reads                   Read[] = [] {
-        @doc value "bind the values that read tasks poll to channels."
-        @patch
-    }
-    writes                  Write[] = [] {
-        @doc value "bind the requests that write tasks send to channels."
-        @patch
-    }
     status                  Status?        {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include
+    }
+    group                   group.Key?     {
+        @cpp omit
+        @doc value     "is the group the server sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
+    project                 project.Key?   {
+        @cpp omit
+        @doc value     """
+            is the project that holds the server. Absent when the server is global.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -351,8 +240,23 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
+    groups   group.Key[]   {
+        @cpp omit
+        @doc value "matches the servers in any of the given groups."
+    }
+    grouped  bool          {
+        @cpp omit
+        @doc value "matches the servers in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the servers in any of the given projects."
+        @pb omit
+    }
 
     @doc value         "is a filter that selects HTTP servers."
     @go request_output "core/pkg/api/http/server"

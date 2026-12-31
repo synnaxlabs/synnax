@@ -51,7 +51,7 @@ type Range struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Range) Validate() error {
-	v := validate.New("Range")
+	v := validate.New()
 	for i := range r.Labels {
 		v.Exec(func() error { return validate.PathedError(r.Labels[i].Validate(), "labels", strconv.Itoa(i)) })
 	}
@@ -95,7 +95,7 @@ func (WindowRef) isRefVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WindowRef) Validate() error {
-	v := validate.New("WindowRef")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(w.Window.Validate(), "window") })
 	return v.Error()
 }
@@ -177,7 +177,7 @@ func (u *Ref) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ref) Validate() error {
-	v := validate.New("Ref")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case WindowRef:

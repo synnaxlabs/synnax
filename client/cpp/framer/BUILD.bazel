@@ -15,22 +15,28 @@ cc_library(
     name = "framer",
     srcs = [
         "codec.cpp",
+        "iterator.cpp",
         "streamer.cpp",
         "writer.cpp",
     ],
     hdrs = [
         "framer.h",
+        "types.gen.h",
+    ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp/grpc",
+        "//x/go/telem:telem_grpc",
+        "@grpc//:grpc++",
     ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
-        "//core/pkg/transport/grpc:api_grpc",
+        "//client/cpp/connection:versions",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/binary",
+        "//x/cpp/defer",
         "//x/cpp/telem",
-        "//x/go/telem:telem_grpc",
-        "@grpc//:grpc++",
     ],
 )
 
@@ -39,21 +45,38 @@ cc_binary(
     srcs = ["codec_bench.cpp"],
     deps = [
         ":framer",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "framer_bench",
+    srcs = ["framer_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
     ],
 )
 
 cc_test(
     name = "framer_test",
     srcs = [
-        "codec_core_test.cpp",
+        "iterator_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
@@ -66,6 +89,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
         "@nlohmann_json//:json",
@@ -76,9 +100,14 @@ cc_test(
     name = "streamer_stream_test",
     srcs = ["streamer_stream_test.cpp"],
     deps = [
+        "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/api/channel:channel_grpc",
+        "//core/pkg/transport/grpc:channel_grpc",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
@@ -91,18 +120,27 @@ cc_test(
     deps = [
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
         "//x/cpp/errors",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )
 
 cc_test(
-    name = "authorities_test",
-    srcs = ["authorities_test.cpp"],
+    name = "iterator_stream_test",
+    srcs = ["iterator_stream_test.cpp"],
     deps = [
+        "//client/cpp/connection:versions",
         "//client/cpp/framer",
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
+        "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

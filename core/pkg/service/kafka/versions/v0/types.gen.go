@@ -107,7 +107,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }
@@ -160,7 +160,7 @@ func (r *ReadField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadField) Validate() error {
-	v := validate.New("ReadField")
+	v := validate.New()
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
@@ -185,7 +185,7 @@ type ReadRecord struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadRecord) Validate() error {
-	v := validate.New("ReadRecord")
+	v := validate.New()
 	for i := range r.Fields {
 		v.Exec(func() error { return validate.PathedError(r.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
 	}
@@ -236,7 +236,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Ternaryf("start_offset", !r.StartOffset.IsValid(), "invalid start_offset: %v", r.StartOffset)
 	for i := range r.Records {
 		v.Exec(func() error { return validate.PathedError(r.Records[i].Validate(), "records", strconv.Itoa(i)) })
@@ -289,7 +289,7 @@ func (w *WriteChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteChannel) Validate() error {
-	v := validate.New("WriteChannel")
+	v := validate.New()
 	v.Ternaryf("json_type", !w.JSONType.IsValid(), "invalid json_type: %v", w.JSONType)
 	if w.TimeFormat != nil {
 		v.Ternaryf("time_format", !w.TimeFormat.IsValid(), "invalid time_format: %v", *w.TimeFormat)
@@ -341,7 +341,7 @@ func (r *Record) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Record) Validate() error {
-	v := validate.New("Record")
+	v := validate.New()
 	v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", r.TimeFormat)
 	v.Ternary("value_pointer", !validatePattern0.MatchString(string(r.ValuePointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	if r.ChannelPointer != nil {
@@ -400,7 +400,7 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	v.Ternaryf("record_key", !w.RecordKey.IsValid(), "invalid record_key: %v", w.RecordKey)
 	v.Exec(func() error { return validate.PathedError(w.Record.Validate(), "record") })
 	for i := range w.Channels {

@@ -7,31 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, table } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Table } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
-import { Palette } from "@/platform/palette";
-import { Panel } from "@/platform/panel";
+import { readsOf } from "@/feature/table/channels";
+import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Table />;
 
-const useActions = (item: resource.Resource): Palette.Action[] => {
-  const open = Panel.useOpenResource();
-  const [enter, beside] = Search.useOpenActions(item, open);
-  const rename = Search.useRenameAction(item, Table.useRename(), "Table", String);
-  return [enter, beside, rename].filter((a) => a != null);
-};
+/** The channel that the cell sends commands to. */
+const controlsOf = (config: Table.Cell.Config): channel.Key[] =>
+  "commandChannel" in config ? [config.commandChannel] : [];
 
-const Fields = ({ tableKey }: { tableKey: table.Key }): ReactElement => {
-  const { rows, columns, project } = Table.use({ key: tableKey });
-  const channels = rows.flatMap(({ cells }) =>
-    cells.flatMap(({ config }) => (config.variant === "value" ? [config.channel] : [])),
-  );
+const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { rows, columns, project } = Table.use({ key: resourceKey });
+  const configs = rows.flatMap(({ cells }) => cells.map(({ config }) => config));
+  const controls = configs.flatMap(controlsOf).filter(primitive.isNonZero);
+  const reads = configs.flatMap(readsOf).filter(primitive.isNonZero);
   return (
     <Search.Fields
       fields={[
@@ -43,9 +39,12 @@ const Fields = ({ tableKey }: { tableKey: table.Key }): ReactElement => {
           ),
         },
         {
-          value: channels.some((c) => c !== 0) ? (
-            <Search.ChannelList keys={channels} />
-          ) : null,
+          label: "Controls",
+          value: controls.length > 0 ? <Search.ChannelList keys={controls} /> : null,
+        },
+        {
+          label: "Reads",
+          value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
         {
           value: project != null ? <Search.ProjectName projectKey={project} /> : null,
@@ -55,28 +54,12 @@ const Fields = ({ tableKey }: { tableKey: table.Key }): ReactElement => {
   );
 };
 
-const Pane = ({ item }: Search.PartProps): ReactElement => {
-  const actions = useActions(item);
-  return (
-    <>
-      <Search.Detail icon={ICON} title={item.name} aside="Table">
-        <Fields tableKey={item.id.key} />
-      </Search.Detail>
-      <Palette.ActionBar actions={actions} />
-    </>
-  );
-};
-
-const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
-  const actions = useActions(item);
-  return (
-    <TableContextMenu
-      keys={[item.id.key]}
-      primaryMenuItems={<Palette.ActionItems actions={actions} />}
-    />
-  );
-};
-
-const ListItem = Search.createListItem({ icon: ICON, Pane, ContextMenu });
+const ListItem = Search.createPanelListItem({
+  icon: ICON,
+  typeName: "Table",
+  useRename: Table.useRename,
+  Fields,
+  ContextMenu,
+});
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { table: ListItem };

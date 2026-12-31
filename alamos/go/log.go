@@ -10,6 +10,7 @@
 package alamos
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/x/config"
@@ -23,9 +24,13 @@ import (
 type LoggerConfig struct {
 	// ZapConfig builds the underlying zap.Logger when ZapLogger is nil. For a no-op
 	// logger, use a nil *Logger.
+	//
+	// [OPTIONAL] - Required when ZapLogger is nil.
 	ZapConfig zap.Config
 	// ZapLogger provides a custom zap logger to override the default logger defined
 	// in ZapConfig.
+	//
+	// [OPTIONAL]
 	ZapLogger *zap.Logger
 }
 
@@ -36,16 +41,18 @@ func (c LoggerConfig) Validate() error { return nil }
 
 // Override implements config.Config.
 func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
-	c.ZapConfig = other.ZapConfig
+	c.ZapConfig = override.If(
+		c.ZapConfig,
+		other.ZapConfig,
+		!reflect.ValueOf(other.ZapConfig).IsZero(),
+	)
 	c.ZapLogger = override.Nil(c.ZapLogger, other.ZapLogger)
 	return c
 }
 
-// Logger provides logging functionality. It's an enhanced wrapper around a zap.Logger
-// that provides no-lop logging when nil.
+// Logger wraps a zap.Logger. A nil Logger does no logging.
 type Logger struct {
-	config LoggerConfig
-	zap    *zap.Logger
+	zap *zap.Logger
 }
 
 // NewLogger creates a new Logger with the given configuration.
@@ -54,7 +61,7 @@ func NewLogger(configs ...LoggerConfig) (*Logger, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Logger{config: cfg}
+	l := &Logger{}
 	if cfg.ZapLogger != nil {
 		l.zap = cfg.ZapLogger
 	} else {
@@ -75,7 +82,7 @@ func (l *Logger) Zap() *zap.Logger {
 
 func (l *Logger) child(meta InstrumentationMeta) (nl *Logger) {
 	if l != nil {
-		nl = &Logger{zap: l.zap.Named(meta.Key), config: l.config}
+		nl = &Logger{zap: l.zap.Named(meta.Key)}
 	}
 	return nl
 }
@@ -89,7 +96,7 @@ func (l *Logger) Debug(msg string, fields ...zap.Field) {
 
 func (l *Logger) Named(name string) *Logger {
 	if l != nil {
-		return &Logger{zap: l.zap.Named(name), config: l.config}
+		return &Logger{zap: l.zap.Named(name)}
 	}
 	return nil
 }
@@ -139,7 +146,7 @@ func (l *Logger) Fatal(msg string, fields ...zap.Field) {
 	}
 }
 
-// DPanic logs a message with the given fields that  panics in development mode and logs
+// DPanic logs a message with the given fields that panics in development mode and logs
 // to the Error level in production mode.
 func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 	if l != nil {
@@ -149,7 +156,7 @@ func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 
 func (l *Logger) WithOptions(opts ...zap.Option) *Logger {
 	if l != nil {
-		return &Logger{zap: l.zap.WithOptions(opts...), config: l.config}
+		return &Logger{zap: l.zap.WithOptions(opts...)}
 	}
 	return nil
 }
@@ -196,7 +203,9 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	var (
 		toRemove   = -1
 		cloned     bool
+		expected   bool
 		unexpected bool
+		errStack   string
 	)
 	for i, field := range fields {
 		if field.Key == "caller" && field.Type == zapcore.StringType &&
@@ -213,22 +222,27 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 			continue
 		}
 		if !c.errs.Expected(err) {
-			entry.Stack = errors.GetStackTrace(err).String()
+			// An error with no stack of its own keeps the stack of the log call.
+			if s := errors.GetStackTrace(err).String(); s != "" {
+				errStack = s
+			}
 			unexpected = true
 			continue
 		}
-		if !unexpected {
-			entry.Stack = ""
-		}
+		expected = true
 		// A plain string field drops the stack trace that zap adds as errorVerbose.
 		if !cloned {
 			fields, cloned = slices.Clone(fields), true
 		}
 		fields[i] = zap.String(field.Key, err.Error())
 	}
+	if errStack != "" {
+		entry.Stack = errStack
+	} else if expected && !unexpected {
+		entry.Stack = ""
+	}
 	if toRemove >= 0 {
-		// Clone the slice first to avoid accidentally modifying it if/when zap
-		// uses it to write to an alternate core.
+		// Zap can write the same fields to another core, so delete from a copy.
 		fields = slices.Delete(slices.Clone(fields), toRemove, toRemove+1)
 	}
 	return c.c.Write(entry, fields)

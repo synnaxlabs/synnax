@@ -23,19 +23,19 @@ interface RenderProps extends Diagram.CommandsProps {
 
 const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
   const value: Diagram.ContextValue = {
+    container: null,
     editable: true,
     visible: true,
     onEditableChange: noop,
     viewportMode: "select",
     onViewportModeChange: noop,
     gestures: Viewport.SELECT_GESTURES,
-    fitViewOnResize: false,
-    setFitViewOnResize: noop,
-    fitViewOptions: {},
     hasFocus: () => focused,
     hoveredNode: () => null,
     zoom: noop,
+    snap: { disabled: true, mode: "partner" },
     onSnapChange: noop,
+    setResizePosition: noop,
   };
   render(
     <Shortcut.Provider bindings={BINDINGS} os="Windows">

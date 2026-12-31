@@ -24,14 +24,14 @@ func openDeletePlanBench(
 	n int,
 ) (
 	*gorp.DB,
-	*gorp.Table[int32, benchEntry],
-	*gorp.Table[int32, dependentsBenchHolder],
+	*gorp.Table[int32, *benchEntry],
+	*gorp.Table[int32, *dependentsBenchHolder],
 ) {
 	b.Helper()
 	db, targets, holderTable := openDependentsBench(b, n)
-	entries := make([]benchEntry, n)
+	entries := make([]*benchEntry, n)
 	for i := range entries {
-		entries[i] = benchEntry{ID: int32(i), Data: "target"}
+		entries[i] = &benchEntry{ID: int32(i), Data: "target"}
 	}
 	if err := targets.NewCreate().Entries(&entries).Exec(b.Context(), db); err != nil {
 		b.Fatal(err)
@@ -65,7 +65,7 @@ func BenchmarkDeletePlan(b *testing.B) {
 		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
 			run(b, func(tx gorp.Tx) error {
 				return targets.NewDelete().
-					Where(gorp.MatchKeys[int32, benchEntry](keys...)).
+					Where(gorp.MatchKeys[int32, *benchEntry](keys...)).
 					Exec(ctx, tx)
 			})
 		})
@@ -86,7 +86,7 @@ func BenchmarkTableDelete(b *testing.B) {
 	const targetCount = 100
 	db, targets, holders := openDeletePlanBench(b, targetCount)
 	ctx := b.Context()
-	plain, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, benchLargeEntry]{
+	plain, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, *benchLargeEntry]{
 		DB:   db,
 		Name: "plain",
 	})
@@ -113,17 +113,17 @@ func BenchmarkTableDelete(b *testing.B) {
 		}{
 			{"referenced", func(tx gorp.Tx) error {
 				return targets.NewDelete().
-					Where(gorp.MatchKeys[int32, benchEntry](keys...)).
+					Where(gorp.MatchKeys[int32, *benchEntry](keys...)).
 					Exec(ctx, tx)
 			}},
 			{"unreferenced", func(tx gorp.Tx) error {
 				return holders.NewDelete().
-					Where(gorp.MatchKeys[int32, dependentsBenchHolder](keys...)).
+					Where(gorp.MatchKeys[int32, *dependentsBenchHolder](keys...)).
 					Exec(ctx, tx)
 			}},
 			{"plain", func(tx gorp.Tx) error {
 				return plain.NewDelete().
-					Where(gorp.MatchKeys[int32, benchLargeEntry](keys...)).
+					Where(gorp.MatchKeys[int32, *benchLargeEntry](keys...)).
 					Exec(ctx, tx)
 			}},
 		}

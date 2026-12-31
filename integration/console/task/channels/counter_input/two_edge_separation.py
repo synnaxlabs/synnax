@@ -22,7 +22,7 @@ class TwoEdgeSeparation(Counter):
         port (int): Physical port number
         min_val (float): Minimum value
         max_val (float): Maximum value
-        units (Literal["Seconds", "Ticks"]): Scaled units
+        units (Literal["Seconds", "Ticks"]): Units
         first_edge (Literal["Rising", "Falling"]): First edge
         second_edge (Literal["Rising", "Falling"]): Second edge
     """
@@ -40,9 +40,8 @@ class TwoEdgeSeparation(Counter):
         second_edge: sy.ni.CIEdge | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        """Initialize two edge separation channel with configuration."""
         super().__init__(layout=layout, name=name, device=device, **kwargs)
 
-        self._configure_dropdown("Scaled units", units)
+        self._configure_dropdown("Units", units)
         self._configure_dropdown("Edge 1", first_edge)
         self._configure_dropdown("Edge 2", second_edge)

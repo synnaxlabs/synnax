@@ -48,7 +48,7 @@ fail() {
 }
 
 login() {
-    printf 'localhost\n%s\ny\nsynnax\nseldon\n' "$PORT" \
+    printf 'localhost\n%s\nn\nsynnax\nsynnax-test-password\n' "$PORT" \
         | sudo "$DRIVER" login --state-file "$WORK/state.json" \
             > "$WORK/login.log" 2>&1
 }
@@ -59,6 +59,7 @@ login() {
 echo "Starting a Core with a self-signed certificate on localhost:$PORT..."
 "$CORE" start \
     -m \
+    --password synnax-test-password \
     -d "$WORK/data" \
     --listen "localhost:$PORT" \
     --certs-dir "$WORK/certs" \

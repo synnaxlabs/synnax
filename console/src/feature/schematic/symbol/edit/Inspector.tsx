@@ -246,7 +246,7 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    at == null ? new Map() : Spec.stateValues(at),
+    Spec.readingsAt(at),
   );
   return (
     <Paint
@@ -421,6 +421,7 @@ const SizeFields = (): ReactElement => (
           value={Math.round(value * 100)}
           onChange={(v) => onChange(v / 100)}
           bounds={SCALE_BOUNDS}
+          integer
           dragScale={0.5}
           endContent="%"
           tooltip="The scale of a new node"
@@ -438,13 +439,8 @@ const SizeFields = (): ReactElement => (
 
 // countShapes returns how many shapes in markup the selectors reach. A group counts as
 // each shape inside it.
-const countShapes = (markup: string, selectors: string[]): number => {
-  const drawing = new DOMParser().parseFromString(
-    markup,
-    "image/svg+xml",
-  ).documentElement;
-  return new Set(Schematic.Node.Region.graphics(drawing, selectors)).size;
-};
+const countShapes = (markup: string, selectors: string[]): number =>
+  new Set(Schematic.Node.Region.graphics(Spec.parseDrawing(markup), selectors)).size;
 
 export interface InspectorProps {
   part: Spec.Target;
@@ -486,13 +482,13 @@ export const Inspector = ({
         {part == null ? (
           <Pane.NameHeader
             path={path.name}
-            placeholder="Symbol name"
+            aria-label="Symbol name"
             detail={`Whole drawing · ${shapes}`}
           />
         ) : (
           <Pane.NameHeader
             path={path.data.parts[part.key].name}
-            placeholder="Part name"
+            aria-label="Part name"
             detail={shapes}
             actions={<PartMenu part={part.key} actions={actions} />}
           />

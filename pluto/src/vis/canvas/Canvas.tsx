@@ -15,7 +15,7 @@ import {
   type UseResizeHandler,
   type UseResizeOpts,
 } from "@synnaxlabs/lyra/hooks";
-import { box, type CrudeTimeSpan, runtime, scale, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, type CrudeTimeSpan, runtime, TimeSpan } from "@synnaxlabs/x";
 import {
   type CanvasHTMLAttributes,
   createContext,
@@ -33,7 +33,7 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { canvas } from "@/vis/canvas/aether";
-import { Pointer } from "@/vis/canvas/Pointer";
+import { Pointer, useToCanvas } from "@/vis/canvas/Pointer";
 import type { render } from "@/vis/render";
 
 type State = z.infer<typeof canvas.canvasStateZ>;
@@ -72,14 +72,15 @@ export type Handoff = "canvas" | "bitmap";
 const VARIANTS: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
 
 const receiveFrames = (
-  els: Record<render.CanvasVariant, HTMLCanvasElement>,
+  els: Record<render.CanvasVariant, HTMLCanvasElement | null>,
   port: MessagePort,
 ): void => {
-  const targets = VARIANTS.map((variant) => {
+  const targets = VARIANTS.flatMap((variant) => {
     const el = els[variant];
+    if (el == null) return [];
     const ctx = el.getContext("bitmaprenderer");
     if (ctx == null) throw new Error("Could not get bitmap renderer context");
-    return { variant, el, ctx };
+    return [{ variant, el, ctx }];
   });
   port.onmessage = ({ data }: MessageEvent<render.Frame>) => {
     targets.forEach(({ variant, el, ctx }) => {
@@ -128,6 +129,13 @@ export interface CanvasProps extends Omit<HTMLDivProps, "ref"> {
   resizeDebounce?: CrudeTimeSpan;
   /** Read once, when the canvas mounts. Defaults to "canvas". */
   handoff?: Handoff;
+  /**
+   * When false, the canvas has only its two 2D canvases, and a line plot in it throws.
+   * Browsers keep only a few WebGL contexts, and drop the oldest for a new one, so a
+   * canvas that opens over another sets this. Read once, when the canvas mounts.
+   * Defaults to true.
+   */
+  webgl?: boolean;
   ref?: Ref<CanvasRef>;
 }
 
@@ -135,6 +143,7 @@ export const Canvas = ({
   children,
   resizeDebounce: debounce = DEFAULT_RESIZE_DEBOUNCE,
   handoff = "canvas",
+  webgl = true,
   className,
   ref,
   ...rest
@@ -143,7 +152,7 @@ export const Canvas = ({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
     methods: canvas.canvasMethodsZ,
-    initialState: ZERO_PROPS,
+    initialState: { ...ZERO_PROPS, webgl },
   });
   useImperativeHandle(ref, () => ({ renderStats: methods.renderStats }), [
     methods.renderStats,
@@ -217,12 +226,13 @@ export const Canvas = ({
     else canvases.current.lower2d = el;
     const { gl, lower2d, upper2d, bootstrapped } = canvases.current;
 
-    if (gl == null || lower2d == null || upper2d == null || bootstrapped) return;
+    if (lower2d == null || upper2d == null || bootstrapped) return;
+    if (webgl && gl == null) return;
 
     canvases.current.bootstrapped = true;
     const base = {
       bootstrap: true,
-      region: box.construct(gl),
+      region: box.construct(lower2d),
       dpr: window.devicePixelRatio,
       os: getOS(),
     };
@@ -232,12 +242,13 @@ export const Canvas = ({
       setState((p) => ({ ...p, ...base, framePort: port2 }), [port2]);
       return;
     }
-    const glCanvas = gl.transferControlToOffscreen();
+    const glCanvas = gl?.transferControlToOffscreen();
     const upper2dCanvas = upper2d.transferControlToOffscreen();
     const lower2dCanvas = lower2d.transferControlToOffscreen();
+    const canvases2D = [upper2dCanvas, lower2dCanvas];
     setState(
       (p) => ({ ...p, ...base, glCanvas, upper2dCanvas, lower2dCanvas }),
-      [glCanvas, upper2dCanvas, lower2dCanvas],
+      glCanvas == null ? canvases2D : [glCanvas, ...canvases2D],
     );
   };
 
@@ -251,10 +262,12 @@ export const Canvas = ({
         ref={refCallback}
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "lower2d"))}
       />
-      <canvas
-        ref={refCallback}
-        className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "gl"))}
-      />
+      {webgl && (
+        <canvas
+          ref={refCallback}
+          className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "gl"))}
+        />
+      )}
       <canvas
         ref={refCallback}
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "upper2d"))}
@@ -268,12 +281,19 @@ export const Canvas = ({
   );
 };
 
+/**
+ * Calls handler with the box of an element in the pixels of the canvas that holds it,
+ * each time that box changes size.
+ * @returns a ref callback for the element.
+ * @throws {Error} if no {@link Canvas} is above the caller.
+ */
 export const useRegion = (
   handler: UseResizeHandler,
   opts?: UseResizeOpts,
-): RefCallback<HTMLDivElement> =>
-  useResize((b, el) => {
-    const canvas = document.querySelector(".pluto-canvas--lower2d");
-    if (canvas == null) return;
-    handler(scale.XY.translate(xy.scale(box.topLeft(canvas), -1)).box(b), el);
-  }, opts);
+): RefCallback<HTMLDivElement> => {
+  const toCanvas = useToCanvas();
+  return useResize(
+    (b, el) => handler(box.construct(toCanvas(box.topLeft(b)), box.dims(b)), el),
+    opts,
+  );
+};

@@ -15,8 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -100,5 +103,45 @@ var _ = Describe("Service", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(ret).To(ConsistOf(a, b))
 		})
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[user.Key]{
+			Keys: []user.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+	})
+})
+
+var _ = Describe("Disabled", func() {
+	disabled := func(ctx SpecContext, subject resource.ID) (bool, error) {
+		return svc.Disabled(ctx, db, subject)
+	}
+	It("Should report the flag of a user", func(ctx SpecContext) {
+		u := createUser(ctx, uuid.New().String(), false)
+		Expect(disabled(ctx, u.ResourceID())).To(BeFalse())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, u.Key, user.NewSetAction(
+				user.SetPayload{Path: []string{"disabled"}, Value: true},
+			))
+		})).To(Succeed())
+		Expect(disabled(ctx, u.ResourceID())).To(BeTrue())
+	})
+	It("Should report a subject that is not a user as enabled", func(ctx SpecContext) {
+		Expect(disabled(ctx, resource.ID{Type: resource.TypeRack, Key: "1"})).
+			To(BeFalse())
+	})
+	It("Should return not found for a missing user", func(ctx SpecContext) {
+		Expect(disabled(ctx, user.ResourceID(uuid.New()))).Error().
+			To(MatchError(query.ErrNotFound))
+	})
+	It("Should refuse a malformed user key", func(ctx SpecContext) {
+		Expect(disabled(ctx, resource.ID{Type: resource.TypeUser, Key: "x"})).Error().
+			To(MatchError(validate.ErrValidation))
 	})
 })

@@ -20,9 +20,9 @@ import { createResource, createSelection } from "@/platform/tree/testutil";
 
 const client = createTestClient();
 
-const ConfigureMenuItem = Device.createConfigureMenuItem(LabJack.Device.TYPED_ADAPTER);
+const ConfigureMenuItem = Device.createConfigureMenuItem(LabJack.Device.ADAPTER);
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: LabJack.Device.TYPED_ADAPTER,
+  adapter: LabJack.Device.ADAPTER,
   icon: "Logo.LabJack",
 });
 
@@ -34,7 +34,6 @@ const createDevice = async (identifier = ""): Promise<labjack.device.Device> => 
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 2,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
     identifier,
   });
 };
@@ -53,7 +52,7 @@ const renderItems = async (identifier: string): Promise<void> => {
   );
 };
 
-describe("TYPED_ADAPTER", () => {
+describe("ADAPTER", () => {
   it("should offer to configure a device without an identifier", async () => {
     await renderItems("");
     await screen.findByText("Configure");
@@ -70,7 +69,7 @@ describe("TYPED_ADAPTER", () => {
     const dev = await createDevice();
     const Suggestions = () => (
       <span>
-        {LabJack.Device.TYPED_ADAPTER.use(dev.key).suggestIdentifiers("").join(",")}
+        {LabJack.Device.ADAPTER.use(dev.key).suggestIdentifiers("").join(",")}
       </span>
     );
     await renderMenuItem(<Suggestions />, { client });
@@ -78,30 +77,31 @@ describe("TYPED_ADAPTER", () => {
   });
 
   it("should save the name and identifier and keep the ports", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await createDevice();
-    let save: ReturnType<typeof LabJack.Device.TYPED_ADAPTER.useSave> | undefined;
+    let save: ReturnType<typeof LabJack.Device.ADAPTER.useSave> | undefined;
     const Save = () => {
-      save = LabJack.Device.TYPED_ADAPTER.useSave();
+      save = LabJack.Device.ADAPTER.useSave();
       return null;
     };
     await renderMenuItem(<Save />, { client });
     await act(async () => {
-      await save?.updateAsync({ key: dev.key, name: "Bench T7", identifier: "bench" });
+      await save?.updateAsync({ key: dev.key, name, identifier: "bench" });
     });
     await waitFor(async () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
-      expect(got.name).toBe("Bench T7");
+      expect(got.name).toBe(name);
       expect(got.identifier).toBe("bench");
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 
-  it("should change the identifier and keep the name and ports", async () => {
+  it("should change the identifier and keep the name and connection", async () => {
     const dev = await createDevice("dev1");
     let change:
-      ReturnType<typeof LabJack.Device.TYPED_ADAPTER.useChangeIdentifier> | undefined;
+      ReturnType<typeof LabJack.Device.ADAPTER.useChangeIdentifier> | undefined;
     const Change = () => {
-      change = LabJack.Device.TYPED_ADAPTER.useChangeIdentifier();
+      change = LabJack.Device.ADAPTER.useChangeIdentifier();
       return null;
     };
     await renderMenuItem(<Change />, { client });
@@ -112,7 +112,7 @@ describe("TYPED_ADAPTER", () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
       expect(got.identifier).toBe("dev2");
       expect(got.name).toBe(dev.name);
-      expect(got.ports).toEqual(dev.ports);
+      expect(got.connection).toBe(dev.connection);
     });
   });
 });

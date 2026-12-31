@@ -11,12 +11,22 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
+#include "client/cpp/rack/types.gen.h"
+#include "x/cpp/errors/errors.h"
+
+#include "driver/serial/ports.h"
 #include "driver/task/task.h"
+#include "driver/transport/connection.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::serial {
 /// @brief INTEGRATION_NAME is the name of the serial integration.
-const std::string INTEGRATION_NAME = "serial";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_SERIAL;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a serial
 /// port.
@@ -26,7 +36,28 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// port.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
-/// @brief creates the factory of the tasks that read and send ICD messages on serial
-/// ports. The tasks on one device share its port.
+/// @brief SCAN_TASK_TYPE is the type of the task that lists the serial ports of the
+/// host.
+const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+const std::string SCAN_TASK_NAME = "Serial Scanner";
+
+/// @brief LIST_PORTS_CMD_TYPE is the command that makes the scan task list the serial
+/// ports of the host.
+const std::string LIST_PORTS_CMD_TYPE = "list_ports";
+
+/// @brief reads the serial port with key through client.
+/// @returns VALIDATION when key is not a UUID, and NOT_FOUND when no port has the key.
+std::pair<Device, x::errors::Error>
+retrieve(const synnax::Synnax &client, const std::string &key);
+
+/// @brief returns a report that sets the status of the serial port of dev to whether
+/// its tasks reach it. The report keeps the status in ctx, and never waits for the
+/// Core.
+transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device &dev);
+
+/// @brief creates the factory of the serial tasks, and adds the scan task to the rack.
+/// The tasks that read and send ICD messages on one port share it.
 std::unique_ptr<task::Factory> create_factory();
 }

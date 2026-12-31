@@ -110,8 +110,10 @@ TEST_F(ListLinux, LeavesOutPortsWithNoNode) {
 
 /// @brief it should fail when the sysfs tree is missing.
 TEST_F(ListLinux, FailsWhenSysfsIsMissing) {
-    const auto [entries, err] = list(this->root / "missing", this->dev);
+    const auto missing = this->root / "missing";
+    const auto [entries, err] = list(missing, this->dev);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_TRUE(err.data().starts_with("failed to list serial ports: ")) << err.data();
+    EXPECT_TRUE(err.data().starts_with("failed to read " + missing.string() + ": "))
+        << err.data();
 }
 }

@@ -89,8 +89,8 @@ func renderText(w io.Writer, r *Report, verbose bool) error {
 		if _, err := fmt.Fprintf(w, "%s %s%s\n", sym, label, elapsed); err != nil {
 			return err
 		}
-		// In a passing gate we suppress info/warning findings unless verbose; failures
-		// always print every finding so the user sees the full picture.
+		// A passing gate prints info and warning findings only when verbose. A failing
+		// gate prints all findings.
 		for _, f := range g.Findings {
 			if g.Status == StatusPass && f.Severity != SeverityError && !verbose {
 				continue

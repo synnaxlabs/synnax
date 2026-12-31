@@ -8,12 +8,19 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
+#include "driver/bus/inputs.h"
 #include "driver/bus/receiver.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
@@ -21,14 +28,43 @@
 #include "driver/transport/errors.h"
 
 namespace driver::can {
+namespace {
+/// @returns the warning about the losses that drops counts, or an empty warning when
+/// it counts none. It names only the kinds of loss, so its text stays the same from
+/// read to read.
+common::Warning dropped(const Drops &drops) {
+    std::string description;
+    const auto add = [&description](const std::string &cause) {
+        if (!description.empty()) description += ' ';
+        description += cause;
+    };
+    if (drops.queue > 0)
+        add("The task dropped frames that arrived faster than it read them.");
+    if (drops.host > 0)
+        add("The host dropped frames that arrived faster than the Driver read the "
+            "bus.");
+    if (drops.transfers > 0)
+        add("A message of several frames did not arrive whole, because a frame was "
+            "lost or its transfer stopped early.");
+    if (description.empty()) return {};
+    return {
+        .message = drops.queue > 0 || drops.host > 0 ? "Dropped frames"
+                                                     : "Lost messages",
+        .description = description,
+    };
+}
+}
+
 Source::Source(
-    transport::Opener open,
+    Subscribe subscribe,
     icd::Reader reader,
-    std::vector<synnax::channel::Channel> bound,
+    Requester requester,
+    std::vector<common::Input> bound,
     const bool data_saving_disabled
 ):
-    open(std::move(open)),
+    subscribe(std::move(subscribe)),
     reader(std::move(reader)),
+    requester(std::move(requester)),
     bound(std::move(bound)),
     data_saving_disabled(data_saving_disabled) {}
 
@@ -36,62 +72,74 @@ synnax::framer::WriterConfig Source::writer_config() const {
     return {
         .channels = this->reader.channels(),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
+        .time_groups = this->reader.time_groups(),
     };
 }
 
-std::vector<synnax::channel::Channel> Source::channels() const {
+std::vector<common::Input> Source::inputs() const {
     return this->bound;
 }
 
 x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
-    this->conn = std::make_unique<transport::Connection>(
-        transport::Connection::Config{.open = this->open}
-    );
-    auto guard = this->conn->lock();
-    return guard.transport().second.skip(transport::UNREACHABLE_ERROR);
+    auto [sub, err] = this->subscribe();
+    if (err) return err;
+    this->sub = std::move(sub);
+    this->requester.reset();
+    return x::errors::NIL;
 }
 
 x::errors::Error Source::stop() {
-    this->conn = nullptr;
+    this->sub = nullptr;
     return x::errors::NIL;
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    common::ReadResult res;
-    auto guard = this->conn->lock();
-    const auto [t, open_err] = guard.transport();
-    if (open_err) return {.error = open_err};
-    for (std::size_t n = 0; n < bus::BATCH; n++) {
-        const auto [chunk, err] = t->read(
-            n == 0 ? bus::READ_TIMEOUT : x::telem::TimeSpan::ZERO()
-        );
-        if (err) {
-            guard.fail(err);
-            if (n == 0) res.error = err;
-            return res;
-        }
-        if (chunk.data.empty()) return res;
-        if (chunk.overruns > 0 && res.warning.empty())
-            res.warning = {
-                .message = "Dropped frames",
-                .description = "The kernel dropped frames that arrived faster than "
-                               "the task read them.",
-            };
-        auto [f, parse_err] = parse(chunk.data);
-        if (!parse_err && f.remote) continue;
-        this->stamp = std::max(chunk.time, this->stamp + x::telem::NANOSECOND);
-        if (!parse_err)
-            parse_err = this->reader
-                            .read(f.id, f.extended, f.data, this->stamp, fr, bus::BATCH)
-                            .second;
-        if (!parse_err && !this->reader.failures().empty())
-            parse_err = this->reader.failures().front().error;
-        if (parse_err && res.warning.empty())
-            res.warning = {
-                .message = "Failed to decode message",
-                .description = parse_err.data(),
-            };
+    const auto [drops, err] = this->sub->read(
+        this->messages,
+        this->requester.wait(),
+        bus::BATCH
+    );
+    if (err) {
+        // The device may have reset while the bus was down, so the start requests and
+        // the requests go out again as soon as the bus is back.
+        this->requester.reset();
+        return {.error = err};
     }
+    common::ReadResult res{.warning = dropped(drops)};
+    const auto parse = [this, &fr](const auto &m) {
+        this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
+        const auto [i, parse_err] = this->reader.read(
+            m.id,
+            m.extended,
+            m.payload(),
+            this->stamp,
+            fr,
+            bus::BATCH
+        );
+        if (i.has_value()) this->requester.received(*i, m.id, m.extended);
+        return parse_err;
+    };
+    for (const auto &m: this->messages) {
+        auto parse_err = std::visit(parse, m);
+        bool missing = false;
+        if (!parse_err && !this->reader.failures().empty()) {
+            const auto &failure = this->reader.failures().front();
+            parse_err = failure.error;
+            missing = failure.missing;
+        }
+        if (!parse_err || !res.warning.empty()) continue;
+        res.warning = {
+            .message = "Failed to decode message",
+            .description = parse_err.data(),
+        };
+        if (missing)
+            res.warning.description += ". The task also skips the channels that it "
+                                       "writes with the field. If the device can send "
+                                       "a message this short, set a default in the ICD "
+                                       "for each field past its end.";
+    }
+    this->requester.send(this->sub->session());
+    if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
 
@@ -100,8 +148,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const bus::Device<synnax::can::Properties> &dev,
-    const Open &open
+    const bus::Device<synnax::can::bus::Bus> &dev,
+    const std::shared_ptr<Sessions> &sessions
 ) {
     std::set<synnax::icd::Key> icds;
     std::set<synnax::channel::Key> channels;
@@ -114,7 +162,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     auto [resources, retrieve_err] = icd::retrieve(*ctx->client, icds, channels);
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     std::vector<icd::Reader::Source> sources;
-    std::vector<Filter> selected;
+    std::vector<Selector> selected;
     sources.reserve(entries.size());
     for (const auto &entry: entries) {
         const auto ic = std::ranges::find(
@@ -140,9 +188,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 m != ic->messages.end()) {
                 if (const auto err = check_fd(dev, *ic, *m))
                     return {common::ConfigureResult{}, err};
-                auto [f, err] = filter(*ic, *m);
+                auto [s, err] = selector(*ic, *m);
                 if (err) return {common::ConfigureResult{}, err};
-                selected.push_back(f);
+                selected.push_back(s);
             }
     }
     auto [reader, reader_err] = icd::Reader::create(
@@ -151,10 +199,21 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         resources.enumerations
     );
     if (reader_err) return {common::ConfigureResult{}, reader_err};
-    std::vector<synnax::channel::Channel> bound;
-    bound.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        bound.push_back(ch);
+    auto [requester, requester_err] = Requester::create(
+        dev,
+        entries,
+        resources.icds,
+        resources.enumerations,
+        std::chrono::steady_clock::now
+    );
+    if (requester_err) return {common::ConfigureResult{}, requester_err};
+    auto bound = bus::inputs_of(entries, resources, dev.key);
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
+        return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::ReadTask>(
@@ -162,10 +221,15 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [open, props = dev.props, selected = std::move(selected)] {
-                        return open(props, selected);
+                    [sessions,
+                     props = dev.props,
+                     report = report_status(ctx),
+                     selected = std::move(selected)]()
+                        -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                        return sessions->subscribe(props, report, selected);
                     },
                     std::move(reader),
+                    std::move(requester),
                     std::move(bound),
                     cfg.data_saving_disabled
                 )

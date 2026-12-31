@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -32,6 +33,7 @@ var chResolver = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 }
 
+// analyzeAndExpect analyzes source and expects no diagnostics.
 func analyzeAndExpect(
 	bCtx SpecContext,
 	source string,
@@ -40,6 +42,8 @@ func analyzeAndExpect(
 	return analyzeAndExpectWithResolver(bCtx, source, nil)
 }
 
+// analyzeAndExpectWithResolver analyzes source against resolver and expects no
+// diagnostics.
 func analyzeAndExpectWithResolver(
 	bCtx SpecContext,
 	source string,
@@ -49,7 +53,7 @@ func analyzeAndExpectWithResolver(
 	prog := MustSucceed(parser.Parse(source))
 	ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
 	analyzer.AnalyzeProgram(ctx)
-	Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -125,7 +129,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -142,7 +146,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 				ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 				blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 				varScope := MustSucceed(blockScope.Resolve(ctx, "value"))
@@ -163,7 +167,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 			blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 			yScope := MustSucceed(blockScope.Resolve(ctx, "y"))
@@ -343,7 +347,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x := 42 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -417,7 +421,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x f32 := 100 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -444,7 +448,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -481,7 +485,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -1726,7 +1730,7 @@ var _ = Describe("Lifted reads in WASM call nodes", func() {
 		"Should lift a reassigned stage variable read by an argument",
 		func(bCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
-sequence main {
+sequence main() {
     stage start {
         s str := "a"
         label -> s
@@ -1746,7 +1750,7 @@ sequence main {
 				},
 			))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var fn *symbol.Symbol
 			for _, c := range ctx.Scope.Children() {
 				if _, ok := c.AST.(parser.IFunctionContext); ok {
@@ -1754,54 +1758,79 @@ sequence main {
 				}
 			}
 			Expect(fn).ToNot(BeNil())
-			Expect(MustBeOk(fn.Type.Inputs.Get("s")).Type).To(Equal(types.String()))
+			Expect(MustBeOK(fn.Type.Inputs.Get("s")).Type).To(Equal(types.String()))
 			Expect(fn.FindChild("s").Internal).To(BeTrue())
 		},
 	)
 })
 
 var _ = Describe("Declaration order", func() {
-	It(
-		"Should warn on a declaration after a step in a sequence",
-		func(bCtx SpecContext) {
-			ctx := analyzeAndExpect(bCtx, `
+	DescribeTable("Should report a variable below another line",
+		func(bCtx SpecContext, source, noun string, line int) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+			Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
+			Expect(d.Message).To(Equal(
+				"variable declared after other lines: declare 'x' at the top of the " +
+					noun,
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"'x' gets its value when the " + noun + " starts, not at this line",
+			))
+		},
+		Entry("after a step of a sequence", `
 			import time
-			sequence main {
+			sequence main() {
 			    stage a {
 			        true => next
 			    }
-			    t0 := time.now()
+			    x := time.now()
 			    stage b {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect(
-				(*ctx.Diagnostics)[0].Code,
-			).To(Equal(codes.DeclarationAfterStep.Code))
-			Expect((*ctx.Diagnostics)[0].Severity).To(
-				Equal(protocol.DiagnosticSeverityWarning),
-			)
-		},
-	)
-
-	It("Should warn on a declaration after a flow in a stage", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+			true => main()`, "sequence", 6),
+		Entry("after a line of a stage", `
 			import time
-			stage main {
+			stage main() {
 			    time.wait(1s)
 			    x := 1
 			}
-			true => main`)
-		Expect(*ctx.Diagnostics).To(HaveLen(1))
-		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.DeclarationAfterStep.Code))
+			true => main()`, "stage", 4),
+		Entry("a stateful variable after a step of a sequence", `
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    x $= 0
+			}
+			true => main()`, "sequence", 5),
+	)
+
+	It("Should report a variable of a call in a stage one time", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			import time
+			stage vent() {
+			}
+			stage main() {
+			    time.wait(1s)
+			    v := vent()
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.AssignmentTarget.Code))
 	})
 
-	It("Should warn once per late declaration", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+	It("Should report each late declaration one time", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    base := 1
 			    stage a {
 			        true => next
@@ -1817,8 +1846,47 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`, nil)
 		Expect(*ctx.Diagnostics).To(HaveLen(3))
+		for _, d := range *ctx.Diagnostics {
+			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
+		}
+	})
+
+	DescribeTable("Should accept a variable that is a step of a sequence",
+		func(bCtx SpecContext, declaration string) {
+			ctx := analyzeAndExpect(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    stage a {
+			        true => next
+			    }
+			    `+declaration+`
+			    stage b {
+			    }
+			}
+			true => main()`)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a call", "v := vent()"),
+		Entry("a stage in braces", "v := stage {\n}"),
+		Entry("a sequence in braces", "v := sequence {\nstage c {\n}\n}"),
+	)
+
+	It("Should report a declaration after a variable that is a step", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			stage vent() {
+			}
+			sequence main() {
+			    v := vent()
+			    count $= 0
+			    w := v
+			}
+			true => main()`, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(2), ctx.Diagnostics.String())
 		for _, d := range *ctx.Diagnostics {
 			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
 		}
@@ -1827,7 +1895,7 @@ var _ = Describe("Declaration order", func() {
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {
 		ctx := analyzeAndExpect(bCtx, `
 			import time
-			sequence main {
+			sequence main() {
 			    t0 := time.now()
 			    count $= 0
 			    stage a {
@@ -1838,7 +1906,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main`)
+			true => main()`)
 		Expect(*ctx.Diagnostics).To(BeEmpty())
 	})
 })
@@ -1866,11 +1934,11 @@ var _ = DescribeTable("Name conflicts with an earlier nested declaration",
 var _ = It("Should report each declaration that shadows an outer variable",
 	func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `foo := 1.0
-sequence main {
+sequence main() {
     limit := 1.0
     foo := 2.0
 }
-stage other {
+stage other() {
     limit := 1.0
     foo := 2.0
 }
@@ -1945,13 +2013,199 @@ var _ = Describe("Channel reads through later declarations", func() {
 	It("Should reject a stateful that reads a reactive local", func(bCtx SpecContext) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			s := raw * 2.0
-			sequence main {
+			sequence main() {
 			    y $= s + 1.0
 			}`, rawResolver)
 		Expect(ctx.Diagnostics.String()).To(
 			ContainSubstring("cannot be assigned to stateful"),
 		)
 	})
+})
+
+var _ = Describe("Stages and sequences that name each other", func() {
+	DescribeTable("Should reject a body that holds a copy of itself",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(MatchRegexp(message))
+		},
+		Entry("a sequence", `
+			sequence main() {
+				main()
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a stage", `
+			stage hold() {
+				hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
+		Entry("a sequence with parameters", `
+			sequence main(valve chan f32) {
+				stage press {
+					main(valve)
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two stages that hold each other", `
+			stage one() {
+				two()
+			}
+			stage two() {
+				one()
+			}
+		`, `^circular function call: stage '(one|two)' cannot hold a copy of itself$`),
+		Entry("a copy in an anonymous sequence", `
+			sequence main() {
+				stage run {
+					ch > 0 => sequence {
+						main()
+					}
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a stage in braces in the stage, with a call of the stage", `
+			stage holder() {
+				stage {
+					ch > 0 => holder()
+				}
+			}
+		`, `^circular function call: stage 'holder' cannot hold a copy of itself$`),
+		Entry("a variable that names a copy of the sequence", `
+			sequence main() {
+				a := main()
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two sequences with a variable that names a copy of the other", `
+			sequence one() {
+				a := two()
+				stage run {
+				}
+			}
+			sequence two() {
+				b := one()
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence '(one|two)' cannot hold a copy of itself$`),
+		Entry("a call of the stage after a trigger", `
+			stage hold() {
+				ch > 0 => hold()
+			}
+		`, `^circular function call: stage 'hold' cannot hold a copy of itself$`),
+		Entry("a call of the sequence after a trigger in one of its stages", `
+			sequence main() {
+				stage run {
+					ch > 0 => main()
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("a member after a call of the sequence after a trigger", `
+			sequence main() {
+				stage run {
+					ch > 0 => main().run
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold a copy of itself$`),
+		Entry("two stages that call each other after a trigger", `
+			stage fill() {
+				ch > 0 => drain()
+			}
+			stage drain() {
+				ch > 0 => fill()
+			}
+		`, `^circular function call: stage '(fill|drain)' cannot hold a copy of `+
+			`itself$`),
+	)
+
+	It("Should show the chain of a cycle of copies", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence fill(valve chan f32) {
+				stage open {
+					drain(valve)
+				}
+			}
+			sequence drain(valve chan f32) {
+				stage open {
+					fill(valve)
+				}
+			}
+		`, chResolver)
+		Expect(*ctx.Diagnostics).To(HaveLen(1))
+		d := (*ctx.Diagnostics)[0]
+		Expect(d.Message).To(MatchRegexp(
+			`^circular function call: sequence '(fill|drain)' cannot hold a ` +
+				`copy of itself$`,
+		))
+		Expect(d.Notes).To(HaveLen(1))
+		Expect(d.Notes[0].Message).To(MatchRegexp(
+			`^call chain: (fill -> drain -> fill|drain -> fill -> drain)$`,
+		))
+	})
+
+	It("Should reject a step with the name of a stage that holds the sequence", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main() {
+				sequence inner {
+					stage abort {}
+					stage run {
+						ch > 0 => abort
+					}
+				}
+			}
+			stage abort() {
+				main()
+			}
+		`, chResolver)
+		Expect((*ctx.Diagnostics)[0].Message).To(
+			ContainSubstring("name abort conflicts with existing stage"),
+		)
+	})
+
+	DescribeTable("Should accept the name of a body alone on a line",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, chResolver)
+		},
+		Entry("a stage in a stage", `
+			stage abort() {}
+			stage main() {
+				abort()
+			}
+		`),
+		Entry("a sequence in a sequence", `
+			sequence purge() {
+				stage open {}
+			}
+			sequence main() {
+				purge()
+			}
+		`),
+		Entry("a call in a stage", `
+			stage watch(valve chan f32) {}
+			stage main() {
+				watch(ch)
+			}
+		`),
+	)
+
+	It(
+		"Should reject the name of a sibling step with no arrow",
+		func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main() {
+				stage press {}
+				press
+			}
+		`, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Message).
+				To(Equal("invalid transition target: 'press' already runs at line 3"))
+		},
+	)
 })
 
 var _ = DescribeTable("Reads of a top-level variable that is not a constant",
@@ -1974,4 +2228,30 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"k i8 := 300\nfunc f() i64 {\n    return i64(k)\n}",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
+)
+
+var _ = DescribeTable("Values of a struct field that are not a constant of its type",
+	func(bCtx SpecContext, fieldType, value, message string) {
+		ctx := analyzeAndExpectErrorWithResolver(
+			bCtx,
+			"struct pump {\n    on bool,\n    n "+fieldType+",\n}\n"+
+				"pump_a := pump{on = true, n = "+value+"}",
+			nil,
+		)
+		Expect(ctx.Diagnostics.Errors()).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+	},
+	Entry("above the largest value", "i8", "300", "300 overflows i8"),
+	Entry("below the smallest value", "i8", "-300", "-300 overflows i8"),
+	Entry("a negative number for an unsigned field", "u8", "-1", "-1 overflows u8"),
+	Entry("a cast of a literal", "i8", "i8(300)", "out of range for i8"),
+	Entry("a cast to another unit", "i8 ms", "i8 s(1)", "out of range for i8"),
+	Entry("a literal with a unit", "i8", "300s", "out of range for i8"),
+	Entry("a literal with an unknown unit", "i8", "3zz", "unknown unit: zz"),
+	Entry("a fraction for an integer field", "i8", "1.5", "type mismatch"),
+	Entry("a calculation that overflows", "i8", "2 * 300", "300 overflows i8"),
+	Entry("a calculation", "i8", "2 * 3",
+		"the value of field 'n' of struct 'pump' must be a constant"),
+	Entry("a cast of a calculation", "i8", "i8(2 * 3)", "must be a constant"),
+	Entry("a series", "series f64", "[1.0, 2.0]", "must be a constant"),
 )

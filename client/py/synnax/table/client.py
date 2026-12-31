@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
 from synnax.table import actions_gen
 from synnax.table.types_gen import (
     Key,
@@ -29,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     tables: list[Table]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -36,7 +38,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting tables in a Core."""
+    """Client for creating, retrieving, editing, and deleting tables in a Core."""
 
     _client: UnaryClient
 
@@ -44,13 +46,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Table: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Table: ...
 
     @overload
-    def create(self, tables: Table) -> Table: ...
+    def create(
+        self,
+        tables: Table,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Table: ...
 
     @overload
-    def create(self, tables: list[Table]) -> list[Table]: ...
+    def create(
+        self,
+        tables: list[Table],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Table]: ...
 
     def create(
         self,
@@ -58,6 +76,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Table | list[Table]:
         """Create one or more tables.
 
@@ -67,6 +86,9 @@ class Client:
         :param name: The name of the table to create when ``tables`` is omitted.
         :param project: The key of the project that holds the table when ``tables`` is
             omitted.
+        :param rename_if_taken: Whether a table whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created table, or a list of created tables when ``tables`` is a
             list.
         :raises ValidationError: If a table does not belong to a project.
@@ -74,7 +96,7 @@ class Client:
         is_single = not isinstance(tables, list)
         if tables is None:
             tables = Table(name=name, project=project)
-        req = _CreateRequest(tables=normalize(tables))
+        req = _CreateRequest(tables=normalize(tables), rename_if_taken=rename_if_taken)
         res = self._client.send("/table/create", req, _CreateResponse)
         return res.tables[0] if is_single else res.tables
 
@@ -83,6 +105,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -98,6 +121,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Table: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -114,6 +154,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -136,9 +177,10 @@ class Client:
         """Retrieves tables. With no arguments, retrieves every table.
 
         Each filter field takes a value, a list of values, or an operator, and a table
-        must match every field. A plain ``key`` returns one table.
+        must match every field. A plain ``key`` or ``handle`` returns one table.
 
         :param key: Keeps tables with this key.
+        :param handle: Keeps tables with this handle.
         :param and_: Keeps tables that match every filter in the list.
         :param or_: Keeps tables that match any filter in the list.
         :param not_: Keeps tables that do not match the filter.
@@ -149,8 +191,8 @@ class Client:
         :param grouped: Keeps only tables in a group when True, and only tables in no
             group when False.
         :param one: Returns one table for any filter.
-        :returns: One table for a plain ``key`` or when ``one`` is set, otherwise a list
-            of tables. The list leaves out keys that do not exist.
+        :returns: One table for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of tables. The list leaves out keys that do not exist.
         :raises NotFoundError: If one table is wanted and none matches.
         :raises MultipleFoundError: If one table is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.
@@ -169,8 +211,23 @@ class Client:
         :param key: The key of the table to rename.
         :param name: The new name for the table.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a table, in order, in one transaction.
+
+        :param key: The key of the table.
+        :param actions: The actions to apply, such as ``table.add_row`` and
+            ``table.set_cell``.
+        :raises NotFoundError: If no table has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/table/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -181,3 +238,12 @@ class Client:
         self._client.send(
             "/table/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves tables into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the tables into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/table/dispatch", keys, group)

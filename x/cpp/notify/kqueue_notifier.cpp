@@ -7,18 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-/// Pipe-based notifier for macOS.
-///
-/// Why not kqueue EVFILT_USER?
-/// EVFILT_USER events are internal to a single kqueue - they cannot be watched
-/// from another kqueue via EVFILT_READ. Since the runtime's event loop has its
-/// own kqueue that watches notifier fds, we need an fd that becomes readable
-/// when signaled. A pipe provides this: write to one end, read-end becomes readable.
-///
-/// This matches Linux's eventfd semantics and preserves soft RT guarantees:
-/// - No userspace mutexes (kernel-managed buffer)
-/// - O(1) bounded latency for signal/wait
-/// - No memory allocation (fixed kernel buffer, 1-byte writes)
+/// A pipe-based notifier for macOS. An EVFILT_USER event cannot be watched from
+/// another kqueue through EVFILT_READ, and the runtime's event loop watches notifier
+/// fds from its own kqueue. A pipe gives an fd that becomes readable when signaled, as
+/// eventfd does on Linux, with no userspace mutex, no allocation, and bounded latency.
 
 #include <system_error>
 

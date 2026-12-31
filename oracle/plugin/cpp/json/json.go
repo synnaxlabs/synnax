@@ -12,7 +12,6 @@
 package json
 
 import (
-	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -236,11 +235,7 @@ func (p *Plugin) generateFile(
 		data.Unions = append(data.Unions, dispatch)
 	}
 
-	var buf bytes.Buffer
-	if err := jsonTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(jsonTemplate, data)
 }
 
 func (p *Plugin) processArrayWrapper(
@@ -297,15 +292,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -335,19 +323,111 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	record, _ := resolution.RecordFields(s, data.table)
 	checked := fields
+	lessThanFields := record
+	var bases map[string]resolution.Field
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
 		checked = resolution.OwnedFields(s, form, data.table)
+		lessThanFields = form.Fields
+		bases = resolution.InheritedFields(form.Extends, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	serializer.Checks = append(
+		lessThans(lessThanFields, record, bases),
+		ruleChecks(checked, data)...,
+	)
+	serializer.Checks = append(serializer.Checks, fitDefaults(s, data.table)...)
+	serializer.SaveChecks = saveChecks(s, serializer.HasExtends, data.table)
+	if check, ok := samplesPerReadCheck(s, data); ok {
+		serializer.Checks = append(serializer.Checks, check)
+	}
 	return serializer, nil
+}
+
+// samplesPerReadCheck returns the check of the max_samples_per_read rule of s, which
+// skips s when one of the rule's fields failed to parse.
+func samplesPerReadCheck(s resolution.Type, data *templateData) (checkData, bool) {
+	rule := validation.SamplesPerReadOf(s)
+	if rule == nil {
+		return checkData{}, false
+	}
+	all, _ := resolution.RecordFields(s, data.table)
+	fields := lo.KeyBy(all, func(f resolution.Field) string { return f.Name })
+	var guards []string
+	rate := func(name string) string {
+		f := fields[name]
+		value, guard := checkTarget(f)
+		guards = append(guards, strings.TrimSuffix(guard, " && "))
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		value, _ = numberValue(f.Type, base, value, memberAccess(f), data)
+		return value
+	}
+	sampleRate, streamRate := rate(rule.SampleRate), rate(rule.StreamRate)
+	items := fields[rule.Items]
+	value, guard := checkTarget(items)
+	guards = append(guards, strings.TrimSuffix(guard, " && "))
+	counted := "[](const auto &) { return true; }"
+	if rule.Flag != "" {
+		not := "!"
+		if rule.Counted {
+			not = ""
+		}
+		counted = fmt.Sprintf(
+			"[](const auto &item) { return %sitem.%s; }",
+			not, memberName(itemFlag(items, rule.Flag, data.table)),
+		)
+		if isUnionItem(items, data.table) {
+			data.AddSystem("variant")
+			counted = fmt.Sprintf(
+				"[](const auto &item) { return std::visit([](const auto &v) "+
+					"{ return %sv.%s; }, item); }",
+				not, memberName(itemFlag(items, rule.Flag, data.table)),
+			)
+		}
+	}
+	return checkData{
+		Invalid: strings.Join(guards, " && "),
+		Call: fmt.Sprintf(
+			"x::json::check_samples_per_read(parser, %q, %s, %s, %s, %s, %d, %s)",
+			casing.FieldSnake(rule.SampleRate), sampleRate, streamRate, value,
+			counted, rule.Max, literal.CppString(rule.Message()),
+		),
+	}, true
+}
+
+// isUnionItem reports whether the items of the list field f are a union.
+func isUnionItem(f resolution.Field, table *resolution.Table) bool {
+	item, _, ok := resolution.Dealias(f.Type.TypeArgs[0], table)
+	if !ok {
+		return false
+	}
+	_, isUnion := item.Form.(resolution.UnionForm)
+	return isUnion
+}
+
+// itemFlag returns the field named flag of the items of the list field f. A union item
+// takes it from its first variant, since the analyzer requires it of every variant.
+func itemFlag(
+	f resolution.Field,
+	flag string,
+	table *resolution.Table,
+) resolution.Field {
+	item, _, _ := resolution.Dealias(f.Type.TypeArgs[0], table)
+	fields := resolution.UnifiedFields(item, table)
+	if form, isUnion := item.Form.(resolution.UnionForm); isUnion {
+		fields = resolution.UnifiedVariantFields(item, form.Variants[0], table)
+	}
+	return lo.Must(lo.Find(
+		fields,
+		func(f resolution.Field) bool { return f.Name == flag },
+	))
 }
 
 // ruleChecks returns the checks of the @validate rules on fields.
@@ -358,17 +438,83 @@ func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	return append(checks, itemChecks(fields, data)...)
 }
 
-// lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
-// inherited fields included.
-func lessThans(s resolution.Type, table *resolution.Table) []checkData {
+// fitDefaults returns the steps of the lte rules on the fields of s, inherited fields
+// included. Each moves the default of an absent field to the value of the other field
+// when the pair would break the rule. A struct that extends another runs them again,
+// since it parses its own defaults after its parent's parse. A step skips s when either
+// field failed to parse or failed a rule.
+func fitDefaults(s resolution.Type, table *resolution.Table) []checkData {
 	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.FlatMap(
+		validation.AtMosts(s, table),
+		func(a validation.AtMost, _ int) []checkData {
+			field, bound := byName[a.Field], byName[a.Max]
+			_, fieldGuard := checkTarget(field)
+			_, boundGuard := checkTarget(bound)
+			fit := func(absent, given resolution.Field) checkData {
+				return checkData{
+					Invalid: fmt.Sprintf(
+						"!parser.has(%q) && %s%s > %s",
+						casing.FieldSnake(absent.Name),
+						fieldGuard+boundGuard,
+						"result."+memberName(field),
+						"result."+memberName(bound),
+					),
+					Call: fmt.Sprintf(
+						"result.%s = result.%s", memberName(absent), memberName(given),
+					),
+				}
+			}
+			return []checkData{fit(field, bound), fit(bound, field)}
+		},
+	)
+}
+
+// saveChecks returns the checks of the validate_save method of s, one for each lte rule
+// on its fields. When extends is true, the parents of s check their own rules.
+func saveChecks(
+	s resolution.Type,
+	extends bool,
+	table *resolution.Table,
+) []checkData {
+	rules := validation.AtMosts(s, table)
+	if extends {
+		rules = validation.OwnAtMosts(s, table)
+	}
+	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.Map(rules, func(a validation.AtMost, _ int) checkData {
+		return checkData{
+			Invalid: fmt.Sprintf(
+				"this->%s > this->%s",
+				memberName(byName[a.Field]),
+				memberName(byName[a.Max]),
+			),
+			Key:     casing.FieldSnake(a.Field),
+			Message: literal.CppString(a.Message()),
+		}
+	})
+}
+
+// lessThans returns the checks of the `@cpp validate lt` rules on fields, which compare
+// with the fields of siblings. A field that keeps the rule of its field in bases has no
+// check, since the parse of the base checks it.
+func lessThans(
+	fields, siblings []resolution.Field,
+	bases map[string]resolution.Field,
+) []checkData {
 	var checks []checkData
 	for _, f := range fields {
 		lt := validation.LessThan(f.Domains, "cpp")
 		if lt == nil {
 			continue
 		}
-		other, _ := lo.Find(fields, func(o resolution.Field) bool {
+		inherited := validation.LessThan(bases[f.Name].Domains, "cpp")
+		if inherited != nil && *inherited == *lt {
+			continue
+		}
+		other, _ := lo.Find(siblings, func(o resolution.Field) bool {
 			return o.Name == lt.Field
 		})
 		message := lt.Message
@@ -914,14 +1060,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {
@@ -1143,6 +1283,9 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	if !ok {
 		return f.vector(innerType)
 	}
+	if enum, drops := resolution.DropUnknownElem(f.field.Type, f.data.table); drops {
+		return f.dropUnknown(enum, f.vector(innerType))
+	}
 	if structForm, isStruct := elemResolved.Form.(resolution.StructForm); isStruct {
 		structType := f.data.qualifiedName(elemResolved) +
 			f.typeArgsToCpp(structForm.TypeParams, elemType.TypeArgs, f.data)
@@ -1150,6 +1293,18 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	}
 	if union, ok := dealiasUnion(elemType, f.data.table); ok {
 		_, parseFn := f.unionNames(union)
+		if f.field.Optional {
+			return fmt.Sprintf(
+				`[&]() -> std::optional<std::vector<%s>> {
+        if (!parser.has("%s") || parser.field<x::json::json>("%s").is_null())
+            return std::nullopt;
+        std::vector<%s> result;
+        parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
+        return result;
+    }()`,
+				innerType, f.jsonName, f.jsonName, innerType, f.jsonName, parseFn,
+			)
+		}
 		return fmt.Sprintf(
 			`[&] {
         std::vector<%s> result;%s
@@ -1162,6 +1317,26 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		)
 	}
 	return f.vector(innerType)
+}
+
+// dropUnknown wraps the parse expression of a list of the enum with @unknown drop, and
+// drops each parsed value that no member of the enum has.
+func (f fieldParser) dropUnknown(enum resolution.Type, parse string) string {
+	is := cppnaming.EnumIs(enum.Name)
+	if outputPath := f.data.foreignOutputPath(enum); outputPath != "" {
+		f.data.AddInternal(foreignInclude(enum, outputPath, f.data))
+		is = qualify(outputPath, is)
+	}
+	target := "values"
+	guard := ""
+	if f.field.Optional {
+		target, guard = "*values", "if (values) "
+	}
+	return fmt.Sprintf(`[&] {
+        auto values = %s;
+        %sstd::erase_if(%s, [](const std::string &v) { return !%s(v); });
+        return values;
+    }()`, parse, guard, target, is)
 }
 
 // nonEmptyBefore returns the statement that counts the parser's errors before a
@@ -1256,7 +1431,7 @@ func (f fieldParser) intEnum(enumType string) string {
 // adding the JSON include when union lives in another namespace.
 func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	unionType := domain.GetName(union, "cpp")
-	parseFn := "parse_" + lo.SnakeCase(unionType)
+	parseFn := "parse_" + casing.FieldSnake(unionType)
 	outputPath := f.data.foreignOutputPath(union)
 	if outputPath == "" {
 		return unionType, parseFn
@@ -1268,8 +1443,11 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 func (f fieldParser) union(union resolution.Type) string {
 	unionType, parseFn := f.unionNames(union)
 	if f.field.Optional {
+		// A null value counts as absent, as it does for any other optional field.
 		return fmt.Sprintf(
-			`parser.has("%s") ? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			`parser.has("%s") && !parser.field<x::json::json>("%s").is_null() `+
+				`? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			f.jsonName,
 			f.jsonName,
 			f.cppType,
 			parseFn,
@@ -1521,21 +1699,21 @@ func (w fieldWriter) array(elemType resolution.TypeRef) string {
 		return w.call("x::json::to_array")
 	}
 	if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& item : %s) arr.push_back(%s::to_json(item));
         j["%s"] = arr;
-    }`, w.member, w.data.unionQualifier(elem), w.jsonName)
+    }`, w.source(), w.data.unionQualifier(elem), w.jsonName))
 	}
 	// nlohmann_json cannot serialize vector<vector<Struct>>, so write each inner array
 	// through to_array.
 	if innerElem, ok := arrays.ElementType(elemType, w.data.table); ok &&
 		isStructRef(innerElem, w.data.table) {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& inner : %s) arr.push_back(x::json::to_array(inner));
         j["%s"] = arr;
-    }`, w.member, w.jsonName)
+    }`, w.source(), w.jsonName))
 	}
 	return w.value()
 }
@@ -1660,6 +1838,9 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	v := *field.Default
 	switch v.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(field.Type, table) == "bytes" {
+			return "{}"
+		}
 		return literal.CppString(v.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)
@@ -1703,7 +1884,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			return "{}"
 		}
 		if v.IdentValue == "now" && telem.IsTimeStamp(field.Type, table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		// Other unresolvable idents have no C++ rendering; the field stays required.
 		return ""
@@ -1761,6 +1942,9 @@ type serializerData struct {
 	IsGeneric      bool
 	// Checks holds the checks that parse runs on the parsed value.
 	Checks []checkData
+	// SaveChecks holds the checks of the validate_save method, which parse does not run
+	// because a stored value can break them.
+	SaveChecks []checkData
 }
 
 // checkData is a parse check that reports Message on the JSON key Key when the C++
@@ -1775,6 +1959,26 @@ type checkData struct {
 	Message    string
 	Pattern    string
 	PatternVar string
+}
+
+// Self returns the C++ type that the serializer's methods belong to.
+func (s serializerData) Self() string {
+	if !s.IsGeneric {
+		return s.Name
+	}
+	return s.Name + "<" + s.TypeParamNames + ">"
+}
+
+// Prefix returns what comes before the definition of a method of the serializer's
+// type: a template header for a generic type, and inline for any other type.
+func (s serializerData) Prefix() string {
+	if !s.IsGeneric {
+		return "inline "
+	}
+	params := lo.Map(s.TypeParams, func(tp typeParamData, _ int) string {
+		return "typename " + tp.Name
+	})
+	return "template <" + strings.Join(params, ", ") + ">\n"
 }
 
 type parentTypeData struct {

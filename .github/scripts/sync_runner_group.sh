@@ -21,24 +21,25 @@ set -euo pipefail
 GROUP=${1:?usage: sync_runner_group.sh <group-id>}
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 API="orgs/${REPO%%/*}/actions/runner-groups/$GROUP"
+GH_API="$(dirname "$0")/gh_api.sh"
 # The release workflow, and the workflows it calls that run jobs on the group.
 WORKFLOWS=(release.yaml audit.migration.yaml agent.yaml)
 
-GROUP_JSON=$(gh api "$API")
+GROUP_JSON=$("$GH_API" "$API")
 if [ "$(jq -r .restricted_to_workflows <<< "$GROUP_JSON")" != true ]; then
     echo "runner group $GROUP allows every workflow, so it has no list to sync" >&2
     exit 1
 fi
 
 if [ "$(jq -r .visibility <<< "$GROUP_JSON")" = selected ] \
-    && [ "$(gh api "$API/repositories" --jq .total_count)" = 0 ]; then
+    && [ "$("$GH_API" "$API/repositories" --jq .total_count)" = 0 ]; then
     echo "runner group $GROUP has no repositories, so its jobs wait forever." \
         "Add the repositories to the group." >&2
     exit 1
 fi
 
 CURRENT=$(jq -r '.selected_workflows[]' <<< "$GROUP_JSON" | sort -u)
-BRANCHES=$(gh api "repos/$REPO/git/matching-refs/heads/release/" --paginate \
+BRANCHES=$("$GH_API" "repos/$REPO/git/matching-refs/heads/release/" --paginate \
     --jq '.[].ref')
 
 WANTED=$(awk -v prefix="$REPO/.github/workflows/" -v managed="${WORKFLOWS[*]}" '
@@ -51,7 +52,8 @@ WANTED=$(awk -v prefix="$REPO/.github/workflows/" -v managed="${WORKFLOWS[*]}" '
     { print }' <<< "$CURRENT")
 for REF in $BRANCHES; do
     # An older branch can lack the workflows that call the group.
-    PRESENT=$(gh api "repos/$REPO/contents/.github/workflows?ref=$REF" --jq '.[].name')
+    PRESENT=$("$GH_API" "repos/$REPO/contents/.github/workflows?ref=$REF" \
+        --jq '.[].name')
     for WORKFLOW in "${WORKFLOWS[@]}"; do
         if grep -qxF "$WORKFLOW" <<< "$PRESENT"; then
             WANTED+=$'\n'"$REPO/.github/workflows/$WORKFLOW@$REF"

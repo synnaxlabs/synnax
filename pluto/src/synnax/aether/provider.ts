@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the auth schema types of the client.
 import {
+  type auth as _auth,
   InternalError,
   type status as clientStatus,
   Synnax,
   synnaxParamsZ,
 } from "@synnaxlabs/client";
-import { deep } from "@synnaxlabs/x";
-import { z } from "zod";
+import { deep, TimeStamp } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
@@ -94,13 +96,22 @@ export class Provider extends aether.Composite<typeof stateZ, ContextValue> {
   }
 }
 
-const CONTEXT_KEY = "pluto-client-context";
+const CONTEXT_KEY = aether.createContextKey<ContextValue>("pluto-client-context");
 
 const set = (ctx: aether.Context, value: ContextValue): void =>
   ctx.set(CONTEXT_KEY, value);
 
 export const use = (ctx: aether.Context): Synnax | null =>
-  ctx.get<ContextValue>(CONTEXT_KEY)?.client ?? null;
+  ctx.get(CONTEXT_KEY)?.client ?? null;
+
+/**
+ * @returns the current time of the Core of the client: the local time less the measured
+ * clock skew. Without a client, it is the local time.
+ */
+export const now = (client: Synnax | null): TimeStamp => {
+  const time = TimeStamp.now();
+  return client == null ? time : time.sub(client.connection.status.details.clockSkew);
+};
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Provider.TYPE]: Provider,

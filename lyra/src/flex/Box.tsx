@@ -11,7 +11,7 @@ import "@/flex/Box.css";
 
 import { type color, direction } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
-import z from "zod";
+import * as z from "zod";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";

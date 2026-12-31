@@ -8,9 +8,11 @@
       "name": "fixture_lj_ain2",
       "neg_chan": 3,
       "port": "AIN2",
-      "range": 4.5,
+      "range": 10,
       "scale": {
+        "raw_unit": "V",
         "offset": -1.125,
+        "scaled_unit": "",
         "slope": 2.25,
         "type": "linear"
       },
@@ -34,16 +36,13 @@
       "name": "fixture_lj_tc",
       "neg_chan": 5,
       "port": "AIN4",
-      "scale": {
-        "type": "none"
-      },
       "thermocouple_type": "E",
       "type": "thermocouple",
       "units": "F"
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-labjack-device",
+  "device": "e206c2ab-7986-5a5f-9e49-8cd4579c4aa6",
   "sample_rate": 876.5,
   "stream_rate": 87.5
 }

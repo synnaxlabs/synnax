@@ -76,7 +76,7 @@ describe("renderAether", () => {
       const child = h.child<aetherTest.Leaf>("c1");
       h.deleteChild("c1");
       expect(child.deleteCallCount).toBe(1);
-      expect(() => h.child("c1")).toThrow();
+      expect(() => h.child("c1")).toThrow("child c1 not found");
     });
 
     it("seeds children passed in options.children", () => {

@@ -9,16 +9,16 @@
 
 import "@/feature/lineplot/RangeSelect.css";
 
-import { lineplot, NotFoundError, type ranger } from "@synnaxlabs/client";
+import { lineplot, type ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -40,7 +40,9 @@ import {
 } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { CSS } from "@/platform/css";
+import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
 const ROLLING_PRESETS = Session.Range.BUILTIN.map(({ span }) => span);
@@ -81,15 +83,22 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
+        overflow="clip"
       />
-      <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
+      <Telem.Text.TimeRange level="small" shrink={0}>
+        {range.timeRange}
+      </Telem.Text.TimeRange>
     </Select.Item>
   );
 };
 
 const rangeItem = Component.renderProp(RangeItem);
 
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
+const SelectMenu = ({ keys: [key] }: Menu.ContextMenuMenuProps): ReactElement => (
+  <RangeMenu rangeKey={key} />
+);
+
+const selectMenu = Component.renderProp(SelectMenu);
 
 interface RollingTagProps {
   onRemove: () => void;
@@ -117,14 +126,13 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
     icon = <Ranger.StageIcon timeRange={result.data.timeRange} />;
   } else if (result.variant === "error") {
     icon = <Icon.Range />;
-    const { error } = result.status.details;
-    const deleted =
-      Flux.DeletedError.matches(error) || NotFoundError.matches(error.cause);
-    name = deleted ? "Deleted range" : "Unavailable range";
+    name = Ranger.missingText(result) ?? "";
     tooltip = result.status.message;
   }
   return (
     <Tag.Tag
+      className={result.variant === "success" ? Menu.CONTEXT_TARGET : undefined}
+      data-menu-key={key}
       icon={icon}
       onClose={onRemove}
       level="small"
@@ -226,8 +234,9 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
   </Flex.Box>
 );
 
-const RECENT_RE = /^(?:the\s+)?(?:last|past)\s+(?:an?\s+)?(.+)$/i;
-const SHORT_UNIT_RE = /^(?:hour|minute|second)$/i;
+const RECENT_RE =
+  /^(?:(?:with)?in\s+)?(?:the\s+)?(?:last|past|this\s+past|previous)\s+(?:an?\s+)?(.+)$/i;
+const SHORT_UNIT_RE = /^(?:hour|hr|minute|min|second|sec)$/i;
 
 // `last 2 hours` and `past hour` read as their duration. Only a short unit drops its
 // number, because `last week` names the calendar week.
@@ -240,15 +249,10 @@ const parseSpan = (term: string): TimeSpan | null => {
 
 // A duration reads as a rolling window. Other text that reads as one time range, such
 // as `yesterday from 1pm to 2pm`, reads as a static window.
-const readWindow = (
-  term: string,
-  language: Input.Language | null,
-  now: TimeStamp,
-): Window | undefined => {
+const readWindow = (term: string, now: TimeStamp): Window | undefined => {
   const span = parseSpan(term);
   if (span != null) return span.isZero ? undefined : dynamicWindow(span);
-  if (language == null) return undefined;
-  const timeRange = Input.suggestTimeRange(term, language, now);
+  const timeRange = Input.suggestTimeRange(term, now);
   return timeRange == null ? undefined : staticWindow(timeRange);
 };
 
@@ -346,14 +350,14 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const refs = LinePlot.useRanges();
   const states = Session.Range.useSelectMultiple();
   const dispatch = LinePlot.useSingleDispatch();
-  const { data, getItem, subscribe, status, more, search } = Flux.useList(
-    (c) => c.ranges,
-    { name: "ranges", query: { order: NEWEST } },
-  );
+  const list = Flux.useList((c) => c.ranges, {
+    name: "ranges",
+    query: { order: Range.NEWEST },
+  });
+  const { data, getItem, subscribe, status, more, search } = list;
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();
   const [{ term, typedAt }, setTerm] = useState(() => ({ term: "", typedAt: clock() }));
-  const language = Input.useLanguage();
   const entryOf = (ref: ranger.Ref): Entry => ({
     ref,
     key:
@@ -368,7 +372,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   );
   const subscribeRange = (onChange: () => void, key: string): destructor.Destructor =>
     windowKeys.has(key) ? destructor.NOOP : subscribe(onChange, key);
-  const typedWindow = readWindow(term, language, typedAt);
+  const typedWindow = readWindow(term, typedAt);
   const typed =
     typedWindow == null
       ? undefined
@@ -377,19 +381,14 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const span = rolling == null ? undefined : new TimeSpan(rolling.window.timeSpan);
   const setRanges = (ranges: ranger.Ref[]) =>
     dispatch(lineplot.setRanges({ ranges: dedupe(ranges) }));
-  const dragging = Haul.useDraggingState();
-  const dropProps = Haul.useDrop({
-    type: "line_plot_range_select",
-    canDrop: Ranger.canDropHaulItem,
-    onDrop: ({ items }) => {
-      const dropped = Ranger.filterHaulItems(items);
-      setRanges([
-        ...refs,
-        ...dropped.map(({ key }): ranger.Ref => ({ variant: "key", key })),
-      ]);
-      return dropped;
-    },
-  });
+  const handleDrop: Haul.OnDrop = ({ items }) => {
+    const dropped = Ranger.filterHaulItems(items);
+    setRanges([
+      ...refs,
+      ...dropped.map(({ key }): ranger.Ref => ({ variant: "key", key })),
+    ]);
+    return dropped;
+  };
   const setRolling = (next?: TimeSpan) => {
     if (next == null) return setRanges(refs.filter((r) => !isRolling(r)));
     if (rolling == null) return setRanges([...refs, rollingRef(next)]);
@@ -442,7 +441,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
     return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;
   };
   return (
-    <Input.Item x label="Ranges" {...props} {...dropProps}>
+    <Input.Item x label="Ranges" {...props}>
       <Dialog.Frame variant="floating" location={ABOVE}>
         <Select.Frame<string, ranger.Range | undefined>
           multiple
@@ -453,6 +452,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
+          searchVariant={Flux.searchVariant(list, term)}
           virtual
           selectedFirst
         >
@@ -460,11 +460,18 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
             icon={<Icon.Range />}
             placeholder="Select ranges"
             aria-label="Ranges"
-            className={PCSS.cls(PCSS.dropRegion(Ranger.canDropHaulItem(dragging)))}
+            canDrop={Ranger.canDropHaulItem}
+            onDrop={handleDrop}
+            menu={selectMenu}
           >
             {renderTag}
           </Select.MultipleTrigger>
-          <Select.Dialog>
+          <Select.Dialog
+            aria-label="Options for Ranges"
+            menu={selectMenu}
+            hasMenu={(key) => getItem(key) != null}
+            closeOnMenuItem
+          >
             <WindowSearch
               onSearch={(next) => {
                 setTerm({ term: next, typedAt: clock() });

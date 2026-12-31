@@ -13,10 +13,12 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	rackv3 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -33,7 +35,7 @@ import (
 var SplitGroupsMigration = migrate.New("v61_device_group_split", splitGroups)
 
 type rackCopy struct {
-	group groupv1.Key
+	group groupv2.Key
 	rack  rack.Key
 }
 
@@ -50,9 +52,8 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 	if err != nil || len(edges) == 0 {
 		return err
 	}
-	var groups []groupv1.Group
-	if err = gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
-		Entries(&groups).
+	var groups []groupv2.Group
+	if err := gorp.BindValues(gorp.NewRetrieve[groupv2.Key, *groupv2.Group](), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -65,40 +66,43 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 		return err
 	}
 	s := splitter{
-		byKey:     make(map[string]groupv1.Group, len(groups)),
-		copies:    make(map[rackCopy]groupv1.Key),
+		byKey:     make(map[string]groupv2.Group, len(groups)),
+		parents:   make(map[string]*resource.ID, len(groups)),
+		copies:    make(map[rackCopy]groupv2.Key),
 		split:     set.New[string](),
 		remaining: make(map[string]int, len(edges)),
 	}
 	for _, g := range groups {
-		s.byKey[g.Key.String()] = g
+		s.byKey[g.Key.String()], s.parents[g.Key.String()] = g, g.Parent
 	}
 	s.regroup(edges, racks, existing, ins)
 	if len(s.removed) == 0 {
 		return nil
 	}
 	deleted := s.deleteEmptied(groups, held)
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
-		Set(ctx, s.created...); err != nil {
+	if err := gorp.WrapWriter[groupv2.Key, *groupv2.Group](tx).
+		Set(ctx, lo.ToSlicePtr(s.created)...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
+	if err := gorp.WrapWriter[groupv2.Key, *groupv2.Group](tx).
 		Delete(ctx, deleted...); err != nil {
 		return err
 	}
-	if err = ontology.DeleteRelationships(ctx, tx, s.removed...); err != nil {
+	if err := ontology.DeleteRelationships(ctx, tx, s.removed...); err != nil {
 		return err
 	}
-	if err = groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
+	if err := groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, s.replaced...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(s.replaced)...)
 }
 
 // deviceRacks maps each stored device key to the key of its rack.
 func deviceRacks(ctx context.Context, tx gorp.Tx) (map[string]rack.Key, error) {
 	var devices []Device
-	if err := gorp.NewRetrieve[Key, Device]().Entries(&devices).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Device](), &devices).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -116,8 +120,7 @@ func retrieveRacks(
 	tx gorp.Tx,
 ) (set.Set[rack.Key], set.Set[string], error) {
 	var rackRows []rackv3.Rack
-	if err := gorp.NewRetrieve[rackv3.Key, rackv3.Rack]().
-		Entries(&rackRows).
+	if err := gorp.BindValues(gorp.NewRetrieve[rackv3.Key, *rackv3.Rack](), &rackRows).
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
@@ -136,9 +139,11 @@ func retrieveRacks(
 
 // splitter holds the groups and edge changes of one splitGroups run.
 type splitter struct {
-	byKey   map[string]groupv1.Group
-	copies  map[rackCopy]groupv1.Key
-	created []groupv1.Group
+	byKey map[string]groupv2.Group
+	// parents holds the parent of each group by its key.
+	parents map[string]*resource.ID
+	copies  map[rackCopy]groupv2.Key
+	created []groupv2.Group
 	// split holds the keys of the groups that were copied under a rack.
 	split set.Set[string]
 	// remaining counts the device edges that each group keeps.
@@ -173,7 +178,8 @@ func (s *splitter) regroup(
 			s.dropRackless(e, g, ins)
 			continue
 		}
-		if top, ok := groupv1.TopParent(g, s.byKey); ok && top == r.ResourceID() {
+		if top, ok := groupv1.TopParent(g.Parent, s.parents); ok &&
+			top == r.ResourceID() {
 			continue
 		}
 		c := s.copyChain(g, r, set.New[string]())
@@ -193,7 +199,7 @@ func (s *splitter) remove(e ontology.Relationship) {
 
 func (s *splitter) dropRackless(
 	e ontology.Relationship,
-	g groupv1.Group,
+	g groupv2.Group,
 	ins alamos.Instrumentation,
 ) {
 	ins.L.Warn(
@@ -215,10 +221,10 @@ func (s *splitter) dropRackless(
 // copy of g. A group already copied under r is reused. visited holds the groups of the
 // chain copied so far, so a parent cycle ends the chain.
 func (s *splitter) copyChain(
-	g groupv1.Group,
+	g groupv2.Group,
 	r rack.Key,
 	visited set.Set[string],
-) groupv1.Key {
+) groupv2.Key {
 	if k, ok := s.copies[rackCopy{group: g.Key, rack: r}]; ok {
 		return k
 	}
@@ -230,7 +236,7 @@ func (s *splitter) copyChain(
 			parent = groupID(s.copyChain(p, r, visited))
 		}
 	}
-	c := groupv1.Group{
+	c := groupv2.Group{
 		Key:    uuid.New(),
 		Name:   g.Name,
 		Scope:  g.Scope,
@@ -245,16 +251,16 @@ func (s *splitter) copyChain(
 // groups, or rack. It repeats until a pass deletes nothing, since a deletion can empty
 // the parent.
 func (s *splitter) deleteEmptied(
-	groups []groupv1.Group,
+	groups []groupv2.Group,
 	held set.Set[string],
-) []groupv1.Key {
+) []groupv2.Key {
 	children := make(map[string]int, len(groups))
 	for _, g := range groups {
 		if g.Parent != nil && g.Parent.Type == resource.TypeGroup {
 			children[g.Parent.Key]++
 		}
 	}
-	var deleted []groupv1.Key
+	var deleted []groupv2.Key
 	for emptied := true; emptied; {
 		emptied = false
 		for key := range s.split {
@@ -273,6 +279,6 @@ func (s *splitter) deleteEmptied(
 	return deleted
 }
 
-func groupID(k groupv1.Key) resource.ID {
+func groupID(k groupv2.Key) resource.ID {
 	return resource.ID{Type: resource.TypeGroup, Key: k.String()}
 }

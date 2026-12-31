@@ -13,19 +13,17 @@ package channel
 
 import (
 	"strconv"
+	"uuid"
 
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// Status is channel-specific status information.
-type Status = status.Status[struct{}]
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -41,29 +39,14 @@ type Channel struct {
 	// DataType is the data type of samples stored in this channel (e.g., float64,
 	// int32, timestamp).
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
-	// IsIndex is true if this is an index channel. Index channels must have int64
-	// values (TIMESTAMP data type) written in ascending order, and are most commonly
-	// Unix nanosecond timestamps.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
-	// Index is the channel used to index this channel's values, associating each value
-	// with a timestamp.
-	Index servicechannel.Key `json:"index" msgpack:"index"`
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
 	// Builtin is true for a channel that a Core service makes for its own work.
 	Builtin bool `json:"builtin" msgpack:"builtin"`
-	// Expression is an Arc expression for calculated channels. If set, the channel is
-	// automatically configured as virtual.
-	Expression string `json:"expression" msgpack:"expression"`
-	// Operations contains optional aggregation operations (min, max, avg, derivative)
-	// applied to channel data over time or triggered by a reset channel.
-	Operations []servicechannel.Operation `json:"operations" msgpack:"operations"`
 	// Concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
 	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
-	// Status is the current operational status of the channel.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Uses are the records that read or write the channel and that the caller can
@@ -76,20 +59,56 @@ type Channel struct {
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Description is free text that says what the channel holds.
 	Description string `json:"description" msgpack:"description"`
+	// Calculated is true if a calculation writes the channel, whether or not the caller
+	// can retrieve the calculation.
+	Calculated bool `json:"calculated" msgpack:"calculated"`
+	// Calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
+	// Project is the project that holds the channel. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Unit is the unit of new samples and of reads, such as psi. Empty means no unit.
+	Unit string `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the channel has had. Key 0 is for the samples
+	// from before the channel had a unit. Samples whose unit a repair lost have key
+	// 65535, which never has an entry.
+	Units map[servicechannel.UnitKey]string `json:"units,omitzero" msgpack:"units,omitempty"`
+	// UnitKey is the entry of units that new samples are in. Its text is unit. Two
+	// entries can have one text, so the text alone does not name the entry.
+	UnitKey servicechannel.UnitKey `json:"unit_key" msgpack:"unit_key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.MaxLength("description", c.Description, 1024)
-	for i := range c.Operations {
-		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
-	}
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// Point is a place where a task reads or writes a channel.
+type Point struct {
+	// Device is the device. Absent when the task names none, or when the caller cannot
+	// retrieve it.
+	Device *resource.ID `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Address names the place on the device, such as a port, a register, or a topic.
+	// Empty when the task names only the device.
+	Address string `json:"address" msgpack:"address"`
+	// Disabled is whether the task skips the point.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Point) Validate() error {
+	v := validate.New()
+	if p.Device != nil {
+		v.Exec(func() error { return validate.PathedError(p.Device.Validate(), "device") })
 	}
 	return v.Error()
 }
@@ -100,14 +119,20 @@ type Use struct {
 	ID resource.ID `json:"id" msgpack:"id"`
 	// Direction is how the record uses the channel.
 	Direction servicechannel.Direction `json:"direction" msgpack:"direction"`
+	// Points are the places where the record, a task, uses the channel, in the order of
+	// its config. Empty for a record that names no place, such as a line plot.
+	Points []Point `json:"points" msgpack:"points"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u Use) Validate() error {
-	v := validate.New("Use")
+	v := validate.New()
 	v.Ternaryf("direction", !u.Direction.IsValid(), "invalid direction: %v", u.Direction)
 	v.Exec(func() error { return validate.PathedError(u.ID.Validate(), "id") })
+	for i := range u.Points {
+		v.Exec(func() error { return validate.PathedError(u.Points[i].Validate(), "points", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -155,7 +180,7 @@ type Order struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o Order) Validate() error {
-	v := validate.New("Order")
+	v := validate.New()
 	v.Ternaryf("field", !o.Field.IsValid(), "invalid field: %v", o.Field)
 	return v.Error()
 }
@@ -172,24 +197,30 @@ type RetrieveRequest struct {
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
 	// Limit is the most channels to return.
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
-	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
 	// IncludeUses includes the uses of each record.
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// Project is the project to read each path of the where in, and each name of a
+	// strict where: from the top of the project and of the Global tier. An absent
+	// project reads them in every project. A project that does not exist fails as not
+	// found.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found.
 	// A strict where holds only key, name, and path matches, at the top level or as the
 	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit.
+	// limit. A name or path at which several projects hold a channel fails.
 	Strict bool `json:"strict" msgpack:"strict"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
-	v := validate.New("RetrieveRequest")
+	v := validate.New()
+	if r.Where != nil {
+		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
+	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}
@@ -208,7 +239,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

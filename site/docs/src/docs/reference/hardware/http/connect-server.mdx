@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The HTTP integration reads values from a web API and sends commands to it as JSON. In
@@ -38,17 +38,25 @@ Synnax, an HTTP server is one base address with its authentication and health ch
    <Icon.Add /> (**Connect device**), then select **HTTP server**. You can also run the
    "Connect HTTP server" command.
 2. Enter a name for the server.
-3. In **Host**, enter the address and port without `http://` or `https://`, for example
-   `192.168.1.40:8080`. You can add a base path, such as `api.example.com/v2`.
-4. Clear **HTTPS** if the server uses plain HTTP. Most devices on a local network do.
-5. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has HTTP enabled, the Console selects it for you.
-6. On the **Authentication** and **Health check** tabs, set the
-   [authentication](#authentication) and the [health check](#health-check).
-7. Click **Connect**.
+4. In **Host**, enter the address without `http://` or `https://`, such as
+   `192.168.1.40`. Enter the port in **Port**. An empty port is 443 for TLS and 80 for
+   plain HTTP.
+5. To add a path to the start of each request, such as `/v2`, enter it in **Base path**.
+6. To check the server with another request than a `GET` to the base path, set **Health
+   check** to **Custom**. See [health check](#health-check).
+7. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
+   **None** if the server uses plain HTTP. Most devices on a local network do. For
+   HTTPS, keep **TLS** and set the [trust](#tls).
+8. If the server is slow or limits its requests, open the **Timing** or **Requests**
+   section and change its settings. See [connection options](#connection-options).
+9. Click **Connect**.
 
-The Console sends a test request before it saves the server. If the test fails, the
-dialog shows the error and keeps your entries.
+Before it saves, the Console has the Driver send the health check once. If the check
+fails, the Console still saves the server and shows the warning "Failed to connect to
+server" with the reason. The status of the server in the devices toolbar then shows the
+result of each health check.
 
 <Video
   id="device-drivers/http/connect-server/connect-server"
@@ -62,7 +70,7 @@ dialog shows the error and keeps your entries.
 from synnax import http, tls
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("http")
+rack = client.racks.retrieve_embedded("http")
 server = client.http.servers.create(
     http.server.Server(
         name="Weather station",
@@ -74,13 +82,11 @@ server = client.http.servers.create(
 )
 ```
 
-Python does not send a test request.
-
   </Fragment>
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("http");
 const server = await client.http.servers.create({
   name: "Weather station",
   rack: rack.key,
@@ -89,8 +95,6 @@ const server = await client.http.servers.create({
   healthCheck: { path: "/health" },
 });
 ```
-
-TypeScript does not send a test request.
 
   </Fragment>
 </Client.Tabs>
@@ -103,67 +107,95 @@ The Driver sends the health check request to each server again and again, and sh
 result as the server status in the devices toolbar. For the messages, see
 [device statuses](/reference/hardware/devices#statuses).
 
-- **Method** -> GET or POST.
-- **Path** -> the path of the request. It is empty by default, so the check asks for the
-  base address. If the server answers the check path with an error such as 404,
-  **Connect** fails.
-- **Body** -> the body of a POST request. Shows when **Method** is POST.
+**GET base path** asks for the base address, and passes on any successful response. For
+a check of your own, select **Custom**:
+
+- **Request** -> the method and the path of the request. An empty path asks for the base
+  address. If the server answers the check path with an error such as 404, the status is
+  "Health check failed".
 - **Headers** and **Query parameters** -> names and values to send with the request.
-- **Validate body** -> also checks one value in the JSON response. Set a **JSON
-  pointer**, such as `/status`, the **Value type** (**String**, **Number**, **Boolean**,
-  or **Null**), and the **Expected value**, such as `ok`. A **Null** value type expects
-  `null` and has no expected value. The status is "Health check failed" when the value
-  is different. The Console requires a pointer. In Python, set `response` to a type such
-  as `http.server.StringResponse(pointer="/status", expected_value="ok")`. With no
-  `response`, any successful response passes. An empty `pointer` compares the whole
-  body.
+- **Body** -> the body of the request. Shows for each method but GET, HEAD, and DELETE.
+- **Reply** -> **Any success** passes on any successful response. **Expected value**
+  also checks one value in the JSON response. Set a **JSON pointer**, such as `/status`,
+  the **Value type** (**String**, **Number**, **Boolean**, or **Null**), and the
+  **Expected value**, such as `ok`. A **Null** value type expects `null` and has no
+  expected value. The status is "Health check failed" when the value is different. A
+  HEAD request has no body, so it shows no **Reply**. In Python, set `response` to a
+  type such as `http.server.StringResponse(pointer="/status", expected_value="ok")`.
+  With no `response`, any successful response passes. The Console requires a **JSON
+  pointer**. In code, an empty `pointer` compares the whole body.
 
 <Divider.Divider x />
 
 ## Connection options
 
-| Console label       | Python field                                | Default | Notes                                                                                                                           |
-| ------------------- | ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Connect from        | `rack`                                      |         | The key of the rack that runs the Driver.                                                                                       |
-| Host                | `address.host`, `address.port`, `base_path` |         | No scheme. The port goes in `address.port`, not in `address.host`. A path, such as `/v2`, goes in `base_path`.                  |
-| HTTPS               | `transport`                                 | On      | A check box. Set `transport` to `tls.PlaintextTransport()` for plain HTTP.                                                      |
-| Verify certificate  | `transport.server_trust`                    | On      | Shows when **HTTPS** is on. For a self-signed certificate, clear it, or set the field to `tls.ValidationDisabledServerTrust()`. |
-| Timeout             | `timeout`                                   | 100 ms  | On the **Advanced** tab. The time the Driver waits for each response.                                                           |
-| Concurrent requests | `max_concurrent_requests`                   | 6       | On the **Advanced** tab. The most requests open to the server at one time.                                                      |
-| Authentication      | `auth`                                      | None    | See [authentication](#authentication).                                                                                          |
-| Health check        | `health_check`                              |         | See [health check](#health-check).                                                                                              |
+| Field                     | Default            | Notes                                                                                                |
+| ------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `address`                 |                    | **Host** and **Port** in the Console. No scheme. An empty port is 443 for TLS and 80 for plain HTTP. |
+| `base_path`               | `""`               | A path, such as `/v2`, that starts the path of each request.                                         |
+| `transport`               | `{"type": "tls"}`  | Set `transport` to `tls.PlaintextTransport()` for plain HTTP. See [TLS](#tls).                       |
+| `rack`                    |                    | **Connect from** in the Console. The key of the rack that runs the Driver.                           |
+| `auth`                    | `{"type": "none"}` | See [authentication](#authentication).                                                               |
+| `health_check`            |                    | Unset sends a `GET` to the base address. See [health check](#health-check).                          |
+| `timeout`                 | 1 s                | In the **Timing** section. The time the Driver waits for each response.                              |
+| `max_concurrent_requests` | `6`                | **Max concurrent** in the **Requests** section. The most requests open to the server at once.        |
 
-In code, `timeout` is a `sy.TimeSpan` from 10 ms to 1 hour, and the default is 1 s.
-TypeScript uses the same fields in camel case, such as `basePath`, and the timeout is in
-nanoseconds.
+`timeout` is from 10 ms to 1 hour. In code, it is a `TimeSpan`, such as
+`sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript.
+
+<Divider.Divider x />
+
+## TLS
+
+With **Encryption** set to **TLS**, the Driver connects over HTTPS. Set **Trust**:
+
+- **System roots** -> the default. The Driver checks the certificate of the server
+  against the system roots.
+- **Certificate authority** -> for a server with a certificate from a private
+  certificate authority. Select the certificate of the authority, or create one.
+- **Any server** -> the Driver accepts any certificate, such as a self-signed one. Use
+  this only to troubleshoot.
+
+Unless you select **Any server**, the certificate of the server must list the host name
+or IP address of its URL as a subject alternative name. The Driver ignores the Common
+Name of the certificate.
+
+When the server requires a client certificate, select one that has a private key in
+**Client certificate**.
+
+In code, `transport` is `tls.TLSTransport()`, which trusts the system roots. To trust
+one authority, pass
+`server_trust=tls.CertificateAuthorityServerTrust(certificate=ca.key)`, where `ca` is a
+certificate that Synnax keeps.
 
 <Divider.Divider x />
 
 ## Authentication
 
-On the **Authentication** tab, select the **Type**.
+Under **Security**, select how the Driver logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                              |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| None           | No credentials.                                                                                    |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                       |
-| API key        | The **Key** in the **Header** or the query **Parameter** that you name. Select one in **Send as**. |
-| Basic          | The **Username** and **Password** in the `Authorization` header.                                   |
+| Console option | Sends                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| None           | No credentials.                                                                                  |
+| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                     |
+| API key        | The **Key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
+| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.            |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
-keys, not plain text. `username` is plain text.
+keys, not plain text. `username` is plain text. `password` is optional. With no
+password, the Driver sends the username with an empty password.
 
-| Console option     | Python type                        | Fields                 |
-| ------------------ | ---------------------------------- | ---------------------- |
-| None               | `http.server.NoneAuth`             |                        |
-| Bearer token       | `http.server.BearerAuth`           | `token`                |
-| API key, header    | `http.server.APIKeyHeaderAuth`     | `key`, `header`        |
-| API key, parameter | `http.server.APIKeyQueryParamAuth` | `key`, `parameter`     |
-| Basic              | `http.server.BasicAuth`            | `username`, `password` |
+| Console option     | Python type                      | Fields                 |
+| ------------------ | -------------------------------- | ---------------------- |
+| None               | `http.auth.NoneAuth`             |                        |
+| Bearer token       | `http.auth.BearerAuth`           | `token`                |
+| API key, header    | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
+| API key, parameter | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
+| Username           | `http.auth.BasicAuth`            | `username`, `password` |
 
 ```python
 token = client.secrets.create(name="Weather station token", value="<token>")
-auth = http.server.BearerAuth(token=token.key)
+auth = http.auth.BearerAuth(token=token.key)
 ```
 
 Then pass `auth=auth` to `http.server.Server`. In TypeScript, `auth` is an object with a
@@ -192,16 +224,22 @@ await client.http.servers.create({
 <Problem.Item message={"Failed to reach server"}>
 <Problem.Cause>
 
-The server passed the test in the **Connect** dialog, but the health check or a task
-cannot reach it in time. The test request in the **Connect** dialog waits up to 5
-seconds. The health check and the tasks wait only for the **Timeout**, which is 100 ms
-by default.
+The health check got no answer from the server. The description shows the reason. A
+wrong **Encryption**, a certificate that the Driver does not trust, or a server slower
+than the **Timeout** (1 s by default) can cause it.
 
 </Problem.Cause>
 <Problem.Fix>
 
-1. Right-click the server and select **Edit connection**.
-2. On the **Advanced** tab, increase **Timeout**.
+1. Make sure that the Driver can reach the server on the network.
+2. Right-click the server and select **Edit connection**.
+3. Match **Encryption** to the server. For a local device, you often must select
+   **None**.
+4. For a server with a certificate from a private authority, set **Trust** to
+   **Certificate authority**. See [TLS](#tls).
+5. For a slow server, open **Timing** and increase **Timeout**.
+6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
+   each running task on the server.
 
 </Problem.Fix>
 </Problem.Item>
@@ -209,14 +247,18 @@ by default.
 <Problem.Item message={"Failed to connect to server"}>
 <Problem.Cause>
 
-The Driver could not reach the address. The description shows the reason.
+The health check that the Console sends before it saves the server failed. The
+description shows the reason, such as an address that the Driver cannot reach or an
+HTTP 401.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Make sure that **Host** has no `http://` or `https://`.
-2. Match **HTTPS** to the server. For a local device, you often must clear **HTTPS**.
-3. For a server with a self-signed certificate, clear **Verify certificate**.
+2. Match **Encryption** to the server. For a local device, you often must select
+   **None**.
+3. For a server with a certificate from a private authority, set **Trust** to
+   **Certificate authority**. See [TLS](#tls).
 
 </Problem.Fix>
 </Problem.Item>
@@ -224,8 +266,8 @@ The Driver could not reach the address. The description shows the reason.
 <Problem.Item message={["HTTP 401", "HTTP 403"]}>
 <Problem.Cause>
 
-The server rejected the credentials. The status and the **Connect** dialog show "Health
-check failed", with "The server responded with HTTP 401" or 403 in the description.
+The server rejected the credentials. The status shows "Health check failed", with "The
+server responded with HTTP 401" or 403 in the description.
 
 </Problem.Cause>
 <Problem.Fix>

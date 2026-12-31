@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import { rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Access } from "@synnaxlabs/pluto";
 import { assertDefined } from "@synnaxlabs/x/testutil";
@@ -37,17 +37,27 @@ const renderCreateRackGate = async (grants: Grants) => {
 };
 
 describe("Device Commands", () => {
-  it("should offer Create rack to a subject who may create racks but not read devices", async () => {
+  it("should offer Create rack to a subject who may create and update racks but not read devices", async () => {
     const { result } = await renderCreateRackGate({
       retrieve: [rack.TYPE_RESOURCE_ID],
       create: [rack.TYPE_RESOURCE_ID],
+      update: [rack.TYPE_RESOURCE_ID],
     });
     await waitFor(() => expect(result.current.visible).toBe(true));
   });
 
+  it("should withhold Create rack from a subject who may not update racks", async () => {
+    const { result } = await renderCreateRackGate({
+      retrieve: [rack.TYPE_RESOURCE_ID],
+      create: [rack.TYPE_RESOURCE_ID],
+    });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.visible).toBe(false);
+  });
+
   it("should withhold Create rack from a subject who cannot create racks", async () => {
     const { result } = await renderCreateRackGate({
-      retrieve: [rack.TYPE_RESOURCE_ID, device.TYPE_RESOURCE_ID],
+      retrieve: [rack.TYPE_RESOURCE_ID, Device.SCOPE_RESOURCE_ID],
     });
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.visible).toBe(false);

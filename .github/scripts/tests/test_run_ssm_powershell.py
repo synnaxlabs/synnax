@@ -8,9 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import base64
-import os
 import subprocess
 from pathlib import Path
+
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_ssm_powershell.sh"
 
@@ -58,12 +59,7 @@ def run(
     timeout: int = 900,
     variables: tuple[str, ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("aws", AWS), ("sleep", SLEEP)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": AWS, "sleep": SLEEP})
     statuses_file = tmp_path / "statuses"
     statuses_file.write_text("".join(f"{status}\n" for status in statuses))
     log = tmp_path / "log"
@@ -71,15 +67,14 @@ def run(
     powershell.write_text(POWERSHELL)
     result = subprocess.run(
         [str(SCRIPT), str(powershell), *variables],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "STATUSES": str(statuses_file),
-            "INSTANCE": "i-123",
-            "COMMENT": "Back up the Core",
-            "TIMEOUT": str(timeout),
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            STATUSES=str(statuses_file),
+            INSTANCE="i-123",
+            COMMENT="Back up the Core",
+            TIMEOUT=str(timeout),
+        ),
         capture_output=True,
         text=True,
     )

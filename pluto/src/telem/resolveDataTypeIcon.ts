@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { DataType } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType } from "@synnaxlabs/x";
 
-export const resolveDataTypeIcon = (d: DataType): Icon.FC | undefined => {
+export const resolveDataTypeIcon = (crude: CrudeDataType): Icon.FC | undefined => {
+  const d = new DataType(crude);
   if (d.equals(DataType.BOOLEAN)) return Icon.Boolean;
   if (d.equals(DataType.JSON)) return Icon.JSON;
   if (d.equals(DataType.BYTES)) return Icon.Binary;
+  if (d.equals(DataType.VIDEO)) return Icon.Video;
   if (d.isInteger) return Icon.Binary;
   if (d.isFloat) return Icon.Decimal;
   if (d.equals(DataType.STRING) || d.equals(DataType.UUID)) return Icon.String;

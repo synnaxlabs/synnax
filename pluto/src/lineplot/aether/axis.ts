@@ -11,20 +11,26 @@ import { theme as baseTheme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   type box,
+  deep,
   direction,
   type scale,
   TimeSpan,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { collapse } from "@/lineplot/aether/layout";
+import { collapse } from "@/lineplot/aether/coordinates";
+import { type Axis, labelSize, type Tracks } from "@/lineplot/aether/frame";
+import type { HeldView, HeldY } from "@/lineplot/aether/persistedView";
+import type { View } from "@/lineplot/aether/view";
+import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { Draw2D } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import type { line } from "@/vis/line/aether";
+import { convert } from "@/vis/line/aether/convert";
 import { render } from "@/vis/render";
 
 export const baseAxisStateZ = axis.axisStateZ
@@ -38,23 +44,17 @@ export const baseAxisStateZ = axis.axisStateZ
       })
       .prefault({}),
     autoBoundPadding: z.number().optional(),
-    size: z.number().default(0),
     label: z.string().default(""),
-    labelSize: z.number().default(0),
+    /** The unit of the axis and its bounds. Empty when nobody knows it. */
+    units: z.string().default(""),
+    /** What the page shows after the label for the units of the axis and its lines. */
+    unitsText: z.string().default(""),
+    /** How the label draws beside the plot, to measure it. */
+    labelLook: text.lookZ.default(text.UNLOADED),
+    /** The direction the label text runs in. It runs along the axis when unset. */
+    labelDirection: direction.directionZ.optional(),
   })
   .partial({ color: true, font: true, gridColor: true });
-
-const AXIS_SIZE_UPDATE_UPPER_THRESHOLD = 2; // px;
-const AXIS_SIZE_UPDATE_LOWER_THRESHOLD = 7; // px;
-
-export const withinSizeThreshold = (prev: number, next: number): boolean =>
-  bounds.contains(
-    {
-      lower: prev - AXIS_SIZE_UPDATE_LOWER_THRESHOLD,
-      upper: prev + AXIS_SIZE_UPDATE_UPPER_THRESHOLD,
-    },
-    next,
-  );
 
 const EMPTY_LINEAR_BOUNDS = bounds.DECIMAL;
 
@@ -70,18 +70,32 @@ const emptyBounds = (type: axis.TickType): bounds.Bounds => {
   };
 };
 
-export interface AxisRenderProps {
-  grid: grid.Grid;
+/** The plot state that lays out an axis. */
+export interface AxisProps {
+  /** The tracks beside the plot that this frame lays out with. */
+  tracks: Tracks;
   plot: box.Box;
   viewport: box.Box;
+  /** Counts the resets of the viewport to a box across the current home view. */
+  resets: number;
+  /** The held view that the plot opens on at the last reset, or null. */
+  open: HeldView | null;
+  /** Names the bounds of the y axes that the viewport counts from in a held view. */
+  yFrame: number;
   container: box.Box;
-  canvases: render.CanvasVariant[];
   hold: boolean;
   /** Set when a time axis shows its gaps at their true width, with no breaks. */
   breaksHidden: boolean;
   /** The lower bounds of the gaps that show their values in place of a break. */
   openBreaks: number[];
 }
+
+export interface AxisLayoutContext extends render.LayoutContext, AxisProps {}
+
+/** The pass of the axes, their ticks, and the grid. */
+export const AXES: render.Pass = { key: "axes", canvas: "lower2d" };
+/** The pass of the bands over the breaks of the x axes. */
+export const BREAKS: render.Pass = { key: "breaks", canvas: "upper2d" };
 
 /** @returns the newest sample of the bounds with an edge, or undefined if none. */
 export const newestSample = (b: line.DataBounds[]): number | undefined => {
@@ -124,13 +138,61 @@ const autoBounds = (
   return { lower: lower - _padding, upper: upper + _padding };
 };
 
+/**
+ * @returns the bounds b in the unit to, or null when from does not convert to it. An
+ * axis that gets its unit or loses it keeps its numbers.
+ */
+export const inUnits = (
+  b: bounds.Bounds,
+  from: string,
+  to: string,
+): bounds.Bounds | null => {
+  if (from === to || from === "" || to === "") return b;
+  const conversion = unit.Conversion.between(from, to);
+  return conversion == null ? null : convert.bounds(b, conversion);
+};
+
+/** The segments of an axis that a hold keeps. */
+export interface SegmentSnapshot {
+  segments: bounds.Bounds[];
+  /** True when the segments were cut with the gaps between them collapsed. */
+  collapsed: boolean;
+  /** The unit of the segments. */
+  units: string;
+}
+
+/** The bounds that a y axis keeps between frames, since the reset they count from. */
+export interface KeptY {
+  resets: number;
+  /** The bounds of the last frame, or null when a held view set them. */
+  drawn: HeldY | null;
+  /** The bounds of each y frame of a held view. */
+  frames: ReadonlyMap<number, HeldY>;
+  /** Set when the axis fits its data in a held view that has no bounds for it. */
+  fits: boolean;
+}
+
 interface InternalState {
   render: render.Context;
-  draw: Draw2D;
+  theme: baseTheme.Theme;
   base: axis.Axis;
-  // A hold keeps a snapshot of the segments, so the plot draws in the same place while
-  // the data changes.
-  segmentSnapshot?: { segments: bounds.Bounds[]; collapsed: boolean };
+  // A hold keeps the segments of the last frame, so the plot draws in the same place
+  // while the data changes.
+  segmentSnapshot?: SegmentSnapshot;
+  // The view of an x axis with live data in the last frame.
+  view?: View;
+  // The bounds of a y axis, for the views that hold them.
+  kept?: KeptY;
+  // The size of the label across the axis, kept with the label, theme, font, and
+  // direction that it was measured for. A font load sets a new theme with the same font
+  // string, so the theme keys the size too.
+  label?: {
+    label: string;
+    theme: baseTheme.Theme;
+    font: string;
+    direction: direction.Direction;
+    size: number;
+  };
 }
 
 const DEFAULT_X_BOUND_PADDING = 0.01;
@@ -145,9 +207,19 @@ export abstract class BaseAxis<
     const { location } = this.state;
     i.render = render.Context.use(ctx);
     // A held view in one tick type means nothing in another.
-    if (this.state.type !== this.prevState.type) i.segmentSnapshot = undefined;
+    if (this.state.type !== this.prevState.type) {
+      i.segmentSnapshot = undefined;
+      i.view = undefined;
+    } else if (
+      i.view != null &&
+      !(
+        deep.equal(this.state.bounds, this.prevState.bounds) &&
+        deep.equal(this.state.manualBounds, this.prevState.manualBounds)
+      )
+    )
+      i.view = { ...i.view, stale: true };
     const theme = theming.use(ctx);
-    i.draw = new Draw2D(i.render.upper2d, theme);
+    i.theme = theme;
     i.base = axis.newCanvas(location, i.render, {
       color: theme.colors.gray.l10,
       font: baseTheme.fontString(theme, { level: "small", variant: "numeric" }),
@@ -161,55 +233,120 @@ export abstract class BaseAxis<
     render.request(ctx, "layout");
   }
 
-  renderAxis(
-    props: AxisRenderProps,
+  /** The key of the axis's track beside the plot. */
+  get trackKey(): string {
+    return `${this.type}-${this.key}`;
+  }
+
+  // layoutAxis returns the layout of the ticks of the axis, or null when the frame
+  // does not draw the lower 2D canvas.
+  protected layoutAxis(
+    ctx: AxisLayoutContext,
     decimalToDataScale: scale.Transform,
     segments?: axis.TickSegment[],
     openBreaks?: number[],
-  ): void {
-    if (!props.canvases.includes("lower2d")) return;
-    const { base } = this.internal;
-    const { grid: g, container } = props;
-    const position = grid.position(`${this.type}-${this.key}`, g, container);
-    const p = {
-      ...props,
-      position,
+  ): axis.Layout | null {
+    if (!ctx.canvases.includes(AXES.canvas)) return null;
+    const { tracks, container } = ctx;
+    const key = this.trackKey;
+    return this.internal.base.layout({
+      ...ctx,
+      position: grid.position(key, tracks, container),
       decimalToDataScale,
       segments,
       openBreaks,
-      size: this.state.size + this.state.labelSize,
+      size: tracks[key]?.size ?? 0,
+    });
+  }
+
+  /**
+   * @returns the sizes that the axis takes beside the plot for the ticks of layout, or
+   * null when the frame lays out no ticks.
+   */
+  sizes(layout: axis.Layout | null): Axis | null {
+    if (layout == null) return null;
+    const { location } = this.state;
+    return {
+      key: this.trackKey,
+      loc: location,
+      ticks: layout.size,
+      label: this.measureLabel(),
     };
-    const { size } = base.render(p);
-    if (!withinSizeThreshold(this.state.size, size))
-      this.setState((p) => ({ ...p, size }));
+  }
+
+  // measureLabel returns the size of the label across the axis, in the font that main
+  // draws the label in.
+  private measureLabel(): number {
+    const { internal: i } = this;
+    const { labelLook, location } = this.state;
+    const label = `${this.state.label} ${this.state.unitsText}`.trim();
+    const dir = direction.swap(location);
+    const labelDirection = this.state.labelDirection ?? dir;
+    const { size: fontSize, weight } = labelLook;
+    const font = baseTheme.fontString(i.theme, { size: fontSize, weight });
+    const prev = i.label;
+    if (
+      prev?.label === label &&
+      prev.theme === i.theme &&
+      prev.font === font &&
+      prev.direction === labelDirection
+    )
+      return prev.size;
+    const dims = i.render.text.dimensions(label, font);
+    const size = labelSize(dir, dims, labelDirection);
+    i.label = { label, theme: i.theme, font, direction: labelDirection, size };
+    return size;
+  }
+
+  protected drawAxis(layout: axis.Layout | null): void {
+    if (layout != null) this.internal.base.draw(layout);
+  }
+
+  /**
+   * Keeps the segments of layout for a later hold when its frame drew the ticks. A
+   * frame of the tools alone draws neither the ticks nor the lines.
+   */
+  afterDraw({
+    axis: ticks,
+    segmentSnapshot,
+  }: {
+    axis: axis.Layout | null;
+    segmentSnapshot: SegmentSnapshot | null;
+  }): void {
+    if (ticks != null && segmentSnapshot != null)
+      this.internal.segmentSnapshot = segmentSnapshot;
   }
 
   protected iBounds(
     hold: boolean,
     fetchDataBounds: () => line.DataBounds[],
-  ): [bounds.Bounds, Error | null] {
-    const [segments, err] = this.iSegments(hold, fetchDataBounds, false);
-    return [segments[0], err];
+  ): [bounds.Bounds, Error | null, SegmentSnapshot | null] {
+    const [segments, err, snapshot] = this.iSegments(hold, fetchDataBounds, false);
+    return [segments[0], err, snapshot];
   }
 
-  // iSegments returns the segments of the axis with the error that its data bounds met.
-  // With collapsed false it returns one segment. Manual bounds clip the outer segments.
+  // iSegments returns the segments of the axis with the error that its data bounds met,
+  // and the snapshot that a frame which draws them keeps for a hold, or null. With
+  // collapsed false it returns one segment. Manual bounds clip the outer segments.
   protected iSegments(
     hold: boolean,
     fetchDataBounds: () => line.DataBounds[],
     collapsed: boolean,
-  ): [bounds.Bounds[], Error | null] {
-    const { internal: i } = this;
+  ): [bounds.Bounds[], Error | null, SegmentSnapshot | null] {
     // A snapshot cut with its gaps collapsed means nothing with them shown.
-    const snapshot = i.segmentSnapshot;
-    if (hold && snapshot?.collapsed === collapsed) return [snapshot.segments, null];
-    const { manualBounds, bounds: manual, type } = this.state;
+    const { manualBounds, bounds: manual, type, units } = this.state;
+    const snapshot = this.internal.segmentSnapshot;
+    if (hold && snapshot?.collapsed === collapsed) {
+      const held = snapshot.segments
+        .map((s) => inUnits(s, snapshot.units, units))
+        .filter((s) => s != null);
+      const next = { segments: held, collapsed, units };
+      if (held.length > 0) return [held, null, snapshot.units === units ? null : next];
+    }
     const autoLower = !manualBounds.lower || manual == null;
     const autoUpper = !manualBounds.upper || manual == null;
-    if (!collapsed && !autoLower && !autoUpper) {
-      i.segmentSnapshot = { segments: [manual], collapsed };
-      return [[manual], null];
-    }
+    if (!collapsed && !autoLower && !autoUpper)
+      return [[manual], null, { segments: [manual], collapsed, units }];
     let clipped: bounds.Bounds[];
     let err: Error | null = null;
     let loading = false;
@@ -222,14 +359,10 @@ export abstract class BaseAxis<
       err = err_ as Error;
     }
     // A hold keeps segments of loaded data, never of data still loading.
-    if (!loading) i.segmentSnapshot = { segments: clipped, collapsed };
-    return [clipped, err];
+    return [clipped, err, loading ? null : { segments: clipped, collapsed, units }];
   }
 
-  /**
-   * @returns the segments of dataBounds on the axis, clipped to its manual bounds. It
-   * keeps no snapshot for a hold.
-   */
+  /** @returns the segments of dataBounds on the axis, clipped to its manual bounds. */
   protected segments(
     dataBounds: line.DataBounds[],
     collapsed: boolean,
@@ -260,7 +393,7 @@ export abstract class BaseAxis<
 // clip drops the segments wholly outside lower and upper, and moves the outer edges to
 // them. A bound in a gap moves to the nearest segment it keeps, as the gap collapses. A
 // window of two bounds that holds no segment stays as set. With one bound and no
-// segment inside, the nearest segment takes that bound.
+// segment inside, the axis runs from that bound for the span of the nearest segment.
 const clip = (
   segments: bounds.Bounds[],
   lower?: number,
@@ -275,7 +408,8 @@ const clip = (
   let s = segments;
   if (lower != null) {
     const inside = s.filter((b) => b.upper > lower);
-    if (inside.length === 0) s = [{ ...s[s.length - 1], lower }];
+    if (inside.length === 0)
+      s = [{ lower, upper: lower + bounds.span(s[s.length - 1]) }];
     else {
       const edge = inside.length < s.length ? Math.max(lower, inside[0].lower) : lower;
       s = [{ ...inside[0], lower: edge }, ...inside.slice(1)];
@@ -283,7 +417,7 @@ const clip = (
   }
   if (upper != null) {
     const inside = s.filter((b) => b.lower < upper);
-    if (inside.length === 0) s = [{ ...s[0], upper }];
+    if (inside.length === 0) s = [{ lower: upper - bounds.span(s[0]), upper }];
     else {
       const last = inside[inside.length - 1];
       const edge = inside.length < s.length ? Math.min(upper, last.upper) : upper;

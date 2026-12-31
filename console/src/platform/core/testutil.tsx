@@ -21,9 +21,9 @@ import {
 } from "@/testutil";
 
 /**
- * Renders ui together with a live {@link Modals.Stack} inside the full console provider
- * stack, so modals opened during the test actually mount. Returns the backing store so
- * a spec can inspect dispatched Core state.
+ * Renders ui together with a live {@link Modals.Stack} inside the full Console provider
+ * stack, so modals opened during the test mount. Returns the backing store so a spec
+ * can inspect dispatched Core state.
  */
 export const renderCoreUI = async (
   ui: ReactNode,
@@ -58,6 +58,13 @@ export const answerMethods = (
   return spy;
 };
 
+/** What the desktop shell answers to `oidc_secrets` in a spec. */
+export const OIDC_SECRETS = {
+  verifier: "shell-verifier",
+  challenge: "shell-challenge",
+  state: "shell-state",
+};
+
 /** The name field of the open connect modal. */
 export const connectNameInput = (): HTMLInputElement =>
   screen.getByLabelText<HTMLInputElement>(/^Name/);
@@ -66,7 +73,8 @@ export const connectNameInput = (): HTMLInputElement =>
 export const connectHostInput = (): HTMLInputElement =>
   screen.getByLabelText<HTMLInputElement>(/^Host/);
 
-const connectPortInput = (): HTMLInputElement =>
+/** The port field of the open connect modal. */
+export const connectPortInput = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__port input");
 
 /** Fills the open connect modal's name, host, and port fields. */

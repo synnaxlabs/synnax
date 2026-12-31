@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
@@ -28,6 +29,83 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v7.Version
 
+// Links are the fields of an exported Table that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "rows.*.cells.*.config.text_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.text_style.key",
+		Type:     "text_style",
+		Union:    "rows.*.cells.*.config.text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"readout"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.enumeration",
+		Type:     "enumeration",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"readout", "select"},
+	},
+	{Path: "rows.*.cells.*.config.sparkline.channels.*", Type: "channel"},
+	{
+		Path:     "rows.*.cells.*.config.command_channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"button", "switch", "setpoint", "select"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.fill_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.state_channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"switch", "setpoint", "select"},
+	},
+	{
+		Path:     "rows.*.cells.*.fill_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.top.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.top.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.right.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.right.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.bottom.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.bottom.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.left.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.left.color.type",
+		Variants: []string{"named"},
+	},
+}
+
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Table
 // shape and lifts it through the per-version migration chain to the current shape. A
 // version the ladder does not cover is rejected with a path-scoped validation error.
@@ -38,7 +116,7 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Table, error) {
 		if err != nil {
 			return Table{}, err
 		}
-		t2, err := v2.MigrateTable(ctx, t1)
+		t2, err := v2.MigrateTable(ctx, t1, env.DecodeOptions()...)
 		if err != nil {
 			return Table{}, err
 		}
@@ -161,8 +239,8 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Table, error) {
 
 // liftFirst lifts the first exported Table shape to the current shape. A decoder
 // of an older shape builds the first exported shape and enters the ladder here.
-func liftFirst(ctx context.Context, t1 v1.Table) (Table, error) {
-	t2, err := v2.MigrateTable(ctx, t1)
+func liftFirst(ctx context.Context, t1 v1.Table, opts ...json.Options) (Table, error) {
+	t2, err := v2.MigrateTable(ctx, t1, opts...)
 	if err != nil {
 		return Table{}, err
 	}

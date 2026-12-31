@@ -9,7 +9,7 @@
 
 import { task } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 import { renderTaskFormHook } from "@/platform/task/testutil";

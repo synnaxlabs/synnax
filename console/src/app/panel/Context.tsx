@@ -13,6 +13,7 @@ import { Library } from "@/app/library";
 import { Selector } from "@/app/selector";
 import { Settings } from "@/app/settings";
 import { Arc } from "@/feature/arc";
+import { Channel } from "@/feature/channel";
 import { ICD } from "@/feature/icd";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
@@ -21,11 +22,13 @@ import { Schematic } from "@/feature/schematic";
 import { Status } from "@/feature/status";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { Video } from "@/feature/video";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
 const TABS: Panel.Tabs = {
   ...Status.TABS,
+  ...Channel.TABS,
   ...Arc.TABS,
   ...ICD.TABS,
   ...Range.TABS,
@@ -34,12 +37,14 @@ const TABS: Panel.Tabs = {
   ...Log.TABS,
   ...Schematic.TABS,
   ...Table.TABS,
+  ...Video.TABS,
   ...Task.TABS,
   ...Settings.TABS,
   ...Library.TABS,
   [View.TAB_TYPE]: View.createTab({
     range: Range.Explorer.TAB,
     status: Status.Explorer.TAB,
+    channel: Channel.Explorer.TAB,
   }),
 };
 

@@ -13,6 +13,7 @@
 package encoding
 
 import (
+	"bytes"
 	"io"
 	"reflect"
 
@@ -52,31 +53,40 @@ type Codec interface {
 	Encoder
 }
 
+// TrimBOM returns text without the UTF-8 byte order marks at its start. Windows
+// programs add one to text that they save or pipe, and Windows PowerShell can add two.
+func TrimBOM(text []byte) []byte { return bytes.TrimLeft(text, "\ufeff") }
+
+// RemoveBOMs returns text without any UTF-8 byte order mark. Joined files can leave a
+// mark in the middle of text, where a PEM decoder does not find the block that follows
+// it.
+func RemoveBOMs(text []byte) []byte {
+	return bytes.ReplaceAll(text, []byte("\ufeff"), nil)
+}
+
 // SugarDecodingError names the type that value points to in a decoding error. The
 // result wraps base, so errors.Is matches base and the errors it wraps.
 func SugarDecodingError(value any, base error) error {
 	if base == nil {
 		return nil
 	}
-	t := reflect.TypeOf(value)
-	if t != nil && t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return errors.Wrapf(base, "failed to decode %s", t)
+	return errors.Wrapf(base, "failed to decode %v", typeOf(value))
 }
 
-// SugarEncodingError adds additional context to encoding errors.
+// SugarEncodingError names the type of value, or the type that value points to, in an
+// encoding error. The message leaves out the value itself, which can hold a secret. The
+// result wraps base, so errors.Is matches base and the errors it wraps.
 func SugarEncodingError(value any, base error) error {
 	if base == nil {
 		return nil
 	}
-	val := reflect.ValueOf(value)
-	main := errors.Wrapf(
-		errors.New("failed to encode"),
-		"failed to encode value: kind=%s, type=%v, value=%+v",
-		val.Kind(),
-		reflect.TypeOf(value),
-		value,
-	)
-	return errors.WithStack(errors.Combine(main, base))
+	return errors.Wrapf(base, "failed to encode %v", typeOf(value))
+}
+
+func typeOf(value any) reflect.Type {
+	t := reflect.TypeOf(value)
+	if t != nil && t.Kind() == reflect.Pointer {
+		return t.Elem()
+	}
+	return t
 }

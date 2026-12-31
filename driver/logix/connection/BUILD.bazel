@@ -1,0 +1,47 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "connection",
+    srcs = [
+        "batch.cpp",
+        "connection.cpp",
+    ],
+    hdrs = [
+        "batch.h",
+        "connection.h",
+    ],
+    implementation_deps = ["//vendor/libplctag"],
+    visibility = ["//driver/logix:__subpackages__"],
+    deps = [
+        "//client/cpp/logix/controller",
+        "//driver/errors",
+        "//driver/logix/errors",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "connection_test",
+    srcs = [
+        "batch_test.cpp",
+        "connection_test.cpp",
+    ],
+    deps = [
+        ":connection",
+        "//driver/errors",
+        "//driver/logix/errors",
+        "//driver/logix/testutil",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

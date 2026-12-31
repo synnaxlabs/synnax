@@ -89,6 +89,16 @@ func affineGraph() arc.Graph {
 	}
 }
 
+// parseBench returns g with its function bodies parsed.
+func parseBench(b *testing.B, g graph.Graph) graph.Graph {
+	b.Helper()
+	parsed, diagnostics := graph.Parse(g)
+	if diagnostics != nil && !diagnostics.Ok() {
+		b.Fatalf("Failed to parse graph: %s", diagnostics.String())
+	}
+	return parsed
+}
+
 func newAffineBench(b *testing.B) affineBench {
 	b.Helper()
 	ctx := context.Background()
@@ -97,7 +107,7 @@ func newAffineBench(b *testing.B) affineBench {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, nil)
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), nil)
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
@@ -136,12 +146,13 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	b.Helper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
+	channelState := channels.NewProgramState(nil, nil)
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	statefulMod, err := stateful.NewHost(ctx, wasmRT, seriesState, stringsState)
 	if err != nil {
 		b.Fatalf("Failed to create stateful module: %v", err)
 	}
-	if _, err := series.NewHost(ctx, wasmRT, seriesState); err != nil {
+	if _, err := series.NewHost(ctx, wasmRT, seriesState, stringsState); err != nil {
 		b.Fatal(err)
 	}
 	stringsMod, err := stlstrings.NewHost(ctx, wasmRT, stringsState, nil)
@@ -155,7 +166,13 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	if err != nil {
 		b.Fatalf("Failed to create errors module: %v", err)
 	}
-	if _, err := stltime.NewHost(ctx, wasmRT, stringsState, discardReport); err != nil {
+	if _, err := stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	); err != nil {
 		b.Fatal(err)
 	}
 	guest, err := wasmRT.Instantiate(ctx, guestWASM)
@@ -176,7 +193,8 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
-		Channels:      channels.NewProgramState(nil),
+		Series:        seriesState,
+		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
@@ -252,6 +270,71 @@ func BenchmarkWASMNodeBatch(b *testing.B) {
 	}
 }
 
+// benchmarkString measures one cycle of a node that runs body over a string input of
+// 32,768 samples, the length of a joined history step.
+func benchmarkString(b *testing.B, key string, output types.Type, body string) {
+	b.Helper()
+	const count = 32768
+	ctx := context.Background()
+	g := stringInputGraph(key, output, body, "s")
+	mod, err := arc.CompileGraph(ctx, g, NewRoot(nil))
+	if err != nil {
+		b.Fatalf("Failed to compile graph: %v", err)
+	}
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), NewGraphRoot(nil))
+	if diagnostics != nil && !diagnostics.Ok() {
+		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
+	}
+	s, err := node.New(a)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
+	module := newBenchModule(ctx, b, mod.WASM)
+	n, err := module.Create(node.Config{
+		Node:    a.Nodes.Get(key),
+		State:   s.Node(key),
+		Program: mod,
+	})
+	if err != nil {
+		b.Fatalf("Failed to create WASM node: %v", err)
+	}
+	values := make([]string, count)
+	for i := range values {
+		values[i] = "0123456789abcdef"
+	}
+	src := s.Node("src_s")
+	*src.Output(0) = telem.NewSeriesV(values...)
+	*src.OutputTime(0) = stamps(count)
+	nctx := node.Context{
+		Context:       ctx,
+		ReserveStamps: testutil.ReserveStamps(0),
+		MarkDone:      func() {},
+		MarkChanged:   func(int) {},
+		ReportError:   func(err error) { b.Fatal(err) },
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		src.MarkFresh(0)
+		n.Next(nctx)
+		module.Strings.Clear()
+	}
+	b.StopTimer()
+	b.ReportMetric(
+		float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
+		"ns/sample",
+	)
+}
+
+// BenchmarkWASMNodeStringInput measures a node that takes strings.
+func BenchmarkWASMNodeStringInput(b *testing.B) {
+	benchmarkString(b, "length", types.I64(), `{ return len(s) }`)
+}
+
+// BenchmarkWASMNodeStringOutput measures a node that takes strings and gives strings.
+func BenchmarkWASMNodeStringOutput(b *testing.B) {
+	benchmarkString(b, "same", types.String(), `{ return s }`)
+}
+
 // newSharedBench creates count affine nodes on one module, all fed by the same x, a,
 // and b.
 func newSharedBench(b *testing.B, count int) (affineBench, []node.Node) {
@@ -274,7 +357,7 @@ func newSharedBench(b *testing.B, count int) (affineBench, []node.Node) {
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
 	}
-	a, diagnostics := graph.Analyze(ctx, g, nil)
+	a, diagnostics := graph.Analyze(ctx, parseBench(b, g), nil)
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
@@ -41,19 +42,25 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
+	if analyzeBodyCall(ctx) {
+		return
+	}
 	funcType, name := resolveFunc(ctx, ctx.AST)
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
+		"func",
 		name,
 		freshType,
 		args,
@@ -79,6 +86,7 @@ func Analyze(ctx context.Context[parser.IFlowStatementContext]) {
 		analyzeRoutingTable(ctx.Child(routingTable))
 	}
 	rejectTransitionIntoBranch(ctx)
+	rejectArrowIntoBody(ctx)
 	warnTruthyTransitions(ctx)
 }
 
@@ -106,6 +114,64 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			).WithEdits("Change to `->`", fix))
 		}
 	}
+}
+
+// rejectArrowIntoBody blocks a `->` in front of a stage, a sequence, or `next`.
+func rejectArrowIntoBody[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	children := ctx.AST.GetChildren()
+	for i, child := range children {
+		op, ok := child.(parser.IFlowOperatorContext)
+		if !ok || op.ARROW() == nil || i+1 >= len(children) {
+			continue
+		}
+		next, ok := children[i+1].(parser.IFlowNodeContext)
+		if !ok {
+			continue
+		}
+		action := "start a stage or sequence"
+		if next.NEXT() != nil {
+			action = "go to next"
+		} else if !isBody(ctx, next) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.FlowOperator.Atf(
+			op, "'->' cannot %s, use '=>'", action,
+		).WithEdits(
+			"Change to `=>`",
+			formatter.ReplaceToken(op.ARROW().GetSymbol(), "=>"),
+		))
+	}
+}
+
+// isBody reports whether the flow node is a stage or sequence, by name or in place.
+func isBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node parser.IFlowNodeContext,
+) bool {
+	if isBodyInPlace(node) {
+		return true
+	}
+	var name parser.Name
+	switch {
+	case node.Identifier() != nil:
+		name = parser.IdentifierName(node.Identifier())
+	case node.Function() != nil:
+		name.Head, name.Tail = parser.FunctionNameParts(node.Function())
+	default:
+		return false
+	}
+	if name.Quoted {
+		return false
+	}
+	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
+		variable != nil {
+		// The rest of the name can be the path of a channel, which is no member.
+		sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		return err == nil && sym.Kind != symbol.KindChannel
+	}
+	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
+	return err == nil &&
+		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
 }
 
 // warnTruthyTransitions flags a non-boolean value feeding a `=>` transition. That is
@@ -136,51 +202,49 @@ func analyzeNode(
 	isLastNode bool,
 ) {
 	if id := ctx.AST.Identifier(); id != nil {
-		analyzeIdentifier(ctx.Child(id), prevNode, isLastNode)
+		analyzeIdentifier(ctx.Child(id), prevNode, ir.DefaultOutputParam, isLastNode)
 		return
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		parseFunction(ctx.Child(fn), prevNode)
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 		return
 	}
-	// NEXT and inline stage/sequence declarations are resolved during sequence
-	// analysis, not here. The grammar guarantees flowNode is one of: identifier |
-	// function | expression | stageDeclaration | sequenceDeclaration | NEXT.
+	// NEXT and the declaration of an anonymous stage or sequence are resolved during
+	// sequence analysis, not here.
 }
 
 func parseFunction(
 	ctx context.Context[parser.IFunctionContext],
 	prevNode parser.IFlowNodeContext,
 ) {
+	if analyzeBodyCall(ctx) {
+		return
+	}
 	funcType, name := resolveFunc(ctx, ctx.AST)
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
-	var externallySatisfied []string
-	if prevNode != nil && funcType.Trigger.Target != "" {
-		externallySatisfied = append(externallySatisfied, funcType.Trigger.Target)
-	}
-	if isFedByRoutingTable(ctx) {
-		// Inputs are bound by the routing table; defer to the routing/edge checks.
-		for _, p := range freshType.Inputs {
-			externallySatisfied = append(externallySatisfied, p.Name)
-		}
-	}
 	expression.AnalyzeCall(
 		ctx,
+		"func",
 		name,
 		freshType,
 		args,
@@ -188,7 +252,7 @@ func parseFunction(
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
-		externallySatisfied...,
+		inputsFromFlow(ctx, prevNode, funcType, freshType)...,
 	)
 
 	if prevNode == nil {
@@ -211,6 +275,27 @@ func parseFunction(
 		upstreamType,
 		suppliedNames(args, freshType, funcType.Trigger.Target),
 	)
+}
+
+// inputsFromFlow returns the names of the inputs of the func node in ctx that the flow
+// supplies, not the arguments of the call.
+func inputsFromFlow(
+	ctx context.Context[parser.IFunctionContext],
+	prevNode parser.IFlowNodeContext,
+	funcType *symbol.Symbol,
+	freshType types.Type,
+) []string {
+	var inputs []string
+	if prevNode != nil && funcType.Trigger.Target != "" {
+		inputs = append(inputs, funcType.Trigger.Target)
+	}
+	if isFedByRoutingTable(ctx) {
+		// Inputs are bound by the routing table; defer to the routing/edge checks.
+		for _, p := range freshType.Inputs {
+			inputs = append(inputs, p.Name)
+		}
+	}
+	return inputs
 }
 
 // resolveUpstreamType returns the value type flowing from prevNode into the func
@@ -237,33 +322,53 @@ func identifierUpstreamType(
 	prevIDNode parser.IIdentifierContext,
 ) (types.Type, bool) {
 	idName := parser.IdentifierName(prevIDNode).String()
-	idSym, err := ctx.ResolveName(parser.IdentifierName(prevIDNode))
+	// The identifier's own node reports what resolving its name finds.
+	idSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevIDNode))
 	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, prevIDNode))
 		return types.Type{}, false
 	}
-	if isFloatConstant(idSym) {
-		return constantType(ctx, prevIDNode, idSym), true
+	if t, ok := identifierOutputType(ctx, prevIDNode, idSym); ok {
+		return t, true
 	}
-	// A register-backed value variable feeds its current value.
-	if idSym.IsLiteral() {
-		return idSym.Type, true
-	}
-	isChanVar := idSym.Kind == symbol.KindVariable &&
-		idSym.Type.Kind == types.KindChan
-	if idSym.Kind != symbol.KindChannel && !isChanVar {
+	if idSym.Kind != symbol.KindChannel && !isChanVariable(idSym) {
 		ctx.Diagnostics.Add(
 			codes.ChannelExpected.Atf(prevIDNode, "%s is not a channel", idName),
 		)
 		return types.Type{}, false
 	}
-	if idSym.Type.Kind != types.KindChan {
-		ctx.Diagnostics.Add(
-			codes.ChannelExpected.Atf(ctx.AST, "%s is not a valid channel", idName),
-		)
+	ctx.Diagnostics.Add(
+		codes.ChannelExpected.Atf(ctx.AST, "%s is not a valid channel", idName),
+	)
+	return types.Type{}, false
+}
+
+// identifierOutputType returns the value type that sym, the name at the flow node id,
+// sends to the next node. It returns false when sym sends no value.
+func identifierOutputType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	id parser.IIdentifierContext,
+	sym *symbol.Symbol,
+) (types.Type, bool) {
+	switch {
+	case isFloatConstant(sym):
+		return constantType(ctx, id, sym), true
+	// A register-backed value variable feeds its current value.
+	case sym.IsLiteral():
+		return sym.Type, true
+	case sym.IsSequenceInput() && sym.Type.Kind != types.KindChan:
+		return sym.Type, true
+	case (sym.Kind == symbol.KindChannel || isChanVariable(sym)) &&
+		sym.Type.Kind == types.KindChan:
+		return sym.Type.Unwrap(), true
+	default:
 		return types.Type{}, false
 	}
-	return idSym.Type.Unwrap(), true
+}
+
+// isChanVariable reports whether sym is a variable or a parameter that holds a channel.
+func isChanVariable(sym *symbol.Symbol) bool {
+	return (sym.Kind == symbol.KindVariable || sym.IsSequenceInput()) &&
+		sym.Type.Kind == types.KindChan
 }
 
 func funcUpstreamType(
@@ -274,7 +379,7 @@ func funcUpstreamType(
 	if isFedByRoutingTable(ctx) {
 		return types.Type{}, false
 	}
-	prevFuncType, prevFuncName := resolveFunc(ctx, prevFuncNode)
+	prevFuncType, prevFuncName := lookupFunc(ctx, prevFuncNode)
 	if prevFuncType == nil {
 		return types.Type{}, false
 	}
@@ -356,16 +461,28 @@ func consultTrigger[T antlr.ParserRuleContext](
 			))
 			return
 		}
+		mismatch := codes.TypeMismatch.Atf(
+			ctx.AST,
+			"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
+			upstreamType,
+			name,
+			target,
+			targetParam.Type,
+		)
+		// A constraint lets a number take a series, as in `s + 1`, so it cannot reject
+		// a series for a generic parameter.
+		if gives := upstreamType.Kind == types.KindSeries; upstreamType.IsValid() &&
+			gives != (targetParam.Type.Kind == types.KindSeries) {
+			note := "the edge gives one value at a time, not a series"
+			if gives {
+				note = "the function gets the whole series, not one item at a time"
+			}
+			ctx.Diagnostics.Add(mismatch.WithNote(note))
+			return
+		}
 		if err := atypes.Check(ctx.Constraints, targetParam.Type, upstreamType, ctx.AST,
 			"upstream connection to func '"+name+"'"); err != nil {
-			d := codes.TypeMismatch.Atf(
-				ctx.AST,
-				"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-				upstreamType,
-				name,
-				target,
-				targetParam.Type,
-			)
+			d := mismatch
 			var hinted diagnostics.HintProvider
 			if errors.As(err, &hinted) && hinted.GetHint() != "" {
 				d.Notes = append(
@@ -399,9 +516,11 @@ func constantType[T antlr.ParserRuleContext](
 	return t
 }
 
+// analyzeIdentifier analyzes a name that output prevOutput of prevNode feeds.
 func analyzeIdentifier(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
+	prevOutput string,
 	isLastNode bool,
 ) {
 	name := parser.IdentifierName(ctx.AST).String()
@@ -410,49 +529,138 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if d, ok := partialStart(ctx, ctx.AST, parser.IdentifierName(ctx.AST)); ok {
+		ctx.Diagnostics.Add(d)
+		return
+	}
+	if ctx.RejectStruct(sym, name) {
+		return
+	}
 
-	isValueVarSink := (sym.Kind == symbol.KindVariable ||
-		sym.Kind == symbol.KindStatefulVariable) && sym.Type.Kind != types.KindChan
 	// A module constant sends its value, as a compile-time variable does.
 	if isFloatConstant(sym) && !isLastNode {
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
-	// Any other symbol would lower to a read or write of a channel that does not exist.
-	isFlowNode := sym.Kind == symbol.KindChannel || sym.Kind == symbol.KindStage ||
-		sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindVariable ||
-		sym.Kind == symbol.KindStatefulVariable
-	if !isFlowNode {
-		d := codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name)
-		if sym.Kind == symbol.KindFunction {
-			call := ctx.AST.GetText() + "()"
-			d = d.WithNote("use "+name+"() to instantiate the function").
-				WithEdits("Change to `"+call+"`", formatter.Replace(ctx.AST, call))
+	if sym.IsTemplate() {
+		ctx.Diagnostics.Add(bareTemplate(ctx, prevNode, sym, name))
+		return
+	}
+	if prevNode != nil &&
+		!checkGoTo(ctx, ctx.AST, parser.IdentifierName(ctx.AST), sym) {
+		return
+	}
+	// The flow starts the copy of a body that sym names. It writes no variable.
+	if sym.NamesBodyCopy() && prevNode != nil {
+		return
+	}
+	if sym.IsBodyInput() {
+		// After an arrow, the flow goes to what the call passes to the parameter.
+		if prevNode == nil {
+			ctx.Diagnostics.Add(
+				codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name),
+			)
 		}
-		ctx.Diagnostics.Add(d)
+		return
+	}
+	// Any other symbol would lower to a read or write of a channel that does not exist.
+	if !isFlowNode(sym) {
+		ctx.Diagnostics.Add(notFlowNode(ctx.AST, sym, name))
 		return
 	}
 	if !atypes.CheckChannel(ctx, sym) {
 		return
 	}
-	if prevNode != nil {
-		if sym.IsReactive() {
-			ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
-				"cannot write to channel-read variable %s; it is read-only", name))
-			return
-		}
-		if isValueVarSink {
-			if ctx.RejectTopLevel(sym, name) {
-				return
-			}
-			sym.Reassigned = true
-		}
+	if prevNode != nil && !checkFlowTarget(ctx, sym, name) {
+		return
 	}
 
-	if isLastNode && prevNode != nil &&
-		(sym.Kind == symbol.KindChannel || sym.IsValueVariable()) {
-		checkFlowSink(ctx, prevNode, sym, name)
+	if isLastNode && prevNode != nil {
+		analyzeFlowEnd(ctx, prevNode, prevOutput, sym, name)
 	}
+}
+
+// analyzeFlowEnd analyzes the write of output prevOutput of prevNode to sym, the last
+// node of a flow. It does nothing when a flow cannot write sym.
+func analyzeFlowEnd(
+	ctx context.Context[parser.IIdentifierContext],
+	prevNode parser.IFlowNodeContext,
+	prevOutput string,
+	sym *symbol.Symbol,
+	name string,
+) {
+	if sym.Kind != symbol.KindChannel && !sym.IsValueVariable() &&
+		!sym.IsSequenceInput() {
+		return
+	}
+	if !atypes.CheckWritable(ctx, sym) {
+		return
+	}
+	checkFlowSink(ctx, prevNode, prevOutput, sym, name)
+}
+
+// bareTemplate returns the diagnostic of a node that prevNode feeds and that names the
+// template sym with no call.
+func bareTemplate(
+	ctx context.Context[parser.IIdentifierContext],
+	prevNode parser.IFlowNodeContext,
+	sym *symbol.Symbol,
+	name string,
+) diagnostics.Diagnostic {
+	if holder := enclosingBody(ctx.Scope); holder != nil && prevNode != nil {
+		return goToNeedsCall(ctx.AST, name, holder, sym)
+	}
+	return needsCall(ctx.AST, name)
+}
+
+// isFlowNode reports whether the name of sym can be a node of a flow.
+func isFlowNode(sym *symbol.Symbol) bool {
+	return sym.Kind == symbol.KindChannel || sym.Kind == symbol.KindStage ||
+		sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindVariable ||
+		sym.Kind == symbol.KindStatefulVariable || sym.IsSequenceInput()
+}
+
+// notFlowNode returns the diagnostic of the name of sym, which is neither a channel nor
+// a body, as a node of a flow.
+func notFlowNode(
+	id parser.IIdentifierContext,
+	sym *symbol.Symbol,
+	name string,
+) diagnostics.Diagnostic {
+	d := codes.ChannelExpected.Atf(id, "%s is not a channel", name)
+	if sym.Kind == symbol.KindFunction {
+		call := id.GetText() + "()"
+		d = d.WithNote("use "+name+"() to instantiate the function").
+			WithEdits("Change to `"+call+"`", formatter.Replace(id, call))
+	}
+	return d
+}
+
+// checkFlowTarget reports whether a flow can write to sym, and says why when it cannot.
+// It marks a value variable that the flow writes as reassigned.
+func checkFlowTarget(
+	ctx context.Context[parser.IIdentifierContext],
+	sym *symbol.Symbol,
+	name string,
+) bool {
+	if sym.IsReactive() {
+		ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
+			"cannot write to channel-read variable %s; it is read-only", name))
+		return false
+	}
+	if (sym.Kind == symbol.KindVariable || sym.Kind == symbol.KindStatefulVariable) &&
+		sym.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(sym, name) {
+			return false
+		}
+		sym.Reassigned = true
+	}
+	if sym.IsSequenceInput() && sym.Type.Kind != types.KindChan {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
+			"cannot reassign parameter '%s'", name))
+		return false
+	}
+	return true
 }
 
 // checkFlowSink type-checks the value flowing from prevNode against the channel or
@@ -460,20 +668,25 @@ func analyzeIdentifier(
 func checkFlowSink(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
+	prevOutput string,
 	sym *symbol.Symbol,
 	name string,
 ) {
-	srcType, srcDesc := flowSourceType(ctx, prevNode)
+	srcType, srcDesc := flowSourceType(ctx, prevNode, prevOutput)
 	chanValueType := sym.Type.Unwrap()
+	source := ctx.Constraints.ApplySubstitutions(srcType)
+	isVariable := sym.IsValueVariable()
 	converts := false
-	if sym.IsValueVariable() {
+	// A channel and its value go together when one of them has no unit.
+	if isVariable || (source.Unwrap().Unit != nil && chanValueType.Unit != nil) {
 		write := expression.Write{
-			AST:     ctx.AST,
-			Expr:    prevNode.Expression(),
-			Value:   prevNode.Identifier(),
-			Source:  srcType,
-			Target:  chanValueType,
-			Subject: "'" + name + "'",
+			AST:           ctx.AST,
+			Expr:          prevNode.Expression(),
+			Value:         prevNode.Identifier(),
+			Source:        source,
+			Target:        chanValueType,
+			Subject:       "'" + name + "'",
+			SameDimension: !isVariable,
 		}
 		// A fix cannot change a declaration in another module.
 		if sym.Root() == ctx.Scope.Root() {
@@ -483,25 +696,43 @@ func checkFlowSink(
 		if converts, ok = expression.CheckUnits(ctx, write); !ok {
 			return
 		}
+		if converts && source.Kind == types.KindSeries {
+			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+				ctx.AST, "cannot write %s to '%s' (%s)",
+				source, name, sym.Type.UnwrapChan(),
+			).WithNote("give the series in " + chanValueType.Unwrap().Unit.Name))
+			return
+		}
 	}
 	if !srcType.IsValid() {
 		return
 	}
+	// A write of a series to a channel writes each of its elements.
+	if srcType.Kind == types.KindSeries && !sym.IsValueVariable() &&
+		chanValueType.Kind != types.KindSeries {
+		srcType = srcType.Unwrap()
+	}
 	// A literal takes the type of the variable it is written to.
 	expected, actual, check := srcType, chanValueType, atypes.Check
-	if sym.IsValueVariable() {
+	if isVariable {
 		expected, actual = chanValueType, srcType
 	}
 	if converts {
 		check = atypes.CheckConverted
+		// The lowering converts from this type. The type of a generic block's own node
+		// is not known until every node has a type.
+		ctx.TypeMap[ctx.AST] = source.Unwrap()
 	}
-	if err := check(
+	err := check(
 		ctx.Constraints,
 		expected,
 		actual,
 		ctx.AST,
 		"flow to channel sink",
-	); err != nil {
+	)
+	// The type of an untyped variable is a constraint, and a constraint takes a series.
+	isSeries := srcType.Kind == types.KindSeries
+	if err != nil || isSeries != (chanValueType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(
 			codes.TypeMismatch.Atf(
 				ctx.AST,
@@ -516,9 +747,10 @@ func checkFlowSink(
 
 // flowSourceType returns the value type flowing out of prevNode into a channel
 // sink, with a source descriptor for diagnostics; invalid type if unresolvable.
-func flowSourceType(
-	ctx context.Context[parser.IIdentifierContext],
+func flowSourceType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	prevNode parser.IFlowNodeContext,
+	output string,
 ) (types.Type, string) {
 	if prevExpr := prevNode.Expression(); prevExpr != nil {
 		exprType := expressionType(ctx, prevExpr)
@@ -526,7 +758,7 @@ func flowSourceType(
 	}
 	if prevID := prevNode.Identifier(); prevID != nil {
 		srcName := parser.IdentifierName(prevID).String()
-		srcSym, err := ctx.ResolveName(parser.IdentifierName(prevID))
+		srcSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevID))
 		if err != nil {
 			return types.Type{}, ""
 		}
@@ -548,7 +780,7 @@ func flowSourceType(
 		}
 		// Same key as parseFunction, so the sink check binds this call's own variable.
 		fresh := types.Freshen(fnSym.Type, freshenKey(prevFn, fnName))
-		if out, ok := fresh.Outputs.Get(ir.DefaultOutputParam); ok {
+		if out, ok := fresh.Outputs.Get(output); ok {
 			return out.Type, fmt.Sprintf(
 				"func %s output type %s",
 				fnName,
@@ -568,15 +800,40 @@ func resolveFunc[T antlr.ParserRuleContext](
 	if tail != "" {
 		name = head + "." + tail
 	}
+	if reportMemberCall(ctx, ctx.AST, parser.Name{Head: head, Tail: tail}) {
+		return nil, name
+	}
 	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
+		ctx.Diagnostics.Add(NotCallable(ctx.AST, sym, name))
+		return nil, name
+	}
+	return sym, name
+}
+
+// lookupFunc returns the func that fn calls and its name, or nil when fn calls no func.
+// fn's own analysis reports its callee, so lookupFunc reports only a stage or sequence
+// call, which is valid on its own but cannot feed the next node.
+func lookupFunc[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	fn parser.IFunctionContext,
+) (*symbol.Symbol, string) {
+	head, tail := parser.FunctionNameParts(fn)
+	name := parser.FunctionName(fn)
+	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	if err != nil {
+		return nil, name
+	}
+	if sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence {
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
 		)
+	}
+	if sym.Kind != symbol.KindFunction {
 		return nil, name
 	}
 	return sym, name
@@ -611,22 +868,29 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	noun, fnName string,
 	fnType types.Type,
 	trigger string,
-) []symbol.Argument {
-	args := symbol.FunctionArguments(fn)
+) (types.Type, []symbol.Argument) {
+	fnType, args := structs.Expand(
+		ctx, noun, fnName, fnType, symbol.FunctionArguments(fn), trigger,
+	)
 	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
 		name := arg.Name
 		if name == "" && arg.Index < len(positional) {
 			name = positional[arg.Index].Name
 		}
+		// An argument that names a stage or a sequence is no value expression.
+		if param, ok := fnType.Inputs.Get(name); ok && isBodyType(param.Type) {
+			continue
+		}
 		argCtx := ctx.Child(arg.Expr)
 		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
 			atypes.KeyOnly(fnType, name)
 		expression.Analyze(argCtx)
 	}
-	return args
+	return fnType, args
 }
 
 // suppliedNames returns the set of param names bound by args, resolving positional
@@ -687,6 +951,7 @@ func analyzeRoutingTable(ctx context.Context[parser.IRoutingTableContext]) {
 
 	for _, entry := range ctx.AST.AllRoutingEntry() {
 		rejectTransitionIntoBranch(ctx.Child(entry))
+		rejectArrowIntoBody(ctx.Child(entry))
 	}
 
 	switch {
@@ -713,14 +978,14 @@ func analyzeOutputRoutingTable(
 	nodesBefore []parser.IFlowNodeContext,
 	nodesAfter []parser.IFlowNodeContext,
 ) {
-	var prevFunc parser.IFunctionContext
+	var prevNode parser.IFlowNodeContext
 	for _, n := range slices.Backward(nodesBefore) {
-		if fn := n.Function(); fn != nil {
-			prevFunc = fn
+		if n.Function() != nil {
+			prevNode = n
 			break
 		}
 	}
-	if prevFunc == nil {
+	if prevNode == nil {
 		ctx.Diagnostics.Add(
 			codes.RoutingTable.Atf(
 				ctx.AST,
@@ -729,7 +994,7 @@ func analyzeOutputRoutingTable(
 		)
 		return
 	}
-	fnType, fnName := resolveFunc(ctx, prevFunc)
+	fnType, fnName := lookupFunc(ctx, prevNode.Function())
 	if fnType == nil {
 		return
 	}
@@ -745,7 +1010,9 @@ func analyzeOutputRoutingTable(
 	}
 	nextFunc, nextFuncType := resolveNextFunc(ctx, nodesAfter)
 	for _, entry := range ctx.AST.AllRoutingEntry() {
-		analyzeOutputRoutingEntry(ctx, entry, fnType, fnName, nextFunc, nextFuncType)
+		analyzeOutputRoutingEntry(
+			ctx, entry, prevNode, fnType, fnName, nextFunc, nextFuncType,
+		)
 	}
 }
 
@@ -778,6 +1045,7 @@ func resolveNextFunc(
 func analyzeOutputRoutingEntry(
 	ctx context.Context[parser.IRoutingTableContext],
 	entry parser.IRoutingEntryContext,
+	prevNode parser.IFlowNodeContext,
 	fnType *symbol.Symbol,
 	fnName string,
 	nextFunc parser.IFunctionContext,
@@ -800,10 +1068,14 @@ func analyzeOutputRoutingEntry(
 	if len(flowNodes) == 0 {
 		return
 	}
-	// A routing key only gates its entry, so a bare target would never
-	// receive a value. The entry must define its own source.
-	if len(flowNodes) == 1 && targetParamName == "" &&
-		!isInlineBody(flowNodes[0]) {
+	if len(flowNodes) != 1 || targetParamName != "" || isBodyInPlace(flowNodes[0]) {
+		analyzeRoutingEntryChain(
+			ctx, flowNodes, prevNode, outputName, nextFuncType, targetParamName,
+		)
+		return
+	}
+	// A bare value has no target to receive it.
+	if flowNodes[0].Expression() != nil {
 		ctx.Diagnostics.Add(
 			codes.RoutingTable.Atf(
 				entry,
@@ -815,7 +1087,21 @@ func analyzeOutputRoutingEntry(
 		)
 		return
 	}
-	analyzeRoutingEntryChain(ctx, flowNodes, nextFuncType, targetParamName)
+	analyzeBareRoutingTarget(ctx.Child(flowNodes[0]), prevNode, outputName)
+}
+
+// analyzeBareRoutingTarget analyzes a routing entry that is only a target.
+func analyzeBareRoutingTarget(
+	ctx context.Context[parser.IFlowNodeContext],
+	prevNode parser.IFlowNodeContext,
+	output string,
+) {
+	if id := ctx.AST.Identifier(); id != nil {
+		analyzeIdentifier(ctx.Child(id), prevNode, output, true)
+		return
+	}
+	sourceType, _ := flowSourceType(ctx, prevNode, output)
+	analyzeRoutingTargetWithParam(ctx, prevNode, false, sourceType, types.Type{}, nil)
 }
 
 // entryTargetParam returns the entry's `: param` target, or "" if it has none. It
@@ -857,11 +1143,13 @@ func entryTargetParam(
 }
 
 // analyzeRoutingEntryChain analyzes the flow nodes of one routing entry. The first
-// node is the head of the entry's flow statement: it is analyzed with no upstream and
-// feeds the rest of the chain.
+// node is the head of the entry's flow statement and feeds the rest of the chain. The
+// output named output of prevNode feeds a head func with a free trigger.
 func analyzeRoutingEntryChain(
 	ctx context.Context[parser.IRoutingTableContext],
 	flowNodes []parser.IFlowNodeContext,
+	prevNode parser.IFlowNodeContext,
+	output string,
 	nextFuncType types.Type,
 	targetParamName string,
 ) {
@@ -870,7 +1158,11 @@ func analyzeRoutingEntryChain(
 		isLastNode := i == len(flowNodes)-1
 		child := ctx.Child(flowNode)
 		if i == 0 {
-			analyzeNode(child, nil, false)
+			if !isLastNode && hasFreeTrigger(child) {
+				analyzeBareRoutingTarget(child, prevNode, output)
+			} else {
+				analyzeNode(child, nil, false)
+			}
 			if isLastNode {
 				checkEntryHeadParamMapping(child, nextFuncType, targetParamName)
 			} else {
@@ -896,9 +1188,26 @@ func analyzeRoutingEntryChain(
 	}
 }
 
-// isInlineBody reports whether the flow node is an inline stage or sequence
-// declaration, which is a self-contained routing target.
-func isInlineBody(node parser.IFlowNodeContext) bool {
+// hasFreeTrigger reports whether node is a func call that does not bind its trigger.
+func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
+	fn := ctx.AST.Function()
+	if fn == nil {
+		return false
+	}
+	head, tail := parser.FunctionNameParts(fn)
+	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	if err != nil || sym.Kind != symbol.KindFunction || sym.Trigger.Target == "" {
+		return false
+	}
+	args := symbol.FunctionArguments(fn)
+	return !suppliedNames(args, sym.Type, sym.Trigger.Target).Contains(
+		sym.Trigger.Target,
+	)
+}
+
+// isBodyInPlace reports whether the flow node is a stage or sequence that runs in
+// place, which is a self-contained routing target.
+func isBodyInPlace(node parser.IFlowNodeContext) bool {
 	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
 }
 
@@ -953,54 +1262,57 @@ func analyzeInputRoutingTable(
 		return
 	}
 
-	fnType, fnName := resolveFunc(ctx, nextFunc)
+	fnType, fnName := lookupFunc(ctx, nextFunc)
 	if fnType == nil {
 		return
 	}
 
 	for _, entry := range ctx.AST.AllRoutingEntry() {
-		flowNodes := entry.AllFlowNode()
-		if len(flowNodes) == 0 {
-			ctx.Diagnostics.Add(
-				codes.RoutingTable.Atf(
-					entry,
-					"routing entry must have at least one target",
-				),
-			)
-			continue
-		}
+		analyzeInputRoutingEntry(ctx.Child(entry), fnType, fnName)
+	}
+}
 
-		lastNode := flowNodes[len(flowNodes)-1]
-		if lastNode.Identifier() == nil {
-			ctx.Diagnostics.Add(codes.RoutingTable.Atf(
-				lastNode,
-				"last element in input routing entry must be a parameter name (identifier)",
-			))
-			continue
-		}
+func analyzeInputRoutingEntry(
+	ctx context.Context[parser.IRoutingEntryContext],
+	fnType *symbol.Symbol,
+	fnName string,
+) {
+	flowNodes := ctx.AST.AllFlowNode()
+	if len(flowNodes) == 0 {
+		ctx.Diagnostics.Add(
+			codes.RoutingTable.Atf(
+				ctx.AST,
+				"routing entry must have at least one target",
+			),
+		)
+		return
+	}
 
-		paramName := parser.IdentifierName(lastNode.Identifier()).String()
+	lastNode := flowNodes[len(flowNodes)-1]
+	if lastNode.Identifier() == nil ||
+		parser.IdentifierName(lastNode.Identifier()).Quoted {
+		ctx.Diagnostics.Add(codes.RoutingTable.Atf(
+			lastNode,
+			"last element in input routing entry must be a parameter name (identifier)",
+		))
+		return
+	}
 
-		paramType, exists := fnType.Type.Inputs.Get(paramName)
-		if !exists {
-			ctx.Diagnostics.Add(codes.RoutingName.Atf(
-				lastNode,
-				"func '%s' does not have parameter '%s'",
-				fnName,
-				paramName,
-			))
-			continue
-		}
+	paramName := parser.IdentifierName(lastNode.Identifier()).String()
 
-		// Analyze the flow chain: source (entry.IDENTIFIER) -> processing nodes ->
-		// parameter For type checking, we need to verify the output type of the chain
-		// matches paramType TODO: Implement full type checking for the flow chain See
-		// https://linear.app/synnax/issue/SY-3176/implement-full-type-checking-for-arc-flow-statements
-		_ = paramType
+	if !fnType.Type.Inputs.Has(paramName) {
+		ctx.Diagnostics.Add(codes.RoutingName.Atf(
+			lastNode,
+			"func '%s' does not have parameter '%s'",
+			fnName,
+			paramName,
+		))
+		return
+	}
 
-		for i := range len(flowNodes) - 1 {
-			analyzeNode(ctx.Child(flowNodes[i]), nil, false)
-		}
+	// SY-3176: nothing checks the output type of the chain against the parameter yet.
+	for i := range len(flowNodes) - 1 {
+		analyzeNode(ctx.Child(flowNodes[i]), nil, false)
 	}
 }
 
@@ -1013,76 +1325,127 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
-		fnType, fnName := resolveFunc(ctx, fn)
-		if fnType == nil {
-			return
-		}
-		if fnType.Exec == symbol.ExecWASM {
-			analyzeWASMCall(ctx.Child(fn), fnType, fnName)
-			return
-		}
-
-		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
-		AnalyzeComputedArgs(ctx, args)
-		var externallySatisfied []string
-		if fnType.Trigger.Target != "" {
-			externallySatisfied = append(externallySatisfied, fnType.Trigger.Target)
-		}
-		expression.AnalyzeCall(
-			ctx,
-			fnName,
-			freshType,
-			args,
-			fnType.AnalyzeArguments,
-			fn,
-			fnType.Trigger.Target,
-			fnType.ReciprocalInput,
-			externallySatisfied...,
-		)
-
-		if targetParam != nil {
-			var outputType types.Type
-			if outType, ok := freshType.Outputs.Get(ir.DefaultOutputParam); ok {
-				outputType = outType.Type
-			} else if len(freshType.Outputs) > 0 {
-				ctx.Diagnostics.Add(codes.FlowConnection.Atf(
-					ctx.AST,
-					"func '%s' has named outputs and requires explicit output selection",
-					fnName,
-				))
-				return
-			}
-
-			if param, exists := nextFuncType.Inputs.Get(*targetParam); exists {
-				if err := atypes.Check(ctx.Constraints, outputType, param.Type, ctx.AST,
-					"routing table parameter mapping"); err != nil {
-					ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-						ctx.AST,
-						"type mismatch: func %s output type %s does not match target parameter %s type %s",
-						fnName,
-						outputType,
-						*targetParam,
-						param,
-					))
-					return
-				}
-			}
-		} else {
-			consultTrigger(
-				ctx,
-				fnType,
-				freshType,
-				fnName,
-				sourceType,
-				suppliedNames(args, freshType, fnType.Trigger.Target),
-			)
-		}
+		analyzeRoutingTargetFunc(ctx, fn, sourceType, nextFuncType, targetParam)
 	} else if idNode := ctx.AST.Identifier(); idNode != nil {
-		analyzeIdentifier(ctx.Child(idNode), prevNode, isLastNode)
+		analyzeIdentifier(
+			ctx.Child(idNode),
+			prevNode,
+			ir.DefaultOutputParam,
+			isLastNode,
+		)
 	} else if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 	}
+}
+
+// analyzeRoutingTargetFunc analyzes fn, the func of ctx, which a value of sourceType
+// feeds. targetParam is the input of nextFuncType that fn feeds, or nil.
+func analyzeRoutingTargetFunc(
+	ctx context.Context[parser.IFlowNodeContext],
+	fn parser.IFunctionContext,
+	sourceType types.Type,
+	nextFuncType types.Type,
+	targetParam *string,
+) {
+	if path := ctx.AST.MemberPath(); path != nil {
+		analyzeMemberStart(ctx, fn, path)
+	}
+	if analyzeBodyCall(ctx.Child(fn)) {
+		return
+	}
+	fnType, fnName := resolveFunc(ctx, fn)
+	if fnType == nil {
+		return
+	}
+	if isExpressionCall(fn, fnType) {
+		analyzeExpressionCall(ctx.Child(fn), fnType, fnName)
+		return
+	}
+
+	freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
+	freshType, args := inputArguments(
+		ctx, fn, "func", fnName, freshType, fnType.Trigger.Target,
+	)
+	AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
+	var externallySatisfied []string
+	if fnType.Trigger.Target != "" {
+		externallySatisfied = append(externallySatisfied, fnType.Trigger.Target)
+	}
+	expression.AnalyzeCall(
+		ctx,
+		"func",
+		fnName,
+		freshType,
+		args,
+		fnType.AnalyzeArguments,
+		fn,
+		fnType.Trigger.Target,
+		fnType.ReciprocalInput,
+		externallySatisfied...,
+	)
+
+	if targetParam != nil {
+		checkRoutingParam(ctx, fnName, freshType, nextFuncType, *targetParam)
+		return
+	}
+	consultTrigger(
+		ctx,
+		fnType,
+		freshType,
+		fnName,
+		sourceType,
+		suppliedNames(args, freshType, fnType.Trigger.Target),
+	)
+}
+
+// checkRoutingParam checks the output of the func name, of type fnType, against the
+// input targetParam of nextFuncType, when it has that input.
+func checkRoutingParam(
+	ctx context.Context[parser.IFlowNodeContext],
+	name string,
+	fnType types.Type,
+	nextFuncType types.Type,
+	targetParam string,
+) {
+	var outputType types.Type
+	if outType, ok := fnType.Outputs.Get(ir.DefaultOutputParam); ok {
+		outputType = outType.Type
+	} else if len(fnType.Outputs) > 0 {
+		ctx.Diagnostics.Add(codes.FlowConnection.Atf(
+			ctx.AST,
+			"func '%s' has named outputs and requires explicit output selection",
+			name,
+		))
+		return
+	}
+
+	param, exists := nextFuncType.Inputs.Get(targetParam)
+	if !exists {
+		return
+	}
+	if err := atypes.Check(ctx.Constraints, outputType, param.Type, ctx.AST,
+		"routing table parameter mapping"); err != nil {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			ctx.AST,
+			"type mismatch: func %s output type %s does not match target parameter %s type %s",
+			name,
+			outputType,
+			targetParam,
+			param,
+		))
+	}
+}
+
+// analyzeNodeExpression analyzes expr, which is a node of a flow.
+func analyzeNodeExpression(
+	ctx context.Context[parser.IFlowNodeContext],
+	expr parser.IExpressionContext,
+) {
+	name, call := parser.ExpressionCall(expr)
+	if call != nil && reportMemberCall(ctx, expr, name) {
+		return
+	}
+	AnalyzeSingleExpression(ctx.Child(expr))
 }
 
 // inferFlowNodeOutputType returns the type a flow node emits to the next node
@@ -1093,7 +1456,8 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		fnName := parser.FunctionName(fn)
-		sym, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
+		head, tail := parser.FunctionNameParts(fn)
+		sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err != nil || sym.Kind != symbol.KindFunction {
 			return types.Type{}
 		}
@@ -1102,17 +1466,12 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 			"the next node in the chain expects an input")
 	}
 	if idNode := ctx.AST.Identifier(); idNode != nil {
-		sym, err := ctx.ResolveName(parser.IdentifierName(idNode))
+		sym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(idNode))
 		if err != nil {
 			return types.Type{}
 		}
-		if isFloatConstant(sym) {
-			return constantType(ctx, idNode, sym)
-		}
-		if sym.Kind != symbol.KindChannel {
-			return types.Type{}
-		}
-		return sym.Type.Unwrap()
+		t, _ := identifierOutputType(ctx, idNode, sym)
+		return t
 	}
 	return types.Type{}
 }

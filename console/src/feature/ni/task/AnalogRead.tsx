@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, QueryError, type rack } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
+import type { z } from "zod";
 
 import { Device } from "@/feature/ni/device";
 import { AIChannelForm } from "@/feature/ni/task/AIChannelForm";
 import { Channel } from "@/feature/ni/task/channel";
+import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { analogReadHardwareZ } from "@/feature/ni/task/checks";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
-import { getAIChannelDeviceKey } from "@/feature/ni/task/getAIChannelDeviceKey";
 import { ANALOG_INPUT, holdState } from "@/feature/ni/task/ports";
 import { PortsView } from "@/feature/ni/task/PortsView";
 import {
@@ -33,19 +34,17 @@ import {
   deployAnalogReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogReadSchemas>>();
-
-// Each device has its own ports.
-const portOf = (c: AIChannel): string => `${c.device}/${getAIChannelDeviceKey(c)}`;
 
 const Properties = () => (
   <>
     <Task.Fields.SampleRate />
     <Flex.Box x grow>
       <Task.Fields.StreamRate />
+      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -58,9 +57,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = root.config.channels[itemKey];
   const value = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
   const { type, channel } = value;
-  const skipped = Task.useSkipped(root.config.channels, itemKey, portOf);
   const Icon = AI_CHANNEL_TYPE_ICONS[type];
   return (
     <Task.Views.ListAndDetailsChannelItem
@@ -68,8 +65,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={channelPort(value) ?? NO_PORT}
       path={entry}
       channel={channel}
-      defaultName={device == null ? undefined : ANALOG_INPUT.name(value, device)}
-      skipped={skipped}
+      skipped={value.disabled}
       icon={{ icon: <Icon />, name: AI_CHANNEL_TYPE_NAMES[type] }}
       portMaxChars={2}
     />
@@ -93,7 +89,6 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AIChannel>) => {
   const Icon = AI_CHANNEL_TYPE_ICONS[value.type];
   const port = channelPort(value);
   const own = channels.filter((c) => c.device === value.device);
-  const skipped = Task.useSkipped(root.config.channels, value.key, portOf);
   return (
     <Title
       port={
@@ -108,10 +103,10 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AIChannel>) => {
       type={{ icon: <Icon />, name: AI_CHANNEL_TYPE_NAMES[value.type] }}
       name={{
         channel: value.channel,
-        path: path.name,
-        defaultName: device == null ? undefined : ANALOG_INPUT.name(value, device),
+        path: path.channel,
+        namePath: path.name,
       }}
-      skipped={skipped}
+      skipped={value.disabled}
       model={device?.model}
     />
   );
@@ -125,18 +120,8 @@ const hasPortList = (devices: Device.View[]): boolean =>
   devices.some(({ hardware }) => hardware != null);
 
 const Form: FC = () => {
-  const devices = Device.useTargets(
-    Task.useChannelDeviceKeys(root.config.channels),
-    "analogInput",
-  );
+  const devices = Device.useViews(Task.useChannelDeviceKeys(root.config.channels));
   PForm.useCheck(root.config, analogReadHardwareZ(devices ?? []));
-  const resolve = (ch: AIChannel) => {
-    const dev = devices?.find(({ key }) => key === ch.device);
-    if (dev == null) return null;
-    return {
-      channel: dev.channels.channels[getAIChannelDeviceKey(ch)] ?? 0,
-    };
-  };
   const ports =
     devices != null && hasPortList(devices)
       ? (props: Task.Views.PortsProps<AIChannel>) => (
@@ -169,94 +154,26 @@ const Form: FC = () => {
       }
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={resolve}
       ports={ports}
     />
   );
 };
 
-const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
-  client,
-  config,
-) => {
-  const devices = unique.unique(
-    config.channels.map((c) => c.device).filter((key) => key != null),
-  );
-  let rackKey: rack.Key | undefined;
-  const allDevices = await Device.retrieveTargets(client, devices, "analogInput");
-  PlatformDevice.checkFound(devices, allDevices);
-  for (const dev of allDevices) {
-    PlatformDevice.checkConfigured(dev);
-    const ai = dev.channels;
-    const before = deep.copy(ai);
-    rackKey = dev.rack;
-    let modified = false;
-    let shouldCreateIndex = primitive.isZero(ai.index);
-    if (!shouldCreateIndex)
-      try {
-        await client.channels.retrieve(ai.index);
-      } catch (e) {
-        if (NotFoundError.matches(e)) shouldCreateIndex = true;
-        else throw errors.fromUnknown(e);
-      }
-    const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-    try {
-      if (shouldCreateIndex) {
-        modified = true;
-        const aiIndex = await client.channels.create({
-          name: `${identifier}_ai_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        ai.index = aiIndex.key;
-        ai.channels = {};
-      }
-      const toCreate: AIChannel[] = [];
-      for (const channel of Task.firstPerPort(config.channels, portOf)) {
-        if (channel.device !== dev.key) continue;
-        const key = getAIChannelDeviceKey(channel);
-        const exKey = ai.channels[key];
-        if (primitive.isZero(exKey)) toCreate.push(channel);
-        else
-          try {
-            await client.channels.retrieve(exKey);
-          } catch (e) {
-            if (QueryError.matches(e)) toCreate.push(channel);
-            else throw errors.fromUnknown(e);
-          }
-      }
-      if (toCreate.length > 0) {
-        modified = true;
-        const channels = await client.channels.create(
-          toCreate.map((c) => ({
-            name: ANALOG_INPUT.name(c, dev),
-            dataType: "float32",
-            index: ai.index,
-          })),
-        );
-        channels.forEach((c, i) => {
-          const key = getAIChannelDeviceKey(toCreate[i]);
-          ai.channels[key] = c.key;
-        });
-      }
-    } finally {
-      if (modified)
-        await Device.writeChannels(client, dev.key, "analogInput", before, ai);
-    }
-    config.channels.forEach((c) => {
-      if (c.device !== dev.key) return;
-      c.channel = ai.channels[getAIChannelDeviceKey(c)];
-    });
-  }
-  if (rackKey == null) throw new Error("No devices selected");
-  return [config, rackKey];
-};
+const checkDevice = (client: Synnax, config: z.infer<typeof analogReadConfigZ>) =>
+  checkDevices(client, config, analogReadHardwareZ);
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const AnalogRead = Task.wrapForm({
   Properties,
   Form,
   schemas: ANALOG_READ_SCHEMAS,
   deployConfigZ: deployAnalogReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ni_analog_read",
-  onConfigure,
+  checkDevice,
+  useRedeployTooltip,
 });

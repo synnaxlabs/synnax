@@ -3,7 +3,6 @@ title: "Troubleshooting"
 description:
   "Fix common errors of the Python and TypeScript clients: install problems, version
   warnings, connection errors, and rejected writes."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -11,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the error or the symptom that you see, then follow the fix.
@@ -26,7 +25,7 @@ With a version pin, pip fails with this error instead:
   lang="text"
   code={({
     current,
-  }) => `ERROR: Ignored the following versions that require a different python version: ${current.version} Requires-Python <4,>=3.13; ...
+  }) => `ERROR: Ignored the following versions that require a different python version: ${current.version} Requires-Python >=3.13; ...
 ERROR: Could not find a version that satisfies the requirement synnax==${current.train}.*`}
 />
 
@@ -125,16 +124,16 @@ Error [ERR_REQUIRE_ESM]: require() of ES Module
 <Problem.Body>
 <Problem.Cause>
 
-The TypeScript client needs Node.js 22.20 or later on line 22, or 24.5 or later on
-line 24. On Node.js 21 or earlier, `connect` does not return, and reads, writes, and
-streamers throw these errors. On Node.js 22.0 to 22.11, `require()` of the client fails
-with `ERR_REQUIRE_ESM`.
+The TypeScript client needs Node.js 22.20 or later on line 22, 24.5 or later on line 24,
+or 26 or later. It does not support Node.js 23 or 25. On Node.js 21 or earlier,
+`connect` does not return, and reads, writes, and streamers throw these errors. On
+Node.js 22.0 to 22.11, `require()` of the client fails with `ERR_REQUIRE_ESM`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Update Node.js to version 22.20, 24.5, or later from [nodejs.org](https://nodejs.org).
-To see your version, run `node --version`.
+Update Node.js to version 22.20, 24.5, 26, or later from
+[nodejs.org](https://nodejs.org). To see your version, run `node --version`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -170,9 +169,55 @@ import { Synnax } from "@synnaxlabs/client";
 
 <Divider.Divider x />
 
+## process is not defined
+
+```
+ReferenceError: process is not defined
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A page that Rollup bundles runs Immer, a dependency of the client, which reads
+`process.env.NODE_ENV`. Vite, webpack, esbuild, and Next.js replace that value, but
+Rollup does not. Rollup also does not read the `browser` field of a package unless you
+set `browser: true`. Without it, Rollup adds 1.7 MB of Node.js code to the output.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install `@rollup/plugin-node-resolve` and `@rollup/plugin-replace`, and set both options
+in `rollup.config.mjs`:
+
+```javascript
+import { nodeResolve } from "@rollup/plugin-node-resolve";
+import replace from "@rollup/plugin-replace";
+
+export default {
+  input: "src/main.js",
+  output: { dir: "dist", format: "es" },
+  plugins: [
+    nodeResolve({ browser: true }),
+    replace({
+      preventAssignment: true,
+      "process.env.NODE_ENV": JSON.stringify("production"),
+    }),
+  ],
+};
+```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
 ## Old Core version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -212,7 +257,11 @@ The major and minor version of the client is newer than the Core.
 [Upgrade the Core](/reference/enterprise/upgrade), or install the client version that
 matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -241,7 +290,11 @@ matches the Core:
 
 ## Old client version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -280,7 +333,11 @@ The client is older than the Core.
 
 Install the client version that matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -397,7 +454,11 @@ Synchronize both clocks with a time server, for example with NTP.
 
 ## Cannot reach the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -425,15 +486,15 @@ One of these:
 
 - The Core does not run, or the host or the port is wrong.
 - A firewall blocks the port.
-- The TLS setting does not match the Core: `insecure` in Python, `secure` in TypeScript.
+- `insecure` does not match the Core.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Check that the Core runs, and that the host and the port are correct.
 2. Check that no firewall blocks the port.
-3. When the Core runs with `--insecure`, set `insecure=True` in Python or
-   `secure: false` in TypeScript. When the Core serves TLS, leave them out.
+3. When the Core runs with `--insecure`, set `insecure` to true. When the Core serves
+   TLS, leave it out.
 
 </Problem.Fix>
 </Problem.Body>
@@ -472,14 +533,16 @@ session ended: invalid token: auth error
 <Problem.Body>
 <Problem.Cause>
 
-The session of an open streamer, writer, or iterator ended. Someone reset or deleted the
-API key, or the session timed out.
+The session of an open streamer, writer, or iterator ended. Someone ended the session,
+changed the password, or reset or deleted the API key, or the session timed out.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Open the streamer, writer, or iterator again. The client logs in again by itself. When
-someone reset the key, give the client the new key. For Synnax Desktop, see
+Open the streamer, writer, or iterator again. The client logs in again by itself after a
+timeout, and always when it uses a valid API key. After someone ended the session or
+changed the password, a TypeScript client waits for new credentials. When someone reset
+the key, give the client the new key. For Synnax Desktop, see
 [Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
 
 </Problem.Fix>
@@ -490,7 +553,7 @@ someone reset the key, give the client the new key. For Synnax Desktop, see
 ## Access denied
 
 ```
-user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
+subject user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
 ```
 
 <Problem.Body>
@@ -510,7 +573,7 @@ Ask an administrator to give your user a role that allows the action. See
 
 <Divider.Divider x />
 
-## No connection parameters were given
+## No host was given
 
 ```
 ValidationError: No host was given and no Core is saved. Give a host, set SYNNAX_CLIENT_HOST, or log in with `sy login`.
@@ -635,12 +698,16 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
 
 ## Channel not found
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```
-NotFoundError: tank_pressure does not exist
+NotFoundError: channel tank_pressure does not exist
 ```
 
 ```
@@ -656,7 +723,7 @@ NotFoundError: Found no channel where key = 1234
   <Fragment slot="typescript">
 
 ```
-tank_pressure does not exist
+channel tank_pressure does not exist
 ```
 
 ```
@@ -688,23 +755,15 @@ Check the spelling. To see the channels of the Core, see
 ## Write overlaps with existing data
 
 ```
-cannot open writer because there is already data in the writer's time range
-```
-
-```
-cannot start writer because there is already data in the writer's time range
-```
-
-```
 write overlaps with existing data in database
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-A channel already has samples in the time range of the write. The first error comes when
-a writer with a `start` opens. The second comes at the first write of a writer with no
-`start`. The third comes when the writer commits.
+A channel already has samples in the time range of the write. The text before the error
+gives the key of the channel and the time range of its samples. The error comes when a
+writer opens with a `start` inside stored samples, or when a write reaches them.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -726,13 +785,13 @@ frame must have the same length for all series
 <Problem.Body>
 <Problem.Cause>
 
-In one write, an index channel and its data channels need the same number of samples.
-The client raises a `ValidationError`.
+In one write, `time` and each channel need the same number of samples. The client raises
+a `ValidationError`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give the index channel and each of its data channels the same number of samples. See
+Give `time` and each channel the same number of samples. See
 [Rule 1](/reference/client/write-data#rule-1).
 
 </Problem.Fix>
@@ -740,22 +799,47 @@ Give the index channel and each of its data channels the same number of samples.
 
 <Divider.Divider x />
 
-## Received no data for index channel
+## Has no time in the write
 
 ```
-channel "time": received no data for index channel, which must be provided when writing to its data channels: channel "temperature": needs the index
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed.
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-The write holds samples for a data channel, but not for its index channel.
+The write holds samples for a channel, but not the time of the samples.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Add the timestamps to the write, or turn on auto-index. See
+Add `time` to the write, or let the Core make the timestamps. See
 [the rules of writes](/reference/client/write-data#the-rules-of-writes).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Time out of order
+
+```
+channel "pressure": time out of order: timestamp 2026-12-23T12:00:04Z at sample 0 must be after 2026-12-23T12:00:05Z
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A time in the write is not later than the one before it, in the same write or in an
+earlier write of the writer. The error names one channel, but the time belongs to all
+channels that share it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write the samples in the order of their times, and give each sample its own time. For
+channels with times that do not depend on each other, set <Client.Var py="time_groups"
+ts="timeGroups" /> on the writer. See [Rule 2](/reference/client/write-data#rule-2).
 
 </Problem.Fix>
 </Problem.Body>
@@ -771,14 +855,19 @@ stream holds more than 268435456 bytes of unread messages
 <Problem.Body>
 <Problem.Cause>
 
-A TypeScript streamer got frames faster than your code read them. The client keeps
-unread frames in memory, and closes the streamer when they pass 256 MB.
+The client keeps in memory the data that your code has not read, and closes the stream
+when that data passes 256 MB.
+
+- In TypeScript, a streamer got frames faster than your code read them.
+- In Python, one `next` or `prev` call with a span of time read more than 256 MB.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read frames faster, or send fewer of them. See
-[Slow the stream](/reference/client/stream-data#slow-the-stream).
+- For a streamer, read frames faster, or send fewer of them. See
+  [Slow the stream](/reference/client/stream-data#slow-the-stream).
+- For a Python iterator, use a shorter span, or loop over the iterator, which reads
+  smaller chunks.
 
 </Problem.Fix>
 </Problem.Body>

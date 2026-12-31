@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	"github.com/synnaxlabs/x/config"
@@ -56,7 +57,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("user")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -65,7 +66,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, User]
+	table   *gorp.Table[Key, *User]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -86,7 +87,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, User]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *User]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Migrations:      versions.Migrations,
@@ -99,7 +100,7 @@ func OpenService(
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, User]{
+			signals.TableConfig[Key, *User]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},
@@ -123,12 +124,40 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
+// Idempotency returns the idempotency index of users.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a new [Retrieve] query capable of retrieving [User]s.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 	}
+}
+
+// Disabled reports whether subject is a user that cannot log in. A subject that is not
+// a user is not disabled. It returns an error wrapping query.ErrNotFound when no user
+// has the key of subject.
+func (s *Service) Disabled(
+	ctx context.Context,
+	tx gorp.Tx,
+	subject resource.ID,
+) (bool, error) {
+	if subject.Type != resource.TypeUser {
+		return false, nil
+	}
+	key, err := KeyFromResourceID(subject)
+	if err != nil {
+		return false, err
+	}
+	var u User
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, tx); err != nil {
+		return false, err
+	}
+	return u.Disabled, nil
 }
 
 // Close closes the [Service] and stops any signal publishing.

@@ -15,7 +15,9 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -26,7 +28,7 @@ const tableName = "role"
 // Retrieve is used to retrieve Role records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Role]
+	gorp    gorp.Retrieve[Key, *Role]
 	indexes indexes
 }
 
@@ -35,8 +37,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Role, string]
-	search *gorp.SearchIndex[Key, Role]
+	name          *gorp.SortedIndex[Key, *Role, string]
+	search        *gorp.SearchIndex[Key, *Role]
+	sibling       *gorp.UniqueIndex[Key, *Role, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Role, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -44,38 +48,86 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Role, string](
+		name: gorp.NewSortedIndex[Key, *Role, string](
 			"name",
 			func(e *Role) string { return compare.TextKey(string(e.Name)) },
 		),
-		search: gorp.NewSearchIndex[Key, Role](
+		search: gorp.NewSearchIndex[Key, *Role](
 			"search",
 			func(e *Role) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Role records, and false when e can
+// share its name.
+func siblingOf(e *Role) (group.Sibling, bool) {
+	if e.Internal {
+		return group.Sibling{}, false
+	}
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Role],
+) group.NamedTable[Key, *Role] {
+	return group.NamedTable[Key, *Role]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Role, name string) { e.Name = name },
+	}
+}
+
+// handleSiblingOf returns the place of the handle of e among the Role
+// records.
+func handleSiblingOf(e *Role) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Role],
+) group.HandledTable[Key, *Role] {
+	return group.HandledTable[Key, *Role]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Role) string { return e.Name },
+		SetHandle: func(e *Role, handle handle.Handle) { e.Handle = handle },
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Role] {
-	return []gorp.Index[Key, Role]{
+func (i indexes) all() []gorp.Index[Key, *Role] {
+	return []gorp.Index[Key, *Role]{
 		i.name,
 		i.search,
+		i.sibling,
+		i.handleSibling,
 	}
 }
 
 // MatchSearch matches the roles whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Role] {
+	return func(r Retrieve) gorp.Filter[Key, *Role] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Role]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Role]
 
 // OrderBy walks the roles in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -85,7 +137,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Role] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Role] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -97,7 +149,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Role] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Role] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -114,27 +166,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Role]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Role]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Role) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Role](f)
+	return gorp.MatchBound[Retrieve, Key, *Role](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Role](fs...)
+	return gorp.AndBound[Retrieve, Key, *Role](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Role](fs...)
+	return gorp.OrBound[Retrieve, Key, *Role](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Role](f)
+	return gorp.NotBound[Retrieve, Key, *Role](f)
 }
 
 // Search filters the roles to those whose text matches
@@ -152,8 +204,20 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Role] {
-		return gorp.MatchKeys[Key, Role](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Role] {
+		return gorp.MatchKeys[Key, *Role](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// roles whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Role] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Role) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 
@@ -161,7 +225,7 @@ func MatchKeys(keys ...Key) Filter {
 // roles whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Role] {
+	return func(r Retrieve) gorp.Filter[Key, *Role] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -179,7 +243,7 @@ func MatchNames(vals ...string) Filter {
 // MatchInternal returns a filter for roles by their
 // Internal field.
 func MatchInternal(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Role] {
+	return func(Retrieve) gorp.Filter[Key, *Role] {
 		return gorp.Match(func(_ gorp.Context, e *Role) (bool, error) {
 			return e.Internal == v, nil
 		})
@@ -199,14 +263,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple roles match, the first one is
 // used.
 func (r Retrieve) Entry(e *Role) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of roles as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Role) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

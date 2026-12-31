@@ -15,7 +15,8 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	http_authpb "github.com/synnaxlabs/synnax/pkg/service/http/auth/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
@@ -168,272 +169,6 @@ func HealthChecksFromPB(pbs []*HealthCheck) ([]server.HealthCheck, error) {
 	return result, nil
 }
 
-// RequestToPB converts Request to Request.
-func RequestToPB(r server.Request) (*Request, error) {
-	methodVal, err := httppb.MethodToPB(r.Method)
-	if err != nil {
-		return nil, err
-	}
-	queryVal, err := httppb.QueryParamsToPB(r.Query)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Request{
-		Path:   r.Path,
-		Method: methodVal,
-		Query:  queryVal,
-	}
-	return pb, nil
-}
-
-// RequestFromPB converts Request to Request.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func RequestFromPB(pb *Request) (server.Request, error) {
-	var r server.Request
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Method, err = httppb.MethodFromPB(pb.Method)
-	if err != nil {
-		return server.Request{}, err
-	}
-	r.Query, err = httppb.QueryParamsFromPB(pb.Query)
-	if err != nil {
-		return server.Request{}, err
-	}
-	r.Path = pb.Path
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// RequestsToPB converts a slice of Request to Request.
-func RequestsToPB(rs []server.Request) ([]*Request, error) {
-	result := make([]*Request, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = RequestToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// RequestsFromPB converts a slice of Request to Request.
-func RequestsFromPB(pbs []*Request) ([]server.Request, error) {
-	result := make([]server.Request, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = RequestFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadRequestToPB converts ReadRequest to ReadRequest.
-func ReadRequestToPB(r server.ReadRequest) (*ReadRequest, error) {
-	methodVal, err := httppb.MethodToPB(r.Method)
-	if err != nil {
-		return nil, err
-	}
-	queryVal, err := httppb.QueryParamsToPB(r.Query)
-	if err != nil {
-		return nil, err
-	}
-	pb := &ReadRequest{
-		Path:   r.Path,
-		Method: methodVal,
-		Query:  queryVal,
-	}
-	return pb, nil
-}
-
-// ReadRequestFromPB converts ReadRequest to ReadRequest.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadRequestFromPB(pb *ReadRequest) (server.ReadRequest, error) {
-	var r server.ReadRequest
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Method, err = httppb.MethodFromPB(pb.Method)
-	if err != nil {
-		return server.ReadRequest{}, err
-	}
-	r.Query, err = httppb.QueryParamsFromPB(pb.Query)
-	if err != nil {
-		return server.ReadRequest{}, err
-	}
-	r.Path = pb.Path
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadRequestsToPB converts a slice of ReadRequest to ReadRequest.
-func ReadRequestsToPB(rs []server.ReadRequest) ([]*ReadRequest, error) {
-	result := make([]*ReadRequest, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadRequestToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadRequestsFromPB converts a slice of ReadRequest to ReadRequest.
-func ReadRequestsFromPB(pbs []*ReadRequest) ([]server.ReadRequest, error) {
-	result := make([]server.ReadRequest, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadRequestFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadToPB converts Read to Read.
-func ReadToPB(r server.Read) (*Read, error) {
-	requestVal, err := ReadRequestToPB(r.Request)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Read{
-		Key:     r.Key,
-		Pointer: r.Pointer,
-		Index:   uint32(r.Index),
-		Channel: uint32(r.Channel),
-		Request: requestVal,
-	}
-	return pb, nil
-}
-
-// ReadFromPB converts Read to Read.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadFromPB(pb *Read) (server.Read, error) {
-	var r server.Read
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	if pb.Request != nil {
-		r.Request, err = ReadRequestFromPB(pb.Request)
-		if err != nil {
-			return server.Read{}, err
-		}
-	}
-	r.Key = pb.Key
-	r.Pointer = pb.Pointer
-	r.Index = channel.Key(pb.Index)
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadsToPB converts a slice of Read to Read.
-func ReadsToPB(rs []server.Read) ([]*Read, error) {
-	result := make([]*Read, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadsFromPB converts a slice of Read to Read.
-func ReadsFromPB(pbs []*Read) ([]server.Read, error) {
-	result := make([]server.Read, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteToPB converts Write to Write.
-func WriteToPB(r server.Write) (*Write, error) {
-	requestVal, err := RequestToPB(r.Request)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Write{
-		Key:     r.Key,
-		Channel: uint32(r.Channel),
-		Request: requestVal,
-	}
-	return pb, nil
-}
-
-// WriteFromPB converts Write to Write.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func WriteFromPB(pb *Write) (server.Write, error) {
-	var r server.Write
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	if pb.Request != nil {
-		r.Request, err = RequestFromPB(pb.Request)
-		if err != nil {
-			return server.Write{}, err
-		}
-	}
-	r.Key = pb.Key
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// WritesToPB converts a slice of Write to Write.
-func WritesToPB(rs []server.Write) ([]*Write, error) {
-	result := make([]*Write, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WritesFromPB converts a slice of Write to Write.
-func WritesFromPB(pbs []*Write) ([]server.Write, error) {
-	result := make([]server.Write, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r server.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
@@ -501,7 +236,7 @@ func ServerToPB(r server.Server) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	authVal, err := AuthToPB(r.Auth)
+	authVal, err := http_authpb.AuthToPB(r.Auth)
 	if err != nil {
 		return nil, err
 	}
@@ -509,15 +244,8 @@ func ServerToPB(r server.Server) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	readsVal, err := ReadsToPB(r.Reads)
-	if err != nil {
-		return nil, err
-	}
-	writesVal, err := WritesToPB(r.Writes)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Server{
+		Handle:                r.Handle,
 		Rack:                  uint32(r.Rack),
 		Name:                  r.Name,
 		BasePath:              r.BasePath,
@@ -528,8 +256,6 @@ func ServerToPB(r server.Server) (*Server, error) {
 		Address:               addressVal,
 		Auth:                  authVal,
 		HealthCheck:           healthCheckVal,
-		Reads:                 readsVal,
-		Writes:                writesVal,
 	}
 	if r.Status != nil {
 		var err error
@@ -537,6 +263,10 @@ func ServerToPB(r server.Server) (*Server, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Group != nil {
+		v := r.Group.String()
+		pb.Group = &v
 	}
 	return pb, nil
 }
@@ -569,7 +299,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 		}
 	}
 	if pb.Auth != nil {
-		r.Auth, err = AuthFromPB(pb.Auth)
+		r.Auth, err = http_authpb.AuthFromPB(pb.Auth)
 		if err != nil {
 			return server.Server{}, err
 		}
@@ -580,14 +310,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 	}
-	r.Reads, err = ReadsFromPB(pb.Reads)
-	if err != nil {
-		return server.Server{}, err
-	}
-	r.Writes, err = WritesFromPB(pb.Writes)
-	if err != nil {
-		return server.Server{}, err
-	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.BasePath = pb.BasePath
@@ -599,6 +322,13 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 		r.Status = &val
+	}
+	if pb.Group != nil {
+		v, err := uuid.Parse(*pb.Group)
+		if err != nil {
+			return server.Server{}, err
+		}
+		r.Group = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -788,6 +518,13 @@ func WhereToPB(r server.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -801,6 +538,12 @@ func WhereToPB(r server.Where) (*Where, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Groups != nil {
+		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
+	if r.Grouped != nil {
+		pb.Grouped = r.Grouped
 	}
 	return pb, nil
 }
@@ -839,6 +582,13 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 		}
 		r.Key = &val
 	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Handle = &val
+	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
 		if err != nil {
@@ -852,6 +602,26 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 			return server.Where{}, err
 		}
 		r.Rack = &val
+	}
+	if pb.Groups != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Groups.Values))
+			for i, s := range pb.Groups.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Groups = xpb.ListValues(vals)
+	}
+	if pb.Grouped != nil {
+		r.Grouped = pb.Grouped
 	}
 	return r, nil
 }
@@ -875,245 +645,6 @@ func WheresFromPB(pbs []*Where) ([]server.Where, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = WhereFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// NoneAuthToPB converts NoneAuth to AuthNonePayload.
-func NoneAuthToPB(r server.NoneAuth) (*AuthNonePayload, error) {
-	pb := &AuthNonePayload{}
-	return pb, nil
-}
-
-// NoneAuthFromPB converts AuthNonePayload to NoneAuth.
-func NoneAuthFromPB(pb *AuthNonePayload) (server.NoneAuth, error) {
-	var r server.NoneAuth
-	if pb == nil {
-		return r, nil
-	}
-	return r, nil
-}
-
-// NoneAuthsToPB converts a slice of NoneAuth to AuthNonePayload.
-func NoneAuthsToPB(rs []server.NoneAuth) ([]*AuthNonePayload, error) {
-	result := make([]*AuthNonePayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = NoneAuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// NoneAuthsFromPB converts a slice of AuthNonePayload to NoneAuth.
-func NoneAuthsFromPB(pbs []*AuthNonePayload) ([]server.NoneAuth, error) {
-	result := make([]server.NoneAuth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = NoneAuthFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// BearerAuthToPB converts BearerAuth to AuthBearerPayload.
-func BearerAuthToPB(r server.BearerAuth) (*AuthBearerPayload, error) {
-	pb := &AuthBearerPayload{
-		Token: r.Token.String(),
-	}
-	return pb, nil
-}
-
-// BearerAuthFromPB converts AuthBearerPayload to BearerAuth.
-func BearerAuthFromPB(pb *AuthBearerPayload) (server.BearerAuth, error) {
-	var r server.BearerAuth
-	if pb == nil {
-		return r, nil
-	}
-	var err error
-	r.Token, err = uuid.Parse(pb.Token)
-	if err != nil {
-		return server.BearerAuth{}, err
-	}
-	return r, nil
-}
-
-// BearerAuthsToPB converts a slice of BearerAuth to AuthBearerPayload.
-func BearerAuthsToPB(rs []server.BearerAuth) ([]*AuthBearerPayload, error) {
-	result := make([]*AuthBearerPayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = BearerAuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// BearerAuthsFromPB converts a slice of AuthBearerPayload to BearerAuth.
-func BearerAuthsFromPB(pbs []*AuthBearerPayload) ([]server.BearerAuth, error) {
-	result := make([]server.BearerAuth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = BearerAuthFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// BasicAuthToPB converts BasicAuth to AuthBasicPayload.
-func BasicAuthToPB(r server.BasicAuth) (*AuthBasicPayload, error) {
-	pb := &AuthBasicPayload{
-		Username: r.Username,
-		Password: r.Password.String(),
-	}
-	return pb, nil
-}
-
-// BasicAuthFromPB converts AuthBasicPayload to BasicAuth.
-func BasicAuthFromPB(pb *AuthBasicPayload) (server.BasicAuth, error) {
-	var r server.BasicAuth
-	if pb == nil {
-		return r, nil
-	}
-	var err error
-	r.Password, err = uuid.Parse(pb.Password)
-	if err != nil {
-		return server.BasicAuth{}, err
-	}
-	r.Username = pb.Username
-	return r, nil
-}
-
-// BasicAuthsToPB converts a slice of BasicAuth to AuthBasicPayload.
-func BasicAuthsToPB(rs []server.BasicAuth) ([]*AuthBasicPayload, error) {
-	result := make([]*AuthBasicPayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = BasicAuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// BasicAuthsFromPB converts a slice of AuthBasicPayload to BasicAuth.
-func BasicAuthsFromPB(pbs []*AuthBasicPayload) ([]server.BasicAuth, error) {
-	result := make([]server.BasicAuth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = BasicAuthFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// APIKeyHeaderAuthToPB converts APIKeyHeaderAuth to AuthApiKeyHeaderPayload.
-func APIKeyHeaderAuthToPB(r server.APIKeyHeaderAuth) (*AuthApiKeyHeaderPayload, error) {
-	pb := &AuthApiKeyHeaderPayload{
-		Header: r.Header,
-		Key:    r.Key.String(),
-	}
-	return pb, nil
-}
-
-// APIKeyHeaderAuthFromPB converts AuthApiKeyHeaderPayload to APIKeyHeaderAuth.
-func APIKeyHeaderAuthFromPB(pb *AuthApiKeyHeaderPayload) (server.APIKeyHeaderAuth, error) {
-	var r server.APIKeyHeaderAuth
-	if pb == nil {
-		return r, nil
-	}
-	var err error
-	r.Key, err = uuid.Parse(pb.Key)
-	if err != nil {
-		return server.APIKeyHeaderAuth{}, err
-	}
-	r.Header = pb.Header
-	return r, nil
-}
-
-// APIKeyHeaderAuthsToPB converts a slice of APIKeyHeaderAuth to AuthApiKeyHeaderPayload.
-func APIKeyHeaderAuthsToPB(rs []server.APIKeyHeaderAuth) ([]*AuthApiKeyHeaderPayload, error) {
-	result := make([]*AuthApiKeyHeaderPayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = APIKeyHeaderAuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// APIKeyHeaderAuthsFromPB converts a slice of AuthApiKeyHeaderPayload to APIKeyHeaderAuth.
-func APIKeyHeaderAuthsFromPB(pbs []*AuthApiKeyHeaderPayload) ([]server.APIKeyHeaderAuth, error) {
-	result := make([]server.APIKeyHeaderAuth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = APIKeyHeaderAuthFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// APIKeyQueryParamAuthToPB converts APIKeyQueryParamAuth to AuthApiKeyQueryParamPayload.
-func APIKeyQueryParamAuthToPB(r server.APIKeyQueryParamAuth) (*AuthApiKeyQueryParamPayload, error) {
-	pb := &AuthApiKeyQueryParamPayload{
-		Parameter: r.Parameter,
-		Key:       r.Key.String(),
-	}
-	return pb, nil
-}
-
-// APIKeyQueryParamAuthFromPB converts AuthApiKeyQueryParamPayload to APIKeyQueryParamAuth.
-func APIKeyQueryParamAuthFromPB(pb *AuthApiKeyQueryParamPayload) (server.APIKeyQueryParamAuth, error) {
-	var r server.APIKeyQueryParamAuth
-	if pb == nil {
-		return r, nil
-	}
-	var err error
-	r.Key, err = uuid.Parse(pb.Key)
-	if err != nil {
-		return server.APIKeyQueryParamAuth{}, err
-	}
-	r.Parameter = pb.Parameter
-	return r, nil
-}
-
-// APIKeyQueryParamAuthsToPB converts a slice of APIKeyQueryParamAuth to AuthApiKeyQueryParamPayload.
-func APIKeyQueryParamAuthsToPB(rs []server.APIKeyQueryParamAuth) ([]*AuthApiKeyQueryParamPayload, error) {
-	result := make([]*AuthApiKeyQueryParamPayload, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = APIKeyQueryParamAuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// APIKeyQueryParamAuthsFromPB converts a slice of AuthApiKeyQueryParamPayload to APIKeyQueryParamAuth.
-func APIKeyQueryParamAuthsFromPB(pbs []*AuthApiKeyQueryParamPayload) ([]server.APIKeyQueryParamAuth, error) {
-	result := make([]server.APIKeyQueryParamAuth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = APIKeyQueryParamAuthFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -1287,123 +818,6 @@ func NullResponsesFromPB(pbs []*ResponseNullPayload) ([]server.NullResponse, err
 	for i, pb := range pbs {
 		var err error
 		result[i], err = NullResponseFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// AuthToPB converts Auth to Auth.
-func AuthToPB(r server.Auth) (*Auth, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Auth{}
-	switch v := r.Variant.(type) {
-	case server.NoneAuth:
-		inner, err := NoneAuthToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Auth_None{None: inner}
-	case server.BearerAuth:
-		inner, err := BearerAuthToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Auth_Bearer{Bearer: inner}
-	case server.BasicAuth:
-		inner, err := BasicAuthToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Auth_Basic{Basic: inner}
-	case server.APIKeyHeaderAuth:
-		inner, err := APIKeyHeaderAuthToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Auth_ApiKeyHeader{ApiKeyHeader: inner}
-	case server.APIKeyQueryParamAuth:
-		inner, err := APIKeyQueryParamAuthToPB(v)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Auth_ApiKeyQueryParam{ApiKeyQueryParam: inner}
-	default:
-		return nil, errors.Newf("Auth: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// AuthFromPB converts Auth to Auth.
-func AuthFromPB(pb *Auth) (server.Auth, error) {
-	var r server.Auth
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Auth_None:
-		inner, err := NoneAuthFromPB(v.None)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	case *Auth_Bearer:
-		inner, err := BearerAuthFromPB(v.Bearer)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	case *Auth_Basic:
-		inner, err := BasicAuthFromPB(v.Basic)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	case *Auth_ApiKeyHeader:
-		inner, err := APIKeyHeaderAuthFromPB(v.ApiKeyHeader)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	case *Auth_ApiKeyQueryParam:
-		inner, err := APIKeyQueryParamAuthFromPB(v.ApiKeyQueryParam)
-		if err != nil {
-			return r, err
-		}
-		m := inner
-		r.Variant = m
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Auth: no variant set")
-	}
-	return r, nil
-}
-
-// AuthsToPB converts a slice of Auth to Auth.
-func AuthsToPB(rs []server.Auth) ([]*Auth, error) {
-	result := make([]*Auth, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = AuthToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// AuthsFromPB converts a slice of Auth to Auth.
-func AuthsFromPB(pbs []*Auth) ([]server.Auth, error) {
-	result := make([]server.Auth, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = AuthFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

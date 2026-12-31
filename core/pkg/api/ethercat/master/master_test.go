@@ -10,7 +10,7 @@
 package master_test
 
 import (
-	"slices"
+	"context"
 	"strconv"
 	"uuid"
 
@@ -36,11 +36,6 @@ import (
 var (
 	masterType = resource.ID{Type: resource.TypeEtherCATMaster}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -66,15 +61,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any master, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, masterType, r.ResourceID())
 	}
 	retrieveMaster := func(ctx SpecContext, key master.Key) master.Master {
 		GinkgoHelper()
@@ -93,25 +80,18 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			masterType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, masterType)
 	}
 	createMaster := func(ctx SpecContext, overrides ...func(*master.Master)) master.Master {
 		GinkgoHelper()
 		m := newMaster(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewDelete[master.Key, master.Master]().
-					Where(gorp.MatchKeys[master.Key, master.Master](m.Key)).
+				return gorp.NewDelete[master.Key, *master.Master]().
+					Where(gorp.MatchKeys[master.Key, *master.Master](m.Key)).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		})
@@ -146,6 +126,43 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, masterType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newMaster()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apimaster.CreateRequest{
+				Masters:       []master.Master{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Masters[0].Name, nil
+		})
+
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				m := newMaster()
+				m.Key = uuid.Nil()
+				req := func() apimaster.CreateRequest {
+					return apimaster.CreateRequest{Masters: []master.Master{m}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Masters[0].Key).To(Equal(res.Masters[0].Key))
+				Expect(res.Masters[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteMaster(ctx, res.Masters[0].Key)
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			m := newMaster()
@@ -204,7 +221,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a master without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), masterType, statusType)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apimaster.CreateRequest{Masters: []master.Master{newMaster()}},
@@ -213,138 +230,46 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createMaster(ctx, func(m *master.Master) { m.Name = "b" })
-			a := createMaster(ctx, func(m *master.Master) { m.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apimaster.Cursor) []master.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apimaster.RetrieveRequest{
-						Where: &master.Where{
-							Key: &filter.Set[master.Key]{
-								In: []master.Key{a.Key, b.Key},
-							},
-						},
-						After: after,
-						Order: &apimaster.Order{
-							Field:      apimaster.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Masters,
-					func(e master.Master, _ int) master.Key { return e.Key },
-				)
+		testutil.DescribeRetrieve(func() testutil.NameOrder[master.Key] {
+			return testutil.NameOrder[master.Key]{
+				Create: func(ctx SpecContext, name string) master.Key {
+					return createMaster(
+						ctx,
+						func(m *master.Master) { m.Name = name },
+					).Key
+				},
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[master.Key],
+				) ([]testutil.Named[master.Key], error) {
+					req := apimaster.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &master.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apimaster.Order{
+							Field:      apimaster.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apimaster.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[master.Key], len(res.Masters))
+					for i, e := range res.Masters {
+						named[i] = testutil.Named[master.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
 			}
-			Expect(byName(false, nil)).To(Equal([]master.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]master.Key{b.Key, a.Key}))
-			pastA := &apimaster.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]master.Key{b.Key}))
-			pastB := &apimaster.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]master.Key{a.Key}))
-		})
-
-		DescribeTable("Should reject an ordered request",
-			func(ctx SpecContext, req apimaster.RetrieveRequest, message string) {
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-					BeAssignableToTypeOf(validate.PathError{}),
-					MatchError(message),
-				))
-			},
-			Entry(
-				"that resumes an order by name without a name",
-				apimaster.RetrieveRequest{
-					Order: &apimaster.Order{Field: apimaster.OrderFieldName},
-					After: &apimaster.Cursor{Key: uuid.New()},
-				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apimaster.RetrieveRequest{
-					SearchTerm: "a",
-					Order:      &apimaster.Order{Field: apimaster.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-			Entry(
-				"that sorts by an unknown field",
-				apimaster.RetrieveRequest{
-					Order: &apimaster.Order{Field: "color"},
-				},
-				`order.field: "color" is not a field to sort by: validation error`,
-			),
-		)
-
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []master.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				named := func(name string) master.Key {
-					GinkgoHelper()
-					return createMaster(ctx, func(r *master.Master) {
-						r.Name = prefix + name
-					}).Key
-				}
-				beta := named("beta")
-				alpha := named("Alpha")
-				gamma := named("Gamma")
-				byName = []master.Key{alpha, beta, gamma}
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apimaster.Order) []master.Key {
-				GinkgoHelper()
-				var (
-					keys  []master.Key
-					after *apimaster.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apimaster.RetrieveRequest{
-							Where: &master.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Masters) == 0 {
-						return keys
-					}
-					last := res.Masters[len(res.Masters)-1]
-					keys = append(keys, last.Key)
-					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
-					after = &apimaster.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			DescribeTable("Should page by name, ignoring case",
-				func(ctx SpecContext, descending bool) {
-					order := apimaster.Order{
-						Field:      apimaster.OrderFieldName,
-						Descending: descending,
-					}
-					want := slices.Clone(byName)
-					if descending {
-						slices.Reverse(want)
-					}
-					Expect(page(ctx, order)).To(Equal(want))
-				},
-				Entry("in ascending order", false),
-				Entry("in descending order", true),
-			)
 		})
 
 		It("Should reject a named master when retrieve is not granted", func(
@@ -388,19 +313,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Masters[0].Status.Message).To(Equal("Running"))
 		})
 
-		It("Should leave out the masters the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			iface := createMaster(ctx).Interface
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					Where: &master.Where{Interface: &filter.String{Eq: &iface}},
-				},
-			))
-			Expect(res.Masters).To(BeEmpty())
-		})
-
 		It("Should find a master by its name", func(ctx SpecContext) {
 			m := createMaster(ctx, func(m *master.Master) { m.Name = "Pump bus" })
 			grantRetrieve(ctx)
@@ -413,54 +325,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(m.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createMaster(ctx)
-			b := createMaster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					Where: &master.Where{Key: &filter.Set[master.Key]{
-						In: []master.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Masters).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createMaster(ctx)
-			b := createMaster(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apimaster.RetrieveRequest{
-				Where: &master.Where{Key: &filter.Set[master.Key]{
-					In: []master.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Masters).To(HaveLen(1))
-			req.After = &apimaster.Cursor{Key: first.Masters[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Masters).To(HaveLen(1))
-			Expect(second.Masters[0].Key).
-				ToNot(Equal(first.Masters[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createMaster(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apimaster.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apimaster.RetrieveRequest{
@@ -470,16 +334,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no masters for a zero limit", func(ctx SpecContext) {
-			createMaster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Masters).To(BeEmpty())
 		})
 
 		It("Should return no masters for a missing key", func(ctx SpecContext) {
@@ -586,7 +440,7 @@ var _ = Describe("Service", func() {
 				Master:      m.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx)
+				return gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx)
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) { deleteMaster(ctx, m.Key) })
 			grantWrites(ctx, m.Rack)

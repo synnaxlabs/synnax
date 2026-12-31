@@ -51,7 +51,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	list := *dst
 	i := entryAt[T, P](list, key)
 	if i < 0 {
-		return nil
+		return c.missing()
 	}
 	if next.Done() {
 		switch c.kind {
@@ -65,8 +65,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
 	}
-	entries := make([]T, len(list))
-	copy(entries, list)
+	entries := slices.Clone(list)
 	if err := P(&entries[i]).Patch(next); err != nil {
 		return err
 	}
@@ -93,7 +92,11 @@ func setEntry[T any](dst *[]T, i int, key string, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	if keyOf(c.value) != key {
+	got, err := c.valueKey()
+	if err != nil {
+		return err
+	}
+	if got != key {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"%s: the entry must have the key %s",
@@ -102,8 +105,7 @@ func setEntry[T any](dst *[]T, i int, key string, c Cursor) error {
 		)
 	}
 	list := *dst
-	entries := make([]T, len(list))
-	copy(entries, list)
+	entries := slices.Clone(list)
 	if err := decode(&entries[i], c); err != nil {
 		return err
 	}
@@ -132,13 +134,9 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	key := keyOf(c.value)
-	if key == "" {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+	key, err := c.entryKey()
+	if err != nil {
+		return err
 	}
 	list := *dst
 	if entryAt[T, P](list, key) >= 0 {
@@ -165,13 +163,8 @@ func moveEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	rest := make([]T, 0, len(list))
-	rest = append(rest, list[:i]...)
-	rest = append(rest, list[i+1:]...)
-	at := entryPosition[T, P](rest, c.after)
-	rest = append(rest[:at+1], rest[at:]...)
-	rest[at] = list[i]
-	*dst = rest
+	rest := slices.Delete(slices.Clone(list), i, i+1)
+	*dst = slices.Insert(rest, entryPosition[T, P](rest, c.after), list[i])
 	return nil
 }
 
@@ -222,7 +215,7 @@ func Values[T any](dst *[]T, c Cursor) error {
 	i := slices.Index(keys, key)
 	if !c.Next().Done() {
 		if i < 0 {
-			return nil
+			return c.missing()
 		}
 		return notContainer(c.path[:c.depth+1])
 	}
@@ -236,15 +229,25 @@ func Values[T any](dst *[]T, c Cursor) error {
 		return err
 	}
 	if c.kind == kindRemove {
-		entries := make([]T, 0, len(keys)-1)
-		for j, k := range keys {
-			if k != key {
-				entries = append(entries, (*dst)[j])
-			}
-		}
-		*dst = entries
+		removeValue(dst, keys, key)
 		return nil
 	}
+	return replaceValue(dst, i, key, c)
+}
+
+func removeValue[T any](dst *[]T, keys []string, key string) {
+	entries := make([]T, 0, len(keys)-1)
+	for j, k := range keys {
+		if k != key {
+			entries = append(entries, (*dst)[j])
+		}
+	}
+	*dst = entries
+}
+
+// replaceValue sets entry i, which has key, to the action's value. The value must have
+// the same key.
+func replaceValue[T any](dst *[]T, i int, key string, c Cursor) error {
 	value, err := decodeValue[T](c)
 	if err != nil {
 		return err
@@ -306,12 +309,15 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 // encodes to, as the JSON form compares the string itself.
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
+	if !ok {
+		v, err := normalize(c.value)
+		if err != nil {
+			return keyedValue[T]{}, err
+		}
+		raw, ok = v.(string)
+	}
 	if !ok || raw == "" {
-		return keyedValue[T]{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+		return keyedValue[T]{}, noKey(c.path)
 	}
 	var v T
 	if err := decode(&v, c); err != nil {

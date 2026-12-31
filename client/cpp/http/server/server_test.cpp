@@ -38,10 +38,20 @@ TEST(Server, AppliesDefaults) {
     ASSERT_EQ(server.base_path, "");
     ASSERT_EQ(server.timeout, x::telem::SECOND);
     ASSERT_EQ(server.max_concurrent_requests, 6);
-    ASSERT_TRUE(std::holds_alternative<NoneAuth>(server.auth));
+    ASSERT_TRUE(std::holds_alternative<auth::NoneAuth>(server.auth));
     ASSERT_EQ(server.health_check.method, ::x::http::METHOD_GET);
     ASSERT_FALSE(server.health_check.response.has_value());
     ASSERT_FALSE(server.status.has_value());
+}
+
+/// @brief it should parse a null health check response as absent.
+TEST(Server, ParsesNullResponseAsAbsent) {
+    auto j = valid_server();
+    j["health_check"] = {{"response", nullptr}};
+    x::json::Parser parser(j);
+    const auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_FALSE(server.health_check.response.has_value());
 }
 
 /// @brief it should round trip a server through JSON.
@@ -50,44 +60,17 @@ TEST(Server, RoundTrips) {
     auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
-    server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
+    server.auth = auth::APIKeyQueryParamAuth{.key = key, .parameter = "k"};
     server.transport = tls::PlaintextTransport{};
     server.address.port = 8080;
-    server.reads.push_back(
-        Read{
-            .key = "weather",
-            .request =
-                ReadRequest{
-                    .method = ::x::http::METHOD_GET,
-                    .path = "/weather",
-                    .query = {{.parameter = "units", .value = "si"}},
-                },
-            .pointer = "/t",
-            .index = 1,
-            .channel = 2,
-        }
-    );
-    server.writes.push_back(
-        Write{
-            .key = "valve",
-            .request = Request{.method = ::x::http::METHOD_PUT, .path = "/valve"},
-            .channel = 3,
-        }
-    );
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
-    const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
+    const auto &auth = std::get<auth::APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
     ASSERT_EQ(auth.parameter, "k");
     ASSERT_TRUE(std::holds_alternative<tls::PlaintextTransport>(parsed.transport));
     ASSERT_EQ(parsed.address.port, 8080);
-    ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
-    ASSERT_EQ(parsed.reads.at(0).pointer, "/t");
-    ASSERT_EQ(parsed.reads.at(0).key, "weather");
-    ASSERT_EQ(parsed.reads.at(0).channel, 2);
-    ASSERT_EQ(parsed.writes.at(0).request.method, ::x::http::METHOD_PUT);
-    ASSERT_EQ(parsed.writes.at(0).channel, 3);
 }
 
 /// @brief it should round trip a TLS transport with a certificate authority and a
@@ -113,11 +96,10 @@ TEST(Server, RoundTripsCertificateTLS) {
     ASSERT_EQ(parsed_transport.client_certificate, cert);
 }
 
-/// @brief it should reject an auth that names no secret.
+/// @brief it should reject a bearer token or API key that names no secret.
 TEST(Server, RequiresAuthSecret) {
     for (const auto &[auth, field]: std::vector<std::pair<x::json::json, std::string>>{
              {{{"type", "bearer"}}, "token"},
-             {{{"type", "basic"}, {"username", "admin"}}, "password"},
              {{{"type", "api_key_header"}, {"header", "X-Key"}}, "key"},
          }) {
         auto j = valid_server();
@@ -128,31 +110,16 @@ TEST(Server, RequiresAuthSecret) {
         ASSERT_EQ(parser.errors->at(0)["path"], "auth." + field);
     }
 }
-/// @brief it should reject two reads that bind the same channel.
-TEST(Server, RejectsDuplicateReadChannel) {
-    auto j = valid_server();
-    j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 2}},
-    });
-    x::json::Parser parser(j);
-    Server::parse(parser);
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "reads.1.channel");
-    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
-}
 
-/// @brief it should reject two reads that share a key.
-TEST(Server, RejectsDuplicateReadKey) {
+/// @brief it should accept basic auth with no password secret.
+TEST(Server, AcceptsBasicAuthWithNoPassword) {
     auto j = valid_server();
-    j["reads"] = x::json::json::array({
-        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
-        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 3}},
-    });
+    j["auth"] = {{"type", "basic"}, {"username", "admin"}};
     x::json::Parser parser(j);
-    Server::parse(parser);
-    ASSERT_EQ(parser.errors->size(), 1);
-    ASSERT_EQ(parser.errors->at(0)["path"], "reads.1.key");
-    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
+    const auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    const auto &basic = std::get<::synnax::http::auth::BasicAuth>(server.auth);
+    ASSERT_EQ(basic.username, "admin");
+    ASSERT_FALSE(basic.password.has_value());
 }
 }

@@ -47,7 +47,7 @@
     pointer-events: none;
 
     /* A drag it can take drops anywhere on the group. */
-    &.lyra-haul-drop-region {
+    &[data-droppable] {
         pointer-events: auto;
     }
 

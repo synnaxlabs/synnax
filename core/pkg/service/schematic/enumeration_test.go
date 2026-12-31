@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,7 +32,7 @@ var _ = Describe("Enumeration references", func() {
 	)
 	createEnumeration := func(ctx SpecContext, name string) enumeration.Enumeration {
 		GinkgoHelper()
-		created := []enumeration.Enumeration{{Name: name}}
+		created := []enumeration.Enumeration{{Name: name, Project: &proj.Key}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return enumSvc.NewWriter(tx).CreateMany(ctx, created)
 		})).To(Succeed())
@@ -50,7 +51,7 @@ var _ = Describe("Enumeration references", func() {
 			switch cfg := n.Config.Variant.(type) {
 			case schematic.SelectNodeConfig:
 				keys = append(keys, cfg.Enumeration)
-			case schematic.StateIndicatorNodeConfig:
+			case schematic.ReadoutNodeConfig:
 				keys = append(keys, cfg.Enumeration)
 			}
 		}
@@ -58,13 +59,13 @@ var _ = Describe("Enumeration references", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		used = createEnumeration(ctx, "Breaker")
-		other = createEnumeration(ctx, "Valve")
+		other = createEnumeration(ctx, "Vent")
 		diagram = schematic.Schematic{
 			Name:    "enumerations",
 			Project: &proj.Key,
 			Nodes: []schematic.Node{
 				node("select", schematic.SelectNodeConfig{Enumeration: &used.Key}),
-				node("indicator", schematic.StateIndicatorNodeConfig{
+				node("indicator", schematic.ReadoutNodeConfig{
 					Enumeration: &used.Key,
 				}),
 			},
@@ -90,6 +91,27 @@ var _ = Describe("Enumeration references", func() {
 		))
 		Expect(enumSvc.Uses(ctx, db, other.Key)).To(BeEmpty())
 	})
+
+	It("Should list once a schematic whose select and valve both use the enumeration",
+		func(ctx SpecContext) {
+			s := schematic.Schematic{
+				Name:    "select and valve",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{
+					node("select", schematic.SelectNodeConfig{Enumeration: &other.Key}),
+					node("valve", schematic.SymbolNodeConfig{
+						Spec: builtinRef("valve"),
+						States: []schematic.StateBinding{
+							{Key: "active", Enumeration: &other.Key},
+						},
+					}),
+				},
+			}
+			createSchematic(ctx, &s)
+			Expect(enumSvc.Uses(ctx, db, other.Key)).
+				To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
+		},
+	)
 
 	It("Should refuse the delete of an enumeration that a select uses", func(
 		ctx SpecContext,
@@ -136,7 +158,7 @@ var _ = Describe("Enumeration references", func() {
 					node("select", schematic.SelectNodeConfig{Enumeration: &key}),
 					node(
 						"indicator",
-						schematic.StateIndicatorNodeConfig{Enumeration: &key},
+						schematic.ReadoutNodeConfig{Enumeration: &key},
 					),
 				},
 			}
@@ -179,7 +201,10 @@ func importSchematic(
 	var res schematic.Schematic
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		id, err := imexSvc.Import(
-			ctx, tx, env, imex.ImportOptions{Parent: proj.ResourceID()},
+			ctx, tx, env, imex.ImportOptions{
+				Parent:        proj.ResourceID(),
+				RenameIfTaken: true,
+			},
 		)
 		if err != nil {
 			return err

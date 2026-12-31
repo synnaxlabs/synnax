@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
@@ -34,31 +35,56 @@ type PathError struct {
 	Path []string `json:"path"`
 }
 
-func (p PathError) joinPath() string {
-	return strings.Join(p.Path, ".")
-}
-
 type encodedPathError struct {
 	Error errors.Payload `json:"error"`
 	Path  []string       `json:"path"`
 }
 
-func pathToSegments(segments ...string) []string {
-	if len(segments) == 1 {
-		return lo.Map(strings.Split(segments[0], "."), func(s string, _ int) string {
-			return lo.SnakeCase(s)
-		})
+func pathToSegments(path ...string) []string {
+	segments := make([]string, 0, len(path))
+	for _, p := range path {
+		for s := range strings.SplitSeq(p, ".") {
+			segments = append(segments, snakeCase(s))
+		}
 	}
-	return lo.FlatMap(segments, func(s string, _ int) []string {
-		return pathToSegments(s)
-	})
+	return segments
 }
 
-// PathedError prefixes path onto the location of err. A plain error becomes a
-// PathError rooted at path; an existing PathError has path prepended to its own
-// segments. When err is a joined error (errors.Join), every member is prefixed
-// independently and the join is preserved, so each accumulated validation
-// failure keeps its full nested path rather than collapsing to the first.
+// snakeCase splits s into words at separators and at case changes, and joins the words
+// in lower case with underscores. A digit stays in the word before it, so that a key
+// such as sync0_cycle keeps its spelling.
+func snakeCase(s string) string {
+	runes := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	separated := false
+	for i, r := range runes {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			separated = b.Len() > 0
+			continue
+		}
+		if b.Len() > 0 && unicode.IsUpper(r) {
+			prev := runes[i-1]
+			endsAcronym := unicode.IsUpper(prev) &&
+				i+1 < len(runes) && unicode.IsLower(runes[i+1])
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || endsAcronym {
+				separated = true
+			}
+		}
+		if separated {
+			b.WriteByte('_')
+			separated = false
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+// PathedError prefixes path onto the location of err. A plain error becomes a PathError
+// rooted at path; an existing PathError has path prepended to its own segments. When
+// err is a joined error (errors.Join), every member is prefixed independently and the
+// join is preserved, so each accumulated validation failure keeps its full nested path
+// rather than collapsing to the first.
 func PathedError(err error, path ...string) error {
 	if err == nil {
 		return nil
@@ -81,7 +107,9 @@ func prefixPath(err error, segments []string) error {
 	return PathError{Path: segments, Err: err}
 }
 
-func (p PathError) Error() string { return p.joinPath() + ": " + p.Err.Error() }
+func (p PathError) Error() string {
+	return strings.Join(p.Path, ".") + ": " + p.Err.Error()
+}
 
 // Unwrap returns the error at the path, so errors.Is and errors.As see through p.
 func (p PathError) Unwrap() error { return p.Err }

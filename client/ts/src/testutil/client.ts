@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
+import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { AccessDeniedError } from "@/errors";
@@ -17,7 +17,10 @@ import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
 /** The root credentials of the test Core. */
-export const TEST_CREDENTIALS = { username: "synnax", password: "seldon" };
+export const TEST_CREDENTIALS = {
+  username: "synnax",
+  password: "synnax-test-password",
+};
 
 /**
  * @returns the params of a client that signs in to the test Core as root.
@@ -27,7 +30,7 @@ export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
   // The test Core runs with --insecure.
-  secure: false,
+  insecure: true,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -132,6 +135,10 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
+
 /**
  * @returns the request bodies that send carried to target. The client sends requests
  * of its own in the background, so specs check one target, not every call.
@@ -140,6 +147,26 @@ export const requestsTo = (
   send: ReturnType<typeof spyOnSend>,
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
+
+/** @returns whether the request reads the channel slots of a task. */
+export const readsChannelSlots = (target: string, req: unknown): boolean =>
+  target === "/task/retrieve" &&
+  (req as { includeChannelSlots?: boolean }).includeChannelSlots === true;
+
+/**
+ * @returns the request bodies that send carried to target for the document with the
+ * key. The client sends a document's dispatch after the Core answers the one before
+ * it, so a dispatch that an earlier spec made can go out while a later spec runs. A
+ * spec reads only the dispatches to its own documents.
+ */
+export const dispatchesTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+  key: string | number,
+): unknown[] =>
+  requestsTo(send, target).filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
 
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (
@@ -266,6 +293,8 @@ export const trackRequests = (client: Synnax, field: "transport" = "transport") 
   return { idle: () => waiting === 0 };
 };
 
+const CURRENT_POLL_INTERVAL = TimeSpan.milliseconds(20);
+
 /**
  * Waits until the client's cache is current: its change stream is live and a reconcile
  * succeeded after the stream last went live or missed changes, so a lookup that the
@@ -275,7 +304,15 @@ export const waitForCacheCurrent = async (
   client: Synnax,
   field: "cache" = "cache",
 ): Promise<void> => {
-  await expect.poll(() => client[field].current).toBe(true);
+  // The test timeout is the only limit, since a browser can stall for several seconds.
+  // The signal aborts on it, so a timed-out test never resumes on a shared client.
+  const signal = TestRunner.getCurrentTest()?.context.signal;
+  while (!client[field].current) {
+    if (client.connection.status.variant === "disabled")
+      throw new Error("the client closed before its cache was current");
+    await sleep.sleep(CURRENT_POLL_INTERVAL);
+    signal?.throwIfAborted();
+  }
 };
 
 const RECONCILED =
@@ -400,7 +437,7 @@ export const rejectRequests = (
 /**
  * Fails each request to target, or each request that target matches, with the error, so
  * the Core does not get it. Call it inside a test: the failures end when that test
- * finishes.
+ * finishes. failed returns the count of requests that failed.
  */
 export const failRequests = (
   client: Synnax,
@@ -411,11 +448,16 @@ export const failRequests = (
   const matches = typeof target === "string" ? (t: string) => t === target : target;
   const { unary } = client[field];
   const send = unary.send.bind(unary);
+  let failed = 0;
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (matches(args[0], args[1])) throw error;
+    if (matches(args[0], args[1])) {
+      failed++;
+      throw error;
+    }
     return await send(...args);
   });
   onTestFinished(() => spy.mockRestore());
+  return { failed: () => failed };
 };
 
 /**

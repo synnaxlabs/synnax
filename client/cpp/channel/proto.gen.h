@@ -12,13 +12,12 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/status/json.gen.h"
-#include "client/cpp/status/proto.gen.h"
 #include "x/cpp/control/json.gen.h"
 #include "x/cpp/control/proto.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -30,41 +29,6 @@
 #include "core/pkg/service/channel/pb/channel.pb.h"
 
 namespace synnax::channel {
-
-inline std::pair<::service::channel::pb::OperationType, x::errors::Error>
-operation_type_to_pb(const std::string &cpp) {
-    static const std::unordered_map<std::string, ::service::channel::pb::OperationType>
-        kMap = {
-            {OPERATION_TYPE_MIN, ::service::channel::pb::OPERATION_TYPE_MIN},
-            {OPERATION_TYPE_MAX, ::service::channel::pb::OPERATION_TYPE_MAX},
-            {OPERATION_TYPE_AVG, ::service::channel::pb::OPERATION_TYPE_AVG},
-            {OPERATION_TYPE_NONE, ::service::channel::pb::OPERATION_TYPE_NONE},
-            {OPERATION_TYPE_DERIVATIVE,
-             ::service::channel::pb::OPERATION_TYPE_DERIVATIVE},
-    };
-    auto it = kMap.find(cpp);
-    if (it == kMap.end())
-        return {{}, x::errors::Error("unrecognized OperationType value: " + cpp)};
-    return {it->second, x::errors::NIL};
-}
-
-inline std::pair<std::string, x::errors::Error>
-operation_type_from_pb(::service::channel::pb::OperationType pb) {
-    switch (pb) {
-        case ::service::channel::pb::OPERATION_TYPE_MIN:
-            return {OPERATION_TYPE_MIN, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_MAX:
-            return {OPERATION_TYPE_MAX, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_AVG:
-            return {OPERATION_TYPE_AVG, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_NONE:
-            return {OPERATION_TYPE_NONE, x::errors::NIL};
-        case ::service::channel::pb::OPERATION_TYPE_DERIVATIVE:
-            return {OPERATION_TYPE_DERIVATIVE, x::errors::NIL};
-        default:
-            return {{}, x::errors::Error("unrecognized OperationType protobuf value")};
-    }
-}
 
 inline std::pair<::api::channel::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
@@ -84,7 +48,13 @@ order_field_from_pb(::api::channel::pb::OrderField pb) {
         case ::api::channel::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -138,8 +108,9 @@ node_key_set_to_proto(const ::x::filter::Set<::synnax::node::Key> &self) {
     if (self.eq.has_value()) pb.set_eq(*self.eq);
     if (self.in.has_value()) {
         auto *wrapper = pb.mutable_in();
-        for (const auto &item: *self.in)
+        for (const auto &item: *self.in) {
             wrapper->add_values(item);
+        }
     }
     return {pb, x::errors::NIL};
 }
@@ -147,11 +118,18 @@ node_key_set_to_proto(const ::x::filter::Set<::synnax::node::Key> &self) {
 inline std::pair<::x::filter::Set<::synnax::node::Key>, x::errors::Error>
 node_key_set_from_proto(const ::service::channel::pb::NodeKeySet &pb) {
     ::x::filter::Set<::synnax::node::Key> cpp;
-    if (pb.has_eq()) cpp.eq = pb.eq();
+    if (pb.has_eq()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.eq());
+        if (err) return {{}, err};
+        cpp.eq = v;
+    }
     if (pb.has_in()) {
         cpp.in.emplace();
-        for (const auto &item: pb.in().values())
-            cpp.in->push_back(item);
+        for (const auto &item: pb.in().values()) {
+            auto [v, err] = x::pb::narrow<std::uint16_t>(item);
+            if (err) return {{}, err};
+            cpp.in->push_back(v);
+        }
     }
     return {cpp, x::errors::NIL};
 }
@@ -206,45 +184,23 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::channel::pb::Operation, x::errors::Error>
-Operation::to_proto() const {
-    ::service::channel::pb::Operation pb;
-    {
-        auto [v, err] = operation_type_to_pb(this->type);
-        if (err) return {{}, err};
-        pb.set_type(v);
-    }
-    pb.set_reset_channel(this->reset_channel);
-    pb.set_duration(this->duration.to_proto());
+inline std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+UnitUse::to_proto() const {
+    ::service::channel::pb::UnitUse pb;
+    pb.set_channel(this->channel);
+    pb.set_unit(this->unit);
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<Operation, x::errors::Error>
-Operation::from_proto(const ::service::channel::pb::Operation &pb) {
-    Operation cpp;
+inline std::pair<UnitUse, x::errors::Error>
+UnitUse::from_proto(const ::service::channel::pb::UnitUse &pb) {
+    UnitUse cpp;
+    cpp.channel = pb.channel();
     {
-        auto [v, err] = operation_type_from_pb(pb.type());
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit());
         if (err) return {{}, err};
-        cpp.type = v;
+        cpp.unit = v;
     }
-    cpp.reset_channel = pb.reset_channel();
-    cpp.duration = ::x::telem::TimeSpan::from_proto(pb.duration());
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::channel::pb::CommandStatePair pb;
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
     return {cpp, x::errors::NIL};
 }
 
@@ -255,28 +211,21 @@ Channel::to_proto() const {
     pb.set_name(this->name);
     pb.set_leaseholder(this->leaseholder);
     pb.set_data_type(this->data_type.to_proto());
-    pb.set_is_index(this->is_index);
-    pb.set_index(this->index);
     pb.set_virtual_(this->is_virtual);
     pb.set_builtin(this->builtin);
-    pb.set_expression(this->expression);
-    for (const auto &item: this->operations) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_operations() = v;
-    }
     {
         auto [v, err] = ::x::control::concurrency_to_pb(this->concurrency);
         if (err) return {{}, err};
         pb.set_concurrency(v);
     }
-    if (this->status.has_value()) {
-        auto [v, err] = this->status->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_status() = v;
-    }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
+    if (this->units.has_value()) {
+        for (const auto &[k, v]: *this->units)
+            (*pb.mutable_units())[k] = v;
+    }
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -285,30 +234,35 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     Channel cpp;
     cpp.key = pb.key();
     cpp.name = pb.name();
-    cpp.leaseholder = pb.leaseholder();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.leaseholder());
+        if (err) return {{}, err};
+        cpp.leaseholder = v;
+    }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.is_index = pb.is_index();
-    cpp.index = pb.index();
     cpp.is_virtual = pb.virtual_();
     cpp.builtin = pb.builtin();
-    cpp.expression = pb.expression();
-    if (auto err = x::pb::from_proto_repeated<Operation>(
-            cpp.operations,
-            pb.operations()
-        ))
-        return {{}, err};
     {
         auto [v, err] = ::x::control::concurrency_from_pb(pb.concurrency());
         if (err) return {{}, err};
         cpp.concurrency = v;
     }
-    if (pb.has_status()) {
-        auto [v, err] = Status::from_proto(pb.status());
-        if (err) return {{}, err};
-        cpp.status = v;
-    }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
+    if (!pb.units().empty()) {
+        cpp.units = std::decay_t<decltype(*cpp.units)>{};
+        for (const auto &[k, v]: pb.units()) {
+            auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
+            if (key_err) return {{}, key_err};
+            (*cpp.units)[key] = v;
+        }
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -355,11 +309,6 @@ Where::to_proto() const {
         auto [v, err] = telem_data_type_set_to_proto(*this->data_type);
         if (err) return {{}, err};
         *pb.mutable_data_type() = v;
-    }
-    if (this->is_index.has_value()) {
-        auto [v, err] = this->is_index->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_is_index() = v;
     }
     if (this->builtin.has_value()) {
         auto [v, err] = this->builtin->to_proto();
@@ -412,11 +361,6 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         auto [v, err] = telem_data_type_set_from_proto(pb.data_type());
         if (err) return {{}, err};
         cpp.data_type = v;
-    }
-    if (pb.has_is_index()) {
-        auto [v, err] = ::x::filter::Bool::from_proto(pb.is_index());
-        if (err) return {{}, err};
-        cpp.is_index = v;
     }
     if (pb.has_builtin()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.builtin());
@@ -491,8 +435,8 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_after() = v;
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
-    pb.set_include_status(this->include_status);
     pb.set_include_path(this->include_path);
+    if (this->project.has_value()) pb.set_project(this->project->to_string());
     pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
 }
@@ -517,8 +461,12 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
         cpp.after = v;
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
-    cpp.include_status = pb.include_status();
     cpp.include_path = pb.include_path();
+    if (pb.has_project()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.project());
+        if (err) return {{}, err};
+        cpp.project = v;
+    }
     cpp.strict = pb.strict();
     return {cpp, x::errors::NIL};
 }

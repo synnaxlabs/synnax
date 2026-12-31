@@ -23,13 +23,24 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/udp/socket/pb/udp_socket.pb.h"
-#include "core/pkg/service/udp/socket/pb/udp_socket.pb.h"
+namespace api::udp_socket::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::udp_socket::pb {
+class Socket;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::udp::socket {
 
@@ -72,6 +83,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief rack selects by rack.
@@ -207,6 +220,9 @@ struct RetrieveRequest {
 struct Socket {
     /// @brief key uniquely identifies the socket.
     Key key;
+    /// @brief handle names the socket in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack whose Driver opens the socket.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the socket.

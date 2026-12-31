@@ -30,19 +30,12 @@ var _ = Describe("Go Filter Plugin", func() {
 		p = filter.New(filter.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/filter"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types and go/query", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types", "go/query"}))
-		})
-	})
+	DescribePlugin(
+		filter.New(filter.DefaultOptions()),
+		"go/filter",
+		[]string{"go"},
+		[]string{"go/types", "go/query"},
+	)
 
 	Describe("Generate", func() {
 		const thing = `
@@ -276,6 +269,19 @@ var _ = Describe("Go Filter Plugin", func() {
 				)
 		})
 
+		It("Should match an enum list through any with no enum check", func() {
+			resp := MustGenerate(strings.Replace(thing, "tags   string[]",
+				"tags   Kind[]", 1)+`
+				Where filter Thing {
+					tags
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain("anyOf[i] = MatchTag(v)").
+				ToNotContain("IsValid", `"github.com/synnaxlabs/x/errors"`)
+		})
+
 		It("Should compare ordered members in closures", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -329,6 +335,41 @@ var _ = Describe("Go Filter Plugin", func() {
 					"fs = append(fs, MatchFirst(*l))",
 				)
 		})
+
+		It("Should validate the enum values of a typed line of a list alias", func() {
+			resp := MustGenerate(thing+`
+				Kinds = Kind[]
+				Where filter Thing {
+					kinds Kinds
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"for i, v := range l {",
+					`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+					"fs = append(fs, MatchKinds(l...))",
+				)
+		})
+
+		It(
+			"Should validate the enum values of a typed line of a generic list alias",
+			func() {
+				resp := MustGenerate(thing+`
+				List<T> = T[]
+				Where filter Thing {
+					kinds List<Kind>
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"for i, v := range l {",
+						`errors.Wrapf(validate.ErrValidation, "invalid kinds %q", v),`,
+						"fs = append(fs, MatchKinds(l...))",
+					)
+			},
+		)
 
 		It(
 			"Should pass every value of an in to one call of a typed operator line",
@@ -495,7 +536,7 @@ var _ = Describe("Go Filter Plugin", func() {
 					`"a search cannot resume after a position",`,
 					"q = q.After(r.After.Key)",
 				).
-				ToNotContain("r.Order", "func (r RetrieveRequest) order()", "errors.New(").
+				ToNotContain("r.Order", "retrieveOrder(", "errors.New(").
 				ToPreserveOrder("r.Where", "r.SearchTerm", "r.After", "r.Limit")
 		})
 
@@ -529,10 +570,10 @@ var _ = Describe("Go Filter Plugin", func() {
 					ToBeValidGoSource().
 					ToContain(
 						`errors.Wrap(validate.ErrValidation, "a search sorts by relevance")`,
-						"o, err := r.order()",
+						"o, err := retrieveOrder(r)",
 						"q = q.OrderBy(o)",
 						"} else if r.After != nil {",
-						"func (r RetrieveRequest) order() (Order, error) {",
+						"func retrieveOrder(r RetrieveRequest) (Order, error) {",
 						"case OrderFieldName:",
 						"return OrderByName(dir), nil",
 						"if r.After.Name == nil {",
@@ -543,9 +584,46 @@ var _ = Describe("Go Filter Plugin", func() {
 						"return OrderBySpanStartAfter(",
 						`"%q is not a field to sort by",`,
 					).
-					ToNotContain("errors.New(")
+					ToNotContain("errors.New(", ") order(")
 			},
 		)
+
+		It("Should resume an order of an enum from its member and text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/thing"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct {
+					key   uuid   { @key }
+					level Level  {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+					@retrieve
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "request.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"case OrderFieldLevel:",
+					"if r.After.Level == nil {",
+					"if err := r.After.Validate(); err != nil {",
+					`"is required to resume an order by level",`,
+					"return OrderByLevelAfter(\n\t\t\tdir,\n\t\t\t*r.After.Level,\n"+
+						"\t\t\t*r.After.Name,\n\t\t\tr.After.Key,\n\t\t), nil",
+				)
+		})
 
 		It("Should keep the decode doc for a request with no orders", func() {
 			resp := MustGenerate(thing+`
@@ -558,7 +636,7 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToContain(
 					"\treturn q, nil\n}\n\n// UnmarshalJSONFrom decodes the request",
 				).
-				ToNotContain("func (r RetrieveRequest) order()")
+				ToNotContain("func retrieveOrder(")
 		})
 
 		It("Should take no cursor for a target with no key", func() {

@@ -10,12 +10,15 @@
 package device_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -35,6 +38,8 @@ var _ = Describe("PolicyMigration", func() {
 		create   func(ctx SpecContext, objects ...resource.ID) policy.Policy
 		objects  func(ctx SpecContext, p policy.Policy) []resource.ID
 		typed    resource.ID
+		raw      uuid.UUID
+		rawTyped resource.ID
 		pdb      *gorp.DB
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -49,7 +54,7 @@ var _ = Describe("PolicyMigration", func() {
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, pdb, roles)),
 		}))
-		devices := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+		devices := MustOpen(labjack.OpenService(ctx, hardware.Config{
 			DB:     pdb,
 			Status: stat,
 		}))
@@ -74,12 +79,24 @@ var _ = Describe("PolicyMigration", func() {
 			Serial:     470010001,
 			Connection: labjack.ConnectionUSB,
 			Model:      labjack.ModelT7,
-			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).Create(ctx, &d)
 		})).To(Succeed())
 		typed = labjack.ResourceID(d.Key)
+		raw = uuid.New()
+		rawDevice := labjack.Device{
+			Key:        raw,
+			Rack:       racks.EmbeddedKey,
+			Name:       "T4",
+			Serial:     440010001,
+			Connection: labjack.ConnectionUSB,
+			Model:      labjack.ModelT7,
+		}
+		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &rawDevice)
+		})).To(Succeed())
+		rawTyped = labjack.ResourceID(raw)
 		run = func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -122,6 +139,14 @@ var _ = Describe("PolicyMigration", func() {
 		p := create(ctx, resource.ID{Type: resource.TypeDevice, Key: "LJ-1"})
 		run(ctx)
 		Expect(objects(ctx, p)).To(Equal([]resource.ID{typed}))
+	})
+
+	It("Should point an object at the typed device under its own UUID key", func(
+		ctx SpecContext,
+	) {
+		p := create(ctx, resource.ID{Type: resource.TypeDevice, Key: raw.String()})
+		run(ctx)
+		Expect(objects(ctx, p)).To(Equal([]resource.ID{rawTyped}))
 	})
 
 	It("Should keep an object with no typed device", func(ctx SpecContext) {

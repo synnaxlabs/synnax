@@ -9,19 +9,22 @@
 
 import "@/lineplot/Axis.css";
 
+import {
+  type color as clientColor,
+  lineplot as clientLineplot,
+  type text,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Theming } from "@synnaxlabs/lyra/theming";
-import { direction, type location, type text } from "@synnaxlabs/x";
+import { Text as Base } from "@synnaxlabs/lyra/text";
+import { direction } from "@synnaxlabs/x";
 import {
   type FC,
   type MouseEvent,
   type PropsWithChildren,
   type ReactElement,
   useEffect,
-  useRef,
 } from "react";
 import type { z } from "zod";
 
@@ -29,19 +32,35 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { lineplot } from "@/lineplot/aether";
 import { useContext, useGridEntry } from "@/lineplot/Frame";
-import { text as aetherText } from "@/text/aether";
+import {
+  type AxisUnits,
+  type AxisUnitsSelectProps,
+  otherUnitsText,
+} from "@/lineplot/units";
+import { Text } from "@/text";
+import { Unit } from "@/unit";
+
+const DEFAULT_LABEL_STYLE = clientLineplot.yAxisZ.shape.labelStyle.parse(undefined);
 
 export interface AxisProps
   extends
     PropsWithChildren,
-    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "size">,
+    Omit<z.input<typeof lineplot.xAxisStateZ>, "position" | "labelLook" | "units">,
     Omit<Flex.BoxProps, "color">,
     Aether.ComponentProps {
   label?: string;
-  labelLevel?: text.Level;
+  labelStyle?: text.Ref;
+  /** The color of the label. Absent takes the color of the style, or of the theme. */
+  labelColor?: clientColor.Ref;
   labelDirection?: direction.Direction;
   onLabelChange?: (label: string) => void;
+  /** The units that the axis and its lines draw in. */
+  units?: AxisUnits;
+  /** Makes the unit of the axis a dropdown, on a plot that a person can edit. */
+  unitsSelect?: AxisUnitsSelectProps;
 }
+
+const NO_UNITS: AxisUnits = { units: "", others: [] };
 
 export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
   const defaultLocation = dir === "x" ? "bottom" : "left";
@@ -52,11 +71,13 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     children,
     location = defaultLocation,
     label = "",
-    labelLevel = "small",
+    labelStyle = DEFAULT_LABEL_STYLE,
+    labelColor,
     labelDirection = dir,
     onLabelChange,
+    units = NO_UNITS,
+    unitsSelect,
     color,
-    labelSize: propsLabelSize,
     showGrid,
     type,
     bounds,
@@ -68,8 +89,12 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     onClick,
     ...rest
   }: AxisProps): ReactElement => {
-    const showLabel = (label?.length ?? 0) > 0;
+    const showLabel = label.length > 0;
+    const showUnits = units.units !== "";
+    const othersText = otherUnitsText(units);
     const cKey = useUniqueKey(aetherKey);
+    const labelLook = Text.useLook(labelStyle, labelColor);
+    const labelProps = Text.usePageProps(labelLook);
 
     const aetherProps = useMemoDeepEqual({
       location,
@@ -78,12 +103,15 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
       bounds,
       axisKey,
       label,
+      units: units.units,
+      unitsText: `${units.units}${othersText}`,
+      labelLook,
       labelDirection,
       tickSpacing,
       manualBounds,
     });
 
-    const [{ path }, { size, labelSize }, setState] = Aether.use({
+    const [{ path }, , setState] = Aether.use({
       aetherKey: cKey,
       type: aetherType,
       schema: lineplot.baseAxisStateZ,
@@ -93,42 +121,23 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
     useEffect(() => setState((state) => ({ ...state, ...aetherProps })), [aetherProps]);
 
     const component = `LinePlot.${dir.toUpperCase()}Axis`;
+    const trackKey = `${aetherType}-${cKey}`;
     const gridStyle = useGridEntry(
-      { loc: location, key: `${aetherType}-${cKey}`, size: size + labelSize, order: 1 },
+      { loc: location, key: trackKey, order: lineplot.frame.AXIS_ORDER },
       component,
     );
-    const { toggleBreak } = useContext(component);
+    const { breaksShown, whenPicked, toggleBreak } = useContext(component);
+    // Only x1 holds breaks, so only a click on its ticks can meet the mark of one.
+    const holdsBreaks = dir === "x" && axisKey === "x1";
     const handleClick = (e: MouseEvent<HTMLDivElement>) => {
-      // Only x1 holds breaks, and its marks sit on the ticks, not on the label.
-      if (dir === "x" && axisKey === "x1" && onTicks(e, location, size))
-        toggleBreak(e.clientX, "axis");
+      if (holdsBreaks && breaksShown)
+        whenPicked((picked) => {
+          if (picked?.variant === "break") toggleBreak(picked.lower);
+        });
       onClick?.(e);
     };
 
-    const font = Theming.useTypography(labelLevel).toString();
-
     const axisStyle = { ...style, ...gridStyle };
-
-    const prevLabelSize = useRef(0);
-
-    useEffect(() => {
-      if (dir === "y") {
-        if (label == null) return;
-        const dims = aetherText.dimensions(label, font);
-        let labelSize = dims[direction.dimension(direction.construct(labelDirection))];
-        if (labelSize > 0) labelSize += 9;
-        setState((state) => ({ ...state, labelSize }));
-      } else {
-        const dims = aetherText.dimensions(label, font);
-        let labelSize = dims.height * 1.3;
-        if (labelSize > 0) labelSize += 12;
-        const prevSize = prevLabelSize.current;
-        if (!lineplot.withinSizeThreshold(prevSize, labelSize)) {
-          prevLabelSize.current = labelSize;
-          setState((state) => ({ ...state, labelSize }));
-        }
-      }
-    }, [label, labelDirection, font]);
 
     return (
       <>
@@ -146,14 +155,30 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
           onClick={handleClick}
           {...rest}
         >
-          {showLabel && (
-            <Text.MaybeEditable
-              className={CSS.cls(CSS.BE("axis", "label"), CSS.dir(labelDirection))}
-              value={label}
-              onChange={onLabelChange}
-              level={labelLevel}
-            />
-          )}
+          <div className={CSS.cls(CSS.BE("axis", "label"), CSS.dir(labelDirection))}>
+            {showLabel && (
+              <Base.MaybeEditable
+                value={label}
+                onChange={onLabelChange}
+                {...labelProps}
+              />
+            )}
+            {showUnits && (
+              <Base.Text
+                {...labelProps}
+                color={9}
+                el="div"
+                className={CSS.BE("axis", "units")}
+              >
+                {unitsSelect == null ? (
+                  units.units
+                ) : (
+                  <Unit.Select {...unitsSelect} inline />
+                )}
+                {othersText}
+              </Base.Text>
+            )}
+          </div>
         </Flex.Box>
         <Aether.Composite path={path}>{children}</Aether.Composite>
       </>
@@ -161,17 +186,6 @@ export const axisFactory = (dir: direction.Direction): FC<AxisProps> => {
   };
   C.displayName = `${dir.toUpperCase()}Axis`;
   return C;
-};
-
-// onTicks returns whether a click lands on the ticks of an x axis of size pixels, which
-// sit next to the plot.
-const onTicks = (
-  e: MouseEvent<HTMLDivElement>,
-  loc: location.Outer,
-  size: number,
-): boolean => {
-  const { top, bottom } = e.currentTarget.getBoundingClientRect();
-  return loc === "top" ? bottom - e.clientY <= size : e.clientY - top <= size;
 };
 
 export const XAxis = axisFactory("x");

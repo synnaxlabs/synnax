@@ -81,7 +81,7 @@ var _ = Describe("Dispatch", func() {
 			key = newKey()
 			c = e.create(
 				ctx,
-				stored("Before", newCertificate(key, "a", time.Hour)),
+				stored("Replaced", newCertificate(key, "a", time.Hour)),
 				encodeKey(key),
 			)
 		})
@@ -135,10 +135,16 @@ var _ = Describe("Dispatch", func() {
 			}, "a PEM change"),
 			Entry("with an empty PEM", func() certificate.Action {
 				return replace("")
-			}, "holds no certificate"),
+			}, "must be PEM text that starts with -----BEGIN CERTIFICATE-----"),
+			Entry("whose first certificate is cut", func() certificate.Action {
+				return replace(
+					newCertificate(key, "b", time.Hour)[:200] + "\n" +
+						newCertificate(key, "c", time.Hour),
+				)
+			}, "pem: is damaged or incomplete. Copy the whole certificate again."),
 			Entry("with a PEM that holds a private key", func() certificate.Action {
 				return replace(string(encodeKey(newKey())))
-			}, "Send a private key as private_key_pem"),
+			}, "contains a private key. Remove it, and keep only certificates."),
 		)
 
 		It(
@@ -160,26 +166,32 @@ var _ = Describe("Dispatch", func() {
 		})
 	})
 
-	DescribeTable("Should refuse an edit", func(
-		ctx SpecContext,
-		act certificate.Action,
-		matcher string,
-	) {
-		err := apply(ctx, act)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(matcher)))
-		Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
-	},
-		Entry("of the chain", set("pem", "x"), `unknown object member name "pem"`),
+	DescribeTable(
+		"Should refuse an edit",
+		func(
+			ctx SpecContext,
+			act certificate.Action,
+			matcher string,
+		) {
+			err := apply(ctx, act)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(matcher)))
+			Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
+		},
+		Entry(
+			"of the chain",
+			set("pem", "x"),
+			`[pem]: the path names no editable field`,
+		),
 		Entry(
 			"of the private key",
 			set("private_key", nil),
-			`unknown object member name "private_key"`,
+			`[private_key]: the path names no editable field`,
 		),
 		Entry(
 			"of the source",
 			set("source", "file"),
-			`unknown object member name "source"`,
+			`[source]: the path names no editable field`,
 		),
 		Entry(
 			"that creates the certificate",
@@ -224,6 +236,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         c.Base().Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     []certificate.Action{set("name", "After")},
 			}}))
 		},

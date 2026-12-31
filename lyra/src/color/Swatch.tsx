@@ -125,6 +125,12 @@ export const Swatch = ({
   const named = pending == null ? library?.named : undefined;
   const linked =
     library == null || named == null ? undefined : findNamed(library.palettes, named);
+  // Made apart from the library, so it keeps its identity when a color changes.
+  const onNamedChange = library?.onNamedChange;
+  const handleNamedChange = (key: string): void => {
+    setPending(null);
+    onNamedChange?.(key);
+  };
   const shownMixed = mixed && pending == null;
   const auto = !custom && !shownMixed && shownValue == null;
   let tooltipText = "Click to change color";
@@ -133,17 +139,20 @@ export const Swatch = ({
   else if (shownMixed)
     tooltipText = "Mixed: the selection has several colors. Click to set one.";
   else if (auto) tooltipText = "Auto: the theme picks the color. Click to change.";
-  const itemStatus = Input.useItemStatus({
-    status,
-    tooltip:
-      tooltip ??
-      (onChange == null ? undefined : (
-        <Text.Text level="small">{tooltipText}</Text.Text>
-      )),
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = Input.useItemStatus(
+    {
+      status,
+      tooltip:
+        tooltip ??
+        (onChange == null ? undefined : (
+          <Text.Text level="small">{tooltipText}</Text.Text>
+        )),
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    true,
+  );
   const Chip = onChange == null ? BaseSwatch : Trigger;
   const swatch = (
     <Chip
@@ -186,7 +195,10 @@ export const Swatch = ({
       variant="floating"
     >
       {swatch}
-      <Dialog.Dialog className={CSS.BE("color-swatch", "dialog")}>
+      <Dialog.Dialog
+        aria-label="Color picker"
+        className={CSS.BE("color-swatch", "dialog")}
+      >
         <Input.ItemBoundary>
           <Picker
             value={shownValue}
@@ -194,14 +206,7 @@ export const Swatch = ({
             library={
               library == null
                 ? undefined
-                : {
-                    ...library,
-                    named,
-                    onNamedChange: (key) => {
-                      setPending(null);
-                      library.onNamedChange(key);
-                    },
-                  }
+                : { ...library, named, onNamedChange: handleNamedChange }
             }
             onChange={(c) =>
               onlyChangeOnBlur ? setPending({ value: c }) : onChange(c)

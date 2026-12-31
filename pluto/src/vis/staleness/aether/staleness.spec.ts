@@ -7,16 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Theming } from "@synnaxlabs/lyra/theming";
 import {
-  color,
   type CrudeTimeSpan,
+  type destructor,
   type state,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
@@ -78,6 +77,22 @@ class Leaf extends aether.Leaf<
 
   override afterDelete(): void {
     this.internal.registration?.cleanup();
+  }
+}
+
+// Listens to the sweep and registers no source, as a line plot does.
+class Listener extends aether.Leaf<z.ZodObject, { stop?: destructor.Destructor }> {
+  static readonly TYPE = "stalenessListenerTestLeaf";
+  override schema = z.object({});
+  sweeps = 0;
+
+  override afterUpdate(ctx: aether.Context): void {
+    const { internal: i } = this;
+    i.stop = staleness.useSweep(ctx, i.stop, () => this.sweeps++);
+  }
+
+  override afterDelete(): void {
+    this.internal.stop?.();
   }
 }
 
@@ -313,6 +328,79 @@ describe("staleness", () => {
     });
   });
 
+  describe("useSweep", () => {
+    // Mounts listeners under one provider that holds no source.
+    const listen = (count = 1) => {
+      const stack = buildStack({
+        registry: { [Listener.TYPE]: Listener, [Leaf.TYPE]: Leaf },
+        telem: false,
+      });
+      teardown = () => stack.driver.delete([aetherTest.ROOT_KEY]);
+      const paths = Array.from({ length: count }, (_, i) => {
+        const path = [...stack.basePath, `listener${i}`];
+        stack.driver.update(path, Listener.TYPE, {});
+        return path;
+      });
+      return {
+        stack,
+        paths,
+        listeners: paths.map((path) => stack.driver.find<Listener>(path)),
+      };
+    };
+
+    it("should call a handler on each sweep with no source registered", () => {
+      const { listeners } = listen();
+      vi.advanceTimersByTime(750);
+      expect(listeners[0].sweeps).toBe(3);
+    });
+
+    it("should call a handler once for a caller that updates again", () => {
+      const { stack, paths, listeners } = listen();
+      stack.driver.update(paths[0], Listener.TYPE, {});
+      vi.advanceTimersByTime(250);
+      expect(listeners[0].sweeps).toBe(1);
+    });
+
+    it("should share one sweep, and stop it with the last handler", () => {
+      const { stack, paths, listeners } = listen(2);
+      expect(vi.getTimerCount()).toBe(1);
+      stack.driver.delete(paths[0]);
+      vi.advanceTimersByTime(250);
+      expect(listeners.map(({ sweeps }) => sweeps)).toEqual([0, 1]);
+      stack.driver.delete(paths[1]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should keep calling a handler after the last source is deleted", () => {
+      const { stack, listeners } = listen();
+      const source = [...stack.basePath, "source"];
+      stack.driver.update(source, Leaf.TYPE, staleness.stateZ.parse({}));
+      stack.driver.delete(source);
+      vi.advanceTimersByTime(250);
+      expect(listeners[0].sweeps).toBe(1);
+    });
+
+    it("should stop with its provider", () => {
+      const { stack, listeners } = listen();
+      const [{ internal }] = listeners;
+      stack.driver.delete(stack.basePath);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(internal.stop).toBeDefined();
+    });
+  });
+
+  describe("timeoutOf", () => {
+    it.each([
+      ["a channel with no gap", TimeSpan.ZERO, TimeSpan.seconds(30)],
+      ["a fast channel", TimeSpan.milliseconds(20), TimeSpan.seconds(30)],
+      ["a gap that is just short", TimeSpan.seconds(9.9), TimeSpan.seconds(30)],
+      ["a gap that is just long", TimeSpan.seconds(10.5), TimeSpan.seconds(31.5)],
+      ["an hourly channel", TimeSpan.hours(1), TimeSpan.hours(3)],
+    ])("should give %s its limit", (_, spacing, expected) => {
+      expect(staleness.timeoutOf(spacing.nanoseconds)).toBe(expected.nanoseconds);
+    });
+  });
+
   describe("sweep interval", () => {
     it("should default to a quarter second", () => {
       const { leaf } = mountLive({ timeouts: [1] });
@@ -372,6 +460,17 @@ describe("staleness", () => {
 
   // Arrival state belongs to the source that produced it. A leaf that swaps sources has
   // never read a sample from the new one, so it must start over as empty.
+  describe("received", () => {
+    it("should say when the first sample of a source arrives", () => {
+      const { leaf, swapSource } = mount();
+      expect(leaf.state.received).toBe(false);
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
+      swapSource(0);
+      expect(leaf.state.received).toBe(false);
+    });
+  });
+
   describe("source swap", () => {
     it("should not carry the old source's arrivals into the new one", () => {
       const { leaf, swapSource } = mountLive({ timeouts: [5] });
@@ -548,6 +647,53 @@ describe("staleness", () => {
     });
   });
 
+  // A source notifies when it fails to load or its channel is deleted, with no sample.
+  describe("status", () => {
+    const fail = (leaf: Leaf, status: telem.Result<unknown>["status"]): void => {
+      leaf.source.value = () => ({ data: null, status });
+    };
+
+    it("should not count a failure with no sample as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should not count a delete as an arrival", () => {
+      const { leaf } = mountLive({ timeouts: [5] });
+      vi.advanceTimersByTime(4000);
+      fail(leaf, telem.DELETED_STATUS);
+      leaf.received();
+      vi.advanceTimersByTime(1250);
+      expect(leaf.transitions).toEqual([true]);
+    });
+
+    it("should not count a recovery with a count of 0 as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      leaf.source.value = () => ({
+        data: null,
+        status: telem.LOADING_STATUS,
+        appended: 0,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should count a sample that arrives with a failure", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      leaf.source.value = () => ({
+        data: null,
+        status: { ...telem.LOADING_STATUS, variant: "error" },
+        appended: 1,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
+    });
+  });
+
   describe("appended", () => {
     const append = (leaf: Leaf, appended: number, time: TimeStamp): void => {
       leaf.source.value = () => ({ ...telem.success(null, time), appended });
@@ -605,33 +751,13 @@ describe("staleness", () => {
 
     // A non-positive timeout would pin a source stale from its first sample onward.
     it.each([0, -1])("should reject a non-positive timeout of %s", (t) => {
-      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow();
-    });
-  });
-
-  describe("resolveColor", () => {
-    const theme = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxDark);
-
-    it("should resolve a set color to itself", () => {
-      expect(staleness.resolveColor("#ff0000", theme)).toEqual(
-        color.construct("#ff0000"),
-      );
-    });
-
-    it("should resolve a null color to the theme warning shade", () => {
-      expect(staleness.resolveColor(undefined, theme)).toEqual(theme.colors.warning.m1);
-    });
-
-    it("should honor a configured color", () => {
-      expect(staleness.resolveColor("#FF0000", theme)).toEqual(
-        color.construct("#FF0000"),
-      );
+      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow(z.ZodError);
     });
   });
 
   describe("Provider", () => {
     it("should require a sweep interval", () => {
-      expect(() => staleness.Provider.z.parse({})).toThrow();
+      expect(() => staleness.Provider.z.parse({})).toThrow(z.ZodError);
     });
 
     // TimeSpan.z alone would read this as nanoseconds, leaving a sweep so short it pegs

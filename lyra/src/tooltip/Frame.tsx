@@ -39,6 +39,8 @@ export interface FrameProps {
    * Chosen by position when unset.
    */
   location?: position.LocationPreference;
+  /** The places to open at, in order. A later one wins only where it fits better. */
+  prefer?: position.LocationPreference[];
   id?: string;
   className?: string;
   /** Called when the anchor leaves the document or collapses to zero area. */
@@ -61,6 +63,7 @@ const OFFSET = 6;
 export const Frame = ({
   anchor,
   location: locationProp,
+  prefer: preferProp = PREFERENCES,
   id,
   className,
   onAnchorLost,
@@ -70,6 +73,7 @@ export const Frame = ({
   const ref = useRef<HTMLDivElement | null>(null);
   const prevPlacementRef = useRef<position.Preference | null>(null);
   const locationRef = useSyncedRef(locationProp);
+  const preferRef = useSyncedRef(preferProp);
   const onAnchorLostRef = useSyncedRef(onAnchorLost);
   const reposition = (): void => {
     const el = ref.current;
@@ -77,9 +81,9 @@ export const Frame = ({
     const target = box.construct(anchor);
     if (!anchor.isConnected || box.areaIsZero(target))
       return onAnchorLostRef.current?.();
-    let prefer = PREFERENCES;
+    let prefer = preferRef.current;
     if (prevPlacementRef.current != null)
-      prefer = [prevPlacementRef.current, ...PREFERENCES];
+      prefer = [prevPlacementRef.current, ...prefer];
     const { adjustedDialog, ...placement } = position.position({
       target,
       // offset* ignores the entrance animation's scale, unlike getBoundingClientRect.

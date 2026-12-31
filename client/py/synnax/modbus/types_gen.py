@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, Self, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.modbus import server
 from x import telem
 
@@ -27,9 +27,9 @@ class RegisterValue(BaseModel):
     Attributes:
         data_type: Is the data type the register contents are interpreted as.
         bytes_swapped: Is true when the byte order within each 16-bit word is swapped.
-            When absent, the device's byte order applies.
+            When absent, the bytes_swapped of the server connection applies.
         words_swapped: Is true when the word order of multi-register values is swapped.
-            When absent, the device's word order applies.
+            When absent, the words_swapped of the server connection applies.
     """
 
     data_type: telem.DataType = telem.DataType("uint16")
@@ -105,7 +105,7 @@ class RegisterString(BaseModel):
     Attributes:
         length: Is the number of characters, two to each register.
         bytes_swapped: Is true when the two characters of each register are swapped.
-            When absent, the device's byte order applies.
+            When absent, the bytes_swapped of the server connection applies.
     """
 
     length: int = Field(ge=1, le=250)
@@ -154,12 +154,16 @@ class HoldingRegisterReadChannel(BaseReadChannel, RegisterValue):
     """Reads a typed value from one or more holding registers."""
 
     type: Literal["holding_register"] = "holding_register"
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class InputRegisterReadChannel(BaseReadChannel, RegisterValue):
     """Reads a typed value from one or more input registers."""
 
     type: Literal["input_register"] = "input_register"
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class HoldingRegisterStringReadChannel(BaseReadChannel, RegisterString):
@@ -201,7 +205,7 @@ ReadChannel = Annotated[
 ]
 
 
-class WriteConfig(task.PersistConfig):
+class WriteConfig(task.StartConfig):
     """Configures a Modbus write task.
 
     Attributes:
@@ -231,3 +235,17 @@ class ReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self

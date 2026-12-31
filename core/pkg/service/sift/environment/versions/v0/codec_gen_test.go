@@ -18,12 +18,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment/versions/v0"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -47,21 +51,31 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Environment{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:      rack.Key(3),
-				Name:      "test_3",
-				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Handle:    "test_2",
+				Rack:      rack.Key(4),
+				Name:      "test_4",
+				Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-				APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			}),
 			Entry("zero values", v0.Environment{
 				Key:       uuid.Nil(),
+				Handle:    "",
 				Rack:      rack.Key(0),
 				Name:      "",
 				Address:   net.Address{Host: "", Port: nil},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-				APIKey:    uuid.Nil(),
+				APIKey:    nil,
+				Group:     nil,
+				Project:   nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Environment]()).To(Equal("sift_environment"))
+			Expect(types.Name[*v0.Environment]()).To(Equal("sift_environment"))
+		})
 	})
 	Describe("Transport", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -83,11 +97,14 @@ var _ = Describe("Codec", func() {
 func BenchmarkEncodeDecodeEnvironment(b *testing.B) {
 	seed := v0.Environment{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:      rack.Key(3),
-		Name:      "test_3",
-		Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+		Handle:    "test_2",
+		Rack:      rack.Key(4),
+		Name:      "test_4",
+		Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 		Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-		APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+		APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+		Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -125,11 +142,14 @@ func FuzzDecodeEnvironment(f *testing.F) {
 	{
 		seed := v0.Environment{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:      rack.Key(3),
-			Name:      "test_3",
-			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Handle:    "test_2",
+			Rack:      rack.Key(4),
+			Name:      "test_4",
+			Address:   net.Address{Host: "test_6", Port: new(uint16(8))},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-			APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -140,11 +160,14 @@ func FuzzDecodeEnvironment(f *testing.F) {
 	{
 		seed := v0.Environment{
 			Key:       uuid.Nil(),
+			Handle:    "",
 			Rack:      rack.Key(0),
 			Name:      "",
 			Address:   net.Address{Host: "", Port: nil},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-			APIKey:    uuid.Nil(),
+			APIKey:    nil,
+			Group:     nil,
+			Project:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

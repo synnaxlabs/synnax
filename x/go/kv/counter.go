@@ -20,9 +20,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// AtomicInt64Counter implements a simple int64 counter that writes its value to a
-// key-value store. AtomicInt64Counter is safe for concurrent use. To create a new
-// AtomicInt64Counter, call NewCounter.
+// AtomicInt64Counter is an int64 counter that writes its value to a key-value store.
+// AtomicInt64Counter is safe for concurrent use. To create a new AtomicInt64Counter,
+// call NewCounter.
 type AtomicInt64Counter struct {
 	db  Writer
 	key []byte

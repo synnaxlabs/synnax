@@ -22,13 +22,12 @@ import (
 )
 
 // ResolveNodeTypes checks type compatibility across edges, unifies the constraint
-// system, applies substitutions to resolve concrete types in node inputs and
-// outputs, and verifies that every required input is
-// satisfied by an incoming edge. A required input is one whose parameter has no
-// default Value; leaving it unconnected would force the runtime to materialize a
-// series from a nil value, so it is rejected here as a diagnostic instead. It also
-// clears the default Value of any input fed by an edge, leaving a nil Value as the
-// sole marker of an edge-fed input.
+// system, applies substitutions to resolve concrete types in node inputs and outputs,
+// and verifies that every required input is satisfied by an incoming edge. A required
+// input is one whose parameter has no default Value; leaving it unconnected would force
+// the runtime to materialize a series from a nil value, so it is rejected here as a
+// diagnostic instead. It also clears the default Value of any input fed by an edge,
+// leaving a nil Value as the sole marker of an edge-fed input.
 func ResolveNodeTypes(
 	nodes ir.Nodes,
 	edges ir.Edges,
@@ -148,8 +147,8 @@ func checkRequiredInputs(
 	return satisfied
 }
 
-// checkStableInputs rejects stable.for nodes whose resolved input is not a
-// fixed-size type: the runtimes compare and copy raw fixed-density samples.
+// checkStableInputs rejects stable.for nodes whose resolved input is not a fixed-size
+// type: the runtimes compare and copy raw fixed-density samples.
 func checkStableInputs(nodes ir.Nodes, diag *diagnostics.Diagnostics) bool {
 	ok := true
 	for _, n := range nodes {

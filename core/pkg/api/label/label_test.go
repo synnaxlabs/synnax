@@ -10,6 +10,7 @@
 package label_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,7 +34,7 @@ import (
 
 func createLabel(ctx SpecContext) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "Nominal", Color: labelColor}
+	l := label.Label{Name: uuid.New().String(), Color: labelColor}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Label.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -115,41 +116,83 @@ func statusLabels(ctx SpecContext, key status.Key) []label.Key {
 }
 
 var _ = Describe("Dispatch", func() {
-	rename := []label.Action{label.NewSetAction(label.SetPayload{
-		Path:  []string{"name"},
-		Value: "Anomaly",
-	})}
+	rename := func(key label.Key) apilabel.DispatchRequest {
+		return apilabel.DispatchRequest{
+			Key:         key,
+			DispatchKey: "dk",
+			Actions: []label.Action{label.NewSetAction(label.SetPayload{
+				Path:  []string{"name"},
+				Value: "Anomaly " + key.String(),
+			})},
+		}
+	}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
-		MustSucceed(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly"))
+		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(l.Key)))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly " + l.Key.String()))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(access.ErrDenied))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Nominal"))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(l.Key))).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal(l.Name))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), label.ResourceID(key))
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilabel.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilabel.CreateRequest{
+				Labels: []label.Label{{Name: name, Color: labelColor}},
+			})
+		}
+
+		It("Should return the same label for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Labels).To(Equal(first.Labels))
+			var labels []label.Label
+			Expect(svc.Label.NewRetrieve().
+				Where(label.MatchNames(key)).
+				Entries(&labels).
+				Exec(ctx, db)).To(Succeed())
+			Expect(labels).To(HaveLen(1))
+		})
+
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apilabel.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, res.Labels[0].Key)
+				})).To(Succeed())
+			},
+		)
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
@@ -195,7 +238,7 @@ var _ = Describe("Create", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("label %s already exists", stored.Key)),
 		))
-		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal("Nominal"))
+		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal(stored.Name))
 	})
 })
 

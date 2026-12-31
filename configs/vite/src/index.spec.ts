@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { build } from "vite";
+import { build, type Plugin } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -26,6 +26,7 @@ import {
   moduleExports,
   namespaceExports,
   type Options,
+  publishedExports,
   testCore,
 } from "./index.js";
 
@@ -149,6 +150,29 @@ describe("lib", () => {
       expect(read(root, "index.d.ts")).toContain('export * from "./a.js";');
     });
 
+    it("should replace each define key in the emitted JavaScript", async () => {
+      const root = createPackage(
+        {
+          "src/index.ts":
+            "declare const __VERSION__: string;\n" +
+            "export const v = __VERSION__;\n" +
+            "const o: Record<string, number> = {};\n" +
+            "export const w = o.__VERSION__;\n",
+        },
+        { transpiled: true },
+      );
+      await build({
+        root,
+        configFile: false,
+        logLevel: "silent",
+        define: { __VERSION__: JSON.stringify("1.2.3") },
+        plugins: lib({ name: "pkg", transpiled: true }),
+      });
+      const code = read(root, "index.js");
+      expect(code).toContain('export const v = "1.2.3";');
+      expect(code).toContain("export const w = o.__VERSION__;");
+    });
+
     it("should copy stylesheets beside their modules", async () => {
       const root = createPackage(
         {
@@ -252,6 +276,24 @@ describe("lib", () => {
       expect(emitted(root, "Count.jsx")).toBe(false);
       expect(read(root, "Count.js")).toContain(COMPILED);
       expect(read(root, "index.js")).toContain('export * from "./Count.js";');
+    });
+
+    it.each([
+      ["as", "<"],
+      ["as", "<="],
+      ["satisfies", "<"],
+      ["satisfies", "<="],
+    ])("should compile a cast with %s on the left of %s", async (cast, operator) => {
+      const code = await buildBundle({
+        "src/index.ts":
+          'import { useState } from "react";\n' +
+          "export const useBelow = (limit: number, value: number) => {\n" +
+          "  const [offset] = useState(0);\n" +
+          `  return { below: (limit ${cast} number) ${operator} value, offset };\n` +
+          "};\n",
+      });
+      expect(code).toContain(COMPILED);
+      expect(code).toContain(`limit ${operator} value`);
     });
 
     it("should fail on a hook that the compiler cannot compile", async () => {
@@ -381,6 +423,37 @@ describe("lib", () => {
       expect(code).not.toContain('from "@synnaxlabs/x";');
     });
 
+    it("should fail when the chunk has no magic string", async () => {
+      const root = createPackage({
+        ...X_PACKAGE,
+        "src/index.ts":
+          'import { array } from "@synnaxlabs/x";\nexport const f = array.toArray;\n',
+      });
+      const plugins = lib({ name: "pkg" });
+      const plugin = plugins.find(
+        (p): p is Plugin =>
+          typeof p === "object" &&
+          p != null &&
+          "name" in p &&
+          p.name === "vite-plugin-namespace-imports",
+      );
+      const renderChunk = plugin?.renderChunk;
+      if (plugin == null || typeof renderChunk !== "function")
+        throw new Error("expected a renderChunk function");
+      plugin.renderChunk = function (code, chunk, options, { chunks }) {
+        return renderChunk.call(this, code, chunk, options, { chunks });
+      };
+      await expect(
+        build({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          plugins,
+          build: { rolldownOptions: { external: ["@synnaxlabs/x"] } },
+        }),
+      ).rejects.toThrow("Rolldown gave the chunk no magicString");
+    });
+
     it("should keep the plain values of a mixed import", async () => {
       const code = await buildBundle(
         'import { TimeStamp, xy } from "@synnaxlabs/x";\n' +
@@ -492,6 +565,7 @@ describe("lib", () => {
     };
     const EXPORTS = {
       ".": ROOT,
+      "./package.json": "./package.json",
       "./a": { types: "./dist/a/external.d.ts", default: "./dist/a/external.js" },
       "./testutil": TESTUTIL,
       "./xy": {
@@ -500,29 +574,50 @@ describe("lib", () => {
       },
     };
 
-    it("should export each namespace from its own file and keep directory entries", () => {
+    it("should export each namespace from its own file and each directory", () => {
       const root = createPackage(SOURCE, {
-        manifest: {
-          exports: { ".": ROOT, "./testutil": TESTUTIL, "./gone": "./dist/gone.js" },
-        },
+        manifest: { exports: { ".": ROOT, "./gone": "./dist/gone.js" } },
       });
-      expect(JSON.stringify(namespaceExports(root))).toEqual(JSON.stringify(EXPORTS));
+      expect(JSON.stringify(namespaceExports(root, ["testutil"]))).toEqual(
+        JSON.stringify(EXPORTS),
+      );
+    });
+
+    it("should leave out a folder that is not a namespace or a directory", () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: { ".": ROOT, "./testutil": TESTUTIL } },
+      });
+      expect(namespaceExports(root, [])).not.toHaveProperty("./testutil");
+    });
+
+    it("should reject a directory with no index file", () => {
+      const root = createPackage(SOURCE, { manifest: { exports: { ".": ROOT } } });
+      expect(() => namespaceExports(root, ["testutil", "bench"])).toThrow(
+        "directory bench has no src/bench/index.ts",
+      );
     });
 
     it("should reject a namespace with the name of a directory entry", () => {
       const root = createPackage(
         { ...SOURCE, "src/a/index.ts": 'export * as testutil from "@/a/external";\n' },
-        { manifest: { exports: { ".": ROOT, "./testutil": TESTUTIL } } },
+        { manifest: { exports: { ".": ROOT } } },
       );
-      expect(() => namespaceExports(root)).toThrow("namespace testutil has the name");
+      expect(() => namespaceExports(root, ["testutil"])).toThrow(
+        "namespace testutil has the name",
+      );
     });
 
     it("should build a package whose exports match its namespaces", async () => {
       const root = createPackage(SOURCE, {
-        manifest: { exports: EXPORTS },
+        manifest: { private: true, exports: EXPORTS },
         transpiled: true,
       });
-      await buildPackage(root, { name: "pkg", transpiled: true, namespaces: true });
+      await buildPackage(root, {
+        name: "pkg",
+        transpiled: true,
+        namespaces: true,
+        directories: ["testutil"],
+      });
       expect(emitted(root, "spatial/xy/xy.js")).toBe(true);
     });
 
@@ -530,8 +625,69 @@ describe("lib", () => {
       const { "./xy": _, ...exports } = EXPORTS;
       const root = createPackage(SOURCE, { manifest: { exports }, transpiled: true });
       await expect(
-        buildPackage(root, { name: "pkg", transpiled: true, namespaces: true }),
+        buildPackage(root, {
+          name: "pkg",
+          transpiled: true,
+          namespaces: true,
+          directories: ["testutil"],
+        }),
       ).rejects.toThrow("package.json exports do not match the namespaces");
+    });
+
+    it("should leave internal and testutil entries out of the published exports", () => {
+      const exports = {
+        ...EXPORTS,
+        "./a/internal": TESTUTIL,
+        "./testutil/core": TESTUTIL,
+      };
+      expect(Object.keys(publishedExports(exports))).toEqual([
+        ".",
+        "./package.json",
+        "./a",
+        "./xy",
+      ]);
+    });
+
+    it("should build a package that publishes its exports without testutil", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: {
+          exports: EXPORTS,
+          publishConfig: { exports: publishedExports(EXPORTS) },
+        },
+        transpiled: true,
+      });
+      await buildPackage(root, {
+        name: "pkg",
+        transpiled: true,
+        namespaces: true,
+        directories: ["testutil"],
+      });
+      expect(emitted(root, "testutil/index.js")).toBe(true);
+    });
+
+    it("should reject a package whose published exports are stale", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS, publishConfig: { exports: { ".": ROOT } } },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, {
+          name: "pkg",
+          transpiled: true,
+          namespaces: true,
+          directories: ["testutil"],
+        }),
+      ).rejects.toThrow("publishConfig.exports in");
+    });
+
+    it("should reject a package that would publish its test utilities", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true }),
+      ).rejects.toThrow("publishConfig.exports in");
     });
   });
 

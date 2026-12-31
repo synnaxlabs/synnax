@@ -14,7 +14,7 @@ from tests.arc.arc import ArcCase
 ARC_BACKWARD_JUMP_SOURCE = """
 authority 200
 
-sequence main {
+sequence main() {
     stage pressurize {
         1 -> bj_press_cmd
         bj_pressure > 50 => hold
@@ -25,7 +25,7 @@ sequence main {
     }
 }
 
-bj_start_cmd => main
+bj_start_cmd => main()
 """
 
 

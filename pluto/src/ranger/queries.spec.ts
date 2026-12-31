@@ -10,26 +10,26 @@
 import { label, ranger } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { color, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Flux } from "@/flux";
 import { Ranger } from "@/ranger";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectCachedRender,
+  renderHookSuspended,
+} from "@/testutil";
 
 const path = Ranger.formPath;
 const created = Ranger.createFormPath;
-const pair = Ranger.kvPairFormPath;
+const pair = Ranger.metadataFormPath;
 
 const client = createTestClient();
 
@@ -39,7 +39,7 @@ const createRange = async (name: string): Promise<ranger.Range> =>
     timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
   });
 
-/** Records the order in which a KV mutation's callbacks run. */
+/** Records the order in which a metadata mutation's callbacks run. */
 const trackOrder = () => {
   const order: string[] = [];
   const callbacks = {
@@ -89,7 +89,7 @@ describe("queries", () => {
 
     it("should list each range in the stage getStage gives it", async () => {
       const lbl = await client.labels.create({
-        name: "stage",
+        name: `stage ${id.create()}`,
         color: { type: "fixed", value: color.construct("#000000") },
       });
       const now = TimeStamp.now();
@@ -116,17 +116,37 @@ describe("queries", () => {
         expect(Ranger.getStage(expected[stage].timeRange, now)).toEqual(stage);
       }
     });
+
+    it("should list an unscheduled range only as to do", async () => {
+      const lbl = await client.labels.create({
+        name: `stage ${id.create()}`,
+        color: { type: "fixed", value: color.construct("#000000") },
+      });
+      const now = TimeStamp.now();
+      const planned = await createIn(lbl, TimeStamp.MAX, TimeStamp.MAX);
+      expect(Ranger.getStage(planned.timeRange, now)).toEqual("to_do");
+      for (const stage of ranger.STAGES) {
+        const where = { and: [{ labels: [lbl.key] }, Ranger.stageWhere(stage, now)] };
+        const { result } = renderHook(
+          () => Flux.useList((c) => c.ranges, { name: "ranges", query: { where } }),
+          { wrapper },
+        );
+        act(() => result.current.more());
+        await waitFor(() => expect(result.current.status.variant).toEqual("success"));
+        expect(result.current.data).toEqual(stage === "to_do" ? [planned.key] : []);
+      }
+    });
   });
 
-  describe("useResultMetaData", () => {
+  describe("useResultMetadata", () => {
     it("should follow a pair set on the range", async () => {
       const rng = await createRange("metadata");
       const { result } = renderHook(
-        () => Ranger.useResultMetaData({ rangeKey: rng.key }),
+        () => Ranger.useResultMetadata({ rangeKey: rng.key }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.data).toEqual([]));
-      await client.ranges.getKV(rng.key).create("key", "value");
+      await client.ranges.getMetadata(rng.key).create("key", "value");
       await waitFor(() =>
         expect(result.current.data).toEqual([
           { key: "key", value: "value", range: rng.key },
@@ -246,7 +266,7 @@ describe("queries", () => {
         expect(
           await result.current.updateAsync({
             key: rng.key,
-            timeRange: timeRange.numeric,
+            timeRange,
           }),
         ).toBe(true);
       });
@@ -345,11 +365,11 @@ describe("queries", () => {
     });
   });
 
-  describe("useUpdateKV", () => {
+  describe("useUpdateMetadata", () => {
     it("should set the value of a pair on the range", async () => {
       const rng = await createRange("set_kv_hook");
-      await rng.kv.create("foo", "old");
-      const { result } = renderHook(() => Ranger.useUpdateKV(), { wrapper });
+      await rng.metadata.create("foo", "old");
+      const { result } = renderHook(() => Ranger.useUpdateMetadata(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           rangeKey: rng.key,
@@ -358,14 +378,16 @@ describe("queries", () => {
           value: "bar",
         });
       });
-      expect(await rng.kv.list()).toEqual({ foo: "bar" });
+      expect(await rng.metadata.list()).toEqual({ foo: "bar" });
     });
 
     it("should run afterOptimistic before the set commits", async () => {
       const rng = await createRange("set_kv_hook_optimistic");
-      await rng.kv.create("foo", "old");
+      await rng.metadata.create("foo", "old");
       const { order, callbacks } = trackOrder();
-      const { result } = renderHook(() => Ranger.useUpdateKV(callbacks), { wrapper });
+      const { result } = renderHook(() => Ranger.useUpdateMetadata(callbacks), {
+        wrapper,
+      });
       await act(async () => {
         await result.current.updateAsync({
           rangeKey: rng.key,
@@ -378,22 +400,24 @@ describe("queries", () => {
     });
   });
 
-  describe("useDeleteKV", () => {
+  describe("useDeleteMetadata", () => {
     it("should delete a pair from the range", async () => {
       const rng = await createRange("delete_kv_hook");
-      await rng.kv.create("foo", "bar");
-      const { result } = renderHook(() => Ranger.useDeleteKV(), { wrapper });
+      await rng.metadata.create("foo", "bar");
+      const { result } = renderHook(() => Ranger.useDeleteMetadata(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
       });
-      expect(await rng.kv.list()).toEqual({});
+      expect(await rng.metadata.list()).toEqual({});
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
       const rng = await createRange("delete_kv_hook_optimistic");
-      await rng.kv.create("foo", "bar");
+      await rng.metadata.create("foo", "bar");
       const { order, callbacks } = trackOrder();
-      const { result } = renderHook(() => Ranger.useDeleteKV(callbacks), { wrapper });
+      const { result } = renderHook(() => Ranger.useDeleteMetadata(callbacks), {
+        wrapper,
+      });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
       });
@@ -402,6 +426,39 @@ describe("queries", () => {
   });
 
   describe("useCreateForm", () => {
+    it("should create a range with the trimmed name", async () => {
+      const name = `trimmed-${id.create()}`;
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, ` ${name} `);
+        result.current.form.set(
+          created.timeRange,
+          TimeStamp.now().spanRange(TimeSpan.minutes(5)).string,
+        );
+      });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(name);
+    });
+
+    it.each(["", "   ", "\t"])("should refuse the blank name %j", (name) => {
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, name);
+      });
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(created.name).status.message).toBe(
+        "Name is required",
+      );
+    });
+
     it("should create a new range", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(5));
 
@@ -411,7 +468,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "newFormRange");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.color, {
           type: "fixed",
           value: color.construct("#FF0000"),
@@ -421,7 +478,7 @@ describe("queries", () => {
 
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("newFormRange");
-        expect(result.current.form.value().timeRange).toEqual(timeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(timeRange.string);
         expect(result.current.form.value().color).toEqual({
           type: "fixed",
           value: color.construct("#FF0000"),
@@ -434,11 +491,11 @@ describe("queries", () => {
     it("should create a new range with labels", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(3));
       const label1 = await client.labels.create({
-        name: "testLabel1",
+        name: `testLabel1 ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const label2 = await client.labels.create({
-        name: "testLabel2",
+        name: `testLabel2 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
 
@@ -448,7 +505,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "labeledRange");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.labels, [label1.key, label2.key]);
         result.current.save({ signal: controller.signal });
       });
@@ -473,7 +530,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "childRange");
-        result.current.form.set(created.timeRange, childTimeRange.numeric);
+        result.current.form.set(created.timeRange, childTimeRange.string);
         result.current.form.set(created.parent, parentRange.key);
         result.current.save({ signal: controller.signal });
       });
@@ -494,7 +551,7 @@ describe("queries", () => {
       expect(result.current.form.value().key).toBeUndefined();
       expect(result.current.form.value().labels).toEqual([]);
       expect(result.current.form.value().parent).toEqual("");
-      expect(result.current.form.value().timeRange).toEqual({ start: 0, end: 0 });
+      expect(result.current.form.value().timeRange).toEqual({ start: "0", end: "0" });
     });
 
     it("should handle complex range operations", async () => {
@@ -504,7 +561,7 @@ describe("queries", () => {
       });
 
       const label = await client.labels.create({
-        name: "complexLabel",
+        name: `complexLabel ${id.create()}`,
         color: { type: "fixed", value: "#123456" },
       });
 
@@ -516,7 +573,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "complexRange");
-        result.current.form.set(created.timeRange, complexTimeRange.numeric);
+        result.current.form.set(created.timeRange, complexTimeRange.string);
         result.current.form.set(created.parent, parentRange.key);
         result.current.form.set(created.labels, [label.key]);
         result.current.form.set(created.color, {
@@ -534,7 +591,7 @@ describe("queries", () => {
           type: "fixed",
           value: color.construct("#654321"),
         });
-        expect(result.current.form.value().timeRange).toEqual(complexTimeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(complexTimeRange.string);
         expect(result.current.form.value().key).toBeDefined();
       });
     });
@@ -547,24 +604,22 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "timeRangeTest");
-        result.current.form.set(created.timeRange, initialTimeRange.numeric);
+        result.current.form.set(created.timeRange, initialTimeRange.string);
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
-        expect(result.current.form.value().timeRange).toEqual(initialTimeRange.numeric);
+        expect(result.current.form.value().timeRange).toEqual(initialTimeRange.string);
       });
 
       const modifiedTimeRange = TimeStamp.now().spanRange(TimeSpan.minutes(20));
       act(() => {
-        result.current.form.set(created.timeRange, modifiedTimeRange.numeric);
+        result.current.form.set(created.timeRange, modifiedTimeRange.string);
         result.current.save({ signal: controller.signal });
       });
 
       await waitFor(() => {
-        expect(result.current.form.value().timeRange).toEqual(
-          modifiedTimeRange.numeric,
-        );
+        expect(result.current.form.value().timeRange).toEqual(modifiedTimeRange.string);
       });
     });
 
@@ -586,7 +641,7 @@ describe("queries", () => {
 
       act(() => {
         result.current.form.set(created.name, "parentChangeTest");
-        result.current.form.set(created.timeRange, timeRange.numeric);
+        result.current.form.set(created.timeRange, timeRange.string);
         result.current.form.set(created.parent, parent1.key);
         result.current.save({ signal: controller.signal });
       });
@@ -606,12 +661,12 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreateKVPairForm", () => {
-    const renderCreateKVPairForm = async (name: string) => {
+  describe("useCreateMetadataForm", () => {
+    const renderCreateMetadataForm = async (name: string) => {
       const rng = await createRange(name);
       const { result } = renderHook(
         () =>
-          Ranger.useCreateKVPairForm({
+          Ranger.useCreateMetadataForm({
             query: null,
             initialValues: { key: "", value: "", range: rng.key },
           }),
@@ -626,33 +681,42 @@ describe("queries", () => {
     };
 
     it("should set the pair on the range when it saves", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_create");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_create");
       fill("operator", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      expect(await rng.kv.get("operator")).toBe("Ada");
+      expect(await rng.metadata.get("operator")).toBe("Ada");
     });
 
-    it("should fail and keep the stored value for an existing key", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_existing");
-      await rng.kv.create("operator", "Ada");
-      fill("operator", "Grace");
+    it.each([
+      ["a word", "operator", "operator already exists"],
+      ["a name with its own case", "pH", "pH already exists"],
+      ["a name with an underscore", "vehicle_id", "vehicle_id already exists"],
+    ])("should refuse an existing key that is %s", async (_, key, message) => {
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_existing");
+      await rng.metadata.create(key, "Ada");
+      // The form keeps a refusal only when a field shows the key.
+      act(() => {
+        result.current.form.addFocusHandler(pair.key, () => {});
+      });
+      fill(key, "Grace");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      expect(await rng.kv.get("operator")).toBe("Ada");
+      expect(result.current.form.get(pair.key).status.message).toBe(message);
+      expect(await rng.metadata.get(key)).toBe("Ada");
     });
 
     it("should fail with Key is required for a blank key", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_blank");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_blank");
       fill("   ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(result.current.form.get(pair.key).status.message).toBe("Key is required");
-      expect(await rng.kv.list()).toEqual({});
+      expect(await rng.metadata.list()).toEqual({});
     });
 
     it("should trim the key before it saves", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_trim");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_trim");
       fill("  operator  ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      expect(await rng.kv.list()).toEqual({ operator: "Ada" });
+      expect(await rng.metadata.list()).toEqual({ operator: "Ada" });
     });
   });
 
@@ -660,35 +724,7 @@ describe("queries", () => {
     it("resolves synchronously from the warm store without suspending", async () => {
       const rng = await createRange("cached_fastpath");
 
-      // Warm the Flux store through the async retrieve path so the cache fast-path can
-      // resolve.
-      const warm = await renderHookSuspended(() => Ranger.use({ key: rng.key }), {
-        wrapper,
-      });
-      await waitFor(() => expect(warm.result.current).toBeDefined());
-
-      const Display = (): ReactElement => {
-        const range = Ranger.use({ key: rng.key });
-        return createElement("span", { "data-testid": "name" }, range.name);
-      };
-
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          createElement(
-            wrapper,
-            null,
-            createElement(
-              Suspense,
-              { fallback: createElement("span", { "data-testid": "fallback" }) },
-              createElement(Display),
-            ),
-          ),
-        );
-      });
-
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("cached_fastpath");
+      await expectCachedRender(Ranger.use, wrapper, rng.key, "cached_fastpath");
     });
   });
 });
@@ -704,8 +740,8 @@ describe("useLabels", () => {
 
   it("should resolve the labels of a range and follow its label edits", async () => {
     const [first, second] = await client.labels.create([
-      { name: "first", color: { type: "fixed", value: "#FF0000" } },
-      { name: "second", color: { type: "fixed", value: "#00FF00" } },
+      { name: `first ${id.create()}`, color: { type: "fixed", value: "#FF0000" } },
+      { name: `second ${id.create()}`, color: { type: "fixed", value: "#00FF00" } },
     ]);
     const rng = await client.ranges.create({
       name: "labeled",
@@ -721,8 +757,10 @@ describe("useLabels", () => {
   });
 
   it("should show the new name of a label the range holds", async () => {
+    const name = `original ${id.create()}`;
+    const renamed = `renamed ${id.create()}`;
     const lbl = await client.labels.create({
-      name: "original",
+      name,
       color: { type: "fixed", value: "#FF0000" },
     });
     const rng = await client.ranges.create({
@@ -731,12 +769,12 @@ describe("useLabels", () => {
       labels: [lbl.key],
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual("original"));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual(name));
     await client.labels.dispatch(
       lbl.key,
-      label.set({ path: ["name"], value: "renamed" }),
+      label.set({ path: ["name"], value: renamed }),
     );
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual("renamed"));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual(renamed));
   });
 
   it("should answer a range with no labels with an empty list", async () => {
@@ -771,7 +809,7 @@ describe("useForm", () => {
     const { result } = await renderForm(rng.key);
     expect(result.current.form.value()).toEqual({
       name: "Hot fire",
-      timeRange: rng.timeRange.numeric,
+      timeRange: rng.timeRange.string,
     });
   });
 
@@ -782,28 +820,42 @@ describe("useForm", () => {
     act(() => result.current.form.set(path.name, "Cold flow"));
     expect(result.current.form.get(path.name).value).toBe("Cold flow");
     await act(async () => expect(await result.current.flush()).toBe(true));
-    expect(send.mock.calls.map(([target]) => target)).toContain("/range/dispatch");
+    expect(dispatchesTo(send, "/range/dispatch", rng.key)).not.toHaveLength(0);
     expect((await createTestClient().ranges.retrieve(rng.key)).name).toBe("Cold flow");
+  });
+
+  it("should keep every nanosecond of the time range through an edit", async () => {
+    // A float64 cannot hold these bounds to the nanosecond.
+    const timeRange = TimeStamp.now()
+      .add(TimeSpan.nanoseconds(1))
+      .spanRange(TimeSpan.minutes(5));
+    const rng = await client.ranges.create({ name: "Hot fire", timeRange });
+    const { result } = await renderForm(rng.key);
+    expect(result.current.form.value().timeRange).toEqual(timeRange.string);
+    act(() => result.current.form.set(path.name, "Cold flow"));
+    await act(async () => expect(await result.current.flush()).toBe(true));
+    const stored = await createTestClient().ranges.retrieve(rng.key);
+    expect(stored.timeRange.string).toEqual(timeRange.string);
   });
 
   it("should send an edit to the time range", async () => {
     const rng = await createRange();
     const { result } = await renderForm(rng.key);
     const next = rng.timeRange.start.spanRange(TimeSpan.minutes(10));
-    act(() => result.current.form.set(path.timeRange, next.numeric));
+    act(() => result.current.form.set(path.timeRange, next.string));
     await act(async () => expect(await result.current.flush()).toBe(true));
     const stored = await createTestClient().ranges.retrieve(rng.key);
-    expect(stored.timeRange.numeric).toEqual(next.numeric);
+    expect(stored.timeRange.string).toEqual(next.string);
   });
 
   it("should hold a time range that ends before it starts", async () => {
     const rng = await createRange();
     const { result } = await renderForm(rng.key);
-    const { start, end } = rng.timeRange.numeric;
+    const { start, end } = rng.timeRange.string;
     act(() => result.current.form.set(path.timeRange, { start: end, end: start }));
     await act(async () => expect(await result.current.flush()).toBe(false));
     const stored = await createTestClient().ranges.retrieve(rng.key);
-    expect(stored.timeRange.numeric).toEqual(rng.timeRange.numeric);
+    expect(stored.timeRange.string).toEqual(rng.timeRange.string);
   });
 
   it("should show a rename from another client and keep the time range", async () => {

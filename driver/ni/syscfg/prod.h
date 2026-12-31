@@ -18,9 +18,14 @@
 namespace driver::ni::syscfg {
 class ProdAPI final : public API {
 public:
-    explicit ProdAPI(std::unique_ptr<x::lib::Shared> &lib_);
-
+    /// @brief loads the library that NI installs.
     static std::pair<std::shared_ptr<API>, x::errors::Error> load();
+
+    /// @brief loads the library at the given path.
+    /// @returns x::lib::LOAD_ERROR when the library does not load, or when it lacks a
+    /// function that every scan calls.
+    static std::pair<std::shared_ptr<API>, x::errors::Error>
+    load(const std::string &library);
 
     NISYSCFGCFUNC InitializeSession(
         const char *targetName,
@@ -66,6 +71,13 @@ public:
         NISysCfgResourceHandle *resourceHandle
     ) override;
 
+    NISYSCFGCFUNC NextExpertInfo(
+        NISysCfgEnumExpertHandle expertEnumHandle,
+        char expertName[],
+        char displayName[],
+        char version[]
+    ) override;
+
     NISYSCFGCFUNC GetResourceProperty(
         NISysCfgResourceHandle resourceHandle,
         NISysCfgResourceProperty propertyID,
@@ -88,19 +100,18 @@ public:
     NISysCfgStatus FreeDetailedStringW(wchar_t str[]) override;
 
 private:
-    // Function pointer typedefs
     using InitializeSessionPtr = decltype(&NISysCfgInitializeSession);
     using CreateFilterPtr = decltype(&NISysCfgCreateFilter);
     using SetFilterPropertyVPtr = decltype(&NISysCfgSetFilterPropertyV);
     using CloseHandlePtr = decltype(&NISysCfgCloseHandle);
     using FindHardwarePtr = decltype(&NISysCfgFindHardware);
     using NextResourcePtr = decltype(&NISysCfgNextResource);
+    using NextExpertInfoPtr = decltype(&NISysCfgNextExpertInfo);
     using GetResourcePropertyPtr = decltype(&NISysCfgGetResourceProperty);
     using GetResourceIndexedPropertyPtr = decltype(&NISysCfgGetResourceIndexedProperty);
     using GetStatusDescriptionWPtr = decltype(&NISysCfgGetStatusDescriptionW);
     using FreeDetailedStringWPtr = decltype(&NISysCfgFreeDetailedStringW);
 
-    // Function pointers struct
     using FunctionPointers = struct FunctionPointers {
         InitializeSessionPtr InitializeSession;
         CreateFilterPtr CreateFilter;
@@ -108,6 +119,7 @@ private:
         CloseHandlePtr CloseHandle;
         FindHardwarePtr FindHardware;
         NextResourcePtr NextResource;
+        NextExpertInfoPtr NextExpertInfo;
         GetResourcePropertyPtr GetResourceProperty;
         GetResourceIndexedPropertyPtr GetResourceIndexedProperty;
         GetStatusDescriptionWPtr GetStatusDescriptionW;
@@ -116,5 +128,10 @@ private:
 
     std::unique_ptr<x::lib::Shared> lib;
     FunctionPointers function_pointers{};
+
+    ProdAPI(
+        std::unique_ptr<x::lib::Shared> lib,
+        const FunctionPointers &function_pointers
+    );
 };
 }

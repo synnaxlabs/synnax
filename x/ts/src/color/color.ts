@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import { NAMES } from "@/color/names";
@@ -340,6 +340,21 @@ export const over = (fg: Crude, bg: Crude, opacity: number): Color => {
   const mix = (f: number, b: number): number =>
     Math.round(f * opacity + b * (1 - opacity));
   return [mix(fr, br), mix(fg_, bg_), mix(fb, bb), 255];
+};
+
+/**
+ * Scales the saturation of a color as the CSS `saturate()` filter does. A gray stays
+ * the same.
+ * @param color - The color to scale. Its opacity stays.
+ * @param amount - The part of the saturation to keep: 0 gives a gray, 1 the same color.
+ * @returns the scaled color.
+ */
+export const saturate = (color: Crude, amount: number): Color => {
+  const [r, g, b, a] = construct(color);
+  const gray = 0.213 * r + 0.715 * g + 0.072 * b;
+  const scale = (c: number): number =>
+    Math.min(255, Math.max(0, Math.round(gray + (c - gray) * amount)));
+  return [scale(r), scale(g), scale(b), a];
 };
 
 /**

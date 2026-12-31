@@ -227,7 +227,7 @@ inline const x::tz::Info UTC{0, "UTC"};
 /// @brief renders ts in zone with format. An unsupported code, and a '%' at the end
 /// of format, are copied through unchanged.
 inline std::string strftime(
-    const x::telem::TimeStamp ts,
+    const x::telem::Timestamp ts,
     const std::string_view format,
     const x::tz::Info &zone = UTC
 ) {

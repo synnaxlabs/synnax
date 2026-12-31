@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { telem } from "@/telem/aether";
 
@@ -37,8 +37,8 @@ export interface LogSource extends telem.Source<LogEntry[]> {
   readonly live?: boolean;
   /** Moves a source that is not live back to the newest samples. */
   resume?: () => void;
-  /** The count of lines streamed in after the first read of their channel. */
-  readonly streamedLines?: number;
+  /** Returns whether samples streamed in since the last call. */
+  arrived?: () => boolean;
 }
 
 export const logSourceSpecZ = telem.sourceSpecZ.extend({ valueType: z.literal("log") });

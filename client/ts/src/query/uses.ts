@@ -8,12 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { type destructor, type record, scheduler, sync, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
+import {
+  membership,
+  type Predicate,
+  project,
+  type Reply,
+  type Source,
+} from "@/query/selection";
 import {
   type Answer,
   answerOf,
@@ -128,14 +135,22 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   private readonly changes = { count: 0 };
   /** The keys, as text, that changes named since the last refetch, or all of them. */
   private named: Set<string> | "all" = new Set();
+  /**
+   * The maintained queries whose members depend on uses, which only the Core checks.
+   * Each one fetches again when a change to one of the keys, or to any key when it gets
+   * none, can change its answer.
+   */
+  private readonly selections = new Set<(keys?: ReadonlySet<string>) => void>();
   /** The members of each maintained query that asks for uses. */
   private readonly watchers = new Set<() => readonly K[]>();
   /** The keys of records that this client is creating and the table does not hold. */
   private readonly creating = new Set<K>();
   private readonly refetch: () => void;
 
-  constructor(cfg: UsesConfig<K, R, Q>) {
+  constructor(cfg: UsesConfig<K, R, Q>);
+  constructor(cfg: UsesConfig<K, R, Q> & Predicate<Q | Single<K>>) {
     const { name, cache, table, key } = cfg;
+    const selects = cfg[membership];
     this.cfg = cfg;
     // No table fetch, so the reconcile after a reconnect cannot write uses.
     // The uses show in views of the records, so a failure names the records.
@@ -175,7 +190,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const onChange = (keys: Set<string> | "all"): void => {
       this.changes.count++;
       if (keys === "all") this.named = "all";
-      else this.name(keys);
+      else {
+        this.selections.forEach((notify) => notify(keys));
+        this.name(keys);
+      }
       this.refetch();
     };
     listenReferenceChanges(cache, cfg.type, table.name, onChange);
@@ -194,9 +212,19 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       (event, q: Q | Single<K>) => (q.includeUses === true ? [event.key] : null),
       { contentOnly: true },
     );
-    this.trigger = {
+    const changes: Source<Q | Single<K>, K> = {
       ...base,
+      [membership]: selects,
       attach: (params, onEvent, members) => {
+        if (selects?.(params) === true) {
+          const notify = (keys?: ReadonlySet<string>): void => {
+            if (selects(params, keys)) onEvent("refetch");
+          };
+          // The query may have missed a link while it had no subscribers.
+          if (this.changes.count > 0) onEvent("refetch");
+          this.selections.add(notify);
+          return () => this.selections.delete(notify);
+        }
         const detach = base.attach(params, onEvent, members);
         if (params.includeUses !== true) return detach;
         this.watchers.add(members);
@@ -206,8 +234,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
         };
       },
       covers: (params, members) =>
-        params.includeUses !== true || members.every((key) => store.get(key) != null),
+        params.includeUses !== true ||
+        selects?.(params) === true ||
+        members.every((key) => store.get(key) != null),
     };
+    this.trigger = changes;
     const normalize = ({ key, includeUses }: Single<K>): Single<K> =>
       includeUses === true ? { key, includeUses } : { key };
     this.single = {
@@ -234,6 +265,24 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   /** @returns the uses of the record with key, if the client holds them. */
   usesOf(key: K): R["uses"] | undefined {
     return this.store.get(key)?.uses;
+  }
+
+  /**
+   * Refetches the uses of each record that the client holds and that affected picks,
+   * and of the records whose fetch is in flight. It also fetches each query whose
+   * members depend on uses again. Call it for a change to a holder that keeps its
+   * links.
+   */
+  refresh(affected: (uses: NonNullable<R["uses"]>) => boolean): void {
+    this.changes.count++;
+    this.selections.forEach((notify) => notify());
+    const keys = this.store.keys().filter((key) => {
+      const uses = this.usesOf(key);
+      return uses != null && affected(uses);
+    });
+    if (keys.length === 0) return;
+    this.name(keys.map(String));
+    this.refetch();
   }
 
   /** @returns the record with its uses when the query asks for them. */
@@ -277,7 +326,16 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   async fetch(request: Q): Promise<Answer<R>> {
     if (request.includeUses !== true) return answerOf(await this.cfg.retrieve(request));
     const changes = this.changes.count;
-    const { records, seq } = await this.retrieve(request);
+    const answer = await this.retrieve(request);
+    const { records, seq } = answer;
+    if (answer[project] != null) {
+      const reply: Reply<R> = {
+        records: records.map(this.cfg.strip ?? stripCopy),
+        seq,
+        [project]: answer[project],
+      };
+      return reply;
+    }
     this.store.relay(
       records.map(({ key, uses }) => ({ key, uses })),
       "fetch",
@@ -339,11 +397,11 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   // A delete of a record that a retrieve returns makes its uses stale, so the retrieve
   // runs again.
-  private async retrieve(request: Q): Promise<Answer<R>> {
+  private async retrieve(request: Q): Promise<Reply<R>> {
     const { deletes } = this;
     const since = deletes.seq;
     deletes.inFlight++;
-    let answer: Answer<R>;
+    let answer: Reply<R>;
     try {
       answer = answerOf(await this.cfg.retrieve(request));
     } finally {

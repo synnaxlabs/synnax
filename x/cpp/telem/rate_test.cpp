@@ -23,9 +23,16 @@ TEST(RateTests, testPeriod) {
 }
 
 /// @brief it should initialize a rate from a frequency.
-TEST(RateTests, testContructor) {
+TEST(RateTests, testConstructor) {
     const auto r = Rate(5);
     ASSERT_EQ(r.hz(), 5);
+}
+
+/// @brief it should define each unit at compile time.
+TEST(RateTests, testUnits) {
+    static_assert(HERTZ.hz() == 1);
+    static_assert(KILOHERTZ.hz() == 1'000);
+    static_assert(MEGAHERTZ.hz() == 1'000'000);
 }
 
 /// @brief it should hold a rate with double precision.
@@ -137,7 +144,6 @@ TEST(RateTests, testGreaterThanEqual) {
 
 /// @brief it should calculate periods for various frequencies.
 TEST(RateTests, testPeriodVariousFrequencies) {
-    // Test common frequencies
     ASSERT_EQ(Rate(1).period(), SECOND); // 1 Hz = 1s
     ASSERT_EQ(Rate(2).period(), SECOND / 2); // 2 Hz = 500ms
     ASSERT_EQ(Rate(5).period(), SECOND / 5); // 5 Hz = 200ms
@@ -147,7 +153,6 @@ TEST(RateTests, testPeriodVariousFrequencies) {
     ASSERT_EQ(Rate(100).period(), SECOND / 100); // 100 Hz = 10ms
     ASSERT_EQ(Rate(1000).period(), SECOND / 1000); // 1kHz = 1ms
 
-    // Verify actual time values
     ASSERT_EQ(Rate(20).period().milliseconds(), 50); // 20 Hz should be 50ms
     ASSERT_EQ(Rate(50).period().milliseconds(), 20); // 50 Hz should be 20ms
     ASSERT_EQ(Rate(100).period().milliseconds(), 10); // 100 Hz should be 10ms

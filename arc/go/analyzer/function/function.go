@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -50,7 +51,8 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 
 			// Inputs come first, then triggers. The first trigger is the Trigger.
 			var inputs, outputs types.Params
-			collectInputs(ctx, fn.InputList(), &inputs)
+			rejectBodyInputs(ctx, fn.InputList())
+			CollectInputs(ctx, fn.InputList(), &inputs)
 			triggerStart := len(inputs)
 			collectTriggers(ctx.Child(fn.TriggerList()), &inputs)
 			collectOutputs(ctx, fn.OutputType(), &outputs)
@@ -75,10 +77,11 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			}
 		}
 	}
+	narrowStructParams(ctx)
 }
 
-// collectInputs extracts input parameter types without adding them to scope.
-func collectInputs[T antlr.ParserRuleContext](
+// CollectInputs extracts input parameter types without adding them to scope.
+func CollectInputs[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	inputList parser.IInputListContext,
 	inputs *types.Params,
@@ -89,19 +92,21 @@ func collectInputs[T antlr.ParserRuleContext](
 	seenOptional := false
 	for _, cfg := range inputList.AllInput() {
 		inputName := cfg.IDENTIFIER().GetText()
-		var inputType types.Type
-		if typeCtx := cfg.Type_(); typeCtx != nil {
-			inputType = inferType(ctx, typeCtx)
-		}
+		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
-		if lit := cfg.Literal(); lit != nil {
+		if lit := cfg.Literal(); lit != nil && cfg.StructType() != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				lit, "struct parameter '%s' cannot have a default", inputName,
+			))
+		} else if lit != nil && cfg.BodyType() == nil {
 			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
 					invalidDefault(err, "input parameter", inputName, lit),
 				)
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(inputType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -111,7 +116,6 @@ func collectInputs[T antlr.ParserRuleContext](
 				"required input parameter %s cannot follow optional input parameters",
 				inputName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{
@@ -120,6 +124,45 @@ func collectInputs[T antlr.ParserRuleContext](
 			Value: defaultValue,
 		})
 	}
+}
+
+// rejectBodyInputs reports each input of a function that takes a stage or a sequence.
+func rejectBodyInputs[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	inputList parser.IInputListContext,
+) {
+	if inputList == nil {
+		return
+	}
+	for _, cfg := range inputList.AllInput() {
+		if body := cfg.BodyType(); body != nil {
+			ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+				body,
+				"only a stage or sequence can have a stage or sequence parameter",
+			))
+		}
+	}
+}
+
+// inferInputType infers the type of the input cfg and reports a type it cannot infer.
+func inferInputType[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	cfg parser.IInputContext,
+) types.Type {
+	if body := cfg.BodyType(); body != nil {
+		if body.STAGE() != nil {
+			return types.Stage()
+		}
+		return types.Sequence()
+	}
+	if typeCtx := cfg.Type_(); typeCtx != nil {
+		return inferType(ctx, typeCtx)
+	}
+	if structType := cfg.StructType(); structType != nil {
+		t, _ := structs.ParamType(ctx, structType)
+		return t
+	}
+	return types.Type{}
 }
 
 // inferType infers the type that typeCtx names and reports a type it cannot infer.
@@ -155,7 +198,8 @@ func collectTriggers(
 			value, err := literal.Parse(ctx.Child(lit).AST, triggerType)
 			if err != nil {
 				ctx.Diagnostics.Add(invalidDefault(err, "parameter", triggerName, lit))
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(triggerType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -165,7 +209,6 @@ func collectTriggers(
 				"required parameter %s cannot follow optional parameters",
 				triggerName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{
@@ -205,6 +248,17 @@ func collectOutputs[T antlr.ParserRuleContext](
 		return
 	}
 
+	// A struct is no return type, and a name that is no struct has its own error.
+	if structType := outputType.StructType(); structType != nil {
+		if _, decl := structs.ParamType(ctx, structType); decl != nil {
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				structType, "a function cannot return the struct '%s'",
+				structType.GetText(),
+			).WithNote("a function returns a value, such as `f32`"))
+		}
+		return
+	}
+
 	// Case 3: Multiple or parenthesized outputs (e.g., "(result f64)" or "(a f64, b
 	// f64)")
 	if multiOutputBlock := outputType.MultiOutputBlock(); multiOutputBlock != nil {
@@ -236,28 +290,30 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 
 	// Add inputs and outputs to the function's scope
 	// (types are already populated by CollectDeclarations)
-	addInputsToScope(ctx, ctx.AST.InputList(), fn)
+	AddInputsToScope(ctx, ctx.AST.InputList(), fn)
 	addTriggersToScope(ctx.Child(ctx.AST.TriggerList()).WithScope(fn))
 	addOutputsToScope(ctx, ctx.AST.OutputType(), fn)
 
 	if block := ctx.AST.Block(); block != nil {
 		statement.AnalyzeBlock(ctx.Child(block).WithScope(fn))
-		oParam, hasOutput := fn.Type.Outputs.Get(ir.DefaultOutputParam)
-		if hasOutput && !blockAlwaysReturns(block) {
+		outputs := fn.Type.Outputs
+		returns := len(outputs) == 1 && outputs[0].Name == ir.DefaultOutputParam
+		if returns && !blockAlwaysReturns(block) {
 			ctx.Diagnostics.Add(codes.ReturnValue.Atf(ctx.AST,
 				"function '%s' must return a value of type %s on all paths",
 				name,
-				oParam.Type,
+				outputs[0].Type,
 			))
 		}
-		for _, output := range fn.Type.Outputs {
-			if output.Name != ir.DefaultOutputParam &&
-				!checkOutputAssignedInBlock(block, output.Name) {
-				ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
-					"output '%s' is never assigned in function '%s'",
-					output.Name,
-					name,
-				))
+		if !returns {
+			for _, output := range outputs {
+				if !checkOutputAssignedInBlock(block, output.Name) {
+					ctx.Diagnostics.Add(codes.OutputNeverAssigned.Atf(ctx.AST,
+						"output '%s' is never assigned in function '%s'",
+						output.Name,
+						name,
+					))
+				}
 			}
 		}
 	}
@@ -422,9 +478,8 @@ func ifStmtAlwaysReturns(ifStmt parser.IIfStatementContext) bool {
 	return blockAlwaysReturns(ifStmt.ElseClause().Block())
 }
 
-// addInputsToScope adds input parameters to the function's scope.
-// The input types are already collected in fn.Type.Inputs by CollectDeclarations.
-func addInputsToScope[T antlr.ParserRuleContext](
+// AddInputsToScope adds each input of inputList to scope as an input symbol.
+func AddInputsToScope[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	inputList parser.IInputListContext,
 	scope *symbol.Symbol,
@@ -434,13 +489,14 @@ func addInputsToScope[T antlr.ParserRuleContext](
 	}
 	for _, cfg := range inputList.AllInput() {
 		inputName := cfg.IDENTIFIER().GetText()
-		var inputType types.Type
-		if typeCtx := cfg.Type_(); typeCtx != nil {
-			inputType = inferType(ctx, typeCtx)
+		if cfg.StructType() != nil {
+			addStructInput(ctx, cfg, scope)
+			continue
 		}
+		inputType := inferInputType(ctx, cfg)
 
 		var defaultValue any
-		if lit := cfg.Literal(); lit != nil {
+		if lit := cfg.Literal(); lit != nil && cfg.BodyType() == nil {
 			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
@@ -460,6 +516,47 @@ func addInputsToScope[T antlr.ParserRuleContext](
 		}); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 		}
+	}
+}
+
+// addStructInput adds the struct parameter cfg and each field that scope takes of it.
+func addStructInput[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	cfg parser.IInputContext,
+	scope *symbol.Symbol,
+) {
+	name := cfg.IDENTIFIER().GetText()
+	param, _ := scope.Type.Inputs.Get(name)
+	n := parser.IdentifierName(cfg.StructType().Identifier())
+	// The declaration of the parameter reports a name that is not a struct.
+	decl, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil || decl.Kind != symbol.KindStruct {
+		return
+	}
+	var fieldErrs []error
+	for _, field := range param.Type.Inputs {
+		if _, err := scope.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(name, field.Name),
+			Kind: symbol.KindInput,
+			Type: field.Type,
+			AST:  cfg,
+		}); err != nil {
+			fieldErrs = append(fieldErrs, err)
+		}
+	}
+	// A clash of the name of the parameter gives one error, with no error for a field.
+	if _, err := scope.Add(ctx, symbol.Symbol{
+		Name:   name,
+		Kind:   symbol.KindInput,
+		Type:   param.Type,
+		Struct: decl,
+		AST:    cfg,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
+		return
+	}
+	for _, err := range fieldErrs {
+		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 	}
 }
 

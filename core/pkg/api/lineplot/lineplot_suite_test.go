@@ -11,7 +11,6 @@ package lineplot_test
 
 import (
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -70,7 +69,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		LinePlot: svc.LinePlot,
 	}))
 	binder := apitestutil.NewBinder(db, svc)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
@@ -83,18 +82,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 })
 
-// newUser creates a user with no policies.
-func newUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
-
 // newCreator creates a user that may create line plots in the suite project.
 func newCreator(ctx SpecContext) user.User {
 	GinkgoHelper()
-	u := newUser(ctx)
+	u := apitestutil.CreateUser(ctx, db, svc)
 	grant(
 		ctx,
 		access.ActionCreate,
@@ -105,5 +96,4 @@ func newCreator(ctx SpecContext) user.User {
 	return u
 }
 
-// grant grants the action on the objects to the subject.
 var grant apitestutil.GrantFunc

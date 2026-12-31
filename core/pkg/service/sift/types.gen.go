@@ -13,9 +13,9 @@ package sift
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -35,27 +35,18 @@ type Properties struct {
 	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
 }
 
-// Position is how far a transfer to Sift has reached on one index.
+// Position is how far a transfer to Sift has reached on one channel.
 type Position struct {
-	// Index is the index channel the position belongs to.
-	Index channel.Key `json:"index" msgpack:"index"`
-	// Time is the time before which Sift confirmed every sample of the channels on the
-	// index.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
-}
-
-// ChannelPosition is how far Sift has confirmed the values of one data channel.
-type ChannelPosition struct {
-	// Channel is the data channel the position belongs to.
+	// Channel is the channel the position belongs to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Time is the time before which Sift confirmed every value of the channel.
+	// Time is the time before which Sift confirmed every sample of the channel.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 }
 
 // UploadDetails is the state of an upload to Sift, held in the details of its status.
 type UploadDetails struct {
-	// Device is the key of the Sift device the upload sends to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Sift environment the upload sends to.
+	Device environment.Key `json:"device" msgpack:"device"`
 	// Range is the key of the range whose data the upload sends. An upload of a plain
 	// time span has none.
 	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
@@ -65,10 +56,23 @@ type UploadDetails struct {
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 	// Asset is the name of the Sift asset that receives the data.
 	Asset string `json:"asset" msgpack:"asset"`
-	// Positions holds, for each index, how far Sift has confirmed the upload.
+	// Positions holds, for each channel that the upload sends, how far Sift has
+	// confirmed it.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
 	Samples uint64 `json:"samples" msgpack:"samples"`
+	// Ended is true once the upload has ended. A warning on an upload that has not
+	// ended means that it retries.
+	Ended bool `json:"ended" msgpack:"ended"`
+}
+
+// Fill is a span of data that was stored behind the position of a stream, and that Sift
+// has not confirmed.
+type Fill struct {
+	// Channel is the channel whose data arrived late.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// TimeRange is the span of the late data.
+	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
 }
 
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.
@@ -76,12 +80,12 @@ type StreamDetails struct {
 	// Start is the time the task started to send from, so a range that ends at or
 	// before it gets no run.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
-	// Positions holds, for each index, how far Sift has confirmed the stream.
+	// Positions holds, for each channel that the task sends, how far Sift has confirmed
+	// it.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// RunsThrough is the time before which every labeled range that ended has a run.
 	RunsThrough telem.TimeStamp `json:"runs_through" msgpack:"runs_through"`
-	// Behind holds each data channel that was written without its index and whose
-	// values Sift has not confirmed. It is empty while every channel arrives with its
-	// index.
-	Behind []ChannelPosition `json:"behind" msgpack:"behind"`
+	// Fills holds the late data that Sift has not confirmed. It is empty while no data
+	// arrives behind the positions.
+	Fills []Fill `json:"fills" msgpack:"fills"`
 }

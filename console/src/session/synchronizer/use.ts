@@ -32,12 +32,13 @@ interface Mounted<S, A extends Action> extends Callbacks<S, A> {
 
 /**
  * Mounts the given synchronizers in a single effect. Listeners mount before the first
- * reconcile; reconciles run sequentially in array order at first contact, on every
- * epoch bump, and when the Core denies the stream of changes. Remounts only on client
- * change.
+ * reconcile; reconciles run sequentially in array order at first contact, when the
+ * client learns the cluster key after that contact, on every epoch bump, and when the
+ * Core denies the stream of changes. Remounts only on client change.
  * @returns whether a full reconcile pass has completed since the last return-to-cold:
- * false until the first pass finishes, reset on client change and when another Core
- * replaces the one at the address.
+ * false until the first pass finishes, reset on client change, when the client learns
+ * the cluster key after first contact, and when another Core replaces the one at the
+ * address.
  */
 export const use = <S, A extends Action>(
   synchronizers: Synchronizers<S, A>,
@@ -86,23 +87,28 @@ export const use = <S, A extends Action>(
       if (gen === generation) setVerified(true);
     };
     // The connection machine demands the change stream itself; the host only reacts to
-    // the facts it publishes. A new epoch or a denial starts a pass. A new cluster key
-    // means another Core, so nothing verified still holds; a denied stream keeps the
-    // epoch at 0, so only the key shows the replacement.
+    // the facts it publishes. A new epoch, a denial, or a cluster key first learned
+    // after contact starts a pass. A new cluster key means another Core, so nothing
+    // verified still holds; a denied stream keeps the epoch at 0, so only the key shows
+    // the replacement.
     const { connection } = client;
     let { epoch, streamDenied, clusterKey } = connection.status.details;
     if (madeContact(connection.status.details)) void reconcile();
     destructors.push(
       connection.onChange(({ details }) => {
         const replaced = clusterKey !== "" && details.clusterKey !== clusterKey;
+        // The stream can go live before the first check names the cluster. The pass at
+        // that contact ran without the key, so it verified nothing about the partition.
+        const named =
+          clusterKey === "" && details.clusterKey !== "" && madeContact(details);
         const advanced = details.epoch > 0 && details.epoch !== epoch;
         const denied = details.streamDenied && !streamDenied;
         ({ epoch, streamDenied, clusterKey } = details);
-        if (replaced) {
+        if (replaced || named) {
           generation += 1;
           setVerified(false);
         }
-        if (advanced || denied) void reconcile();
+        if (advanced || denied || named) void reconcile();
       }),
     );
     return () => {

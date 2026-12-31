@@ -20,10 +20,11 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -109,7 +110,8 @@ var _ = Describe("Codec", func() {
 				SubIndex:        3,
 				DataType:        new(telem.DataType("test_3")),
 				Calibrated:      false,
-				Scale:           task.Scale{Variant: task.LinearScale{Slope: 6.5, Offset: 7.5}},
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 			}}),
 			Entry("unresolved variant", v4.ReadChannel{Variant: v4.UnresolvedReadChannel{
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
@@ -141,7 +143,8 @@ var _ = Describe("Codec", func() {
 						SubIndex:        9,
 						DataType:        new(telem.DataType("test_9")),
 						Calibrated:      false,
-						Scale:           task.Scale{Variant: task.LinearScale{Slope: 12.5, Offset: 13.5}},
+						Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+						Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 					}},
 				},
 				StartupParameters: []v4.SlaveStartupParameters{
@@ -178,6 +181,10 @@ var _ = Describe("Codec", func() {
 				StartupParameters:  []v4.SlaveStartupParameters{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.ReadConfig]()).To(Equal("ethercat_read_config"))
+			Expect(types.Name[*v4.ReadConfig]()).To(Equal("ethercat_read_config"))
+		})
 	})
 	Describe("SlaveStartupParameters", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -277,6 +284,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.WriteConfig]()).To(Equal("ethercat_write_config"))
+			Expect(types.Name[*v4.WriteConfig]()).To(Equal("ethercat_write_config"))
+		})
 	})
 })
 
@@ -321,7 +332,8 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		SubIndex:        3,
 		DataType:        new(telem.DataType("test_3")),
 		Calibrated:      false,
-		Scale:           task.Scale{Variant: task.LinearScale{Slope: 6.5, Offset: 7.5}},
+		Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+		Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -352,7 +364,8 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				SubIndex:        9,
 				DataType:        new(telem.DataType("test_9")),
 				Calibrated:      false,
-				Scale:           task.Scale{Variant: task.LinearScale{Slope: 12.5, Offset: 13.5}},
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 			}},
 		},
 		StartupParameters: []v4.SlaveStartupParameters{
@@ -569,7 +582,8 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			SubIndex:        3,
 			DataType:        new(telem.DataType("test_3")),
 			Calibrated:      false,
-			Scale:           task.Scale{Variant: task.LinearScale{Slope: 6.5, Offset: 7.5}},
+			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -625,7 +639,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					SubIndex:        9,
 					DataType:        new(telem.DataType("test_9")),
 					Calibrated:      false,
-					Scale:           task.Scale{Variant: task.LinearScale{Slope: 12.5, Offset: 13.5}},
+					Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+					Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 				}},
 			},
 			StartupParameters: []v4.SlaveStartupParameters{

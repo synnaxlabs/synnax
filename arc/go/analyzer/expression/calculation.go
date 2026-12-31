@@ -25,7 +25,8 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// Write is a value that goes to a variable, a parameter, or a function result.
+// Write is a value that goes to a variable, a channel, a parameter, or a function
+// result.
 type Write struct {
 	// AST is where a diagnostic goes.
 	AST antlr.ParserRuleContext
@@ -43,6 +44,8 @@ type Write struct {
 	Lowered bool
 	// SameDimension is set when the target takes no value in the reciprocal unit.
 	SameDimension bool
+	// RoundsToZero is set when the known value of a rate has a period that rounds to 0.
+	RoundsToZero bool
 }
 
 // CheckUnits applies the unit rules to w. ok is false when it reports an error, and
@@ -100,8 +103,10 @@ func CheckUnits[T antlr.ParserRuleContext](
 		return false, false
 	}
 	if w.Expr != nil {
+		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
 	}
+	reportWrite(ctx, w)
 	if !w.Lowered && truncates(ctx, w, isLiteral) {
 		ctx.Diagnostics.Add(truncationOf(ctx, w, from, to, isLiteral))
 	}
@@ -287,9 +292,9 @@ func truncates[T antlr.ParserRuleContext](
 	isLiteral bool,
 ) bool {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
-	// The period of a rate rounds, so only a literal that rounds to 0 loses its value.
+	// The period of a rate rounds, so only a known value that rounds to 0 loses it.
 	if types.UnitsReciprocal(from, to) {
-		return isLiteral && literalTruncates(ctx, w)
+		return w.RoundsToZero || isLiteral && literalTruncates(ctx, w)
 	}
 	if !integersTruncate(ctx, w.Source, w.Target) {
 		return false

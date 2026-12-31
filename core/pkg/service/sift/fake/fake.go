@@ -15,6 +15,7 @@ package fake
 import (
 	"context"
 	"io"
+	"maps"
 	"net"
 	"regexp"
 	"slices"
@@ -173,6 +174,20 @@ func (s *Server) IngestionConfigs() []*ingestionconfigsv2.IngestionConfig {
 		configs[i] = c.IngestionConfig
 	}
 	return configs
+}
+
+// FlowNames returns the name of each flow created on asset, in rising order.
+func (s *Server) FlowNames(asset string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var names []string
+	for _, c := range s.configs {
+		if c.asset == asset {
+			names = slices.AppendSeq(names, maps.Keys(c.flows))
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Invalid returns the requests that did not match their ingestion config. Sift sends

@@ -14,13 +14,12 @@ import (
 	"slices"
 )
 
-// zeros is a block of zeros.
 var zeros [blockSize]byte
 
 // content is the bytes of a file, in blocks. Contents share blocks: a copy of a content
 // copies only its list of blocks. A shared block never changes, so a write replaces
-// each shared block that it touches, and changes in place each block that only c
-// holds. A nil block holds zeros. The last block holds zeros past size.
+// each shared block that it touches, and changes in place each block that only c holds.
+// A nil block holds zeros. The last block holds zeros past size.
 type content struct {
 	blocks []*[blockSize]byte
 	// owned is true at each block that only c holds. It can be shorter than blocks.
@@ -78,14 +77,19 @@ func (c *content) writeAt(p []byte, off int64) {
 }
 
 // put writes p in block b of c at the offset in. It replaces a shared block with a new
-// block that holds p and the bytes of the old block around it.
+// block that holds p and the bytes of the old block around it. Zeros leave a nil block
+// nil.
 func (c *content) put(b int64, in int, p []byte) {
 	if c.owns(b) {
 		copy(c.blocks[b][in:], p)
 		return
 	}
+	old := c.blocks[b]
+	if old == nil && bytes.Equal(p, zeros[:len(p)]) {
+		return
+	}
 	block := new([blockSize]byte)
-	if old := c.blocks[b]; old != nil {
+	if old != nil {
 		*block = *old
 	}
 	copy(block[in:], p)
@@ -139,8 +143,8 @@ func (c *content) take(from *content, b int64) {
 	}
 }
 
-// takeRange puts the bytes of from in the range start, end in c. The range must fall
-// in one block, and in both contents.
+// takeRange puts the bytes of from in the range start, end in c. The range must fall in
+// one block, and in both contents.
 func (c *content) takeRange(from *content, start, end int64) {
 	switch end - start {
 	case 0:

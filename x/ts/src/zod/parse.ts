@@ -13,6 +13,7 @@ import { errors } from "@/errors";
 import { primitive } from "@/primitive";
 import { atKeys } from "@/zod/atKeys";
 import { type FormatOptions, formatPath, formatValue } from "@/zod/fmt";
+import { redact } from "@/zod/sensitive";
 
 const DEFAULT_LABEL = "value";
 const PARSE_ERROR_TYPE = "zod.parse";
@@ -222,10 +223,9 @@ const renderParentView = (
   // applied consistently to the rendered siblings.
   const sanitized = formatValue(parent, options);
 
-  // Fallback for non-container parents. Only reachable when the union flattener
-  // picks a branch whose parent path doesn't exist in the input at all: we still
-  // want to show the reader *something*, so we render the failing value and the
-  // first mark's reason on a single marker line.
+  // The parent is not a container only when the union flattener picks a branch whose
+  // parent path is not in the input. Show the bad value and the first reason on one
+  // marker line.
   if (sanitized == null || typeof sanitized !== "object") {
     const val = JSON.stringify(sanitized);
     const first = marks.values().next().value;
@@ -296,6 +296,10 @@ const renderParentView = (
 
 const ROOT_GROUP = "__root__";
 
+// formatPath writes ["a.b"] and ["a", "b"] as the same text, so it cannot key a group.
+const groupKey = (path: ReadonlyArray<PropertyKey>): string =>
+  JSON.stringify(path.map((p) => (typeof p === "symbol" ? String(p) : p)));
+
 const renderIssues = (
   issues: ReadonlyArray<z.core.$ZodIssue>,
   root: unknown,
@@ -304,8 +308,7 @@ const renderIssues = (
   // preserves zod's traversal order without a parallel index array.
   const groups = new Map<string, z.core.$ZodIssue[]>();
   for (const issue of issues) {
-    const key =
-      issue.path.length === 0 ? ROOT_GROUP : `::${formatPath(parentPath(issue.path))}`;
+    const key = issue.path.length === 0 ? ROOT_GROUP : groupKey(parentPath(issue.path));
     const existing = groups.get(key);
     if (existing != null) existing.push(issue);
     else groups.set(key, [issue]);
@@ -323,8 +326,8 @@ const renderIssues = (
     const parentArr = parentPath(group[0]!.path);
     const { present, value: parent } = atKeys(root, parentArr);
 
-    // If the union flattener picked a branch whose parent doesn't exist in the
-    // input, we can't render a parent view. Fall back to a flat at/× block.
+    // The union flattener can pick a branch whose parent is not in the input. Show a
+    // flat at/× block for it.
     if (!present) {
       blocks.push(
         group
@@ -340,8 +343,10 @@ const renderIssues = (
     for (const issue of group) {
       const lastKey = String(issue.path.at(-1));
       const found = atKeys(root, issue.path);
+      const reason = describeCore(issue);
+      const prev = marks.get(lastKey);
       marks.set(lastKey, {
-        reason: describeCore(issue),
+        reason: prev == null ? reason : `${prev.reason}; ${reason}`,
         missing: !found.present,
       });
     }
@@ -462,8 +467,9 @@ errors.register({
 
 /**
  * Parses `value` against `schema`. On failure, throws a `ParseError` that retains the
- * original input along with a human-readable label and optional context fields. The
- * error's `message` is a pre-formatted breakdown suitable for logs and status display.
+ * original input along with a human-readable label and optional context fields. A value
+ * that a `sensitive` schema checks is redacted in that input. The error's `message` is
+ * a pre-formatted breakdown suitable for logs and status display.
  */
 export const parse = <S extends z.ZodType>(
   schema: S,
@@ -474,7 +480,7 @@ export const parse = <S extends z.ZodType>(
   if (result.success) return result.data;
   throw new ParseError({
     issues: result.error.issues,
-    input: value,
+    input: redact(schema, value),
     label: options.label ?? DEFAULT_LABEL,
     context: options.context,
     cause: result.error,

@@ -9,13 +9,12 @@
 
 import dataclasses
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH as Executable
+from scripts_common import FakeGH as Executable, stub_env, write_stubs
 
 from review import (
     Finding,
@@ -23,6 +22,8 @@ from review import (
     Review,
     Target,
     authority,
+    comments,
+    dismissals,
     gh as call_gh,
     outside_findings,
     parse,
@@ -108,12 +109,15 @@ class FakeGH:
         self.status = "ahead"
         """How the head of the pull request now compares to the reviewed head."""
         self.mutations: list[tuple[str, ...]] = []
+        self.reads: list[tuple[str, ...]] = []
+        """The arguments of each call that is not a write."""
 
     def __call__(self, *args: str, stdin: str | None = None) -> str:
         if args[:2] == ("api", "-X"):
             assert stdin is not None
             self.writes.append((args[2], args[3], json.loads(stdin)))
             return ""
+        self.reads.append(args)
         path = args[2] if args[1] == "--paginate" else args[1]
         if path == f"repos/{REPO}/compare/main...head":
             return lines(self.files)
@@ -141,10 +145,16 @@ class FakeGH:
         if path == f"repos/{REPO}/commits/head":
             return MESSAGE + "\n"
         if path == f"repos/{REPO}/pulls/7":
+            if ".head.sha, .base.ref" in args:
+                return f"{self.head}\nmain\n"
             if ".base.ref" in args:
                 return "main\n"
             return (self.head if ".head.sha" in args else self.body) + "\n"
         raise AssertionError(f"unexpected gh call: {args}")
+
+    def read(self, path: str) -> int:
+        """Returns how many reads asked for path."""
+        return sum(1 for a in self.reads if path in a)
 
     def written(self, method: str, path: str) -> list[dict[str, Any]]:
         return [
@@ -247,6 +257,14 @@ class TestInlineFindings:
         post(record(finding()), target=TARGET, gh=gh)
         [posted] = gh.written("POST", "pulls/7/reviews")
         assert posted["commit_id"] == "head"
+
+    def test_should_count_a_line_with_a_form_feed_once(self, gh: FakeGH) -> None:
+        patch = "@@ -0,0 +1,2 @@\n+one\f two\n+three"
+        gh.files.append({"filename": "b.go", "patch": patch})
+        found = [finding(path="b.go", line=n, title=f"T{n}") for n in (2, 3)]
+        post(record(*found), target=TARGET, gh=gh)
+        [posted] = gh.written("POST", "pulls/7/reviews")
+        assert [c["line"] for c in posted["comments"]] == [2]
 
     def test_should_post_nothing_on_a_head_a_force_push_dropped(
         self, gh: FakeGH
@@ -665,6 +683,14 @@ class TestReviewed:
         gh.edits = [summary_edit(b), summary_edit(a), summary_edit(b)]
         assert reviewed(TARGET, gh) == [b, a]
 
+    def test_should_skip_an_edit_by_a_person_named_like_the_bot(
+        self, gh: FakeGH
+    ) -> None:
+        edit = summary_edit("a" * 40)
+        edit["editor"]["__typename"] = "User"
+        gh.edits = [edit]
+        assert reviewed(TARGET, gh) == []
+
     def test_should_skip_an_edit_by_another_author(self, gh: FakeGH) -> None:
         gh.edits = [summary_edit("a" * 40, login="pat"), {"editor": None, "diff": None}]
         assert reviewed(TARGET, gh) == []
@@ -690,11 +716,37 @@ class TestReplies:
             member,
             conversation(3, "@sedosaur it is fine.", "reader"),
             conversation(4, "@sedosaur it is fine.", "dependabot", "Bot"),
+            conversation(7, "@sedosaur it is fine.", "synnax-codex"),
             conversation(5, "Looks good to me.", "member"),
             conversation(6, "> @sedosaur review\n\nThanks.", "member"),
             agent,
         ]
         assert replies(TARGET, gh, authority(TARGET, gh)) == [member, agent]
+
+
+class TestReads:
+    """Tests that one post reads each record once where nothing can change it."""
+
+    def test_should_read_the_head_and_the_base_once(self, gh: FakeGH) -> None:
+        post(record(), target=TARGET, gh=gh)
+        # One read of the head and the base, and one of the body before its write.
+        assert gh.read(f"repos/{REPO}/pulls/7") == 2
+
+    def test_should_read_the_comments_once_without_a_finding(self, gh: FakeGH) -> None:
+        post(record(), target=TARGET, gh=gh)
+        assert gh.read(f"repos/{REPO}/issues/7/comments") == 1
+
+    def test_should_take_the_comments_a_caller_read(self, gh: FakeGH) -> None:
+        """Should give the same answers from comments read once, as the review does."""
+        gh.comments = [conversation(1, "@sedosaur `b.go:3` checks it.", "member")]
+        can = authority(TARGET, gh)
+        said = comments(TARGET, gh)
+        assert replies(TARGET, gh, can, said=said) == replies(TARGET, gh, can)
+        assert outside_findings(TARGET, gh, said=said) == outside_findings(TARGET, gh)
+        assert dismissals(TARGET, gh, [], can, said=said) == dismissals(
+            TARGET, gh, [], can
+        )
+        assert gh.read(f"repos/{REPO}/issues/7/comments") == 4
 
 
 class TestGH:
@@ -706,12 +758,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text(
-            "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
-        )
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = "#!/bin/sh\necho 'HTTP 422: Unprocessable Entity' >&2\nexit 1\n"
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "HTTP 422: Unprocessable Entity" in capfd.readouterr().err
@@ -722,10 +770,8 @@ class TestGH:
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
     ) -> None:
-        fake = tmp_path / "gh"
-        fake.write_text('#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n')
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        gh = '#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n'
+        monkeypatch.setenv("PATH", stub_env(write_stubs(tmp_path, {"gh": gh}))["PATH"])
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "Line invalid" in capfd.readouterr().err
@@ -734,7 +780,7 @@ class TestGH:
     def fake(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Executable:
         fake = Executable(tmp_path)
         fake.serve("api *", {"ok": 1})
-        monkeypatch.setenv("PATH", f"{fake.bin_dir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(fake.bin_dir)["PATH"])
         monkeypatch.setenv("GH_API_RETRY_DELAY", "0")
         return fake
 

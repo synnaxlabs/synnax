@@ -10,96 +10,25 @@
 package master_test
 
 import (
-	"encoding/json/v2"
+	"context"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Where", Ordered, func() {
-	var (
-		v       vectors.Vectors[master.Master, master.Where]
-		whereDB *gorp.DB
-		svc     *master.Service
-	)
-	v = MustSucceed(vectors.Read[master.Master, master.Where]("ethercat_masters"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		c master.Master,
-	) (master.Key, string) {
-		return c.Key, alias
-	})
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		env := racktestutil.OpenServices(ctx)
-		whereDB = env.DB
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     whereDB,
+var _ = racktestutil.DescribeWhere(
+	"ethercat_masters",
+	master.MatchWhere,
+	"interface",
+	func(c master.Master) rack.Key { return c.Rack },
+	func(ctx context.Context, env *racktestutil.Services) func() master.Retrieve {
+		svc := MustOpen(master.OpenService(ctx, hardware.Config{
+			DB:     env.DB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c master.Master,
-		) rack.Key {
-			return c.Rack
-		}))...)
-		for _, c := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[master.Key, master.Master]().Entry(&c).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
-	})
-
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[master.Where]) {
-			f := MustSucceed(master.MatchWhere(c.Where))
-			var res []master.Master
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(m master.Master, _ int) string {
-				return aliases[m.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[master.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
-	)
-
-	It("Should return a path error for an invalid regex", func() {
-		var w master.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"interface":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(master.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.interface.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(master.MatchWhere(master.Where{Interface: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
-})
+		return svc.NewRetrieve
+	},
+)

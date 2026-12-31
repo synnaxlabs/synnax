@@ -11,22 +11,30 @@ package auth_test
 
 import (
 	"context"
+	"strings"
 	"time"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func requestCtx(ctx context.Context) freighter.Context {
@@ -46,33 +54,76 @@ var _ = Describe("NewService", func() {
 	})
 })
 
+// createCredentials writes one of each record that lets a caller log in as the root
+// user, and returns its API key.
+func createCredentials(ctx context.Context, tx gorp.Tx) apikey.APIKey {
+	GinkgoHelper()
+	k, _ := MustSucceed2(
+		apiKeySvc.NewWriter(tx).
+			Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
+	)
+	h := MustSucceed(passwordSvc.Hash(ctx, creds.Password))
+	passwords := passwordSvc.NewWriter(tx)
+	Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+	MustSucceed(oidcSvc.NewWriter(tx).Create(
+		ctx,
+		root.Key,
+		oidc.Account{
+			Provider: "idp",
+			Issuer:   provider.Issuer(),
+			ID:       uuid.New().String(),
+		},
+	))
+	MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
+	return k
+}
+
+// changedTables returns the table of each record that tx changed.
+func changedTables(tx gorp.Tx) []string {
+	return lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
+		return c.Record.Table
+	})
+}
+
 var _ = Describe("HeldTables", func() {
 	It("Should name the tables of the records that a user holds", func(
 		ctx SpecContext,
 	) {
 		tx := DeferClose(db.OpenTx())
-		k, _ := MustSucceed2(
-			apiKeySvc.NewWriter(tx).Create(ctx, root.ResourceID(), "held", 0),
-		)
-		h := MustSucceed(passwordSvc.Hash(creds.Password))
-		passwords := passwordSvc.NewWriter(tx)
-		Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+		k := createCredentials(ctx, tx)
 		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
-		MustSucceed(oidcSvc.NewWriter(tx).Create(
-			ctx,
-			root.Key,
-			oidc.Account{
-				Provider: "idp",
-				Issuer:   provider.Issuer(),
-				ID:       uuid.New().String(),
-			},
-		),
-		)
-		MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
-		tables := lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
-			return c.Record.Table
-		})
-		Expect(tables).To(ConsistOf(apiauth.HeldTables()))
+		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+	})
+})
+
+var _ = Describe("MirrorTables", func() {
+	It("Should name the tables that a revocation writes besides the session", func(
+		ctx SpecContext,
+	) {
+		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		}))
+		tx := DeferClose(db.OpenTx())
+		Expect(authSvc.NewWriter(tx).
+			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
+		Expect(changedTables(tx)).To(ConsistOf(append(
+			apiauth.MirrorTables(),
+			types.Name[auth.Session](),
+		)))
+	})
+})
+
+var _ = Describe("CredentialTables", func() {
+	It("Should name the tables of the records that log a caller in as a user", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		createCredentials(ctx, tx)
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.CredentialTables()))
+	})
+	It("Should name only held tables", func() {
+		Expect(apiauth.HeldTables()).To(ContainElements(apiauth.CredentialTables()))
 	})
 })
 
@@ -82,31 +133,28 @@ var _ = Describe("Methods", func() {
 	) {
 		Eventually(func() (apiauth.MethodsResponse, error) {
 			return apiSvc.Methods(ctx, struct{}{})
-		}).Should(Equal(apiauth.MethodsResponse{
-			Methods: []auth.Method{
+		}).Should(MatchFields(IgnoreExtras, Fields{
+			"Methods": Equal([]auth.Method{
 				auth.MethodAPIKey,
 				auth.MethodOIDC,
 				auth.MethodPassword,
-			},
-			Providers: []apiauth.OIDCLogin{{
+			}),
+			"Providers": Equal([]apiauth.OIDCLogin{{
 				Provider:              "idp",
 				Issuer:                provider.Issuer(),
 				AuthorizationEndpoint: provider.Issuer() + "/authorize",
 				ClientID:              testutil.ClientID,
-			}},
+			}}),
 		}))
 	})
 })
 
 var _ = Describe("Disabled methods", func() {
-	disabled := func(ctx SpecContext, method auth.Method) *apiauth.Service {
+	accepting := func(
+		ctx SpecContext,
+		authenticators auth.Authenticators,
+	) *apiauth.Service {
 		GinkgoHelper()
-		authenticators := map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
-		}
-		delete(authenticators, method)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
@@ -114,17 +162,47 @@ var _ = Describe("Disabled methods", func() {
 			Authenticators: authenticators,
 		}))
 		return MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
-			Auth: svc,
-			OIDC: oidcSvc,
+			Auth:   svc,
+			OIDC:   oidcSvc,
+			APIKey: apiKeySvc,
 		}))
 	}
 	It("Should leave a disabled method out of the list", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodPassword).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{APIKey: apiKeySvc, OIDC: oidcSvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Methods", []auth.Method{auth.MethodAPIKey, auth.MethodOIDC}))
 	})
 	It("Should list no providers while oidc is off", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{Password: passwordSvc, APIKey: apiKeySvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Providers", BeEmpty()))
+	})
+	It("Should report no maximum API key lifetime by default", func(ctx SpecContext) {
+		Expect(apiSvc.Methods(ctx, struct{}{})).
+			To(HaveField("APIKeyMaxLifetime", telem.TimeSpan(0)))
+	})
+	It("Should report the maximum API key lifetime", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		capped := MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+			DB:          db,
+			MaxLifetime: telem.Day * 30,
+		}))
+		svc := MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
+			Auth:   authSvc,
+			OIDC:   oidcSvc,
+			APIKey: capped,
+		}))
+		Expect(svc.Methods(ctx, struct{}{})).
+			To(HaveField("APIKeyMaxLifetime", telem.Day*30))
 	})
 })
 
@@ -142,7 +220,7 @@ var _ = Describe("Middleware", func() {
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
 		fctx := requestCtx(ctx)
 		fctx.Variant = variant
-		fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+		fctx.Set("Authorization", "Bearer "+token)
 		return fctx
 	}
 	exec := func(fctx freighter.Context, next freighter.Next) error {
@@ -221,6 +299,37 @@ var _ = Describe("Middleware", func() {
 	})
 })
 
+var _ = Describe("ResolveUser", func() {
+	var (
+		caller = user.ResourceID(uuid.New())
+		other  = user.ResourceID(uuid.New())
+	)
+	resolve := func(ctx context.Context, id resource.ID) (resource.ID, error) {
+		return apiauth.ResolveUser(apitestutil.SubjectCtx(ctx, caller), id)
+	}
+	It("Should return the caller for an empty ID", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{})).To(Equal(caller))
+	})
+	It("Should return the user that the ID names", func(ctx SpecContext) {
+		Expect(resolve(ctx, other)).To(Equal(other))
+	})
+	It("Should return the canonical form of a key", func(ctx SpecContext) {
+		upper := resource.ID{Type: resource.TypeUser, Key: strings.ToUpper(other.Key)}
+		Expect(resolve(ctx, upper)).To(Equal(other))
+	})
+	It("Should reject an ID that is not a user", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeRack, Key: "1"})).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("subject: must be a user, not a rack")),
+			))
+	})
+	It("Should reject a malformed key", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeUser, Key: "nope"})).
+			Error().To(MatchError(validate.ErrValidation))
+	})
+})
+
 var _ = Describe("Deliver", func() {
 	const token = "session-token"
 	It("Should return the token unchanged", func(ctx SpecContext) {
@@ -233,14 +342,14 @@ var _ = Describe("Deliver", func() {
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
 			},
 			IdleTimeout: time.Hour,
 		}))
 		fctx := requestCtx(ctx)
 		Expect(apiauth.Deliver(fctx, svc, token, true)).To(BeEmpty())
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
 			apiauth.SessionCookie{Token: token, Lifetime: time.Hour},
 		))
 	})

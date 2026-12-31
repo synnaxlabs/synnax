@@ -59,13 +59,13 @@ export interface Communicator<S extends StoreState, A extends Action = UnknownAc
 export interface Properties {
   /** @returns the label of the window. */
   label: () => string;
-  /** Calls the provided function with the current window is closing. */
+  /** Calls the provided function when the current window is closing. */
   onCloseRequested: (cb: () => void) => void;
   listLabels: () => Promise<string[]>;
   getProps: () => Promise<Omit<WindowProps, "key">>;
 }
 
-/** Manager is used to manage the windows in the application. */
+/** Manager creates, closes, and changes the windows of the application. */
 export interface Manager {
   /**
    * Creates a new window with the given label and properties. props.visible sets
@@ -83,10 +83,10 @@ export interface Manager {
   setVisible: (value: boolean) => Promise<void>;
   setFullscreen: (value: boolean) => Promise<void>;
   center: () => Promise<void>;
-  setPosition: (xy: xy.XY) => Promise<void>;
-  setSize: (dims: dimensions.Dimensions) => Promise<void>;
-  setMinSize: (dims: dimensions.Dimensions) => Promise<void>;
-  setMaxSize: (dims: dimensions.Dimensions) => Promise<void>;
+  setPosition: (xy: xy.Crude) => Promise<void>;
+  setSize: (dims: dimensions.Crude) => Promise<void>;
+  setMinSize: (dims: dimensions.Crude) => Promise<void>;
+  setMaxSize: (dims: dimensions.Crude) => Promise<void>;
   setResizable: (value: boolean) => Promise<void>;
   setSkipTaskbar: (value: boolean) => Promise<void>;
   setAlwaysOnTop: (value: boolean) => Promise<void>;

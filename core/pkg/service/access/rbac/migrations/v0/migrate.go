@@ -77,14 +77,14 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			if err = ontology.DeleteRelationships(ctx, tx, userGroups...); err != nil {
+			if err := ontology.DeleteRelationships(ctx, tx, userGroups...); err != nil {
 				return err
 			}
 			userWriter := cfg.User.NewWriter(tx)
 			for _, u := range users {
 				policies := policyByUser[u.ResourceID().String()]
 				roleKey := determineRole(u, policies, cfg.Roles)
-				if err = userWriter.SetRole(ctx, roleKey, u.Key); err != nil {
+				if err := userWriter.SetRole(ctx, roleKey, u.Key); err != nil {
 					return err
 				}
 			}

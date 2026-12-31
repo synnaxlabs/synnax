@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { staleness } from "@/vis/staleness/aether";
 
 const stateMappingZ = z.object({
@@ -21,10 +20,28 @@ const stateMappingZ = z.object({
 });
 
 export const stateZ = staleness.stateZ.extend({
+  /** The option that the value matches, or null when none does. */
   key: z.string().nullable().default(null),
+  /** Set when the source has a value that matches none of one or more options. */
+  unmatched: z.boolean().default(false),
   options: z.array(stateMappingZ).default([]),
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
 });
+
+/**
+ * @returns the option that a sample names. A float32 channel cannot hold a number such
+ * as 4.2, so a sample also names the option that it is the nearest float32 of.
+ */
+export const optionOf = <O extends { value: number }>(
+  options: O[],
+  sample: number | null,
+): O | undefined => {
+  const exact = options.find((o) => o.value === sample);
+  // Two large integers can share the nearest float32, so an integer matches only
+  // itself.
+  if (exact != null || Number.isInteger(sample)) return exact;
+  return options.find((o) => Math.fround(o.value) === sample);
+};
 
 interface InternalState {
   source: telem.NumberSource;
@@ -32,10 +49,7 @@ interface InternalState {
   staleness: staleness.Registration;
 }
 
-export class StateIndicator
-  extends aether.Leaf<typeof stateZ, InternalState>
-  implements diagram.Element
-{
+export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   static readonly TYPE = "StateIndicator";
   static readonly z = stateZ;
 
@@ -43,7 +57,7 @@ export class StateIndicator
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.source = telem.useSource(ctx, this.state.source, i.source);
+    i.source = telem.useSource(ctx, this.state.source, i.source);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
     this.updateMatchedOption();
     i.stopListening?.();
@@ -55,10 +69,11 @@ export class StateIndicator
 
   private updateMatchedOption(): void {
     const nextValue = this.internal.source.value().data;
-    const matched = this.state.options.find((o) => o.value === nextValue);
-    const nextKey = matched?.key ?? null;
-    if (nextKey === this.state.key) return;
-    this.setState((p) => ({ ...p, key: nextKey }));
+    const matched = optionOf(this.state.options, nextValue);
+    const key = matched?.key ?? null;
+    const unmatched = this.state.options.length > 0 && key == null && !isNaN(nextValue);
+    if (key === this.state.key && unmatched === this.state.unmatched) return;
+    this.setState((p) => ({ ...p, key, unmatched }));
   }
 
   override afterDelete(): void {

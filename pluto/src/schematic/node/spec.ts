@@ -10,25 +10,30 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import type { color, xy } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactElement } from "react";
 
 import type { Properties } from "@/vis/properties";
 
 export interface FormProps extends Properties.SelectionProps {
   schematicKey?: string;
+  nodeKey?: string;
+  accessories?: ReactElement;
+  /** places is the section that places the items around the symbol. */
+  places?: ReactElement;
+  /** Changes a symbol node to the built-in symbol with the name. */
+  onBuiltinChange?: (name: string) => void;
 }
 
 export type NodeProps<Config extends object = object> = {
   nodeKey: string;
   selected: boolean;
+  /** name is the name of the node, which its label draws unless it has its own text. */
+  name: string;
+  onNameChange: (name: string) => void;
   onConfigChange: (data: Partial<Config>) => void;
   config: Config;
   position?: xy.XY;
   draggable?: boolean;
-  /** locked is true when the node stays in place. */
-  locked?: boolean;
-  /** onLockChange locks or unlocks the node. */
-  onLockChange?: (locked: boolean) => void;
 };
 
 export type PreviewProps<P extends object = object> = P & {
@@ -59,8 +64,11 @@ export interface Spec<
 > {
   key: Variant;
   name: string;
-  /** The text written into the symbol's label on creation. Defaults to name. */
-  label?: string;
+  /** Other words that a search finds the symbol by, such as the names it had before. */
+  searchTerms?: string;
+  /** The name that a new node takes. Defaults to name. Empty for a part that draws no
+   * label, which its own text or its kind tells better. */
+  defaultName?: string;
   /** The text written into the symbol's value field on creation, if it has one. */
   value?: string;
   Form: FC<FormProps>;
@@ -72,11 +80,15 @@ export interface Spec<
   colorFallbacks?: ColorFallbacks;
   /** routing is how lines treat the symbol. Defaults to "around". */
   routing?: Routing;
+  /** labelInside is true for a node that can hold its label inside its drawing, as a
+   * tank does. Defaults to false. */
+  labelInside?: boolean;
 }
 
 /**
  * Routing is how lines treat a symbol. Lines route "around" its body and meet it at
  * their handles, meet at its "center" from any side like a junction, or pass
- * "through" it like a group frame.
+ * "through" it like a group frame. A line part routes as "around", and its lines run on
+ * "under" it from each handle to its center.
  */
-export type Routing = "around" | "center" | "through";
+export type Routing = "around" | "center" | "through" | "under";

@@ -28,7 +28,8 @@ type SessionKey = v2.SessionKey
 type Session struct {
 	// Key is the unique identifier for this session.
 	Key SessionKey `json:"key" msgpack:"key"`
-	// Hash is the SHA-256 hash of the secret in the session's token.
+	// Hash is the hash of the secret in the session's token: a tag byte and the SHA-384
+	// hash, or the untagged SHA-256 hash that an earlier release stored.
 	Hash []byte `json:"-" msgpack:"-"`
 	// Subject is the user or rack that logged in.
 	Subject resource.ID `json:"subject" msgpack:"subject"`
@@ -44,7 +45,47 @@ type Session struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Session) Validate() error {
-	v := validate.New("Session")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Subject.Validate(), "subject") })
+	return v.Error()
+}
+
+// EndReason says why a session ended before it was idle.
+type EndReason string
+
+const (
+	EndReasonRevoked         EndReason = "revoked"
+	EndReasonPasswordChanged EndReason = "password_changed"
+)
+
+// IsValid reports whether e is one of the defined EndReason
+// values.
+func (e EndReason) IsValid() bool {
+	switch e {
+	case EndReasonRevoked, EndReasonPasswordChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// EndedSession records why a session ended, so the Core can tell the client that still
+// holds its token. The Core deletes it after the idle timeout.
+type EndedSession struct {
+	// Key is the key of the session that ended.
+	Key SessionKey `json:"key" msgpack:"key"`
+	// Hash is the hash of the secret in the session's token.
+	Hash []byte `json:"-" msgpack:"-"`
+	// Reason is why the session ended.
+	Reason EndReason `json:"reason" msgpack:"reason"`
+	// Time is when the session ended.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e EndedSession) Validate() error {
+	v := validate.New()
+	v.Ternaryf("reason", !e.Reason.IsValid(), "invalid reason: %v", e.Reason)
 	return v.Error()
 }

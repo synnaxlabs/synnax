@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
 import type { Check, Context } from "@/util/checks/check";
-import { locate, locateSource, navRefs, type Ref } from "@/util/checks/crawl";
+import { locate, locateSource, navRefs, postRefs, type Ref } from "@/util/checks/crawl";
 import { attrValues, idValues } from "@/util/checks/html";
-import { normalizeRoute } from "@/util/route";
 
 // Hosts that block automated requests or answer too slowly to probe; entries skip the
 // external check. Omron redirects and takes several seconds from a datacenter IP, so it
@@ -61,7 +62,7 @@ const checkRef = async (
   try {
     url = new URL(href, `${INTERNAL}${base}`);
   } catch {
-    return { reason: `unparseable href "${href}"`, external: false };
+    return { reason: `unparsable href "${href}"`, external: false };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.host === SELF_HOST)
@@ -90,8 +91,9 @@ const checkRef = async (
 };
 
 /**
- * Verifies every link of a page or a nav definition. A broken internal link always
- * fails. A broken external link fails only when strict is true, and warns otherwise.
+ * Verifies every link of a page, a nav definition, or a blog post. A broken internal
+ * link always fails. A broken external link fails only when strict is true, and warns
+ * otherwise.
  */
 export const links = (fullCrawl: boolean, strict: boolean): Check => {
   const refs: Ref[] = [];
@@ -106,6 +108,7 @@ export const links = (fullCrawl: boolean, strict: boolean): Check => {
   };
   return {
     name: "links",
+    warning: "broken external links fail only a strict run",
     page: ({ route, html }) => {
       ids.set(normalizeRoute(route), new Set(idValues(html)));
       for (const href of attrValues(html, "a", "href")) {
@@ -117,14 +120,14 @@ export const links = (fullCrawl: boolean, strict: boolean): Check => {
     finish: async (ctx, report, progress) => {
       // Canary for the attrValues regex silently matching nothing (see tabs.ts).
       if (fullCrawl && anchors === 0) report("no <a href> found: markup has changed");
-      navRefs().forEach(collect);
+      navRefs().concat(postRefs()).forEach(collect);
       let done = 0;
       await Promise.all(
         refs.map(async (ref) => {
           const failure = await checkRef(ctx, ids, ref);
           progress(++done, refs.length);
           if (failure == null) return;
-          // Page refs carry a route; nav refs already resolved a file:line.
+          // Page refs carry a route; the others already resolved a file:line.
           const fromPage = ref.source.startsWith("/");
           const where = fromPage ? locate(ref.source, ref.href) : ref.source;
           const message = `${where} - ${failure.reason}`;

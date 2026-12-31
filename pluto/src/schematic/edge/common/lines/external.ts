@@ -9,6 +9,7 @@
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Labels } from "@/schematic/edge/common/lines/labels";
+import type { walls } from "@/schematic/edge/common/lines/walls";
 
 export {
   Context,
@@ -17,22 +18,27 @@ export {
   useMeet,
   useStore,
 } from "@/schematic/edge/common/lines/context";
+export { joints } from "@/schematic/edge/common/lines/joints";
 export {
   Drawing,
   type DrawingProps,
   Layer,
   type LayerProps,
+  Paths,
 } from "@/schematic/edge/common/lines/Layer";
 export {
   type Body,
   cornerRadius,
   type End,
   jacketWidth,
+  type Layout,
   layout,
   type LayoutParams,
   type Line,
   type Pipe,
+  solid,
   tubeWidth,
+  widthOf,
 } from "@/schematic/edge/common/lines/layout";
 export {
   createStore,
@@ -42,5 +48,7 @@ export {
 } from "@/schematic/edge/common/lines/store";
 
 export type Bridge = Crossings.Bridge;
+export type Wall = walls.Wall;
+export type WallCrossing = walls.Crossing;
 export type Label = Labels.Label;
-export const { alongOf, belowOf, spanOf } = Labels;
+export const { alongOf, areaOf, belowOf, spanOf } = Labels;

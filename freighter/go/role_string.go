@@ -26,9 +26,9 @@ const _Role_name = "RoleClientRoleServer"
 var _Role_index = [...]uint8{0, 10, 20}
 
 func (i Role) String() string {
-	idx := int(i) - 1
-	if i < 1 || idx >= len(_Role_index)-1 {
+	if i < 1 || i > 2 {
 		return "Role(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 1
 	return _Role_name[_Role_index[idx]:_Role_index[idx+1]]
 }

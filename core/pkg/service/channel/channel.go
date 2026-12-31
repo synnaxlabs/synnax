@@ -28,12 +28,15 @@ type Keys = channel.Keys
 // memory. Re-exported from [channel.KeysFromUint32].
 var KeysFromUint32 = channel.KeysFromUint32
 
+// FreeKey is the key of a new free channel. Re-exported from [channel.FreeKey].
+const FreeKey = channel.FreeKey
+
 // ParseKey attempts to parse the string representation of a Key into a Key.
 func ParseKey(s string) (Key, error) {
 	k, err := strconv.ParseUint(s, 10, 32)
 	if err != nil {
 		return Key(0), errors.Wrapf(
-			validate.ErrValidation, "%s is not a valid channel key", s,
+			validate.ErrValidation, "%q is not a valid channel key", s,
 		)
 	}
 	return Key(k), nil
@@ -44,7 +47,24 @@ func KeysFromChannels(channels []Channel) Keys {
 	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
 }
 
-// Names returns the names of the channels.
-func Names(channels []Channel) []string {
-	return lo.Map(channels, func(channel Channel, _ int) string { return channel.Name })
+// VirtualKeys returns the keys of the virtual channels of channels, the only channels
+// that a calculation can write. It returns nil, with no allocation, when none is
+// virtual.
+func VirtualKeys(channels []Channel) Keys {
+	n := 0
+	for _, ch := range channels {
+		if ch.Virtual {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	keys := make(Keys, 0, n)
+	for _, ch := range channels {
+		if ch.Virtual {
+			keys = append(keys, ch.Key())
+		}
+	}
+	return keys
 }

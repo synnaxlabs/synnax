@@ -16,7 +16,7 @@ readme = "README.md"
 description = "Python client and CLI for Synnax"
 keywords = ["synnax", "telemetry", "data acquisition", "hardware", "control"]
 authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
-requires-python = ">=3.13,<4"
+requires-python = ">=3.13"
 license = "BUSL-1.1"
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -33,12 +33,15 @@ dependencies = [
     "alamos",
     "synnax-freighter",
     "synnax-x",
-    "keyring>=25.7.0,<26",
-    "numpy>=2.5.5,<3",
-    "pandas>=3.1.1,<4",
-    "pydantic>=2.14.4,<3",
-    "truststore>=0.10.5,<1",
-    "urllib3>=2.8.0,<3",
+    "keyring>=25.7.0",
+    "numpy>=2.3.2; python_version < '3.15'",
+    "numpy>=2.5.2; python_version >= '3.15'",
+    "pandas>=2.3.3; python_version < '3.15' and platform_machine != 'ARM64'",
+    "pandas>=3.0.0; python_version < '3.15' and platform_machine == 'ARM64'",
+    "pandas>=3.0.6; python_version >= '3.15'",
+    "pydantic>=2.14.4",
+    "truststore>=0.10.5",
+    "urllib3>=2.8.1",
 ]
 
 [project.scripts]
@@ -51,17 +54,16 @@ Repository = "https://github.com/synnaxlabs/synnax"
 Issues = "https://github.com/synnaxlabs/synnax/issues"
 
 [dependency-groups]
-# asyncua, confluent-kafka, and trustme have no Windows ARM wheel, nor does
-# cryptography, which asyncua and trustme need.
+# confluent-kafka has no Windows ARM wheel.
 dev = [
     "hatchling>=1.33.0,<2",
-    "asyncua>=2.1.0,<3; sys_platform != 'win32' or platform_machine != 'ARM64'",
+    "asyncua>=2.2.0,<3",
     "confluent-kafka>=2.16.1,<3; sys_platform != 'win32' or platform_machine != 'ARM64'",
     "flask>=3.1.3,<4",
     "mypy>=2.4.1,<3",
-    "ruff>=0.17.6,<1",
-    "pandas-stubs>=3.1.0.261029,<4",
-    "pymodbus[serial]>=3.16.2,<4",
+    "ruff>=0.17.7,<1",
+    "pandas-stubs>=3.1.2.261202,<4",
+    "pymodbus[serial]>=3.16.3,<4",
     "pyserial>=3.5,<4",
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0,<2",
@@ -69,11 +71,11 @@ dev = [
     "pytest-timeout>=2.4.0,<3",
     "scipy>=1.18.1,<2",
     "scipy-stubs>=1.18.1.1,<2",
-    "types-pyserial>=3.5.0.20261104,<4",
-    "protobuf>=7.36.2,<8",
+    "types-pyserial>=3.5.0.20261206,<4",
+    "protobuf>=7.37.0,<8",
     "types-protobuf>=7.35.1.20260906,<8",
     "nptdms>=1.14.0,<2",
-    "trustme>=1.2.1,<2; sys_platform != 'win32' or platform_machine != 'ARM64'",
+    "trustme>=1.2.1,<2",
 ]
 # Only the CI dependency check installs it: it has no free-threaded wheel.
 deptry = ["deptry>=0.25.1,<1"]
@@ -154,8 +156,12 @@ markers = [
     "certificate: mark test as a certificate test",
     "channel: mark test as a channel test",
     "cli: mark test as a cli test",
+    "retention: mark test as a retention rule test",
     "color: mark test as a color test",
     "enumeration: mark test as an enumeration test",
+    "scale: mark test as a scale test",
+    "text: mark test as a text style test",
+    "calculation: mark test as a calculation test",
     "control: mark test as a control test",
     "core: the test needs a running Core",
     "deprecation: mark test as a deprecation test",
@@ -163,6 +169,7 @@ markers = [
     "view: mark test as a view test",
     "ethercat: mark test as an ethercat test",
     "framer: mark test as a framer test",
+    "git: mark test as a git test",
     "http: mark test as an http test",
     "group: mark test as a group test",
     "imex: mark test as an imex test",
@@ -176,7 +183,9 @@ markers = [
     "labjack: mark test as a labjack test",
     "lineplot: mark test as a line plot test",
     "log: mark test as a log test",
+    "video: mark test as a video view test",
     "multi_node: mark test as a multi_node test",
+    "logix: mark test as a logix test",
     "modbus: mark test as a modbus test",
     "mqtt: mark test as an mqtt test",
     "ni: mark test as a ni test",
@@ -189,6 +198,7 @@ markers = [
     "ranger: mark test as a ranger test",
     "resource: mark test as a resource test",
     "role: mark test as a role test",
+    "rtsp: mark test as an rtsp test",
     "sequence: mark test as a sequence test",
     "schematic: mark test as a schematic test",
     "secret: mark test as a secret test",
@@ -202,6 +212,7 @@ markers = [
     "telem: mark test as a telem test",
     "timing: mark test as a timing test",
     "udp: mark test as a udp test",
+    "websocket: mark test as a WebSocket test",
     "reader: mark test as a frame reader test",
     "writer: mark test as a frame writer test",
     "streamer: mark test as a frame streamer test",

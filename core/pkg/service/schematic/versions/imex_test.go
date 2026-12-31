@@ -19,12 +19,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -55,22 +56,25 @@ var _ = Describe("DecodeImExEnvelope", func() {
 
 	defaultValve := versions.SymbolNodeConfig{
 		Label: versions.LabelConfig{
-			Level:         "h5",
-			Orientation:   "top",
+			TextStyle:     texttestutil.Fixed(14, 450),
 			Direction:     "x",
 			MaxInlineSize: 150,
 			Align:         "center",
 		},
-		Orientation:      "left",
+		Orientation: "left",
+		Places: versions.Places{
+			Items: []versions.PlacedItem{},
+			Sides: []versions.SideLayout{},
+		},
 		Scale:            1,
-		StalenessTimeout: 5 * telem.Second,
+		StalenessTimeout: 30 * telem.Second,
 		Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
 		States: []versions.StateBinding{{
 			Key:    "active",
 			Source: &versions.Source{Variant: versions.ChannelSource{}},
 		}},
 		Commands: []versions.CommandBinding{},
-		Control:  &versions.ControlStateConfig{Orientation: "bottom"},
+		Control:  &versions.ControlStateConfig{},
 	}
 
 	gaugeConfig := func(s versions.Schematic, node string) versions.GaugeNodeConfig {
@@ -86,9 +90,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(s.Edges[0].Config).To(Equal(versions.EdgeConfig{
 			Variant: versions.PipeEdgeConfig{
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
+					StalenessConfig: vis.StalenessConfig{
+						StalenessTimeout: 30 * telem.Second,
+					},
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
-					Label:       versions.EdgeLabel{Level: text.LevelSmall},
+					Label: versions.EdgeLabel{
+						TextStyle: texttestutil.Builtin("Note"),
+					},
 				},
 			},
 		}))
@@ -141,7 +150,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(HaveValue(Equal(fixed(1))))
 		Expect(box.FillColor).To(BeNil())
-		value, ok := sch.Nodes[1].Config.Variant.(versions.ValueNodeConfig)
+		value, ok := sch.Nodes[1].Config.Variant.(versions.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.StrokeColor).To(HaveValue(Equal(fixed(2))))
 		Expect(value.TextColor).To(HaveValue(Equal(fixed(3))))
@@ -275,12 +284,12 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	)
 
 	DescribeTable(
-		"Should import a zero scale as 1, a zero timeout as 5s, and keep other zeros",
+		"Should import a zero scale as 1, a zero timeout as 30s, and keep other zeros",
 		func(ctx SpecContext, path string) {
 			sch := decode(ctx, path)
 			valve := valveConfig(sch, "v1")
 			Expect(valve.Scale).To(Equal(1.0))
-			Expect(valve.StalenessTimeout).To(Equal(5 * telem.Second))
+			Expect(valve.StalenessTimeout).To(Equal(30 * telem.Second))
 			Expect(gaugeConfig(sch, "g1").Bounds).
 				To(Equal(spatial.Endpoints{Lower: -10, Upper: 0}))
 		},
@@ -330,8 +339,10 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("schematic version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(
+				ContainSubstring(`this Core supports "schematic" up to version`),
+			),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

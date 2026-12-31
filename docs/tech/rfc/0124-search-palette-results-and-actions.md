@@ -32,6 +32,7 @@ type's full context menu. The founder locked the shape in a prototype in the dev
 4. **Facts name themselves**: a pane shows a value with no label when the value says
    what it is ("Indexed by time"). A label is the fallback.
 5. **No live data**: no values or sparklines until their architecture exists (L6).
+   [RFC 0138](0138-sparklines.md) replaces this for channels.
 
 ## 2 Design
 
@@ -185,6 +186,7 @@ platform/palette/List.tsx
 ## 3 What this RFC does not cover
 
 - Live values and sparklines in rows or panes: they need their own architecture (L6).
+  [RFC 0138](0138-sparklines.md) §3.4 adds them to the pane of a channel.
 - The empty search (recent items) and dragging a result out of the palette: separate
   features.
 - Moving the palette keys onto the Shortcut engine: the shortcuts RFC
@@ -208,7 +210,7 @@ Phase 2 moves nine menus off what only their surface has today:
 | Menu                                                            | Needs from its surface today                                                                                                                                                                                                       |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Channel, line plot, log, table, schematic, project (`tree.tsx`) | `state.getResource` for names; `Tree.useResources` for Copy; `Tree.createUseRename` (edits the tree name in place); `Tree.createUseDelete` and Copy properties (`selection`, `state`); Group (`state.shape`, `rootID`, `parentID`) |
-| Arc (`feature/arc/tree.tsx`, `platform/arc/ContextMenu.tsx`)    | The same set and New directory in the tree; the toolbar list's `getItem` and `textIdPrefix` in the second menu; the two merge in `platform/arc`                                                                                    |
+| Arc (`feature/arc/tree.tsx`, `platform/arc/ContextMenu.tsx`)    | The same set and New folder in the tree; the toolbar list's `getItem` and `textIdPrefix` in the second menu; the two merge in `platform/arc`                                                                                       |
 | Task (`feature/task/Toolbar.tsx`)                               | The toolbar's `Content`, which holds delete, start, stop, and data saving; a rename of `text-<key>` in the toolbar list                                                                                                            |
 | ICD (`feature/icd/Settings.tsx`)                                | `List.useUtilContext().getItem` and a rename in place in the settings list                                                                                                                                                         |
 
@@ -241,7 +243,7 @@ the details. The founder tried a rich row and rejected it.
 **5.3 L5 Hints in the pane.** The keys show on the action bar, not on the row and not in
 a footer.
 
-**5.4 L6 No live data.**
+**5.4 L6 No live data.** RFC 0138 §3.4 replaces this for channels.
 
 **5.5 L7 Verb keys.** Rename is Cmd+E on every surface: the tab key and Raycast's edit
 key. Rejected: Cmd+R (browser reload) and Alt with a letter (macOS types a symbol).

@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -24,7 +26,9 @@ import (
 // Writer creates, changes, and deletes enumerations in a transaction.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Enumeration]
+	table      *gorp.Table[Key, *Enumeration]
+	named      group.NamedTable[Key, *Enumeration]
+	handled    group.HandledTable[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -35,6 +39,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to an enumeration whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
@@ -42,7 +53,10 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if err := check(*e); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
+	if err := w.handled.Take(ctx, w.tx, e, w.named.RenameIfTaken); err != nil {
+		return err
+	}
+	if err := w.named.Create(ctx, w.tx, e); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Enumeration: *e}))
@@ -79,9 +93,9 @@ func check(e Enumeration) error {
 
 // CreateMany creates the enumerations and gives each one with no key a key, stopping at
 // the first error. It returns an error wrapping validate.ErrValidation when an
-// enumeration is not valid, two of its entries share a key or a value, or an
-// enumeration with its key exists. The commit broadcasts a create action that holds
-// each stored enumeration.
+// enumeration is not valid, two of its entries share a key or a value, an enumeration
+// with its key exists, or another one has its name in its project. The commit
+// broadcasts a create action that holds each stored enumeration.
 func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) error {
 	for i := range enumerations {
 		if err := w.create(ctx, &enumerations[i]); err != nil {
@@ -93,24 +107,34 @@ func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) erro
 
 // Apply applies the actions to the enumeration with the given key, and the commit
 // broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is a create or the result fails the checks of CreateMany, and an error wrapping
-// query.ErrNotFound when no enumeration has the key.
+// is a create, the result fails the checks of CreateMany, or a built-in would move into
+// a project, and an error wrapping query.ErrNotFound when no enumeration has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, Enumeration](key)).
-		ChangeErr(func(_ gorp.Context, e Enumeration) (Enumeration, error) {
-			next, err := Reduce(e, acts...)
+		Where(gorp.MatchKeys[Key, *Enumeration](key)).
+		ChangeErr(func(_ gorp.Context, e *Enumeration) (*Enumeration, error) {
+			next, err := Reduce(*e, acts...)
 			if err != nil {
-				return Enumeration{}, err
+				return nil, err
 			}
-			if err = check(next); err != nil {
-				return Enumeration{}, err
+			if err := w.handled.CheckChange(e, &next); err != nil {
+				return nil, err
 			}
-			return next, nil
+			if err := check(next); err != nil {
+				return nil, err
+			}
+			if isBuiltin(e.Key) && lo.FromPtr(next.Project) != lo.FromPtr(e.Project) {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"cannot move built-in enumeration %s into a project",
+					e.Name,
+				)
+			}
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
@@ -132,8 +156,8 @@ func (w Writer) Replace(ctx context.Context, from, to Key) error {
 // enumeration or one that a record uses, and then deletes none of them.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Enumeration](keys...)).
-		Guard(func(_ gorp.Context, e Enumeration) error {
+		Where(gorp.MatchKeys[Key, *Enumeration](keys...)).
+		Guard(func(_ gorp.Context, e *Enumeration) error {
 			if isBuiltin(e.Key) {
 				return errors.Wrapf(
 					validate.ErrValidation,

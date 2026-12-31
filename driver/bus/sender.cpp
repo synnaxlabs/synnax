@@ -23,6 +23,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/frame.h"
 #include "driver/bus/sender.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
@@ -68,13 +69,17 @@ std::pair<Sender, x::errors::Error> Sender::create(
             enumerations
         );
         if (err) return {Sender{}, err};
-        Delivery d{.writer = std::move(writer), .period = target.period};
+        const auto msg = std::ranges::find(
+            ic->messages,
+            target.message.message,
+            &synnax::icd::Message::key
+        );
+        Delivery d{
+            .writer = std::move(writer),
+            .kind = frame_kind(*ic, *msg),
+            .period = target.period,
+        };
         if (header != nullptr) {
-            const auto msg = std::ranges::find(
-                ic->messages,
-                target.message.message,
-                &synnax::icd::Message::key
-            );
             auto [encode, header_err] = header(*ic, *msg);
             if (header_err) return {Sender{}, header_err};
             d.encode = std::move(encode);
@@ -108,33 +113,51 @@ Sender::frame(const Delivery &d, const std::span<const std::uint8_t> payload) {
 
 std::pair<common::Warning, x::errors::Error> Sender::write(
     const std::pair<transport::Transport *, x::errors::Error> &t,
-    const x::telem::Frame &fr
+    const x::telem::Frame &fr,
+    x::telem::Frame *taken
 ) {
     const auto &[transport, closed] = t;
     x::errors::Error transport_err;
     x::errors::Error error;
     x::errors::Error refused;
-    for (auto &d: this->deliveries) {
-        icd::Writer::Result res;
-        if (d.period.has_value() || transport_err)
-            res.refused = d.writer.keep(fr);
-        else
-            res = d.writer.write(fr, [&](const auto payload) {
-                if (closed) return closed;
-                const auto [bytes, err] = this->frame(d, payload);
-                if (err) return err;
-                return transport->write(bytes, transport::WRITE_TIMEOUT);
-            });
+    this->refused_channels.clear();
+    const auto record = [&](const icd::Writer::Result &res) {
         if (!refused) refused = res.refused;
+        for (const auto ch: res.refused_channels)
+            if (!std::ranges::contains(this->refused_channels, ch))
+                this->refused_channels.push_back(ch);
         if (transport::closes(res.error))
             transport_err = res.error;
         else if (!error)
             error = res.error;
-    }
+    };
+    for (auto &d: this->deliveries)
+        if (!d.period.has_value() && !transport_err)
+            record(d.writer.write(
+                fr,
+                [&](const auto payload) {
+                    if (closed) return closed;
+                    const auto [bytes, err] = this->frame(d, payload);
+                    if (err) return err;
+                    return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
+                },
+                taken
+            ));
+    // These go last, so that they keep no command of a write that closes the transport.
+    for (auto &d: this->deliveries)
+        if (d.period.has_value())
+            record(d.writer.keep(fr, transport_err ? transport_err : closed));
     common::Warning warning;
     if (refused)
         warning = {.message = "Skipped invalid command", .description = refused.data()};
-    return {warning, transport_err ? transport_err : error};
+    const auto err = transport_err ? transport_err : error;
+    if (err)
+        // The caller sends fr and taken again or drops them, so no command may wait
+        // past the failure and go out later with another one.
+        for (auto &d: this->deliveries)
+            if (!d.period.has_value() && d.writer.binds(fr))
+                d.writer.drop_waiting(fr, taken);
+    return {warning, err};
 }
 
 std::pair<x::telem::TimeSpan, x::errors::Error> Sender::send(transport::Transport &t) {
@@ -150,7 +173,7 @@ std::pair<x::telem::TimeSpan, x::errors::Error> Sender::send(transport::Transpor
                 const auto err = d.writer.encode([&](const auto payload) {
                     const auto [bytes, frame_err] = this->frame(d, payload);
                     if (frame_err) return frame_err;
-                    return t.write(bytes, transport::WRITE_TIMEOUT);
+                    return t.write(bytes, d.kind, transport::WRITE_TIMEOUT);
                 });
                 if (transport::closes(err))
                     transport_err = err;

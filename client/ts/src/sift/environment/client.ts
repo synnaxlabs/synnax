@@ -43,11 +43,7 @@ export const DELETE_CHANNEL_NAME = "sy_sift_environment_delete";
 
 type Stored = Omit<Environment, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -61,7 +57,7 @@ export interface ClientConfig extends statused.Config {}
  * Sift, a client certificate with no private key, or a file certificate or secret of
  * another rack.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -83,12 +79,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...environment }: Environment): Stored => environment,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       createUnkeyed: true,
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

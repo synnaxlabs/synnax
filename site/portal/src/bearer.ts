@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createHash, timingSafeEqual } from "node:crypto";
+
 import type { APIRoute } from "astro";
 
 import { unauthorized } from "@/server/errors";
@@ -43,4 +45,16 @@ export const readSecret = (request: Request): string => {
   const token = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
   if (token == null) throw unauthorized();
   return token;
+};
+
+const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
+
+/**
+ * authorized checks if a request carries the secret as its bearer token. The time it
+ * takes tells nothing about the secret. An empty secret authorizes no request.
+ */
+export const authorized = (request: Request, secret: string): boolean => {
+  const header = request.headers.get("authorization");
+  if (header == null || secret === "") return false;
+  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
 };

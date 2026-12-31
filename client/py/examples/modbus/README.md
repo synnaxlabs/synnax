@@ -65,7 +65,7 @@ uv run python examples/modbus/read_task.py
 
 This example:
 
-- Creates channels for timestamps and two input registers (addresses 0, 1)
+- Creates channels for two input registers (addresses 0, 1)
 - Configures a read task sampling at 10 Hz, streaming at 10 Hz
 - Displays live values from the registers
 - Press Ctrl+C to stop
@@ -202,7 +202,7 @@ Common configurations:
 - **Fast devices**: Up to 1 kHz for high-speed Modbus
 - **Slow devices**: 0.1-1 Hz for slow-updating sensors
 
-**Stream Rate**: Can match sample rate or be lower to buffer samples. For example, 10 Hz
+**Stream rate**: Can match sample rate or be lower to buffer samples. For example, 10 Hz
 sampling with 10 Hz streaming sends every sample immediately.
 
 ## Troubleshooting

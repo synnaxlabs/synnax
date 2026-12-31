@@ -28,11 +28,16 @@ else
     read -r -a OS_NAMES <<< "${PLATFORM}"
 fi
 
+# The Core stamp of a version_skew build in build.synnax.yaml.
+CORE_VERSION=0.2.0
+
 CORE_ARTIFACTS=()
 DRIVER_ARTIFACTS=()
+# The release-stamped Driver builds with its dev sibling, so a run serves the Driver
+# only with both.
 for os in "${OS_NAMES[@]}"; do
     CORE_ARTIFACTS+=("synnax-core-${os}")
-    DRIVER_ARTIFACTS+=("synnax-driver-${os}")
+    DRIVER_ARTIFACTS+=("synnax-driver-${os}" "synnax-driver-release-${os}")
 done
 # Binary checks download the Driver from the reused run, so a full skip needs both.
 FULL_ARTIFACTS=("${CORE_ARTIFACTS[@]}" "${DRIVER_ARTIFACTS[@]}")
@@ -56,7 +61,6 @@ UNION_PATHS=("${DRIVER_PATHS[@]}" "${CONSOLE_PATHS[@]}" "${CORE_PATHS[@]}")
 # ones, or its binaries are not interchangeable with the ones this build would make.
 DEBUG=${DEBUG:-false}
 SIGN_BINARIES=${SIGN_BINARIES:-false}
-FLAGS_ENABLED=${FLAGS_ENABLED:-false}
 
 # The API does not report a run's inputs, so signing is read back from its step.
 # Linux drivers are never signed, so that platform has no signing step.
@@ -305,8 +309,7 @@ step_block() {
     ' "${file}"
 }
 
-# Resolves the debug ternaries in workflow text for this build. The Go tags are pinned
-# because a Core candidate must already hold the Driver and Console artifacts.
+# Resolves the debug ternaries in workflow text for this build.
 resolve_expressions() {
     local plain neg
     if [ "${DEBUG}" = true ]; then
@@ -320,7 +323,6 @@ resolve_expressions() {
     sed -E \
         -e "s/\\$\\{\\{ *!${t}/${neg}/g" \
         -e "s/\\$\\{\\{ *${t}/${plain}/g" \
-        -e 's/\$\{\{[^}]*GO_BUILD_TAGS *\}\}/-tags console,driver/g' \
         -e 's/\$\{\{[^}]*\}\}//g'
 }
 
@@ -364,9 +366,12 @@ component_matches() {
             env_pat='^  BAZEL_[A-Z_]*: '
             env=$(expected_env)
             ;;
-        console)
-            env_pat='^  VITE_FLAGS_ENABLED: '
-            env="VITE_FLAGS_ENABLED: ${FLAGS_ENABLED}"
+        core)
+            # Integration builds stamp the Core one minor above the release Driver. A
+            # Core candidate must already embed the Driver and the Console.
+            env_pat='^  (CORE_VERSION|DRIVER_ENABLED|CONSOLE_ENABLED): '
+            env="CORE_VERSION: ${CORE_VERSION}"$'\n'"DRIVER_ENABLED: true"
+            env+=$'\n'"CONSOLE_ENABLED: true"
             ;;
     esac
     local script marker expected actual
@@ -497,6 +502,7 @@ main() {
     RECENT_RUNS=""
     for os in "${OS_NAMES[@]}"; do
         for name in "synnax-core-${os}" "synnax-driver-${os}" \
+            "synnax-driver-release-${os}" \
             "synnax-console-assets-${os}"; do
             rows=$(artifact_rows "${name}")
             ARTIFACT_RUNS[${name}]=$(cut -d: -f1 <<< "${rows}" | tr '\n' ' ')
@@ -529,8 +535,8 @@ main() {
     # half of a build that also does Ubuntu.
     local driver_ids="{}" console_ids="{}" core_ids="{}" run
     for os in "${OS_NAMES[@]}"; do
-        run=$(find_reusable_run "driver ${os}" "synnax-driver-${os}" driver "${os}" \
-            DRIVER)
+        run=$(find_reusable_run "driver ${os}" \
+            "synnax-driver-${os} synnax-driver-release-${os}" driver "${os}" DRIVER)
         driver_ids=$(jq -c --arg os "${os}" --arg run "${run}" '.[$os] = $run' \
             <<< "${driver_ids}")
         run=$(find_reusable_run "console ${os}" "synnax-console-assets-${os}" console \

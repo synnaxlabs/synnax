@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { MultiSeries, TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -70,18 +70,5 @@ describe("Clock", () => {
     c.cleanup();
     vi.advanceTimersByTime(2000);
     expect(handler).not.toHaveBeenCalled();
-  });
-});
-
-describe("fixedArray", () => {
-  it("should provide its data as a multi-series with the data bounds", () => {
-    const spec = telem.fixedArray({
-      data: [new Float32Array([1, 2, 3]), new Float32Array([-4, 5])],
-    });
-    const source = new telem.StaticFactory().create(spec) as telem.SeriesSource;
-    const [b, data] = source.value().data;
-    expect(b).toEqual({ lower: -4, upper: 5 });
-    expect(data).toBeInstanceOf(MultiSeries);
-    expect(Array.from(data)).toEqual([1, 2, 3, -4, 5]);
   });
 });

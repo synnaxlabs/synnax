@@ -9,6 +9,8 @@
 
 package lib
 
+import "example.com/a/internal/part"
+
 func Used() {}
 
 func Internal() {}
@@ -21,7 +23,10 @@ var Dead = 1
 
 func Open(cfg Config) { Internal() }
 
-type Config struct{ Mode Mode }
+type Config struct {
+	Mode Mode
+	Part part.Part
+}
 
 type Mode int
 

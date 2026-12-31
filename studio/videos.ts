@@ -17,7 +17,7 @@ const hero = (id: string, script: string): manifest.Entry => ({
   id,
   script,
   dsf: 3,
-  stills: { regions: `../site/docs/src/components/hero/stills/${id}.json` },
+  stills: { regions: `../site/common/src/hero/stills/${id}.json` },
 });
 
 /**
@@ -442,6 +442,21 @@ export default manifest.define([
   {
     id: "hardware/udp/write-task",
     script: "scripts/udp-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/connect-bus",
+    script: "scripts/can-connect-bus.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/read-task",
+    script: "scripts/can-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/write-task",
+    script: "scripts/can-write-task.ts",
     serial: true,
   },
   {

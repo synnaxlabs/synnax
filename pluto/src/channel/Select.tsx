@@ -9,23 +9,25 @@
 
 import "@/channel/Select.css";
 
-import type { channel, Synnax as Client } from "@synnaxlabs/client";
+import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
+import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
-import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
+import { HaulPreview } from "@/channel/HaulPreview";
+import { useMenu } from "@/channel/menu";
 import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
-import { Synnax } from "@/synnax";
 
 const ListItem = ({
   itemKey,
@@ -70,31 +72,37 @@ const renderTriggerFolder = (entry: unknown): ReactNode =>
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
   query === null ? null : { ...query, includePath: true };
 
-const createHaulPreviewRenderer =
-  (client: Client | null) =>
-  (entry: unknown): ReactNode =>
-    isChannel(entry) ? (
-      <HaulPreview
-        channel={entry.payload}
-        index={getCachedIndex(client, entry.payload)}
-      />
-    ) : undefined;
+const renderHaulPreview = (entry: unknown): ReactNode =>
+  isChannel(entry) ? <HaulPreview channel={entry.payload} /> : undefined;
 
 const TRIGGER_CLASS = CSS.BE("channel", "trigger");
 
 // A caller's trigger props add to the defaults, so the trigger keeps its icon and mark.
 // A dropped channel that the cache cannot match stays droppable.
 const withDefaults = <P extends { className?: string }>(
-  client: Client | null,
   matches: UseListReturn["matches"],
   props?: P,
 ) => ({
   renderIcon: renderTriggerIcon,
-  renderHaulPreview: createHaulPreviewRenderer(client),
+  renderHaulPreview,
   canDropItem: ({ key }: Haul.Item) => matches(key as channel.Key) !== false,
   ...props,
   className: CSS.cls(TRIGGER_CLASS, props?.className),
 });
+
+// The menu of a channel, for the options of a select and for its chosen channels.
+const useChannelMenu = (): Menu.ContextMenuProps["menu"] => {
+  const menu = useMenu();
+  if (menu == null) return undefined;
+  return ({ keys }) => menu({ keys: keys.map(Number) });
+};
+
+const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
+  const deleted = useDeleted(props.itemKey);
+  return <Select.MultipleTag {...props} missing={deleted ? DELETED_TEXT : undefined} />;
+};
+
+const channelTag = Component.renderProp(ChannelTag);
 
 export const SelectMultiple = ({
   query,
@@ -102,7 +110,7 @@ export const SelectMultiple = ({
   triggerProps,
   ...rest
 }: SelectMultipleProps): ReactElement => {
-  const client = Synnax.use();
+  const menu = useChannelMenu();
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
@@ -114,7 +122,10 @@ export const SelectMultiple = ({
       onSearch={search}
       status={status}
       icon={<Icon.Channel />}
-      triggerProps={withDefaults(client, matches, triggerProps)}
+      triggerProps={{ menu, ...withDefaults(matches, triggerProps) }}
+      menu={menu}
+      closeOnMenuItem
+      renderTag={channelTag}
       {...rest}
       resourceName="channel"
       data={data}
@@ -140,7 +151,8 @@ export const SelectSingle = ({
   triggerProps,
   ...rest
 }: SelectSingleProps): ReactElement => {
-  const client = Synnax.use();
+  const deleted = useDeleted(rest.value ?? 0);
+  const menu = useChannelMenu();
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
@@ -153,9 +165,13 @@ export const SelectSingle = ({
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
       triggerProps={{
+        menu,
         renderEndContent: renderTriggerFolder,
-        ...withDefaults(client, matches, triggerProps),
+        ...withDefaults(matches, triggerProps),
+        ...(deleted && { placeholder: DELETED_TEXT }),
       }}
+      menu={menu}
+      closeOnMenuItem
       {...rest}
       data={data}
       getItem={getItem}

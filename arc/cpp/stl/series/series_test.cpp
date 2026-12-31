@@ -22,6 +22,7 @@
 
 #include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/strings/state.h"
 
 namespace arc::stl::series {
 
@@ -36,176 +37,123 @@ bool is_float(const std::string &suffix) {
     return suffix == "f32" || suffix == "f64";
 }
 
+/// @brief builds a WAT module that imports series functions and exports a function
+/// that calls each one.
+class Wat {
+    std::ostringstream imports;
+    std::ostringstream exports;
+
+public:
+    /// @brief imports the series function name as local, and exports local, which
+    /// passes its params to it.
+    void forward(
+        const std::string &name,
+        const std::string &local,
+        const std::vector<std::string> &params,
+        const std::string &result
+    ) {
+        std::ostringstream sig;
+        sig << "(param";
+        for (const auto &param: params)
+            sig << " " << param;
+        sig << ") (result " << result << ")";
+        this->imports << R"(  (import "series" ")" << name << "\" (func $" << local
+                      << " " << sig.str() << "))\n";
+        this->exports << "  (func (export \"" << local << "\") " << sig.str() << "\n"
+                      << "    (call $" << local;
+        for (size_t i = 0; i < params.size(); i++)
+            this->exports << " (local.get " << i << ")";
+        this->exports << "))\n";
+    }
+
+    /// @brief forwards each op of the given type suffix.
+    void forward_each(
+        const std::vector<std::string> &ops,
+        const std::string &suffix,
+        const std::vector<std::string> &params
+    ) {
+        for (const auto &op: ops)
+            this->forward(op + "_" + suffix, op, params, "i32");
+    }
+
+    [[nodiscard]] std::string str() const {
+        return "(module\n" + this->imports.str() + this->exports.str() + ")";
+    }
+};
+
+/// @returns a module that forwards create_empty and set_element, and index unless
+/// with_index is false.
+Wat core_module(const std::string &suffix, const bool with_index = true) {
+    const std::string wt = wasm_type_str(suffix);
+    Wat w;
+    w.forward("create_empty_" + suffix, "create_empty", {"i32"}, "i32");
+    w.forward("set_element_" + suffix, "set_element", {"i32", "i32", wt}, "i32");
+    if (with_index) w.forward("index_" + suffix, "index", {"i32", "i32"}, wt);
+    return w;
+}
+
 std::string build_core_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-    w << ")";
-    return w.str();
+    return core_module(suffix).str();
 }
 
 std::string build_element_ops_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-
-    const std::vector<std::string> ops =
-        {"element_add", "element_mul", "element_sub", "element_div", "element_mod"};
-    for (const auto &op: ops) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 " << wt << ") (result i32)))\n";
-    }
-
-    const std::vector<std::string> rops = {
+    const std::string wt = wasm_type_str(suffix);
+    auto w = core_module(suffix);
+    w.forward_each(
+        {"element_add", "element_mul", "element_sub", "element_div", "element_mod"},
+        suffix,
+        {"i32", wt}
+    );
+    std::vector<std::string> rops = {
         "element_radd",
         "element_rmul",
         "element_rsub",
         "element_rdiv",
-        "element_rmod"
     };
-    for (const auto &op: rops) {
-        if (is_float(suffix) && op == "element_rmod") continue;
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param " << wt << " i32) (result i32)))\n";
-    }
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: ops) {
-        w << "  (func (export \"" << op << "\") (param i32 " << wt
-          << ") (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-    for (const auto &op: rops) {
-        if (is_float(suffix) && op == "element_rmod") continue;
-        w << "  (func (export \"" << op << "\") (param " << wt
-          << " i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    if (!is_float(suffix)) rops.emplace_back("element_rmod");
+    w.forward_each(rops, suffix, {wt, "i32"});
     return w.str();
 }
 
 std::string build_series_ops_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-
-    const std::vector<std::string> ops =
-        {"series_add", "series_mul", "series_sub", "series_div", "series_mod"};
-    for (const auto &op: ops) {
-        if (is_float(suffix) && op == "series_mod") continue;
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 i32) (result i32)))\n";
-    }
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: ops) {
-        if (is_float(suffix) && op == "series_mod") continue;
-        w << "  (func (export \"" << op << "\") (param i32 i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    auto w = core_module(suffix);
+    std::vector<std::string> ops =
+        {"series_add", "series_mul", "series_sub", "series_div"};
+    if (!is_float(suffix)) ops.emplace_back("series_mod");
+    w.forward_each(ops, suffix, {"i32", "i32"});
     return w.str();
 }
 
 std::string build_compare_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-
-    const std::vector<std::string> cmp = {
-        "compare_gt",
-        "compare_lt",
-        "compare_ge",
-        "compare_le",
-        "compare_eq",
-        "compare_ne"
-    };
-    for (const auto &op: cmp) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 i32) (result i32)))\n";
-    }
-    const std::vector<std::string> scmp = {
-        "compare_gt_scalar",
-        "compare_lt_scalar",
-        "compare_ge_scalar",
-        "compare_le_scalar",
-        "compare_eq_scalar",
-        "compare_ne_scalar"
-    };
-    for (const auto &op: scmp) {
-        w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
-          << " (param i32 " << wt << ") (result i32)))\n";
-    }
-
-    w << R"(  (import "series" "index_u8)"
-      << "\" (func $index_u8 (param i32 i32) (result i32)))\n";
-
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index_u8\") (param i32 i32) (result i32)\n";
-    w << "    (call $index_u8 (local.get 0) (local.get 1)))\n";
-
-    for (const auto &op: cmp) {
-        w << "  (func (export \"" << op << "\") (param i32 i32) (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-    for (const auto &op: scmp) {
-        w << "  (func (export \"" << op << "\") (param i32 " << wt
-          << ") (result i32)\n";
-        w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
-    }
-
-    w << ")";
+    const std::string wt = wasm_type_str(suffix);
+    auto w = core_module(suffix, false);
+    w.forward_each(
+        {"compare_gt",
+         "compare_lt",
+         "compare_ge",
+         "compare_le",
+         "compare_eq",
+         "compare_ne"},
+        suffix,
+        {"i32", "i32"}
+    );
+    w.forward_each(
+        {"compare_gt_scalar",
+         "compare_lt_scalar",
+         "compare_ge_scalar",
+         "compare_le_scalar",
+         "compare_eq_scalar",
+         "compare_ne_scalar"},
+        suffix,
+        {"i32", wt}
+    );
+    w.forward("index_u8", "index_u8", {"i32", "i32"}, "i32");
     return w.str();
 }
 
 struct Fixture {
     std::shared_ptr<State> state;
+    std::shared_ptr<strings::State> strs;
     Module mod;
     wasmtime::Engine engine;
     wasmtime::Store store;
@@ -214,13 +162,21 @@ struct Fixture {
 
     explicit Fixture(const std::string &wat):
         state(std::make_shared<State>()),
-        mod(state),
+        strs(std::make_shared<strings::State>()),
+        mod(state, strs),
         store(engine),
         linker(engine),
         instance(setup(wat)) {}
 
     wasmtime::Func get(const std::string &name) {
         return std::get<wasmtime::Func>(instance.get(store, name).value());
+    }
+
+    /// @brief calls the exported function name with args, and fails the spec on a
+    /// trap.
+    std::vector<wasmtime::Val>
+    call(const std::string &name, const std::vector<wasmtime::Val> &args) {
+        return this->get(name).call(this->store, args).unwrap();
     }
 
 private:
@@ -246,9 +202,7 @@ void expect_failure(
 #define TEST_CREATE_EMPTY(suffix, wasm_val_type)                                       \
     TEST(SeriesModule, CreateEmpty_##suffix) {                                         \
         Fixture f(build_core_wat(#suffix));                                            \
-        auto result = f.get("create_empty")                                            \
-                          .call(f.store, {wasmtime::Val(int32_t{3})})                  \
-                          .unwrap();                                                   \
+        auto result = f.call("create_empty", {wasmtime::Val(int32_t{3})});             \
         EXPECT_GT(result[0].i32(), 0);                                                 \
         auto *s = f.state->get(result[0].i32());                                       \
         ASSERT_NE(s, nullptr);                                                         \
@@ -289,22 +243,14 @@ void expect_failure(
 #define TEST_INDEX_NEGATIVE(suffix, make_val, get_val, cpp_val)                        \
     TEST(SeriesModule, IndexNegativeCountsFromEnd_##suffix) {                          \
         Fixture f(build_core_wat(#suffix));                                            \
-        auto handle_r = f.get("create_empty")                                          \
-                            .call(f.store, {wasmtime::Val(int32_t{3})})                \
-                            .unwrap();                                                 \
+        auto handle_r = f.call("create_empty", {wasmtime::Val(int32_t{3})});           \
         auto h = handle_r[0].i32();                                                    \
-        (void) f.get("set_element")                                                    \
-            .call(                                                                     \
-                f.store,                                                               \
-                {wasmtime::Val(h),                                                     \
-                 wasmtime::Val(int32_t{-1}),                                           \
-                 wasmtime::Val(make_val)}                                              \
-            )                                                                          \
-            .unwrap();                                                                 \
+        (void) f.call(                                                                 \
+            "set_element",                                                             \
+            {wasmtime::Val(h), wasmtime::Val(int32_t{-1}), wasmtime::Val(make_val)}    \
+        );                                                                             \
         for (const int32_t index: {2, -1}) {                                           \
-            auto val_r = f.get("index")                                                \
-                             .call(f.store, {wasmtime::Val(h), wasmtime::Val(index)})  \
-                             .unwrap();                                                \
+            auto val_r = f.call("index", {wasmtime::Val(h), wasmtime::Val(index)});    \
             EXPECT_EQ(val_r[0].get_val(), cpp_val);                                    \
         }                                                                              \
     }
@@ -312,9 +258,7 @@ void expect_failure(
 #define TEST_INDEX_OUT_OF_BOUNDS(suffix, make_val)                                     \
     TEST(SeriesModule, IndexOutOfBoundsTraps_##suffix) {                               \
         Fixture f(build_core_wat(#suffix));                                            \
-        auto handle_r = f.get("create_empty")                                          \
-                            .call(f.store, {wasmtime::Val(int32_t{3})})                \
-                            .unwrap();                                                 \
+        auto handle_r = f.call("create_empty", {wasmtime::Val(int32_t{3})});           \
         auto h = handle_r[0].i32();                                                    \
         for (const int32_t index: {3, -4})                                             \
             expect_failure(                                                            \
@@ -326,9 +270,7 @@ void expect_failure(
     }                                                                                  \
     TEST(SeriesModule, SetElementOutOfBoundsTraps_##suffix) {                          \
         Fixture f(build_core_wat(#suffix));                                            \
-        auto handle_r = f.get("create_empty")                                          \
-                            .call(f.store, {wasmtime::Val(int32_t{3})})                \
-                            .unwrap();                                                 \
+        auto handle_r = f.call("create_empty", {wasmtime::Val(int32_t{3})});           \
         auto h = handle_r[0].i32();                                                    \
         for (const int32_t index: {3, -4})                                             \
             expect_failure(                                                            \
@@ -422,22 +364,16 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
 
 #define SETUP_ELEMENT_FIXTURE(suffix, v1, v2)                                          \
     Fixture f(build_element_ops_wat(#suffix));                                         \
-    auto h_r = f.get("create_empty")                                                   \
-                   .call(f.store, {wasmtime::Val(int32_t{2})})                         \
-                   .unwrap();                                                          \
+    auto h_r = f.call("create_empty", {wasmtime::Val(int32_t{2})});                    \
     auto h = h_r[0].i32();                                                             \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(h), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, v1)}  \
-        )                                                                              \
-        .unwrap();                                                                     \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(h), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, v2)}  \
-        )                                                                              \
-        .unwrap();
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(h), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, v1)}      \
+    );                                                                                 \
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(h), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, v2)}      \
+    );
 
 #define TEST_ELEMENT_OP(suffix, op_name, scalar, expected, get_val)                    \
     TEST(SeriesModule, op_name##_##suffix) {                                           \
@@ -450,9 +386,7 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
                           .unwrap();                                                   \
         auto rh = result[0].i32();                                                     \
         EXPECT_GT(rh, 0);                                                              \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), expected);                                         \
     }
 
@@ -479,9 +413,7 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
                           .unwrap();                                                   \
         auto rh = result[0].i32();                                                     \
         EXPECT_GT(rh, 0);                                                              \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), expected);                                         \
     }
 
@@ -500,12 +432,10 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
 #define TEST_ELEMENT_FLOAT_ZERO_DIVISOR(suffix, cpptype)                               \
     TEST(SeriesModule, element_divByZeroGivesInfinity_##suffix) {                      \
         SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
-        auto result = f.get("element_div")                                             \
-                          .call(                                                       \
-                              f.store,                                                 \
-                              {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
-                          )                                                            \
-                          .unwrap();                                                   \
+        auto result = f.call(                                                          \
+            "element_div",                                                             \
+            {wasmtime::Val(h), make_wasm_val(#suffix, 0)}                              \
+        );                                                                             \
         const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
         ASSERT_NE(s, nullptr);                                                         \
         ASSERT_EQ(s->size(), 2);                                                       \
@@ -514,12 +444,10 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
     }                                                                                  \
     TEST(SeriesModule, element_modByZeroGivesNaN_##suffix) {                           \
         SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
-        auto result = f.get("element_mod")                                             \
-                          .call(                                                       \
-                              f.store,                                                 \
-                              {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
-                          )                                                            \
-                          .unwrap();                                                   \
+        auto result = f.call(                                                          \
+            "element_mod",                                                             \
+            {wasmtime::Val(h), make_wasm_val(#suffix, 0)}                              \
+        );                                                                             \
         const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
         ASSERT_NE(s, nullptr);                                                         \
         ASSERT_EQ(s->size(), 2);                                                       \
@@ -593,57 +521,47 @@ TEST_ELEMENT_FLOAT_ZERO_DIVISOR(f64, double)
     TEST(SeriesModule, element_divSignedMinByNegativeOneWraps_##suffix) {              \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_ELEMENT_FIXTURE(suffix, static_cast<double>(min), 4)                     \
-        auto rh = f.get("element_div")                                                 \
-                      .call(f.store, {wasmtime::Val(h), make_wasm_val(#suffix, -1)})   \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call(                                                              \
+                       "element_div",                                                  \
+                       {wasmtime::Val(h), make_wasm_val(#suffix, -1)}                  \
+        )[0]                                                                           \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), min);                                              \
     }                                                                                  \
     TEST(SeriesModule, element_modSignedMinByNegativeOneIsZero_##suffix) {             \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_ELEMENT_FIXTURE(suffix, static_cast<double>(min), 4)                     \
-        auto rh = f.get("element_mod")                                                 \
-                      .call(f.store, {wasmtime::Val(h), make_wasm_val(#suffix, -1)})   \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call(                                                              \
+                       "element_mod",                                                  \
+                       {wasmtime::Val(h), make_wasm_val(#suffix, -1)}                  \
+        )[0]                                                                           \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), 0);                                                \
     }                                                                                  \
     TEST(SeriesModule, element_rdivSignedMinByNegativeOneWraps_##suffix) {             \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_ELEMENT_FIXTURE(suffix, -1, 1)                                           \
-        auto rh = f.get("element_rdiv")                                                \
-                      .call(                                                           \
-                          f.store,                                                     \
-                          {make_wasm_val(#suffix, static_cast<double>(min)),           \
-                           wasmtime::Val(h)}                                           \
-                      )                                                                \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call(                                                              \
+                       "element_rdiv",                                                 \
+                       {make_wasm_val(#suffix, static_cast<double>(min)),              \
+                        wasmtime::Val(h)}                                              \
+        )[0]                                                                           \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), min);                                              \
     }                                                                                  \
     TEST(SeriesModule, element_rmodSignedMinByNegativeOneIsZero_##suffix) {            \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_ELEMENT_FIXTURE(suffix, -1, 1)                                           \
-        auto rh = f.get("element_rmod")                                                \
-                      .call(                                                           \
-                          f.store,                                                     \
-                          {make_wasm_val(#suffix, static_cast<double>(min)),           \
-                           wasmtime::Val(h)}                                           \
-                      )                                                                \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call(                                                              \
+                       "element_rmod",                                                 \
+                       {make_wasm_val(#suffix, static_cast<double>(min)),              \
+                        wasmtime::Val(h)}                                              \
+        )[0]                                                                           \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), 0);                                                \
     }
 
@@ -666,38 +584,26 @@ TEST_ELEMENT_SIGNED_OVERFLOW(i64, int64_t, i64)
 
 #define SETUP_TWO_SERIES(suffix, a0, a1, b0, b1)                                       \
     Fixture f(build_series_ops_wat(#suffix));                                          \
-    auto ha_r = f.get("create_empty")                                                  \
-                    .call(f.store, {wasmtime::Val(int32_t{2})})                        \
-                    .unwrap();                                                         \
+    auto ha_r = f.call("create_empty", {wasmtime::Val(int32_t{2})});                   \
     auto ha = ha_r[0].i32();                                                           \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(ha), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, a0)} \
-        )                                                                              \
-        .unwrap();                                                                     \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(ha), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, a1)} \
-        )                                                                              \
-        .unwrap();                                                                     \
-    auto hb_r = f.get("create_empty")                                                  \
-                    .call(f.store, {wasmtime::Val(int32_t{2})})                        \
-                    .unwrap();                                                         \
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(ha), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, a0)}     \
+    );                                                                                 \
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(ha), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, a1)}     \
+    );                                                                                 \
+    auto hb_r = f.call("create_empty", {wasmtime::Val(int32_t{2})});                   \
     auto hb = hb_r[0].i32();                                                           \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(hb), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, b0)} \
-        )                                                                              \
-        .unwrap();                                                                     \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(hb), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, b1)} \
-        )                                                                              \
-        .unwrap();
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(hb), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, b0)}     \
+    );                                                                                 \
+    (void) f.call(                                                                     \
+        "set_element",                                                                 \
+        {wasmtime::Val(hb), wasmtime::Val(int32_t{1}), make_wasm_val(#suffix, b1)}     \
+    );
 
 #define TEST_SERIES_OP(suffix, op_name, a0, a1, b0, b1, exp0, get_val)                 \
     TEST(SeriesModule, op_name##_##suffix) {                                           \
@@ -707,9 +613,7 @@ TEST_ELEMENT_SIGNED_OVERFLOW(i64, int64_t, i64)
                           .unwrap();                                                   \
         auto rh = result[0].i32();                                                     \
         EXPECT_GT(rh, 0);                                                              \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), exp0);                                             \
     }
 
@@ -767,25 +671,17 @@ ALL_SERIES_OPS(f64, f64)
     TEST(SeriesModule, series_divSignedMinByNegativeOneWraps_##suffix) {               \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_TWO_SERIES(suffix, static_cast<double>(min), 4, -1, 2)                   \
-        auto rh = f.get("series_div")                                                  \
-                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})           \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call("series_div", {wasmtime::Val(ha), wasmtime::Val(hb)})[0]      \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), min);                                              \
     }                                                                                  \
     TEST(SeriesModule, series_modSignedMinByNegativeOneIsZero_##suffix) {              \
         constexpr auto min = std::numeric_limits<cpptype>::min();                      \
         SETUP_TWO_SERIES(suffix, static_cast<double>(min), 4, -1, 2)                   \
-        auto rh = f.get("series_mod")                                                  \
-                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})           \
-                      .unwrap()[0]                                                     \
+        auto rh = f.call("series_mod", {wasmtime::Val(ha), wasmtime::Val(hb)})[0]      \
                       .i32();                                                          \
-        auto val = f.get("index")                                                      \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
+        auto val = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});    \
         EXPECT_EQ(val[0].get_val(), 0);                                                \
     }
 
@@ -806,9 +702,7 @@ TEST_SERIES_SIGNED_OVERFLOW(i64, int64_t, i64)
 void expect_boolean_result(Fixture &f, const int32_t handle, const int32_t expected) {
     EXPECT_GT(handle, 0);
     EXPECT_EQ(f.state->get(handle)->data_type(), x::telem::BOOLEAN_T);
-    auto val = f.get("index_u8")
-                   .call(f.store, {wasmtime::Val(handle), wasmtime::Val(int32_t{0})})
-                   .unwrap();
+    auto val = f.call("index_u8", {wasmtime::Val(handle), wasmtime::Val(int32_t{0})});
     EXPECT_EQ(val[0].i32(), expected);
 }
 
@@ -822,24 +716,20 @@ void expect_compare(
     const int32_t expected
 ) {
     Fixture f(build_compare_wat(suffix));
-    auto ha = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
-    (void) f.get("set_element")
-        .call(
-            f.store,
-            {wasmtime::Val(ha[0].i32()),
-             wasmtime::Val(int32_t{0}),
-             make_wasm_val(suffix, a)}
-        )
-        .unwrap();
-    auto hb = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
-    (void) f.get("set_element")
-        .call(
-            f.store,
-            {wasmtime::Val(hb[0].i32()),
-             wasmtime::Val(int32_t{0}),
-             make_wasm_val(suffix, b)}
-        )
-        .unwrap();
+    auto ha = f.call("create_empty", {wasmtime::Val(int32_t{1})});
+    (void) f.call(
+        "set_element",
+        {wasmtime::Val(ha[0].i32()),
+         wasmtime::Val(int32_t{0}),
+         make_wasm_val(suffix, a)}
+    );
+    auto hb = f.call("create_empty", {wasmtime::Val(int32_t{1})});
+    (void) f.call(
+        "set_element",
+        {wasmtime::Val(hb[0].i32()),
+         wasmtime::Val(int32_t{0}),
+         make_wasm_val(suffix, b)}
+    );
     auto result = f.get(op)
                       .call(
                           f.store,
@@ -859,15 +749,13 @@ void expect_scalar_compare(
     const int32_t expected
 ) {
     Fixture f(build_compare_wat(suffix));
-    auto ha = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
-    (void) f.get("set_element")
-        .call(
-            f.store,
-            {wasmtime::Val(ha[0].i32()),
-             wasmtime::Val(int32_t{0}),
-             make_wasm_val(suffix, a)}
-        )
-        .unwrap();
+    auto ha = f.call("create_empty", {wasmtime::Val(int32_t{1})});
+    (void) f.call(
+        "set_element",
+        {wasmtime::Val(ha[0].i32()),
+         wasmtime::Val(int32_t{0}),
+         make_wasm_val(suffix, a)}
+    );
     auto result = f.get(op)
                       .call(
                           f.store,
@@ -982,59 +870,31 @@ ALL_CMP_TESTS(f64)
 ////////////////////// Chunk 5: negate, not, len, slice ///////////////////////////
 
 std::string build_negate_wat(const std::string &suffix) {
-    std::string wt = wasm_type_str(suffix);
-    std::ostringstream w;
-    w << "(module\n";
-    w << R"(  (import "series" "create_empty_)" << suffix
-      << "\" (func $create_empty (param i32) (result i32)))\n";
-    w << R"(  (import "series" "set_element_)" << suffix
-      << "\" (func $set_element (param i32 i32 " << wt << ") (result i32)))\n";
-    w << R"(  (import "series" "index_)" << suffix
-      << "\" (func $index (param i32 i32) (result " << wt << ")))\n";
-    w << R"(  (import "series" "negate_)" << suffix
-      << "\" (func $negate (param i32) (result i32)))\n";
-    w << "  (func (export \"create_empty\") (param i32) (result i32)\n";
-    w << "    (call $create_empty (local.get 0)))\n";
-    w << "  (func (export \"set_element\") (param i32 i32 " << wt << ") (result i32)\n";
-    w << "    (call $set_element (local.get 0) (local.get 1) (local.get 2)))\n";
-    w << "  (func (export \"index\") (param i32 i32) (result " << wt << ")\n";
-    w << "    (call $index (local.get 0) (local.get 1)))\n";
-    w << "  (func (export \"negate\") (param i32) (result i32)\n";
-    w << "    (call $negate (local.get 0)))\n";
-    w << ")";
+    auto w = core_module(suffix);
+    w.forward("negate_" + suffix, "negate", {"i32"}, "i32");
     return w.str();
 }
 
 #define TEST_NEGATE(suffix, val, expected, get_val)                                    \
     TEST(SeriesModule, Negate_##suffix) {                                              \
         Fixture f(build_negate_wat(#suffix));                                          \
-        auto h_r = f.get("create_empty")                                               \
-                       .call(f.store, {wasmtime::Val(int32_t{1})})                     \
-                       .unwrap();                                                      \
+        auto h_r = f.call("create_empty", {wasmtime::Val(int32_t{1})});                \
         auto h = h_r[0].i32();                                                         \
-        (void) f.get("set_element")                                                    \
-            .call(                                                                     \
-                f.store,                                                               \
-                {wasmtime::Val(h),                                                     \
-                 wasmtime::Val(int32_t{0}),                                            \
-                 make_wasm_val(#suffix, val)}                                          \
-            )                                                                          \
-            .unwrap();                                                                 \
-        auto result = f.get("negate").call(f.store, {wasmtime::Val(h)}).unwrap();      \
+        (void) f.call(                                                                 \
+            "set_element",                                                             \
+            {wasmtime::Val(h), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, val)} \
+        );                                                                             \
+        auto result = f.call("negate", {wasmtime::Val(h)});                            \
         auto rh = result[0].i32();                                                     \
         EXPECT_GT(rh, 0);                                                              \
-        auto v = f.get("index")                                                        \
-                     .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})    \
-                     .unwrap();                                                        \
+        auto v = f.call("index", {wasmtime::Val(rh), wasmtime::Val(int32_t{0})});      \
         EXPECT_EQ(v[0].get_val(), expected);                                           \
     }
 
 #define TEST_NEGATE_NULL(suffix)                                                       \
     TEST(SeriesModule, NegateNullHandle_##suffix) {                                    \
         Fixture f(build_negate_wat(#suffix));                                          \
-        auto result = f.get("negate")                                                  \
-                          .call(f.store, {wasmtime::Val(int32_t{999})})                \
-                          .unwrap();                                                   \
+        auto result = f.call("negate", {wasmtime::Val(int32_t{999})});                 \
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
@@ -1104,33 +964,29 @@ const std::string_view MISC_WAT = R"wat(
 )wat";
 
 int32_t make_bool_series(Fixture &f, const std::vector<int32_t> &values) {
-    auto h_r = f.get("create_empty_bool")
-                   .call(f.store, {wasmtime::Val(static_cast<int32_t>(values.size()))})
-                   .unwrap();
+    auto h_r = f.call(
+        "create_empty_bool",
+        {wasmtime::Val(static_cast<int32_t>(values.size()))}
+    );
     auto h = h_r[0].i32();
     for (size_t i = 0; i < values.size(); i++)
-        (void) f.get("set_element_bool")
-            .call(
-                f.store,
-                {wasmtime::Val(h),
-                 wasmtime::Val(static_cast<int32_t>(i)),
-                 wasmtime::Val(values[i])}
-            )
-            .unwrap();
+        (void) f.call(
+            "set_element_bool",
+            {wasmtime::Val(h),
+             wasmtime::Val(static_cast<int32_t>(i)),
+             wasmtime::Val(values[i])}
+        );
     return h;
 }
 
 int32_t index_bool(Fixture &f, int32_t handle, int32_t index) {
-    return f.get("index_bool")
-        .call(f.store, {wasmtime::Val(handle), wasmtime::Val(index)})
-        .unwrap()[0]
-        .i32();
+    return f.call("index_bool", {wasmtime::Val(handle), wasmtime::Val(index)})[0].i32();
 }
 
 TEST(SeriesModule, NotBoolInvertsBooleanSeries) {
     Fixture f{std::string(MISC_WAT)};
     auto h = make_bool_series(f, {1, 0});
-    auto result = f.get("not").call(f.store, {wasmtime::Val(h)}).unwrap();
+    auto result = f.call("not", {wasmtime::Val(h)});
     auto rh = result[0].i32();
     EXPECT_GT(rh, 0);
     EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);
@@ -1140,19 +996,17 @@ TEST(SeriesModule, NotBoolInvertsBooleanSeries) {
 
 TEST(SeriesModule, NotBoolNullHandleReturnsZero) {
     Fixture f{std::string(MISC_WAT)};
-    auto result = f.get("not").call(f.store, {wasmtime::Val(int32_t{999})}).unwrap();
+    auto result = f.call("not", {wasmtime::Val(int32_t{999})});
     EXPECT_EQ(result[0].i32(), 0);
 }
 
 TEST(SeriesModule, SetElementBoolNormalizesNonzero) {
     Fixture f{std::string(MISC_WAT)};
     auto h = make_bool_series(f, {0});
-    (void) f.get("set_element_bool")
-        .call(
-            f.store,
-            {wasmtime::Val(h), wasmtime::Val(int32_t{0}), wasmtime::Val(int32_t{42})}
-        )
-        .unwrap();
+    (void) f.call(
+        "set_element_bool",
+        {wasmtime::Val(h), wasmtime::Val(int32_t{0}), wasmtime::Val(int32_t{42})}
+    );
     EXPECT_EQ(index_bool(f, h, 0), 1);
 }
 
@@ -1187,9 +1041,7 @@ TEST(SeriesModule, AndBoolTruthTable) {
     Fixture f{std::string(BOOL_OPS_WAT)};
     auto ha = make_bool_series(f, {1, 1, 0, 0});
     auto hb = make_bool_series(f, {1, 0, 1, 0});
-    auto result = f.get("and")
-                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
-                      .unwrap();
+    auto result = f.call("and", {wasmtime::Val(ha), wasmtime::Val(hb)});
     auto rh = result[0].i32();
     EXPECT_GT(rh, 0);
     EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);
@@ -1204,9 +1056,7 @@ TEST(SeriesModule, OrBoolTruthTable) {
     Fixture f{std::string(BOOL_OPS_WAT)};
     auto ha = make_bool_series(f, {1, 1, 0, 0});
     auto hb = make_bool_series(f, {1, 0, 1, 0});
-    auto result = f.get("or")
-                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
-                      .unwrap();
+    auto result = f.call("or", {wasmtime::Val(ha), wasmtime::Val(hb)});
     auto rh = result[0].i32();
     EXPECT_GT(rh, 0);
     EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);
@@ -1241,9 +1091,7 @@ TEST(SeriesModule, OrBoolLengthMismatchTraps) {
 TEST(SeriesModule, AndScalarBoolTrueIsIdentity) {
     Fixture f{std::string(BOOL_OPS_WAT)};
     auto h = make_bool_series(f, {1, 0, 1});
-    auto result = f.get("and_scalar")
-                      .call(f.store, {wasmtime::Val(h), wasmtime::Val(int32_t{1})})
-                      .unwrap();
+    auto result = f.call("and_scalar", {wasmtime::Val(h), wasmtime::Val(int32_t{1})});
     auto rh = result[0].i32();
     EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);
     EXPECT_EQ(f.state->get(rh)->size(), 3);
@@ -1255,9 +1103,7 @@ TEST(SeriesModule, AndScalarBoolTrueIsIdentity) {
 TEST(SeriesModule, AndScalarBoolFalseZeroes) {
     Fixture f{std::string(BOOL_OPS_WAT)};
     auto h = make_bool_series(f, {1, 0, 1});
-    auto result = f.get("and_scalar")
-                      .call(f.store, {wasmtime::Val(h), wasmtime::Val(int32_t{0})})
-                      .unwrap();
+    auto result = f.call("and_scalar", {wasmtime::Val(h), wasmtime::Val(int32_t{0})});
     auto rh = result[0].i32();
     EXPECT_EQ(index_bool(f, rh, 0), 0);
     EXPECT_EQ(index_bool(f, rh, 1), 0);
@@ -1267,9 +1113,7 @@ TEST(SeriesModule, AndScalarBoolFalseZeroes) {
 TEST(SeriesModule, OrScalarBoolTrueFills) {
     Fixture f{std::string(BOOL_OPS_WAT)};
     auto h = make_bool_series(f, {1, 0, 1});
-    auto result = f.get("or_scalar")
-                      .call(f.store, {wasmtime::Val(h), wasmtime::Val(int32_t{1})})
-                      .unwrap();
+    auto result = f.call("or_scalar", {wasmtime::Val(h), wasmtime::Val(int32_t{1})});
     auto rh = result[0].i32();
     EXPECT_EQ(index_bool(f, rh, 0), 1);
     EXPECT_EQ(index_bool(f, rh, 1), 1);
@@ -1331,6 +1175,114 @@ TEST(SeriesModule, OrScalarBoolNullHandleReturnsZero) {
                       )
                       .unwrap();
     EXPECT_EQ(result[0].i32(), 0);
+}
+
+const std::string_view BOOL_EQUALITY_WAT = R"wat(
+(module
+  (import "series" "create_empty_bool" (func $create_empty_bool (param i32) (result i32)))
+  (import "series" "set_element_bool" (func $set_element_bool (param i32 i32 i32) (result i32)))
+  (import "series" "index_bool" (func $index_bool (param i32 i32) (result i32)))
+  (import "series" "compare_eq_bool" (func $eq (param i32 i32) (result i32)))
+  (import "series" "compare_ne_bool" (func $ne (param i32 i32) (result i32)))
+  (import "series" "compare_eq_scalar_bool" (func $eq_scalar (param i32 i32) (result i32)))
+  (import "series" "compare_ne_scalar_bool" (func $ne_scalar (param i32 i32) (result i32)))
+
+  (func (export "create_empty_bool") (param i32) (result i32)
+    (call $create_empty_bool (local.get 0)))
+  (func (export "set_element_bool") (param i32 i32 i32) (result i32)
+    (call $set_element_bool (local.get 0) (local.get 1) (local.get 2)))
+  (func (export "index_bool") (param i32 i32) (result i32)
+    (call $index_bool (local.get 0) (local.get 1)))
+  (func (export "compare_eq_bool") (param i32 i32) (result i32)
+    (call $eq (local.get 0) (local.get 1)))
+  (func (export "compare_ne_bool") (param i32 i32) (result i32)
+    (call $ne (local.get 0) (local.get 1)))
+  (func (export "compare_eq_scalar_bool") (param i32 i32) (result i32)
+    (call $eq_scalar (local.get 0) (local.get 1)))
+  (func (export "compare_ne_scalar_bool") (param i32 i32) (result i32)
+    (call $ne_scalar (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief checks that the handle holds a bool series equal to expected.
+void expect_bool_series(
+    Fixture &f,
+    const int32_t handle,
+    const std::vector<int32_t> &expected
+) {
+    ASSERT_GT(handle, 0);
+    EXPECT_EQ(f.state->get(handle)->data_type(), x::telem::BOOLEAN_T);
+    ASSERT_EQ(f.state->get(handle)->size(), expected.size());
+    for (size_t i = 0; i < expected.size(); i++)
+        EXPECT_EQ(index_bool(f, handle, static_cast<int32_t>(i)), expected[i]);
+}
+
+/// @brief it should compare two bool series element by element for equality.
+TEST(SeriesModule, CompareEqBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {0, 0, 1, 1});
+    auto hb = make_bool_series(f, {0, 1, 0, 1});
+    auto result = f.get("compare_eq_bool")
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
+                      .unwrap();
+    expect_bool_series(f, result[0].i32(), {1, 0, 0, 1});
+}
+
+/// @brief it should compare two bool series element by element for inequality.
+TEST(SeriesModule, CompareNeBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {0, 0, 1, 1});
+    auto hb = make_bool_series(f, {0, 1, 0, 1});
+    auto result = f.get("compare_ne_bool")
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
+                      .unwrap();
+    expect_bool_series(f, result[0].i32(), {0, 1, 1, 0});
+}
+
+/// @brief it should trap for an equality of two bool series of different lengths.
+TEST(SeriesModule, CompareEqBoolLengthMismatchTraps) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {1, 0, 1});
+    auto hb = make_bool_series(f, {1, 0});
+    expect_failure(
+        f.get("compare_eq_bool").call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)}),
+        "arc panic: series length mismatch in comparison"
+    );
+}
+
+/// @brief it should compare each element of a bool series with a bool scalar.
+TEST(SeriesModule, CompareScalarBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto h = make_bool_series(f, {0, 1});
+    const auto call = [&](const std::string &fn, const int32_t scalar) {
+        return f.get(fn)
+            .call(f.store, {wasmtime::Val(h), wasmtime::Val(scalar)})
+            .unwrap()[0]
+            .i32();
+    };
+    expect_bool_series(f, call("compare_eq_scalar_bool", 1), {0, 1});
+    expect_bool_series(f, call("compare_eq_scalar_bool", 0), {1, 0});
+    expect_bool_series(f, call("compare_eq_scalar_bool", 42), {0, 1});
+    expect_bool_series(f, call("compare_ne_scalar_bool", 1), {1, 0});
+    expect_bool_series(f, call("compare_ne_scalar_bool", 0), {0, 1});
+}
+
+/// @brief it should return 0 for a bool equality on a handle that does not exist.
+TEST(SeriesModule, CompareBoolNullHandleReturnsZero) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    for (const auto *fn:
+         {"compare_eq_bool",
+          "compare_ne_bool",
+          "compare_eq_scalar_bool",
+          "compare_ne_scalar_bool"}) {
+        auto result = f.get(fn)
+                          .call(
+                              f.store,
+                              {wasmtime::Val(int32_t{999}), wasmtime::Val(int32_t{998})}
+                          )
+                          .unwrap();
+        EXPECT_EQ(result[0].i32(), 0) << fn;
+    }
 }
 
 TEST(SeriesModule, LenReturnsSeriesLength) {
@@ -1439,8 +1391,8 @@ TEST(SeriesModule, CompareLengthMismatchTraps) {
         );
 }
 
-TEST(SeriesModule, SliceExtractsSubrange) {
-    Fixture f{std::string(MISC_WAT)};
+/// @brief returns the handle of a new series of 10, 20, 30, 40.
+int32_t create_four(Fixture &f) {
     auto h_r = f.get("create_empty_i32")
                    .call(f.store, {wasmtime::Val(int32_t{4})})
                    .unwrap();
@@ -1455,15 +1407,20 @@ TEST(SeriesModule, SliceExtractsSubrange) {
             )
             .unwrap();
     }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{1}),
-                           wasmtime::Val(int32_t{3})}
-                      )
-                      .unwrap();
-    auto rh = result[0].i32();
+    return h;
+}
+
+/// @brief returns the handle of the slice of the series h from start to end.
+int32_t slice(Fixture &f, const int32_t h, const int32_t start, const int32_t end) {
+    return f.get("slice")
+        .call(f.store, {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)})
+        .unwrap()[0]
+        .i32();
+}
+
+TEST(SeriesModule, SliceExtractsSubrange) {
+    Fixture f{std::string(MISC_WAT)};
+    auto rh = slice(f, create_four(f), 1, 3);
     EXPECT_GT(rh, 0);
     auto *s = f.state->get(rh);
     ASSERT_NE(s, nullptr);
@@ -1480,41 +1437,13 @@ TEST(SeriesModule, SliceExtractsSubrange) {
 
 TEST(SeriesModule, SliceNullHandleReturnsZero) {
     Fixture f{std::string(MISC_WAT)};
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(int32_t{999}),
-                           wasmtime::Val(int32_t{0}),
-                           wasmtime::Val(int32_t{1})}
-                      )
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    EXPECT_EQ(slice(f, 999, 0, 1), 0);
 }
 
 /// @brief slices a series of 10, 20, 30, 40 from start to end and returns the values of
 /// the result.
 std::vector<int32_t> slice_of_four(Fixture &f, const int32_t start, const int32_t end) {
-    auto h_r = f.get("create_empty_i32")
-                   .call(f.store, {wasmtime::Val(int32_t{4})})
-                   .unwrap();
-    auto h = h_r[0].i32();
-    for (int32_t i = 0; i < 4; i++) {
-        (void) f.get("set_element_i32")
-            .call(
-                f.store,
-                {wasmtime::Val(h),
-                 wasmtime::Val(i),
-                 wasmtime::Val(int32_t{(i + 1) * 10})}
-            )
-            .unwrap();
-    }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)}
-                      )
-                      .unwrap();
-    const auto *s = f.state->get(result[0].i32());
+    const auto *s = f.state->get(slice(f, create_four(f), start, end));
     if (s == nullptr) throw std::runtime_error("slice returned no series");
     std::vector<int32_t> values;
     values.reserve(s->size());
@@ -1554,29 +1483,8 @@ TEST(SeriesModule, SliceStartPastLengthGivesEmptySeries) {
 /// @brief it should give a slice its own data.
 TEST(SeriesModule, SliceHasItsOwnData) {
     Fixture f{std::string(MISC_WAT)};
-    auto h_r = f.get("create_empty_i32")
-                   .call(f.store, {wasmtime::Val(int32_t{4})})
-                   .unwrap();
-    auto h = h_r[0].i32();
-    for (int32_t i = 0; i < 4; i++) {
-        (void) f.get("set_element_i32")
-            .call(
-                f.store,
-                {wasmtime::Val(h),
-                 wasmtime::Val(i),
-                 wasmtime::Val(int32_t{(i + 1) * 10})}
-            )
-            .unwrap();
-    }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{1}),
-                           wasmtime::Val(int32_t{3})}
-                      )
-                      .unwrap();
-    auto sliced = result[0].i32();
+    const auto h = create_four(f);
+    auto sliced = slice(f, h, 1, 3);
     (void) f.get("set_element_i32")
         .call(
             f.store,
@@ -1616,69 +1524,184 @@ TEST(SeriesModule, SliceStartGEEndReturnsEmptySeries) {
     EXPECT_EQ(s->size(), 0);
 }
 
-const std::string_view STR_WAT = R"wat(
-(module
-  (import "series" "create_empty_str" (func $create_empty_str (param i32) (result i32)))
-  (import "series" "len" (func $len (param i32) (result i64)))
-  (import "series" "slice" (func $slice (param i32 i32 i32) (result i32)))
-
-  (func (export "create_empty_str") (param i32) (result i32)
-    (call $create_empty_str (local.get 0)))
-  (func (export "len") (param i32) (result i64)
-    (call $len (local.get 0)))
-  (func (export "slice") (param i32 i32 i32) (result i32)
-    (call $slice (local.get 0) (local.get 1) (local.get 2)))
-)
-)wat";
-
-int32_t create_empty_str(Fixture &f, const int32_t length) {
-    return f.get("create_empty_str")
-        .call(f.store, {wasmtime::Val(length)})
-        .unwrap()[0]
-        .i32();
+/// @returns a module that forwards each operation of a str series.
+std::string build_str_wat() {
+    auto w = core_module("str");
+    w.forward_each(
+        {"series_add",
+         "element_add",
+         "element_radd",
+         "compare_eq",
+         "compare_ne",
+         "compare_eq_scalar",
+         "compare_ne_scalar"},
+        "str",
+        {"i32", "i32"}
+    );
+    w.forward("len", "len", {"i32"}, "i64");
+    w.forward("slice", "slice", {"i32", "i32", "i32"}, "i32");
+    return w.str();
 }
 
-/// @brief it should create an empty string series.
+struct StrFixture : Fixture {
+    StrFixture(): Fixture(build_str_wat()) {}
+
+    [[nodiscard]] int32_t store_strs(const std::vector<std::string> &samples) const {
+        return static_cast<int32_t>(this->state->store(x::telem::Series(samples)));
+    }
+
+    [[nodiscard]] int32_t str(const std::string &value) const {
+        return static_cast<int32_t>(this->strs->create(value));
+    }
+
+    /// @brief calls the exported function name with args and returns its handle.
+    int32_t run(const std::string &name, const std::vector<int32_t> &args) {
+        return this->call(name, std::vector<wasmtime::Val>(args.begin(), args.end()))[0]
+            .i32();
+    }
+
+    wasmtime::TrapResult<std::vector<wasmtime::Val>>
+    try_run(const std::string &name, const std::vector<int32_t> &args) {
+        return this->get(name).call(
+            this->store,
+            std::vector<wasmtime::Val>(args.begin(), args.end())
+        );
+    }
+
+    [[nodiscard]] std::vector<std::string> read(const int32_t handle) const {
+        return this->state->get(static_cast<uint32_t>(handle))->strings();
+    }
+
+    [[nodiscard]] std::vector<uint8_t> read_mask(const int32_t handle) const {
+        const auto *s = this->state->get(static_cast<uint32_t>(handle));
+        EXPECT_EQ(s->data_type(), x::telem::BOOLEAN_T);
+        return s->values<uint8_t>();
+    }
+};
+
+using Strs = std::vector<std::string>;
+using Mask = std::vector<uint8_t>;
+
+constexpr int32_t UNKNOWN_HANDLE = 9999;
+
+/// @brief it should create a str series of empty strings, with a handle of its own.
 TEST(SeriesModule, CreateEmpty_str) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 0);
-    EXPECT_GT(h, 0);
-    auto *s = f.state->get(h);
-    ASSERT_NE(s, nullptr);
-    EXPECT_EQ(s->data_type(), x::telem::STRING_T);
-    EXPECT_EQ(s->size(), 0);
+    StrFixture f;
+    const auto h = f.run("create_empty", {3});
+    EXPECT_EQ(f.read(h), Strs({"", "", ""}));
+    EXPECT_EQ(f.call("len", {wasmtime::Val(h)})[0].i64(), 3);
+    const auto empty = f.run("create_empty", {0});
+    EXPECT_NE(empty, h);
+    EXPECT_TRUE(f.read(empty).empty());
 }
 
-/// @brief it should ignore the requested length when creating a string series.
-TEST(SeriesModule, CreateEmptyStrIgnoresRequestedLength) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 3);
-    auto result = f.get("len").call(f.store, {wasmtime::Val(h)}).unwrap();
-    EXPECT_EQ(result[0].i64(), 0);
+/// @brief it should replace one sample of a str series.
+TEST(SeriesModule, SetElement_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "bb", "ccc"});
+    EXPECT_EQ(f.run("set_element", {h, 0, f.str("long")}), h);
+    EXPECT_EQ(f.run("set_element", {h, -1, f.str("")}), h);
+    EXPECT_EQ(f.read(h), Strs({"long", "bb", ""}));
 }
 
-/// @brief it should return a distinct handle on each call.
-TEST(SeriesModule, CreateEmptyStrReturnsDistinctHandles) {
-    Fixture f{std::string(STR_WAT)};
-    EXPECT_NE(create_empty_str(f, 0), create_empty_str(f, 0));
+/// @brief it should ignore a write with an unknown series or string.
+TEST(SeriesModule, SetElementUnknownHandle_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a"});
+    EXPECT_EQ(f.run("set_element", {h, 0, UNKNOWN_HANDLE}), h);
+    EXPECT_EQ(f.read(h), Strs({"a"}));
+    EXPECT_EQ(f.run("set_element", {UNKNOWN_HANDLE, 0, f.str("b")}), UNKNOWN_HANDLE);
 }
 
-/// @brief it should return an empty series when slicing an empty string series.
-TEST(SeriesModule, SliceEmptyStrReturnsEmptySeries) {
-    Fixture f{std::string(STR_WAT)};
-    auto h = create_empty_str(f, 0);
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{0}),
-                           wasmtime::Val(int32_t{1})}
-                      )
-                      .unwrap();
-    const auto *s = f.state->get(result[0].i32());
-    ASSERT_NE(s, nullptr);
-    EXPECT_EQ(s->data_type(), x::telem::STRING_T);
-    EXPECT_EQ(s->size(), 0);
+/// @brief it should return a handle of a sample of a str series.
+TEST(SeriesModule, Index_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "", "日本"});
+    EXPECT_EQ(f.strs->get(f.run("index", {h, 0})), "a");
+    EXPECT_EQ(f.run("index", {h, 1}), 0);
+    EXPECT_EQ(f.strs->get(f.run("index", {h, -1})), "日本");
+    EXPECT_EQ(f.run("index", {UNKNOWN_HANDLE, 0}), 0);
+}
+
+/// @brief it should trap for an index outside a str series.
+TEST(SeriesModule, IndexOutOfBounds_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    expect_failure(
+        f.try_run("index", {h, 2}),
+        "index 2 out of bounds for series of size 2"
+    );
+    expect_failure(
+        f.try_run("set_element", {h, -3, f.str("c")}),
+        "index -3 out of bounds for series of size 2"
+    );
+}
+
+/// @brief it should slice a str series by samples, not bytes.
+TEST(SeriesModule, Slice_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "bb", "", "ccc"});
+    EXPECT_EQ(f.read(f.run("slice", {h, 1, 3})), Strs({"bb", ""}));
+    EXPECT_EQ(f.read(f.run("slice", {h, -1, 99})), Strs({"ccc"}));
+    const auto *empty = f.state->get(f.run("slice", {h, 2, 1}));
+    ASSERT_NE(empty, nullptr);
+    EXPECT_EQ(empty->data_type(), x::telem::STRING_T);
+    EXPECT_EQ(empty->size(), 0);
+}
+
+/// @brief it should concatenate a str series with a series or a scalar.
+TEST(SeriesModule, Add_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", ""});
+    const auto other = f.store_strs({"x", "yy"});
+    EXPECT_EQ(f.read(f.run("series_add", {h, other})), Strs({"ax", "yy"}));
+    EXPECT_EQ(f.read(f.run("element_add", {h, f.str("-")})), Strs({"a-", "-"}));
+    EXPECT_EQ(f.read(f.run("element_radd", {f.str("-"), h})), Strs({"-a", "-"}));
+}
+
+/// @brief it should compare a str series with a series or a scalar.
+TEST(SeriesModule, Compare_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    const auto other = f.store_strs({"a", "a"});
+    const auto scalar = f.str("a");
+    EXPECT_EQ(f.read_mask(f.run("compare_eq", {h, other})), Mask({1, 0}));
+    EXPECT_EQ(f.read_mask(f.run("compare_ne", {h, other})), Mask({0, 1}));
+    EXPECT_EQ(f.read_mask(f.run("compare_eq_scalar", {h, scalar})), Mask({1, 0}));
+    EXPECT_EQ(f.read_mask(f.run("compare_ne_scalar", {h, scalar})), Mask({0, 1}));
+}
+
+/// @brief it should trap when two str series differ in length.
+TEST(SeriesModule, LengthMismatch_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a", "b"});
+    const auto other = f.store_strs({"a"});
+    expect_failure(
+        f.try_run("series_add", {h, other}),
+        "arc panic: series length mismatch in addition"
+    );
+    for (const auto *op: {"compare_eq", "compare_ne"})
+        expect_failure(
+            f.try_run(op, {h, other}),
+            "arc panic: series length mismatch in comparison"
+        );
+}
+
+/// @brief it should return handle 0 for an operand with an unknown handle.
+TEST(SeriesModule, OperatorsUnknownHandle_str) {
+    StrFixture f;
+    const auto h = f.store_strs({"a"});
+    for (const auto *op:
+         {"series_add",
+          "element_add",
+          "element_radd",
+          "compare_eq",
+          "compare_ne",
+          "compare_eq_scalar",
+          "compare_ne_scalar"}) {
+        EXPECT_EQ(f.run(op, {h, UNKNOWN_HANDLE}), 0) << op;
+        EXPECT_EQ(f.run(op, {UNKNOWN_HANDLE, h}), 0) << op;
+    }
 }
 
 }

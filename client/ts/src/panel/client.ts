@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
-import { group } from "@/group";
 import { createOf, kindOf, reduceAll } from "@/panel/actions";
 import {
   type Action,
@@ -48,7 +47,6 @@ export const SET_CHANNEL_NAME = "sy_panel_set";
 export const DELETE_CHANNEL_NAME = "sy_panel_delete";
 
 const LINES: Lines = {
-  ...group.MEMBER_LINES,
   ...project.MEMBER_LINES,
   owners: ({ owner }, keys) => owner != null && keys.includes(owner),
   owned: ({ owner }, owned) => (owner != null) === owned,
@@ -56,13 +54,14 @@ const LINES: Lines = {
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ dispatchKey: z.string(), panels: panelZ.array() });
+const createReqZ = z.object({
+  dispatchKey: z.string(),
+  panels: panelZ.array(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const createResZ = z.object({ panels: panelZ.array() });
@@ -76,12 +75,7 @@ export interface ClientConfig {
 export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Panel> {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Panel>;
-  /**
-   * Builds requests that move panels between groups. A move into a group of another
-   * project also moves the panel into that project.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Builds requests that move panels out of their group and into a project. */
+  /** Builds requests that move panels into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
   private readonly dispatcher: actions.Controller<Key, Panel, Action>;
 
@@ -98,10 +92,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     const dispatcher = new actions.Controller<Key, Panel, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/panel/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -121,10 +112,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     });
     this.cfg = cfg;
     this.store = store;
-    const build: group.EntryBuilder<Key> = (key, acts) =>
-      dispatcher.request("/panel/dispatch", key, acts, dispatchResZ);
-    this.setGroupRequest = group.createMoveRequest(build);
-    this.setProjectRequest = project.createMoveRequest(build);
+    this.setProjectRequest = (keys, to) =>
+      array
+        .toArray(keys)
+        .map((key) =>
+          dispatcher.request(
+            "/panel/dispatch",
+            key,
+            [{ type: "set", set: { path: ["project"], value: to, guards: [] } }],
+            dispatchResZ,
+          ),
+        );
     this.dispatcher = dispatcher;
   }
 
@@ -133,11 +131,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     return this.store.get();
   }
 
-  async create(panel: New, opts?: query.WriteOptions<Panel[]>): Promise<Panel>;
-  async create(panels: New[], opts?: query.WriteOptions<Panel[]>): Promise<Panel[]>;
+  async create(panel: New, opts?: query.CreateOptions<Panel[]>): Promise<Panel>;
+  async create(panels: New[], opts?: query.CreateOptions<Panel[]>): Promise<Panel[]>;
   async create(
     panels: New | New[],
-    opts: query.WriteOptions<Panel[]> = {},
+    opts: query.CreateOptions<Panel[]> = {},
   ): Promise<Panel | Panel[]> {
     const isMany = Array.isArray(panels);
     const optimistic = array
@@ -156,7 +154,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/panel/create",
-              { dispatchKey, panels: latest },
+              { dispatchKey, panels: latest, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

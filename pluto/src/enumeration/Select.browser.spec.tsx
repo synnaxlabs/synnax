@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, schematic } from "@synnaxlabs/client";
+import { type enumeration, schematic, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -20,10 +21,11 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -84,6 +86,37 @@ describe("Enumeration select", () => {
     expect(c.queryByText(a.name)).toBeNull();
   });
 
+  it("should leave out the enumerations of other projects in a document", async () => {
+    const [own, other] = await client.projects.create([
+      { name: id.create() },
+      { name: id.create() },
+    ]);
+    const [mine, foreign] = await client.enumerations.create([
+      { name: `${id.create()} mine`, entries: [], project: own.key },
+      { name: `${id.create()} foreign`, entries: [], project: other.key },
+    ]);
+    created.push(mine, foreign);
+    const [b, a] = created;
+    const c = render(
+      <Project.DocumentProvider value={own.key}>
+        <Enumeration.SelectSingle
+          value={undefined}
+          onChange={vi.fn()}
+          query={query()}
+          filter={(e) => e.key !== a.key}
+          virtual={false}
+        />
+      </Project.DocumentProvider>,
+      { wrapper },
+    );
+    fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
+    await waitFor(() =>
+      expect(c.getAllByRole("option").map((o) => o.textContent)).toHaveLength(2),
+    );
+    expect(c.getByText(b.name)).toBeTruthy();
+    expect(c.getByText(mine.name)).toBeTruthy();
+  });
+
   it("should show the named entries of an enumeration in its option", async () => {
     const e = await client.enumerations.create({
       name: id.create(),
@@ -129,7 +162,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: e.name });
     await expect.element(option).toBeVisible();
     // A virtual list puts each option one item height below the last, so a taller
@@ -155,7 +188,7 @@ describe("Enumeration select", () => {
         />
       </Wrapper>,
     );
-    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    await clickInPage(page.getByRole("button", { name: "Enumeration" }));
     const option = page.getByRole("option", { name: created[1].name });
     await expect.element(option).toBeVisible();
     const dialog = option.element().closest<HTMLElement>(".lyra-select__dialog");
@@ -179,6 +212,18 @@ describe("Enumeration select", () => {
         name: id.create(),
         nodes: [{ key: "select", position: { x: 0, y: 0 }, zIndex: 0, config }],
       });
+  };
+
+  /** Creates a table whose readout cell uses e. */
+  const createTableUsing = async (e: enumeration.Enumeration): Promise<void> => {
+    const project = await client.projects.create({ name: id.create() });
+    const config = table.cellConfigZ.parse({ variant: "readout", enumeration: e.key });
+    await client.tables.create({
+      project: project.key,
+      name: id.create(),
+      rows: [{ key: "row", size: 36, cells: [{ key: "cell", config }] }],
+      columns: [{ key: "column", size: 100 }],
+    });
   };
 
   /** Creates an ICD whose JSON field links e. */
@@ -241,14 +286,15 @@ describe("Enumeration select", () => {
     ).toBeTruthy();
   });
 
-  it("should name the schematics and ICDs that an edit changes", async () => {
+  it("should name the schematics, tables, and ICDs that an edit changes", async () => {
     const e = await client.enumerations.create({ name: id.create(), entries: [] });
     await createSchematicsUsing(e, 2);
+    await createTableUsing(e);
     await createICDUsing(e);
     const c = await openEdit(e);
     expect(
       await c.findByText(
-        "Changes every use of this enumeration, in 2 schematics and 1 ICD.",
+        "Changes every use of this enumeration, in 2 schematics, 1 table, and 1 ICD.",
       ),
     ).toBeTruthy();
   });

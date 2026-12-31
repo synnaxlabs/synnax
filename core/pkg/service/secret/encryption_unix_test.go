@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -25,7 +26,17 @@ import (
 var _ = Describe("LoadEncryptionKey", func() {
 	It("Should create the key file readable only by its owner", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
-		MustSucceed(secret.LoadEncryptionKey(path))
+		MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
+		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
+	})
+})
+
+var _ = Describe("WriteFile", func() {
+	It("Should replace the file with one readable only by its owner", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "root-password")
+		Expect(os.WriteFile(path, []byte("old"), 0o644)).To(Succeed())
+		Expect(secret.WriteFile(path, "new")).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(Equal([]byte("new")))
 		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRW))
 	})
 })

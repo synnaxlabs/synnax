@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
+import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -80,6 +80,52 @@ describe("Sift.Environment.useConnectModal", () => {
     });
   });
 
+  it("should report an environment it connected", async () => {
+    const rack = await createRack();
+    const apiKey = await createAPIKey(client);
+    const analytics = createTestSink();
+    await renderModalOpener(Sift.Environment.useConnectModal, [{ rack: rack.key }], {
+      client,
+      analytics,
+    });
+    fireEvent.change(await screen.findByPlaceholderText("Environment name"), {
+      target: { value: uniqueName("sift_env") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
+      target: { value: "sift.example.com" },
+    });
+    fireEvent.click(await findDialogTriggerByText("Select a secret"));
+    fireEvent.click(await findOption("secret", apiKey.name));
+    pressSubmit();
+    await waitFor(() =>
+      expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+        integration: "sift",
+      }),
+    );
+  });
+
+  it("should not report an edit as a new connection", async () => {
+    const rack = await createRack();
+    const env = await createEnvironment(client, rack.key);
+    const analytics = createTestSink();
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      { client, analytics },
+    );
+    const renamed = uniqueName("renamed");
+    fireEvent.change(await screen.findByDisplayValue(env.name), {
+      target: { value: renamed },
+    });
+    pressSubmit();
+    await waitFor(async () =>
+      expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
+        name: renamed,
+      }),
+    );
+    expect(analytics.capture).not.toHaveBeenCalled();
+  });
+
   it("should save an edit and keep the fields it did not change", async () => {
     const rack = await createRack();
     const env = await createEnvironment(client, rack.key);
@@ -115,7 +161,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("TLS", "Plaintext");
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
@@ -138,7 +184,7 @@ describe("Sift.Environment.useConnectModal", () => {
       },
     );
     await screen.findByDisplayValue(env.name);
-    await selectFromDropdown("System roots", "No validation");
+    await selectFromDropdown("System roots", "Any server");
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({

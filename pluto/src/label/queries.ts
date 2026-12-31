@@ -7,17 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the color schema types of the client.
 import {
+  type color as _color,
   label,
   ranger,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   ValidationError,
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
-import type z from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 
@@ -38,7 +40,7 @@ export interface EditForParams {
  * @throws {ValidationError} if the resource is not a range or a status.
  */
 export const editFor = async (
-  client: Client,
+  client: Synnax,
   { id, added, removed }: EditForParams,
 ): Promise<void> => {
   if (id.type === ranger.TYPE_RESOURCE_ID.type)
@@ -58,7 +60,7 @@ export const { useUpdate: useEditFor } = Flux.createUpdate<EditForParams>({
   },
 });
 
-const { useEnsure } = Flux.createRetrieve<RetrieveQuery, label.Label>({
+const retrieveSingle = Flux.createRetrieve<RetrieveQuery, label.Label>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) => await client.labels.retrieve(key),
   onChange: ({ client, query: { key } }, handler) =>
@@ -66,13 +68,21 @@ const { useEnsure } = Flux.createRetrieve<RetrieveQuery, label.Label>({
   getCached: ({ client, query: { key } }) => client.labels.watch(key).getCached(),
 });
 
-export const createFormSchema = label.labelZ.partial({ key: true });
+const { useEnsure } = retrieveSingle;
+
+/** Returns the tombstone of a deleted label, or null while it is present. */
+export const { useTombstone } = retrieveSingle;
+
+export const createFormSchema = label.labelZ
+  .partial({ key: true })
+  .extend({ name: z.string().trim().min(1, "Name is required") });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
 /** The values a label create form starts with. The color is a gray that reads on both
  * themes. */
 export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   color: {
     type: "fixed",
@@ -86,7 +96,8 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
-    reset(await client.labels.create(value()));
+    const values = value();
+    reset(await client.labels.create({ ...values, name: values.name.trim() }));
   },
 });
 

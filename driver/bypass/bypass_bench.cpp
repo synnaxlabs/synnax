@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <thread>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include "benchmark/benchmark.h"
 
-#include "x/cpp/sync/list.h"
+#include "x/cpp/bench/latency.h"
 
 #include "driver/bypass/bypass.h"
-#include "driver/bypass/pipeline/writer.h"
-#include "driver/control/state.h"
-#include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
 x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
@@ -27,331 +27,129 @@ x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
         frame.emplace(ch, x::telem::Series(data));
     return frame;
 }
-
-struct FrameWorkload {
-    const char *name;
-    uint32_t channels;
-    size_t samples;
-
-    [[nodiscard]] size_t total_bytes() const {
-        return channels * samples * sizeof(float);
-    }
-};
-
-const FrameWorkload WORKLOADS[] = {
-    {"small_cmd", 10, 1},
-    {"medium", 10, 1000},
-    {"large_acq", 30, 4000},
-};
-constexpr int NUM_WORKLOADS = 3;
 }
 
-// --- Publish benchmarks ---
-
-static void BM_BusPublish_NoSubs(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
+namespace {
+/// @brief a bus and subscribers that each read the channels 1 to channels.
+struct PublishRig {
     driver::bypass::Bus bus;
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state)
-        bus.publish(frame);
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_BusPublish_NoSubs)->DenseRange(0, NUM_WORKLOADS - 1);
-
-static void BM_BusPublish_1Sub(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::bypass::Bus bus;
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
-    auto sub = bus.subscribe(keys);
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        bus.publish(frame);
-        x::telem::Frame drain;
-        while (sub->try_pop(drain)) {}
-    }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_BusPublish_1Sub)->DenseRange(0, NUM_WORKLOADS - 1);
-
-static void BM_BusPublish_NSubs(benchmark::State &state) {
-    const auto num_subs = state.range(0);
-    const auto &w = WORKLOADS[2];
-    driver::bypass::Bus bus;
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
     std::vector<std::shared_ptr<driver::bypass::Subscription>> subs;
-    subs.reserve(num_subs);
-    for (int i = 0; i < num_subs; i++)
-        subs.push_back(bus.subscribe(keys));
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        bus.publish(frame);
-        for (auto &sub: subs) {
-            x::telem::Frame drain;
-            while (sub->try_pop(drain)) {}
-        }
+
+    PublishRig(const uint32_t channels, const int64_t subscribers) {
+        std::vector<synnax::channel::Key> keys(channels);
+        for (uint32_t i = 0; i < channels; i++)
+            keys[i] = i + 1;
+        for (int64_t i = 0; i < subscribers; i++)
+            this->subs.push_back(this->bus.subscribe(keys));
     }
-    state.SetLabel(w.name);
+};
 }
 
-BENCHMARK(BM_BusPublish_NSubs)->Arg(1)->Arg(2)->Arg(5);
-
-// --- Subscription benchmarks ---
-
-static void BM_SubscriptionPushPop(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
-    driver::bypass::Subscription sub(keys);
+/// @brief the latency of one publish to the bus, which the bypass writer makes for
+/// every frame. A publish copies each series by reference, so the cost depends on the
+/// channel count and the subscriber count, not the sample count. Each subscriber
+/// drains after the publish, as a streamer thread would: the time per iteration counts
+/// the drain, and P50, P99 and P100 do not. Args: channels per frame and subscribers.
+static void BM_BusPublish(benchmark::State &state) {
+    const auto channels = static_cast<uint32_t>(state.range(0));
+    PublishRig rig(channels, state.range(1));
+    const auto frame = make_frame(channels, 1);
+    x::bench::Latency latency;
+    x::telem::Frame drained;
     for (auto _: state) {
-        sub.push(make_frame(w.channels, w.samples));
-        x::telem::Frame out;
-        sub.try_pop(out);
-        benchmark::DoNotOptimize(out);
+        const auto start = std::chrono::steady_clock::now();
+        rig.bus.publish(frame);
+        latency.record(std::chrono::steady_clock::now() - start);
+        for (const auto &sub: rig.subs)
+            while (sub->try_pop(drained)) {}
     }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
+    latency.report(state);
 }
 
-BENCHMARK(BM_SubscriptionPushPop)->DenseRange(0, NUM_WORKLOADS - 1);
+BENCHMARK(BM_BusPublish)->ArgsProduct({{10, 100}, {1, 2, 5}});
 
-static void BM_SubscriptionCrossThread(benchmark::State &state) {
-    const auto &w = WORKLOADS[2];
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
-    driver::bypass::Subscription sub(keys);
-    std::atomic<bool> done{false};
-    std::thread producer([&] {
-        while (!done.load(std::memory_order_relaxed))
-            sub.push(make_frame(w.channels, w.samples));
-    });
-    for (auto _: state) {
-        x::telem::Frame out;
-        sub.pop(out);
-        benchmark::DoNotOptimize(out);
-    }
-    done.store(true);
-    sub.close();
-    producer.join();
-    state.SetLabel(w.name);
-}
+namespace {
+/// @brief a bus, a subscriber that reads the channels 2 to channels + 1, and one open
+/// writer per benchmark thread whose one time group holds every channel.
+struct GroupRig {
+    driver::bypass::Bus bus;
+    std::shared_ptr<driver::bypass::Subscription> sub;
+    std::vector<std::shared_ptr<const driver::bypass::Origin>> origins;
+    std::vector<x::telem::Frame> frames;
 
-BENCHMARK(BM_SubscriptionCrossThread);
-
-// --- Authority filter benchmarks ---
-
-static void BM_AuthorityFilter_AllPass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        auto filtered = states.filter(frame, subject);
-        benchmark::DoNotOptimize(filtered);
-    }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_AuthorityFilter_AllPass)->DenseRange(0, NUM_WORKLOADS - 1);
-
-static void BM_AuthorityFilter_HalfPass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-    x::control::Subject other{.key = "other-key", .name = "other"};
-    for (uint32_t ch = 1; ch <= w.channels; ch++) {
-        if (ch % 2 == 0) {
-            x::control::Update<synnax::channel::Key> update;
-            update.transfers.push_back(
-                x::control::Transfer<synnax::channel::Key>{
-                    .from = std::nullopt,
-                    .to = x::control::State<synnax::channel::Key>{
-                        .subject = other,
-                        .resource = ch
-                    },
-                }
+    GroupRig(const uint32_t channels, const int writers) {
+        std::vector<synnax::channel::Key> keys(channels);
+        for (uint32_t i = 0; i < channels; i++)
+            keys[i] = i + 2;
+        this->sub = this->bus.subscribe(keys);
+        for (int w = 0; w < writers; w++) {
+            auto origin = std::make_shared<const driver::bypass::Origin>(
+                static_cast<std::uint64_t>(w + 1),
+                std::vector<std::vector<synnax::channel::Key>>{keys}
             );
-            states.apply(update);
+            this->bus.open_writer(origin->writer);
+            x::telem::Frame frame(channels);
+            for (const auto key: keys)
+                frame.emplace(key, x::telem::Series(std::vector{1.0f}));
+            frame.emplace_time(0, x::telem::Series(x::telem::Timestamp(1)));
+            origin->group(frame);
+            this->frames.push_back(std::move(frame));
+            this->origins.push_back(std::move(origin));
         }
     }
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        auto filtered = states.filter(frame, subject);
-        benchmark::DoNotOptimize(filtered);
-    }
-    state.SetLabel(w.name);
-}
+};
 
-BENCHMARK(BM_AuthorityFilter_HalfPass)->DenseRange(0, NUM_WORKLOADS - 1);
+/// @brief builds one GroupRig per benchmark run, for whichever thread arrives first.
+class GroupBench : public benchmark::Fixture {
+    std::mutex mu;
+    std::shared_ptr<GroupRig> rig;
 
-static void BM_AuthorityFilter_NonePass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-    x::control::Subject other{.key = "other-key", .name = "other"};
-    for (uint32_t ch = 1; ch <= w.channels; ch++) {
-        x::control::Update<synnax::channel::Key> update;
-        update.transfers.push_back(
-            x::control::Transfer<synnax::channel::Key>{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = other,
-                    .resource = ch
-                },
-            }
+public:
+    void SetUp(benchmark::State &state) override {
+        std::lock_guard lock(this->mu);
+        if (this->rig != nullptr) return;
+        this->rig = std::make_shared<GroupRig>(
+            static_cast<uint32_t>(state.range(0)),
+            state.threads()
         );
-        states.apply(update);
     }
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        auto filtered = states.filter(frame, subject);
-        benchmark::DoNotOptimize(filtered);
+
+    void TearDown(benchmark::State &) override {
+        std::lock_guard lock(this->mu);
+        this->rig = nullptr;
     }
-    state.SetLabel(w.name);
+
+    std::shared_ptr<GroupRig> current() {
+        std::lock_guard lock(this->mu);
+        return this->rig;
+    }
+};
 }
 
-BENCHMARK(BM_AuthorityFilter_NonePass)->DenseRange(0, NUM_WORKLOADS - 1);
-
-// --- Move-based authority filter benchmarks ---
-
-static void BM_AuthorityFilterMove_AllPass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
+/// @brief the latency of one publish to the bus by a writer of one time group, which
+/// takes a shared hold of the stamps of the bus. Each thread is one writer with its own
+/// stretch, so the publishes share that hold. Each thread drains the subscriber
+/// after its publish: the time per iteration counts the drain, and P50, P99 and P100
+/// do not. P50, P99 and P100 are those of the first thread, since a counter sums
+/// across threads. Args: data channels per frame.
+BENCHMARK_DEFINE_F(GroupBench, Publish)(benchmark::State &state) {
+    const auto rig = this->current();
+    const auto &origin = *rig->origins[state.thread_index()];
+    const auto &frame = rig->frames[state.thread_index()];
+    x::bench::Latency latency;
+    x::telem::Frame drained;
     for (auto _: state) {
-        state.PauseTiming();
-        auto frame = make_frame(w.channels, w.samples);
-        state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
-        benchmark::DoNotOptimize(filtered);
+        const auto start = std::chrono::steady_clock::now();
+        rig->bus.publish(frame, origin);
+        latency.record(std::chrono::steady_clock::now() - start);
+        while (rig->sub->try_pop(drained)) {}
     }
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
+    if (state.thread_index() == 0) latency.report(state);
 }
 
-BENCHMARK(BM_AuthorityFilterMove_AllPass)->DenseRange(0, NUM_WORKLOADS - 1);
-
-static void BM_AuthorityFilterMove_HalfPass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-    x::control::Subject other{.key = "other-key", .name = "other"};
-    for (uint32_t ch = 1; ch <= w.channels; ch++) {
-        if (ch % 2 == 0) {
-            x::control::Update<synnax::channel::Key> update;
-            update.transfers.push_back(
-                x::control::Transfer<synnax::channel::Key>{
-                    .from = std::nullopt,
-                    .to = x::control::State<synnax::channel::Key>{
-                        .subject = other,
-                        .resource = ch
-                    },
-                }
-            );
-            states.apply(update);
-        }
-    }
-    for (auto _: state) {
-        state.PauseTiming();
-        auto frame = make_frame(w.channels, w.samples);
-        state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
-        benchmark::DoNotOptimize(filtered);
-    }
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_AuthorityFilterMove_HalfPass)->DenseRange(0, NUM_WORKLOADS - 1);
-
-static void BM_AuthorityFilterMove_NonePass(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    driver::control::States states;
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-    x::control::Subject other{.key = "other-key", .name = "other"};
-    for (uint32_t ch = 1; ch <= w.channels; ch++) {
-        x::control::Update<synnax::channel::Key> update;
-        update.transfers.push_back(
-            x::control::Transfer<synnax::channel::Key>{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = other,
-                    .resource = ch
-                },
-            }
-        );
-        states.apply(update);
-    }
-    for (auto _: state) {
-        state.PauseTiming();
-        auto frame = make_frame(w.channels, w.samples);
-        state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
-        benchmark::DoNotOptimize(filtered);
-    }
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_AuthorityFilterMove_NonePass)->DenseRange(0, NUM_WORKLOADS - 1);
-
-// --- End-to-end benchmarks ---
-
-static void BM_EndToEnd(benchmark::State &state) {
-    const auto &w = WORKLOADS[state.range(0)];
-    auto bus = std::make_shared<driver::bypass::Bus>();
-    auto states = std::make_shared<driver::control::States>();
-    x::control::Subject subject{.key = "bench-key", .name = "bench"};
-
-    std::vector<synnax::channel::Key> keys(w.channels);
-    for (uint32_t i = 0; i < w.channels; i++)
-        keys[i] = i + 1;
-
-    auto mock_writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto mock_writer_factory = std::make_shared<
-        driver::pipeline::testutil::WriterFactory>(mock_writes);
-    auto [server_writer, open_err] = mock_writer_factory->open_writer(
-        synnax::framer::WriterConfig{.channels = keys},
-        nullptr
-    );
-
-    driver::bypass::pipeline::Writer writer(
-        std::move(server_writer),
-        bus,
-        states,
-        synnax::framer::WriterConfig{.channels = keys, .subject = subject}
-    );
-
-    auto sub = bus->subscribe(keys);
-
-    auto frame = make_frame(w.channels, w.samples);
-    for (auto _: state) {
-        static_cast<void>(writer.write(frame));
-        x::telem::Frame local;
-        sub->try_pop(local);
-        benchmark::DoNotOptimize(local);
-    }
-
-    mock_writes->clear();
-    state.SetBytesProcessed(
-        static_cast<int64_t>(state.iterations()) * static_cast<int64_t>(w.total_bytes())
-    );
-    state.SetLabel(w.name);
-}
-
-BENCHMARK(BM_EndToEnd)->DenseRange(0, NUM_WORKLOADS - 1);
+BENCHMARK_REGISTER_F(GroupBench, Publish)
+    ->Arg(10)
+    ->Arg(1000)
+    ->Threads(1)
+    ->Threads(8)
+    ->UseRealTime();

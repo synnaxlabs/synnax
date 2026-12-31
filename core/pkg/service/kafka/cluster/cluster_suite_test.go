@@ -39,14 +39,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func createChannels(ctx SpecContext) {
 	GinkgoHelper()
 	table := MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, channel.Channel]{
+		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, *channel.Channel]{
 			DB:   db,
 			Name: "channel",
 		}),
 	)
-	for k := range channel.LocalKey(9) {
+	for k := range channel.Key(9) {
 		Expect(table.NewCreate().
-			Entry(&channel.Channel{LocalKey: k + 1, Name: "ch"}).
+			Entry(&channel.Channel{RawKey: k + 1, Name: "ch"}).
 			Exec(ctx, db)).To(Succeed())
 	}
 }

@@ -29,13 +29,17 @@ export const CopyItem = ({
   className,
   itemKey,
   children,
+  onClick,
   ...rest
 }: CopyItemProps): ReactElement | null => {
   const { onClick: ctxOnClick, level = "p", gap, background } = useContext();
   const matches = useMatches(nodeText(children));
   // The copy icon leads, so the button takes no names of submenus for its icon.
   const content = usePathChildren(children, <Icon.Copy key="icon" />);
-  const handleClick: Button.ButtonProps["onClick"] = () => ctxOnClick(itemKey);
+  const handleClick: Button.ButtonProps["onClick"] = (e) => {
+    ctxOnClick(itemKey);
+    onClick?.(e);
+  };
   if (!matches) return null;
   return (
     <Button.Copy

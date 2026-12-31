@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Unreachable } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -639,7 +640,7 @@ describe("Lists", () => {
       return page;
     });
     const retrieving = list.retrieve();
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await expect.poll(() => fetch).toHaveBeenCalled();
     // The echo of the edit lands before the page, so the edit is no longer pending.
     bases.delete("1");
     table.renotify("1");
@@ -1037,6 +1038,26 @@ describe("Lists", () => {
       expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 2 }, undefined);
     });
 
+    it("should keep a window whole when a new epoch refetches it", async () => {
+      let bump = (_: number): void => {};
+      const { lists, fetch } = setup([rec("1", "a"), rec("2", "b"), rec("3", "c")], {
+        onEpoch: (callback) => {
+          bump = callback;
+          return () => {};
+        },
+      });
+      const list = lists.list({ order: byName, limit: 2 });
+      list.onChange(vi.fn());
+      await list.retrieve();
+      expect((await list.more(2)).end).toBeNull();
+      bump(2);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      const window = await list.retrieve();
+      expect(names(window)).toEqual(["a", "b", "c"]);
+      expect(window.end).toBeNull();
+      expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 4 }, undefined);
+    });
+
     it("should refetch a maintained window on a miss", async () => {
       let miss = (): void => {};
       const { lists, fetch } = setup([rec("1", "a"), rec("2", "b")], {
@@ -1050,6 +1071,174 @@ describe("Lists", () => {
       await list.retrieve();
       miss();
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    });
+
+    describe("failed refetch", () => {
+      // The waits of the three retries, and the debounce before the first refetch.
+      const retryWaits = TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds;
+      const setupFailing = () => {
+        let miss = (): void => {};
+        const setUp = setup([rec("1", "a")], {
+          onMissed: (callback) => {
+            miss = callback;
+            return () => {};
+          },
+        });
+        return { ...setUp, miss: () => miss() };
+      };
+
+      it("should retry a failed refetch until it succeeds", async () => {
+        const { lists, core, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        core.records = [rec("1", "b")];
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(4);
+        expect(names(list.getCached())).toEqual(["b"]);
+      });
+
+      it("should fetch on the next read once the retries run out", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        for (let i = 0; i < 4; i++) fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(5);
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(5);
+        await list.retrieve();
+        expect(fetch).toHaveBeenCalledTimes(6);
+      });
+
+      it("should refetch after the debounce when a change lands during a retry wait", async () => {
+        const { lists, core, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValueOnce(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        core.records = [rec("1", "b")];
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(names(list.getCached())).toEqual(["b"]);
+      });
+
+      it("should not retry after the lists close", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValue(new Error("internal"));
+        miss();
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds);
+        lists.close();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(2);
+      });
+
+      it("should not retry a refetch that the Core could not answer", async () => {
+        const { lists, fetch, miss } = setupFailing();
+        const list = lists.list({ order: byName });
+        list.onChange(vi.fn());
+        await list.retrieve();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        fetch.mockRejectedValue(new Unreachable());
+        miss();
+        await vi.advanceTimersByTimeAsync(retryWaits);
+        expect(fetch).toHaveBeenCalledTimes(2);
+      });
+
+      describe("report", () => {
+        // A trigger that does not cover the window, so a failed refetch is reported.
+        const setupReported = async () => {
+          let miss = (): void => {};
+          const onError = vi.fn();
+          const table = new query.Table<string, Rec>({
+            name: "documents",
+            onError: () => {},
+          });
+          const { fetch } = createCore([rec("1", "a")]);
+          const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
+            {
+              name: "thing",
+              table,
+              fetch,
+              compose: (r) => r,
+              matches,
+              cursor,
+              compare: compareCursors,
+              triggers: [
+                { attach: () => () => {}, version: () => 0, covers: () => false },
+              ],
+            },
+            {
+              teardownGrace: TimeSpan.ZERO,
+              onError,
+              onMissed: (callback) => {
+                miss = callback;
+                return () => {};
+              },
+            },
+          );
+          const l = lists.list({ order: byName });
+          l.onChange(vi.fn());
+          await l.retrieve();
+          vi.useFakeTimers();
+          onTestFinished(() => {
+            vi.useRealTimers();
+          });
+          fetch.mockRejectedValue(new Error("internal"));
+          return { fetch, onError, miss: () => miss() };
+        };
+
+        it("should report once, only after the last retry fails", async () => {
+          const { fetch, onError, miss } = await setupReported();
+          miss();
+          await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 1).milliseconds);
+          expect(fetch).toHaveBeenCalledTimes(4);
+          expect(onError).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(TimeSpan.seconds(4).milliseconds);
+          expect(fetch).toHaveBeenCalledTimes(5);
+          expect(onError).toHaveBeenCalledOnce();
+        });
+
+        it("should keep the retry count when changes land during the retries", async () => {
+          const { onError, miss } = await setupReported();
+          for (let i = 0; i < 5; i++) {
+            miss();
+            await vi.advanceTimersByTimeAsync(TimeSpan.milliseconds(500).milliseconds);
+          }
+          expect(onError).toHaveBeenCalledOnce();
+        });
+      });
     });
 
     it("should size a new epoch's refetch of an unread window to its subscriber", async () => {
@@ -1271,6 +1460,46 @@ describe("Lists", () => {
       lists.close();
       release();
       expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should notify no subscriber that joins a list maintained before the close", async () => {
+      const { table, lists } = setup([rec("1", "a")]);
+      const kept = lists.list({ order: byName });
+      kept.onChange(vi.fn());
+      await kept.retrieve();
+      lists.close();
+      const late = vi.fn();
+      kept.onChange(late);
+      table.set("2", rec("2", "b"));
+      expect(late).not.toHaveBeenCalled();
+    });
+
+    it("should fetch nothing and set no timer for a change after a subscriber joins a search list maintained before the close", async () => {
+      const { table, lists, fetch } = setup([rec("1", "a")]);
+      const kept = lists.list({ searchTerm: "a" });
+      kept.onChange(vi.fn());
+      await kept.retrieve();
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      lists.close();
+      kept.onChange(vi.fn());
+      table.set("2", rec("2", "ab"));
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * space.DEFAULT_DEBOUNCE.milliseconds);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should notify no subscriber that joins a list read but never maintained before the close", async () => {
+      const { table, lists } = setup([rec("1", "a")]);
+      const kept = lists.list({ order: byName });
+      await kept.retrieve();
+      lists.close();
+      const late = vi.fn();
+      kept.onChange(late);
+      table.set("2", rec("2", "b"));
+      expect(late).not.toHaveBeenCalled();
     });
   });
 });

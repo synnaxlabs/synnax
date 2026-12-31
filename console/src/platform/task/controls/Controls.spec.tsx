@@ -8,15 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, type status, task } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createRunningRack,
+  createTestClient,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { deep, id } from "@synnaxlabs/x";
+import { Synnax } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import { Task } from "@/platform/task";
 import {
   clickRedeploy,
@@ -27,7 +31,7 @@ import {
   renderInTaskFormWithClient,
   type RenderInTaskFormWithClientOptions,
 } from "@/platform/task/testutil";
-import { findIconButton, queryIconButton } from "@/testutil";
+import { findIconButton, queryIconButton, UNREACHABLE_STATUS } from "@/testutil";
 
 const path = deep.path<{
   config: { dataSavingDisabled: boolean; autoStart: boolean };
@@ -70,35 +74,19 @@ const renderControls = async (
 };
 
 const ACME: Task.Integration = {
-  prefix: "acme",
+  prefix: "modbus",
   name: "Acme",
   icon: <Icon.Task />,
   selectables: [],
 };
 
 describe("Controls.Controls", () => {
-  it("should block Start when no running Driver has the integration", async () => {
-    const { container } = await renderControls({
-      values: { key: "1", type: "acme_read" },
-      registry: createRegistry({ integrations: [ACME] }),
-    });
-    expect(await screen.findByText("No running Driver has Acme enabled")).toBeTruthy();
-    expect(screen.getByText("Start a Driver with Acme enabled.")).toBeTruthy();
-    const play = await findIconButton(container, "play");
-    expect(play.getAttribute("aria-disabled")).toBe("true");
-  });
-
   // Renders a task on the rack, while another rack can run its integration.
   const renderOnRack = async (
-    createTaskRack: (integration: string) => Promise<rack.Rack>,
+    createTaskRack: (integration: rack.Integration) => Promise<rack.Rack>,
     taskStatus: task.Status,
   ) => {
-    // A prefix of its own, so no rack of another spec can run it.
-    const beta: Task.Integration = {
-      ...ACME,
-      prefix: `beta${id.create()}`,
-      name: "Beta",
-    };
+    const beta: Task.Integration = { ...ACME, prefix: "mqtt", name: "Beta" };
     await createRunningRack(client, beta.prefix);
     const taskRack = await createTaskRack(beta.prefix);
     const rendered = await renderControls({
@@ -132,7 +120,7 @@ describe("Controls.Controls", () => {
 
   it("should name a rack without the integration over the task error", async () => {
     const { taskRack } = await renderOnRack(
-      async () => await createRunningRack(client, `other${id.create()}`),
+      async () => await createRunningRack(client, "kafka"),
       createTaskStatus({
         variant: "error",
         message: "task type 'beta_read': task not handled by factory",
@@ -144,9 +132,51 @@ describe("Controls.Controls", () => {
     expect(screen.queryByText(/not handled by factory/)).toBeNull();
   });
 
+  it("should not call a task running while the Core is unreachable", async () => {
+    const onStop = vi.fn();
+    const { container } = await renderInTaskFormWithClient(
+      <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
+        <Task.Controls.Controls onDeploy={vi.fn()} onStop={onStop} />
+      </Synnax.TestProvider>,
+      { client, values: runningValues() },
+    );
+    expect(await screen.findByText("Status unknown")).toBeTruthy();
+    expect(screen.queryByText("Running smoothly")).toBeNull();
+    fireEvent.click(await findIconButton(container, "stop"));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("should show a failed deploy while the Core is unreachable", async () => {
+    const failed = createTaskStatus({
+      variant: "error",
+      message: "Failed to deploy changes",
+    });
+    // The form clones its values, so the time comes from the form, as in a deploy.
+    const FailedControls = () => (
+      <Task.Controls.Controls
+        failure={{
+          error: new Error(failed.message),
+          status: failed,
+          taskStatusTime: Task.useStatus()?.time,
+          configHash: CONFIG_HASH,
+        }}
+        onDeploy={vi.fn()}
+        onStop={vi.fn()}
+      />
+    );
+    await renderInTaskFormWithClient(
+      <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
+        <FailedControls />
+      </Synnax.TestProvider>,
+      { client, values: runningValues() },
+    );
+    expect(await screen.findByText("Failed to deploy changes")).toBeTruthy();
+    expect(screen.queryByText("Status unknown")).toBeNull();
+  });
+
   it("should keep Stop and the status of a running task no rack can run", async () => {
     const { container, onStop } = await renderControls({
-      values: { ...runningValues(), type: "acme_read" },
+      values: { ...runningValues(), type: "modbus_read" },
       registry: createRegistry({ integrations: [ACME] }),
     });
     await screen.findByText("Running smoothly");

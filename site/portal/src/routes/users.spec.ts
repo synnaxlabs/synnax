@@ -9,20 +9,19 @@
 
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as banRoute } from "@/pages/api/users/[id]/ban";
+import { POST } from "@/pages/api/users/[id]/ban";
 import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
 import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
-import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
+import { HASH_B, NOW } from "@/server/license/testutil";
 import {
-  type ContextArgs,
   createActivation,
-  createAPIContext,
+  createDesktop,
   createHarness,
   createInvitation,
   createLicense,
@@ -46,60 +45,22 @@ const STAFF_TEAM: Team = {
 };
 
 describe("user routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
-    addPerson(ADA, "Ada", [ACME_ADMIN]);
-    addPerson(BOB, "Bob", [ACME_ADMIN]);
-    addPerson(STAFF, "Sam", [STAFF_TEAM]);
+    h.addPerson(ADA, [ACME_ADMIN], "Ada");
+    h.addPerson(BOB, [ACME_ADMIN], "Bob");
+    h.addPerson(STAFF, [STAFF_TEAM], "Sam");
     acme = await createOrganization(store, { kind: "team", clerkOrgID: ACME });
   });
 
-  const addPerson = (userID: string, name: string, teams: Team[]): void => {
-    h.directory.people[userID] = { email: `${userID}@example.com`, name };
-    h.directory.members[userID] = teams;
-  };
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
-
-  /** createDesktop gives a user a personal organization linked to one machine. */
-  const createDesktop = async (userID: string): Promise<schema.Organization> => {
-    const personal = await createOrganization(store, {
-      kind: "personal",
-      ownerUserID: userID,
-    });
-    const lic = await createLicense(store, {
-      organization: personal.key,
-      edition: "desktop",
-    });
-    const act = await createActivation(store, {
-      license: lic.key,
-      fingerprint: [HASH_A],
-    });
-    await store.query.insert(schema.event).values({
-      at: NOW,
-      kind: "link",
-      actor: userID,
-      organization: personal.key,
-      license: lic.key,
-      activation: act.key,
-    });
-    return personal;
-  };
-
   describe("POST /api/users/[id]/delete", () => {
     const remove = async (id = ADA) =>
-      await call(deleteRoute, { params: { id }, path: `/api/users/${id}/delete` });
+      await h.call(deleteRoute, { params: { id }, path: `/api/users/${id}/delete` });
 
     const owned = async (org: schema.Organization) => ({
       organizations: await store.query
@@ -139,7 +100,7 @@ describe("user routes", () => {
     });
 
     it("should delete the personal organization with its machines", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(STAFF);
       await remove();
       expect(await owned(personal)).toEqual({
@@ -177,8 +138,8 @@ describe("user routes", () => {
     });
 
     it("should keep the user's events on a team and the records of others", async () => {
-      await createDesktop(ADA);
-      const bob = await createDesktop(BOB);
+      await createDesktop(store, ADA);
+      const bob = await createDesktop(store, BOB);
       const lic = await createLicense(store, { organization: acme.key });
       await createActivation(store, { license: lic.key, fingerprint: [HASH_B] });
       await store.query.insert(schema.event).values({
@@ -206,7 +167,7 @@ describe("user routes", () => {
     });
 
     it("should refuse a member of the staff team", async () => {
-      addPerson(ADA, "Ada", [STAFF_TEAM]);
+      h.addPerson(ADA, [STAFF_TEAM], "Ada");
       h.signIn(STAFF);
       await expectError(
         await remove(),
@@ -217,7 +178,7 @@ describe("user routes", () => {
     });
 
     it("should delete nothing when Clerk fails", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       await createInvitation(store, {
         organization: acme.key,
         email: `${ADA}@example.com`,
@@ -235,7 +196,7 @@ describe("user routes", () => {
 
   describe("POST /api/users/[id]/channels", () => {
     const setChannels = async (channels: string, id = ADA) =>
-      await call(channelsRoute, {
+      await h.call(channelsRoute, {
         params: { id },
         path: `/api/users/${id}/channels`,
         body: { channels },
@@ -257,21 +218,21 @@ describe("user routes", () => {
     });
 
     it("should reject a member who is not staff", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(BOB);
       await expectError(await setChannels("200"), 403, "Staff only");
       expect(await capOf(personal)).toEqual({ organization: null, licenses: [0] });
     });
 
     it("should set the cap of the user's Desktop licenses", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(STAFF);
       expect((await setChannels("200")).status).toBe(204);
       expect(await capOf(personal)).toEqual({ organization: 200, licenses: [200] });
     });
 
     it("should restore the default cap for an empty value", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(STAFF);
       await setChannels("200");
       expect((await setChannels("")).status).toBe(204);
@@ -279,7 +240,7 @@ describe("user routes", () => {
     });
 
     it("should refuse a value that is not a whole number", async () => {
-      await createDesktop(ADA);
+      await createDesktop(store, ADA);
       h.signIn(STAFF);
       await expectError(
         await setChannels("many"),
@@ -300,8 +261,8 @@ describe("user routes", () => {
 
   describe("POST /api/users/[id]/ban and unban", () => {
     const post = async (route: APIRoute, action: string, id = ADA) =>
-      await call(route, { params: { id }, path: `/api/users/${id}/${action}` });
-    const ban = async (id = ADA) => await post(banRoute, "ban", id);
+      await h.call(route, { params: { id }, path: `/api/users/${id}/${action}` });
+    const ban = async (id = ADA) => await post(POST, "ban", id);
     const unban = async (id = ADA) => await post(unbanRoute, "unban", id);
 
     const bannedAt = async (org: schema.Organization) =>
@@ -313,13 +274,13 @@ describe("user routes", () => {
       )[0].bannedAt;
 
     it("should reject a visitor who is not logged in", async () => {
-      await createDesktop(ADA);
+      await createDesktop(store, ADA);
       await expectError(await ban(), 401, "Log in first");
       await expectError(await unban(), 401, "Log in first");
     });
 
     it("should reject a member who is not staff", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(BOB);
       await expectError(await ban(), 403, "Staff only");
       await expectError(await unban(), 403, "Staff only");
@@ -327,7 +288,7 @@ describe("user routes", () => {
     });
 
     it("should ban the user and lift the ban", async () => {
-      const personal = await createDesktop(ADA);
+      const personal = await createDesktop(store, ADA);
       h.signIn(STAFF);
       expect((await ban()).status).toBe(204);
       expect(await bannedAt(personal)).toEqual(h.portal.now());
@@ -336,7 +297,7 @@ describe("user routes", () => {
     });
 
     it("should send no mail", async () => {
-      await createDesktop(ADA);
+      await createDesktop(store, ADA);
       h.signIn(STAFF);
       await ban();
       expect(h.mail.sent).toEqual([]);

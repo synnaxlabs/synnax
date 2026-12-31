@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of users.
-func (s *Service) Resources() *resource.TableProvider[Key, User] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, User]{
+func (s *Service) Resources() *resource.TableProvider[Key, *User] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *User]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -33,11 +33,6 @@ func ResourceID(key Key) resource.ID {
 // ResourceIDsFromKeys returns a slice of unique identifiers from a slice of keys.
 func ResourceIDsFromKeys(keys []Key) []resource.ID {
 	return lo.Map(keys, func(key Key, _ int) resource.ID { return ResourceID(key) })
-}
-
-// ResourceIDsFromUsers returns the resource IDs of users.
-func ResourceIDsFromUsers(users []User) []resource.ID {
-	return lo.Map(users, func(u User, _ int) resource.ID { return u.ResourceID() })
 }
 
 // KeyFromResourceID returns the key of the user that id names. A malformed key is a

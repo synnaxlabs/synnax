@@ -16,8 +16,8 @@ import {
   sleep,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
-import z from "zod";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -95,6 +95,25 @@ const makeEngine = (openStreamer?: framer.StreamOpener, retry?: breaker.Config) 
     breaker: { baseInterval: TimeSpan.milliseconds(1), ...retry },
     onError: vi.fn(),
   });
+
+// Builds a single-doc query whose fetch stores the doc under the name in source.
+const createNamedDocs = (cache: query.Cache) => {
+  const table = cache.createTable<string, Doc>({ name: "docs" });
+  const source = { name: "first" };
+  const fetch = vi.fn(async (key: string) => {
+    table.set(key, { key, name: source.name });
+    return [key];
+  });
+  const space = cache.queries<string, Doc, string, Doc>({
+    name: "docs",
+    table,
+    fetch,
+    compose: (records) => records[0],
+    keyOf: (query) => query,
+    single: true,
+  });
+  return { source, fetch, space };
+};
 
 // Fails on every read with a non-EOF error, forcing a reopen.
 const failingStreamer = (): framer.Streamer => ({
@@ -180,23 +199,10 @@ describe("Cache", () => {
 
     it("refetches subscribed answers, as nothing keeps them current", async () => {
       const cache = new query.Cache({ openStreamer: null, onError: vi.fn() });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await expect(space.retrieve("k1")).resolves.toEqual({ key: "k1", name: "first" });
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -204,6 +210,45 @@ describe("Cache", () => {
       expect(fetch).toHaveBeenCalledTimes(2);
       detach();
       await cache.close();
+    });
+  });
+
+  describe("onRecordChange", () => {
+    it("should give the key of each record that changes in any table", () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      const counts = cache.createTable<number, number>({ name: "counts" });
+      const changed: unknown[] = [];
+      const stop = cache.onRecordChange((key) => changed.push(key));
+      docs.set("a", { key: "a", name: "first" });
+      counts.set(7, 1);
+      docs.delete("a");
+      expect(changed).toEqual(["a", 7, "a"]);
+      stop();
+      counts.set(7, 2);
+      expect(changed).toHaveLength(3);
+    });
+
+    it("should report a table that is created after the subscription", () => {
+      const cache = makeEngine();
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      docs.set("a", { key: "a", name: "first" });
+      expect(handler).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
+    it("should leave out a record that a fetch finds", async () => {
+      const cache = makeEngine();
+      const docs = cache.createTable<string, Doc>({
+        name: "docs",
+        fetch: async (keys) => keys.map((key) => ({ key, name: "found" })),
+      });
+      const handler = vi.fn();
+      cache.onRecordChange(handler);
+      await docs.retrieve(["a"]);
+      expect(docs.has("a")).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
     });
   });
 
@@ -262,6 +307,227 @@ describe("Cache", () => {
       table.set("k1", { key: "k1", name: "A" });
       table.set("k1", { key: "k1", name: "a" });
       expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("inlineDeleted", () => {
+    const setup = () => {
+      const cache = makeEngine();
+      const styles = cache.createTable<string, Doc>({
+        name: "styles",
+        inline: ({ name }) => ({ value: { type: "fixed", name }, project: undefined }),
+      });
+      const docs = cache.createTable<string, Doc>({ name: "docs" });
+      for (const table of [styles, docs]) {
+        table.set("deleted", { key: "deleted", name: "Heading" });
+        table.set("live", { key: "live", name: "Note" });
+      }
+      return { cache, styles, docs };
+    };
+    const named = (key: string) => ({ type: "named", key });
+    const fixed = { type: "fixed", name: "Heading" };
+
+    it("should replace each reference to a deleted record, at any depth", () => {
+      const { cache, styles } = setup();
+      styles.delete("deleted");
+      const live = { style: named("live") };
+      const value = [{ title: { style: named("deleted") }, axes: [live] }, live];
+      const inlined = cache.inlineDeleted(value);
+      expect(inlined).toEqual([{ title: { style: fixed }, axes: [live] }, live]);
+      expect(inlined[1]).toBe(live);
+      expect(value[0]).toEqual({ title: { style: named("deleted") }, axes: [live] });
+    });
+
+    it("should return the value itself when no record in it is deleted", () => {
+      const { cache } = setup();
+      const value = [{ style: named("deleted"), at: TimeSpan.seconds(1), n: null }];
+      expect(cache.inlineDeleted(value)).toBe(value);
+    });
+
+    it("should leave a reference to a deleted record of a table without inline", () => {
+      const { cache, docs } = setup();
+      docs.delete("deleted");
+      const value = named("deleted");
+      expect(cache.inlineDeleted(value)).toBe(value);
+    });
+  });
+
+  describe("references", () => {
+    interface Shared extends Doc {
+      project?: string;
+    }
+
+    const named = (key: string) => ({ type: "named", key });
+
+    const setup = () => {
+      const cache = makeEngine();
+      const createShared = (name: string, field: string) =>
+        cache.createTable<string, Shared>({
+          name,
+          inline: ({ name, project }) => ({
+            value: { type: "fixed", [field]: name },
+            project,
+          }),
+        });
+      const colors = createShared("colors", "value");
+      const styles = createShared("styles", "size");
+      for (const [table, kind] of [
+        [colors, "color"],
+        [styles, "style"],
+      ] as const) {
+        table.set(`${kind}-global`, { key: `${kind}-global`, name: "Global" });
+        table.set(`${kind}-of-a`, {
+          key: `${kind}-of-a`,
+          name: "Of A",
+          project: "a",
+        });
+        table.set(`${kind}-deleted`, { key: `${kind}-deleted`, name: "Deleted" });
+        table.delete(`${kind}-deleted`);
+      }
+      return cache;
+    };
+
+    describe.each([
+      { kind: "color", field: "value" },
+      { kind: "style", field: "size" },
+    ])("to a $kind", ({ kind, field }) => {
+      const fixed = (value: string) => ({ type: "fixed", [field]: value });
+      const carried = { [`${kind}-elsewhere`]: fixed("Carried") };
+
+      it.each([
+        {
+          name: "keep a reference to a global record",
+          key: "global",
+          project: "b",
+          expected: named(`${kind}-global`),
+        },
+        {
+          name: "keep a reference to a record of the same project",
+          key: "of-a",
+          project: "a",
+          expected: named(`${kind}-of-a`),
+        },
+        {
+          name: "inline a record of another project",
+          key: "of-a",
+          project: "b",
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a record of a project for a document with none",
+          key: "of-a",
+          project: undefined,
+          expected: fixed("Of A"),
+        },
+        {
+          name: "inline a deleted record",
+          key: "deleted",
+          project: "a",
+          expected: fixed("Deleted"),
+        },
+        {
+          name: "inline what the copy carries for a record of another Core",
+          key: "elsewhere",
+          project: "a",
+          expected: fixed("Carried"),
+        },
+        {
+          name: "take out a reference that nothing knows",
+          key: "unknown",
+          project: "a",
+          expected: undefined,
+        },
+      ])("should $name", async ({ key, project, expected }) => {
+        const value = [{ look: named(`${kind}-${key}`), width: 2 }];
+        const fitted = await setup().fit(value, project, carried);
+        expect(fitted).toEqual([{ look: expected, width: 2 }]);
+      });
+
+      it("should prefer the last value it held over what the copy carries", async () => {
+        const key = `${kind}-deleted`;
+        const inlines = { [key]: fixed("Older") };
+        expect(await setup().fit(named(key), "a", inlines)).toEqual(fixed("Deleted"));
+      });
+    });
+
+    it("should return the value itself when the document can hold all of it", async () => {
+      const value = [{ fill: named("color-global"), style: named("style-of-a") }];
+      expect(await setup().fit(value, "a")).toBe(value);
+    });
+
+    describe("to a record that the client does not hold", () => {
+      const fixed = (value: string) => ({ type: "fixed", value });
+      const inlines = { global: fixed("Carried"), "of-b": fixed("Carried") };
+
+      type Fetch = (keys: string[]) => Promise<Shared[]>;
+
+      const setupFetch = (...fetches: Fetch[]) => {
+        const cache = makeEngine();
+        fetches.forEach((fetch, i) =>
+          cache.createTable<string, Shared>({
+            name: `shared-${i}`,
+            fetch,
+            inline: ({ name, project }) => ({ value: fixed(name), project }),
+          }),
+        );
+        return cache;
+      };
+
+      it("should ask the Core for it, in each table", async () => {
+        const cache = setupFetch(
+          async () => [
+            { key: "global", name: "Global" },
+            { key: "color-of-a", name: "Color of A", project: "a" },
+            { key: "of-b", name: "Of B", project: "b" },
+          ],
+          async () => [{ key: "style-of-a", name: "Style of A", project: "a" }],
+        );
+        const own = [named("global"), named("color-of-a"), named("style-of-a")];
+        const value = [...own, named("of-b"), named("unknown")];
+        const fitted = await cache.fit(value, "a", inlines);
+        expect(fitted).toEqual([...own, fixed("Of B"), undefined]);
+      });
+
+      it("should ask only once for a record that the Core gives", async () => {
+        const fetch = vi.fn(async () => [{ key: "global", name: "Global" }]);
+        const cache = setupFetch(fetch);
+        const value = [named("global"), named("global")];
+        expect(await cache.fit(value)).toBe(value);
+        expect(await cache.fit(value)).toBe(value);
+        expect(fetch).toHaveBeenCalledOnce();
+      });
+
+      it("should inline what the copy carries when the caller cannot read it", async () => {
+        const cache = setupFetch(async (keys) => {
+          if (keys.includes("of-b")) throw new AccessDeniedError("denied");
+          return [{ key: "global", name: "Global" }];
+        });
+        const value = [named("global"), named("of-b")];
+        expect(await cache.fit(value, "a", inlines)).toEqual([
+          named("global"),
+          fixed("Carried"),
+        ]);
+      });
+
+      it("should fail when the request fails", async () => {
+        const cache = setupFetch(async () => {
+          throw new Unreachable();
+        });
+        await expect(cache.fit(named("global"), "a", inlines)).rejects.toThrow(
+          Unreachable,
+        );
+      });
+    });
+
+    it("should collect what replaces each reference that it knows", () => {
+      const value = {
+        fill: named("color-of-a"),
+        labels: [{ style: named("style-deleted") }, { style: named("style-unknown") }],
+      };
+      expect(setup().inlinesIn(value)).toEqual({
+        "color-of-a": { type: "fixed", value: "Of A" },
+        "style-deleted": { type: "fixed", size: "Deleted" },
+      });
     });
   });
 
@@ -429,8 +695,14 @@ describe("Cache", () => {
 
       it("should report a failure before the close", async () => {
         const { cache, held, onError } = await setupAnswer();
+        vi.useFakeTimers();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         held.reject(new Error("connection dropped"));
-        await expect.poll(() => onError.mock.calls.length).toBe(1);
+        // The report waits for the three retries, 1 s, 2 s, and 4 s apart.
+        await vi.advanceTimersByTimeAsync(TimeSpan.seconds(1 + 2 + 4 + 1).milliseconds);
+        expect(onError).toHaveBeenCalledOnce();
         expect(onError.mock.calls[0][0]).toMatchObject({
           message: "Failed to keep a view current",
           subject: "Docs",
@@ -509,7 +781,7 @@ describe("Cache", () => {
       const cache = makeEngine();
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
       const retrieved = table.retrieve(["k1"]);
-      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await expect.poll(() => fetch).toHaveBeenCalledTimes(1);
       name = "fresh";
       await cache.ensureStreaming();
       release();
@@ -878,24 +1150,11 @@ describe("Cache", () => {
     it("refetches subscribed answers until the stream is allowed", async () => {
       const { state, opener } = deniedOpener();
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(0);
-      name = "second";
+      source.name = "second";
       // denied: the subscribed answer has nothing keeping it current
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -908,7 +1167,7 @@ describe("Cache", () => {
       // measuring what the next read costs
       await expect.poll(() => fetch.mock.calls.length).toBeGreaterThan(2);
       const reconfirmed = fetch.mock.calls.length;
-      name = "third";
+      source.name = "third";
       // live again: maintenance is trustworthy, so the read serves the cache
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -927,25 +1186,12 @@ describe("Cache", () => {
         throw new AccessDeniedError("access revoked");
       };
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(1);
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -1162,24 +1408,11 @@ describe("Cache", () => {
   describe("dead change stream", () => {
     it("stops maintaining answers once reconnects run out", async () => {
       const cache = makeEngine(async () => failingStreamer(), { maxRetries: 1 });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
-      name = "second";
+      source.name = "second";
       // the cached answer stands until the stream gives up reconnecting
       await expect
         .poll(async () => (await space.retrieve("k1")).name)

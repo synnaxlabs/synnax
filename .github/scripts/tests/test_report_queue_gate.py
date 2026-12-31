@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "report_queue_gate.sh"
 BASE = "0123456789abcdef0123456789abcdef01234567"
@@ -25,29 +24,41 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GITHUB_SERVER_URL": "https://github.com",
-            "GITHUB_RUN_ID": "7",
-            "GH_API_RETRY_DELAY": "0",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GITHUB_SERVER_URL="https://github.com",
+            GITHUB_RUN_ID="7",
+            GH_API_RETRY_DELAY="0",
+        )
         self.gh.serve("api */statuses/*")
         self.gh.serve("api */git/ref/heads/*", {"object": {"sha": SHA}})
+        # The pull request the agent gate reads: a person opened it.
+        self.gh.serve(
+            "api */pulls/*",
+            {
+                "state": "open",
+                "user": {"login": "someone"},
+                "labels": [],
+                "head": {
+                    "sha": "head42",
+                    "ref": "fix",
+                    "repo": {"full_name": "synnaxlabs/synnax"},
+                },
+            },
+        )
         self.score(5)
 
     def labels(self, *labels: str, pr: int = 42) -> None:
         """Serves a pull request with the given labels."""
-        self.gh.serve(
-            f"api */pulls/{pr}",
-            {
-                "head": {"sha": f"head{pr}"},
-                "base": {"ref": "main"},
-                "user": {"login": "someone"},
-                "labels": [{"name": n} for n in labels],
-            },
-        )
+        node = {
+            "headRefOid": f"head{pr}",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": {"__typename": "User", "login": "someone"},
+            "labels": {"nodes": [{"name": n} for n in labels]},
+        }
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def score(self, score: int, pr: int = 42) -> None:
         """Serves the Sedosaur review that gives a pull request's head a score."""

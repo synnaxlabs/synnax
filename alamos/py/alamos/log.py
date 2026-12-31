@@ -37,36 +37,38 @@ class Logger:
         self.base = base
         self._fields = {}
 
-    def _extra(self, extra: Mapping[str, object] | None) -> dict[str, object]:
-        return {**(extra or {}), **self._fields}
+    def _kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        extra: Mapping[str, object] | None = kwargs.get("extra")
+        return {
+            **kwargs,
+            "extra": {**(extra or {}), **self._fields},
+            # The record names the caller, not the method or its noop wrapper.
+            "stacklevel": kwargs.get("stacklevel", 1) + 2,
+        }
 
     @noopd
     def debug(self, /, msg: str, *args: Any, **kwargs: Any) -> None:
         """Logs a message at the Debug level"""
         if self.base is not None:
-            extra = self._extra(kwargs.pop("extra", None))
-            self.base.debug(msg, *args, extra=extra, **kwargs)
+            self.base.debug(msg, *args, **self._kwargs(kwargs))
 
     @noopd
     def info(self, /, msg: str, *args: Any, **kwargs: Any) -> None:
         """Logs a message at the Info level"""
         if self.base is not None:
-            extra = self._extra(kwargs.pop("extra", None))
-            self.base.info(msg, *args, extra=extra, **kwargs)
+            self.base.info(msg, *args, **self._kwargs(kwargs))
 
     @noopd
     def warn(self, /, msg: str, *args: Any, **kwargs: Any) -> None:
         """Logs a message at the Warn level"""
         if self.base is not None:
-            extra = self._extra(kwargs.pop("extra", None))
-            self.base.warning(msg, *args, extra=extra, **kwargs)
+            self.base.warning(msg, *args, **self._kwargs(kwargs))
 
     @noopd
     def error(self, /, msg: str, *args: Any, **kwargs: Any) -> None:
         """Logs a message at the Error level"""
         if self.base is not None:
-            extra = self._extra(kwargs.pop("extra", None))
-            self.base.error(msg, *args, extra=extra, **kwargs)
+            self.base.error(msg, *args, **self._kwargs(kwargs))
 
     def child_(self, /, meta: InstrumentationMeta) -> Logger:
         logger = Logger(noop=self.noop, base=self.base)

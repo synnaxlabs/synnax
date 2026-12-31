@@ -38,6 +38,12 @@ class DataTypeCode(IntEnum):
     bytes = 14
     json = 15
     boolean = 16
+    video = 17
+
+
+class VideoCodec(IntEnum):
+    h264 = 1
+    h265 = 2
 
 
 DATA_TYPE_NAME_FLOAT64: Literal["float64"] = "float64"
@@ -72,6 +78,8 @@ DATA_TYPE_NAME_JSON: Literal["json"] = "json"
 
 DATA_TYPE_NAME_BYTES: Literal["bytes"] = "bytes"
 
+DATA_TYPE_NAME_VIDEO: Literal["video"] = "video"
+
 
 DataTypeName = Literal[
     "float64",
@@ -90,6 +98,7 @@ DataTypeName = Literal[
     "string",
     "json",
     "bytes",
+    "video",
 ]
 
 FIXED_WIDTH_DATA_TYPE_FLOAT64: Literal["float64"] = "float64"
@@ -229,7 +238,9 @@ Window = Annotated[
 
 
 class StrideReduction(BaseModel):
-    """Keeps every factor-th sample of each series read."""
+    """Keeps every factor-th sample of each series read. Of a calculation on a clock of
+    its own, it keeps the first sample of the read and each factor-th one after it.
+    """
 
     variant: Literal["stride"] = "stride"
     factor: int = Field(ge=0, le=4294967295)

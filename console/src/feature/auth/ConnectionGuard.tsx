@@ -13,6 +13,7 @@ import type { connection } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Errors, Synnax } from "@synnaxlabs/pluto";
@@ -24,13 +25,14 @@ import {
   useState,
 } from "react";
 
+import { Question } from "@/feature/auth/Certificate";
 import { Login } from "@/feature/auth/Login";
 import { Shell } from "@/feature/shell";
 import { Access } from "@/platform/access";
 import { Connection } from "@/platform/connection";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 /**
@@ -126,7 +128,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
         gap={8}
         className={CSS.cls(CSS.BE("connection", "body"), revealed && CSS.M("revealed"))}
       >
-        <Status.Orbital core={<PlatformShell.Mark>{core}</PlatformShell.Mark>} />
+        <Status.Orbital core={<Logo.Mark>{core}</Logo.Mark>} />
         {troubled ? (
           <Trouble />
         ) : (
@@ -142,6 +144,11 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
+  const target = Session.Core.useSelectSelected();
+  const reason = Session.Core.useProxyReason(target);
+  // a page that a Core serves reaches it through the browser
+  const { certificate } = Trust.use(target);
+  const untrusted = Trust.statusOf(target, certificate);
   const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
@@ -152,6 +159,40 @@ const Trouble = (): ReactElement => {
   return (
     <Flex.Box y gap="large" full="x">
       <Connection.Target />
+      {reason != null && (
+        <Flex.Box y align="center" gap="small">
+          <Status.Summary
+            variant="error"
+            message={Session.Core.proxyMessageOf(target)}
+          />
+          <Text.Text
+            level="small"
+            color={9}
+            flow
+            className={CSS.BE("connection", "proxy-reason")}
+          >
+            <Core.ProxyReason parts={reason} />
+          </Text.Text>
+        </Flex.Box>
+      )}
+      {target != null && certificate?.state === "unknown" && (
+        <Flex.Box y align="center" gap="large">
+          <Question core={target} ca={certificate.ca} />
+        </Flex.Box>
+      )}
+      {reason == null && untrusted != null && certificate?.state !== "unknown" && (
+        <Flex.Box y align="center" gap="small">
+          <Status.Summary variant="error" message={untrusted.message} />
+          <Text.Text
+            level="small"
+            color={9}
+            flow
+            className={CSS.BE("connection", "proxy-reason")}
+          >
+            {untrusted.description}
+          </Text.Text>
+        </Flex.Box>
+      )}
       <Flex.Box y gap="small" full="x">
         <Connection.Retry variant="filled" size="large" full="x" justify="center" />
         <Flex.Box x gap="small" full="x" className={CSS.BE("connection", "actions")}>

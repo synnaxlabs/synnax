@@ -11,6 +11,7 @@ import { crdt, id, uuid } from "@synnaxlabs/x";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { arc } from "@/arc";
+import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { status } from "@/status";
@@ -124,6 +125,43 @@ describe("arc", () => {
         .toEqual("hello");
     });
 
+    it("replaces the text of a text-mode Arc", async () => {
+      const created = await client.arcs.create({
+        ...newTextArc(`set-text-${id.create()}`),
+        source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+      });
+      const next = "export func g() i64 { return 2 }";
+      await client.arcs.setText(created.key, next);
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual(next);
+      await client.arcs.setText(created.key, "");
+      await expect
+        .poll(
+          async () => textOf(await createTestClient().arcs.retrieve(created.key)).raw,
+        )
+        .toEqual("");
+    });
+
+    it("throws NotFoundError when setting the text of a missing Arc", async () => {
+      await expect(client.arcs.setText(uuid.create(), "x")).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("refuses to set the text of a graph-mode Arc", async () => {
+      const created = await client.arcs.create({
+        name: `set-text-graph-${id.create()}`,
+        type: "automation",
+        source: { mode: "graph" },
+      });
+      await expect(client.arcs.setText(created.key, "x")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
     it("drops deleted characters from the materialized raw text", async () => {
       const created = await client.arcs.create(newTextArc(`dispatch-${id.create()}`));
       const gen = new crdt.Text(2);
@@ -201,6 +239,7 @@ describe("arc", () => {
       const off = client.arcs.task.watch(created.key).onChange(vi.fn());
       try {
         expect(await client.arcs.task.retrieve(created.key)).toBeNull();
+        await waitForStreamLive(client.connection);
         const tsk = await attachTask(created.key);
         await expect
           .poll(() => {
@@ -222,6 +261,7 @@ describe("arc", () => {
       try {
         const res = await client.arcs.task.retrieve(created.key);
         expect(res?.key).toEqual(tsk.key);
+        await waitForStreamLive(client.connection);
         await client.statuses.set(
           status.create<ReturnType<typeof task.statusDetailsZ>>({
             owner: task.resourceID(tsk.key),
@@ -231,7 +271,6 @@ describe("arc", () => {
               running: false,
               cmd: "",
               configHash: "",
-              rack: 0,
               data: {},
             },
           }),
@@ -297,7 +336,80 @@ describe("arc", () => {
     });
   });
 
+  describe("retrieveUnitChanges", () => {
+    // An automation that compares a channel in psi with 50psi.
+    const createReader = async (): Promise<[channel.Channel, arc.Arc]> => {
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true, unit: "psi" },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const reader = await client.arcs.create({
+        name: `reader-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      return [input, reader];
+    };
+
+    it("should name what a corrected label changes", async () => {
+      const [input, reader] = await createReader();
+      const labels = [{ key: channel.UNLABELED_UNIT, unit: "bar" }];
+      await expect
+        .poll(
+          async () =>
+            await client.arcs.retrieveUnitChanges({ channel: input.key, labels }),
+        )
+        .toEqual({
+          effects: [
+            {
+              record: arc.resourceID(reader.key),
+              name: reader.name,
+              changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            },
+          ],
+          hidden: 0,
+        });
+      expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
+    });
+
+    it("should name nothing for an Arc that reads its channels in their units", async () => {
+      const [, reader] = await createReader();
+      expect(await client.arcs.retrieveUnitChanges({ arc: reader.key })).toEqual({
+        effects: [],
+        hidden: 0,
+      });
+    });
+  });
+
   describe("updateTask", () => {
+    it("should make the arc read its channels in their units", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const [input, output] = await client.channels.create([
+        { name: `p_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
+      ]);
+      const { key } = await client.arcs.create({
+        name: `before-units-${id.create()}`,
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+        },
+      });
+      await client.arcs.updateTask(key, { rack: rack.key });
+      await client.channels.dispatch(
+        input.key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      );
+      const read = async () => await createTestClient().arcs.retrieve(key);
+      expect(arc.ignoresUnits(await read())).toBe(true);
+      await client.arcs.updateTask(key, { useUnits: true });
+      expect(arc.ignoresUnits(await read())).toBe(false);
+    });
+
     it("creates the task stamped with the arc's hash", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`set-rack-${id.create()}`));
@@ -307,7 +419,7 @@ describe("arc", () => {
       expect(tsk?.type).toEqual("arc");
       expect(tsk?.config.arcKey).toEqual(created.key);
       expect(tsk?.config.hash).not.toEqual("");
-      expect(await client.arcs.task.retrieve(created.key)).not.toBeNull();
+      expect((await client.arcs.task.retrieve(created.key))?.key).toEqual(tsk?.key);
     });
 
     it("finds the task through the task client by its Arc", async () => {
@@ -342,12 +454,12 @@ describe("arc", () => {
       expect(second?.config.hash).not.toEqual(first?.config.hash);
     });
 
-    it("clears the rack by deleting the task", async () => {
+    it("unbinds the Arc by deleting its task", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`clear-rack-${id.create()}`));
       const tsk = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (tsk == null) throw new Error("expected a deployment task");
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       // The task cache may briefly serve the deleted task until the delete signal
       // lands, so poll for the rejection.
       await expect
@@ -371,7 +483,7 @@ describe("arc", () => {
       // Caching both the task and its status arms the cached fast-path, so a
       // retrieve after the rack is cleared answers locally instead of asking the Core.
       await client.tasks.retrieve(tsk.key);
-      await client.arcs.updateTask(created.key, { rack: 0 });
+      await client.arcs.updateTask(created.key, { unbind: true });
       await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow();
     });
 
@@ -400,6 +512,21 @@ describe("arc", () => {
       await expect(
         client.arcs.updateTask(created.key, { performance: "low" }),
       ).rejects.toThrow("cannot set the task settings of an arc with no rack");
+    });
+
+    it("rejects a rack of 0", async () => {
+      const created = await client.arcs.create(newTextArc(`rack-0-${id.create()}`));
+      await expect(client.arcs.updateTask(created.key, { rack: 0 })).rejects.toThrow();
+    });
+
+    it("rejects an unbind with a rack", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(
+        newTextArc(`unbind-rack-${id.create()}`),
+      );
+      await expect(
+        client.arcs.updateTask(created.key, { unbind: true, rack: rack.key }),
+      ).rejects.toThrow("must be empty when unbinding");
     });
 
     it("sets auto start and keeps the performance", async () => {
@@ -513,7 +640,7 @@ describe("arc", () => {
       const deployed = await client.arcs.updateTask(created.key, { rack: rack.key });
       if (deployed == null) throw new Error("expected a deployment task");
       await expect(client.arcs.rename(created.key, taken.name)).rejects.toThrow(
-        "is already used in this directory",
+        "is already used in this folder",
       );
       const fresh = createTestClient();
       expect((await fresh.arcs.retrieve(created.key)).name).toEqual(created.name);

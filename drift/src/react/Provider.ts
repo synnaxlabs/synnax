@@ -25,9 +25,8 @@ export interface ProviderProps<
 }
 
 /**
- * Replaces the default react-redux Provider with a Drift compatible one that waits for
- * the store to be ready before rendering. To understand why this is necessary, see the
- * configureStore documentation.
+ * Replaces the default react-redux Provider with a Drift compatible one. configureStore
+ * returns a promise, so the Provider renders emptyContent until the store resolves.
  * @param props.store - A promise that resolves to the store.
  */
 export const DriftProvider = <

@@ -19,6 +19,8 @@
 
 #include "open62541/types.h"
 
+#include "x/cpp/strings/strings.h"
+
 #include "driver/opcua/telem/telem.h"
 #include "driver/opcua/types/types.h"
 
@@ -78,7 +80,6 @@ std::string percent_encode(const std::string &str) {
     return out;
 }
 
-/// @brief Helper function to convert a GUID to a string
 std::string guid_to_string(const UA_Guid &guid) {
     std::ostringstream stream;
     stream << std::hex << std::setfill('0') << std::setw(8) << guid.data1 << "-"
@@ -233,7 +234,8 @@ std::string NodeId::to_string(
 ) {
     const auto ns = node_id.namespaceIndex;
     if (ns == 0) return body(node_id, false);
-    if (ns < namespaces.size() && !namespaces[ns].empty())
+    if (ns < namespaces.size() && !namespaces[ns].empty() &&
+        x::strings::valid_utf8(namespaces[ns]))
         return "nsu=" + percent_encode(namespaces[ns]) + ";" + body(node_id, false);
     return "ns=" + std::to_string(ns) + ";" + body(node_id, false);
 }
@@ -259,7 +261,9 @@ static const std::map<UA_NodeClass, std::string> NODE_CLASS_MAP = {
 };
 
 std::string node_class_to_string(const UA_NodeClass &node_class) {
-    return NODE_CLASS_MAP.at(node_class);
+    const auto it = NODE_CLASS_MAP.find(node_class);
+    if (it == NODE_CLASS_MAP.end()) return "Unknown";
+    return it->second;
 }
 
 x::errors::Error WriteRequestBuilder::add_value(

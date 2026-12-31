@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	rangerv2 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v2"
 	rangerv3 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
@@ -28,7 +29,7 @@ var _ = Describe("Migration", func() {
 	It("Should keep the base and where of each view", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.View]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.View]{DB: db}))
 		label := uuid.New()
 		ranges := v2.Base{Key: uuid.New(), Name: "Ranges"}
 		statuses := v2.Base{Key: uuid.New(), Name: "Statuses"}
@@ -42,7 +43,10 @@ var _ = Describe("Migration", func() {
 				Where: &statusv2.Where{Labels: []uuid.UUID{label}},
 			}},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.View]().Entries(&views).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v2.Key, *v2.View]().Entries(new(lo.ToSlicePtr(views))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -50,7 +54,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v3.Migration},
 		})).To(Succeed())
 		var out []v3.View
-		Expect(gorp.NewRetrieve[v3.Key, v3.View]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v3.Key, *v3.View](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(out).To(ConsistOf(
 			v3.View{Variant: v3.RangeView{

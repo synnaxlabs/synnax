@@ -17,7 +17,12 @@
       "project": ["src/**/*.ts!"]
     },
     "client/ts": {
-      "entry": ["src/index.ts!", "src/testutil/index.ts", "smoke/browser.mjs"],
+      "entry": [
+        "src/index.ts!",
+        "src/installation/internal/index.ts!",
+        "src/testutil/index.ts",
+        "smoke/browser.mjs"
+      ],
       "project": ["src/**/*.ts!"],
       "ignoreIssues": { "src/**/where.gen.ts": ["exports"] },
       "ignoreBinaries": ["openssl"]
@@ -52,12 +57,11 @@
       "ignoreDependencies": ["vscode"]
     },
     "x/ts": {
-      "entry": ["src/index.ts!", "src/bench/index.ts"],
+      "entry": ["src/index.ts!"],
       "project": ["src/**/*.ts!"]
     },
     "console": {
-      "entry": ["src/flags/flags.ts!"],
-      "project": ["src/**/*.{ts,tsx}!"],
+      "project": ["src/**/*.{ts,tsx}!", "bench/**/*.ts"],
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
@@ -69,6 +73,9 @@
         "src/platform/icd/write/{*.tsx,Suit.ts}": ["exports"],
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }
+    },
+    "manager": {
+      "project": ["src/**/*.{ts,tsx}!"]
     },
     "oracle/lsp/extensions/vscode": {
       "project": ["src/**/*.ts!"]
@@ -97,24 +104,27 @@
       ],
       "project": ["src/**/*.{ts,tsx,astro,mdx}!"]
     },
-    "site/foundation": {
-      "entry": ["src/pages/**/*.astro!"],
-      "project": ["src/**/*.{ts,tsx,astro}!"]
-    },
     "site/portal": {
       "entry": ["src/**/*.astro!", "src/**/*.tsx!", "src/**/*.ts!", "scripts/*.ts!"],
       "project": ["src/**/*.{ts,tsx,astro}!", "scripts/*.ts!"]
     },
     "site/www": {
-      "entry": ["src/pages/**/*.astro!"],
-      "project": ["src/**/*.{ts,tsx,astro}!"]
+      "entry": [
+        "src/pages/**/*.astro!",
+        "src/blog/*/index.mdx!",
+        "src/components/blog/hmi/sources/index.ts!"
+      ],
+      "project": ["src/**/*.{ts,tsx,astro,mdx}!"]
+    },
+    "configs/bench": {
+      "project": ["*.ts!"]
     },
     "configs/eslint": {
       "project": ["*.ts!", "rules/**/*.ts!"]
     },
     "configs/ts": {},
     "configs/vite": {
-      "entry": ["src/index.ts!", "src/parallel.ts!"],
+      "entry": ["src/index.ts!", "src/preset.ts!"],
       "project": ["src/**/*.ts!"]
     },
     "configs/stylelint": {

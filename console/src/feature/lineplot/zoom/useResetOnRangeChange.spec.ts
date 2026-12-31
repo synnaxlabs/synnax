@@ -28,8 +28,11 @@ const rolling = (span: TimeSpan): ranger.Ref => ({
 
 const ZOOMED: Session.LinePlot.ViewportState = {
   renderTrigger: 0,
-  zoom: { width: 0.5, height: 0.5 },
-  pan: { x: 0.25, y: 0.25 },
+  view: {
+    variant: "position",
+    x: { lower: 0.25, upper: 0.75 },
+    y: { lower: 0.25, upper: 0.75 },
+  },
 };
 
 const renderResetZoom = async () => {
@@ -61,7 +64,7 @@ describe("Zoom.useResetOnRangeChange", () => {
   it("should reset the zoom when the plot's ranges change", async () => {
     const { key, result } = await renderResetZoom();
     await act(async () => {
-      await client.lineplots.dispatch(
+      await client.linePlots.dispatch(
         key,
         lineplot.setRanges({ ranges: [rolling(TimeSpan.hours(1))] }),
       );
@@ -78,7 +81,7 @@ describe("Zoom.useResetOnRangeChange", () => {
     const { key, result } = await renderResetZoom();
     const color = { type: "fixed" as const, value: xcolor.construct("#ff8000") };
     await act(async () => {
-      await client.lineplots.dispatch(
+      await client.linePlots.dispatch(
         key,
         lineplot.setRangeColor({ range: rolling(TimeSpan.minutes(5)), color }),
       );
@@ -90,7 +93,7 @@ describe("Zoom.useResetOnRangeChange", () => {
   it("should keep the zoom when an edit leaves the ranges alone", async () => {
     const { key, result } = await renderResetZoom();
     await act(async () => {
-      await client.lineplots.dispatch(
+      await client.linePlots.dispatch(
         key,
         lineplot.set({ path: ["name"], value: "Renamed" }),
       );

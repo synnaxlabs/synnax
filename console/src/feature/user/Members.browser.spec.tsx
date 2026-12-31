@@ -13,6 +13,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -25,13 +26,15 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { User } from "@/feature/user";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
   awaitGranted,
+  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
@@ -56,7 +59,7 @@ const createUser = async (
   const created = await createTestUser(client, {
     role: await roleKey(role),
     username,
-    password: "password123",
+    password: "synnax-password",
   });
   return created.user;
 };
@@ -80,7 +83,7 @@ const search = async (term: string, count = 1): Promise<void> => {
   fireEvent.change(await screen.findByPlaceholderText("Search users"), {
     target: { value: term },
   });
-  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(count));
+  await awaitOptionCount(count);
 };
 
 const confirmDelete = async (): Promise<void> => {
@@ -99,7 +102,7 @@ const selectAll = (): void =>
 // An Owner who is not the root user, so only being logged in locks their own line.
 const logInAsOwner = async (username = uniqueName("owner")) => {
   const owner = await createUser("Owner", username);
-  const as = createTestClientAs(username, "password123");
+  const as = createTestClientAs(username, "synnax-password");
   await awaitGranted(as, user.resourceID(owner.key), "update");
   await awaitGranted(as, user.resourceID(owner.key), "delete");
   await awaitGranted(as, access.role.TYPE_RESOURCE_ID, "update");
@@ -121,6 +124,68 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     expect(await screen.findByText("Operator")).toBeTruthy();
+  });
+
+  it("should show the initials of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    // A digit at the end of a name takes the place of the second initial.
+    const name = `Zed ${uniqueName("quill")} crew`;
+    await client.users.rename(u.key, name);
+    await renderMembers();
+    await search(name);
+    const member = await screen.findByRole("option", { name });
+    expect(within(member).getByText("ZQ")).toBeTruthy();
+  });
+
+  it("should show the picture of a user beside their name", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    await renderMembers();
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+  });
+
+  it("should let an Owner remove the picture of another user", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const { as } = await logInAsOwner();
+    await renderMembers(as);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    await clickAndSettle("Remove picture");
+    await waitFor(() => expect(member.querySelector("img")).toBeNull());
+    const [stored] = await client.avatars.retrieve({ users: [u.key] });
+    expect(stored.source).toBe("removed");
+  });
+
+  it("should not offer Remove picture for a user with none", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
+  });
+
+  it("should not offer Remove picture to a user who may not update users", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const limited = await createTestClientWithPolicy(client, {
+      name: uniqueName("policy"),
+      objects: [user.TYPE_RESOURCE_ID, access.role.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    });
+    await awaitGranted(limited, user.TYPE_RESOURCE_ID, "retrieve");
+    await renderMembers(limited);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
   });
 
   it("should change a user's role in place", async () => {
@@ -155,7 +220,78 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     await openContextMenu(u.name);
-    await confirmDelete();
+    await clickAndSettle("Delete");
+    await screen.findByText(/deletes their password, API keys, provider accounts/);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await expect.poll(async () => await deleted(u.key)).toBe(true);
+  });
+
+  const findMore = async (name: string): Promise<HTMLElement> =>
+    await screen.findByRole("button", { name: `More actions for ${name}` });
+
+  it("should give the focus back to the More button on Escape", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    more.focus();
+    await act(async () => await userEvent.keyboard("{Enter}"));
+    await screen.findByText("Delete");
+    expect(document.activeElement).not.toBe(more);
+    await act(async () => await userEvent.keyboard("{Escape}"));
+    expect(screen.queryByText("Delete")).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("should close the menu on a second click of the More button", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    // The table is wider than the default window, which then scrolls sideways, and a
+    // click past the edge of the page closes no menu.
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await page.viewport(1280, 800);
+    await act(async () => await userEvent.click(more));
+    await screen.findByText("Delete");
+    await act(async () => await userEvent.click(more));
+    await waitFor(() => expect(screen.queryByText("Delete")).toBeNull());
+    await act(async () => await userEvent.click(more));
+    await screen.findByText("Delete");
+  });
+
+  it("should act on every selected user from the More button", async () => {
+    const prefix = uniqueName("bulk");
+    const a = await createUser("Operator", `${prefix}-a`);
+    await createUser("Operator", `${prefix}-b`);
+    await renderMembers();
+    await search(prefix, 2);
+    selectAll();
+    const more = await findMore(a.name);
+    await act(async () => await userEvent.click(more));
+    await clickAndSettle("Delete");
+    expect(
+      await screen.findByText("Are you sure you want to delete 2 users?"),
+    ).toBeTruthy();
+  });
+
+  it("should delete a user with only the keyboard", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    screen.getByPlaceholderText("Search users").focus();
+    // the create button, the checkbox, the role, and the menu button
+    for (let i = 0; i < 6 && document.activeElement !== more; i++)
+      await act(async () => await userEvent.keyboard("{Tab}"));
+    expect(document.activeElement).toBe(more);
+    await act(async () => await userEvent.keyboard("{Enter}"));
+    // typing in an open menu filters its items, and Enter picks the first match
+    await screen.findByText("Delete");
+    await act(async () => await userEvent.keyboard("delete{Enter}"));
+    await screen.findByText(`Are you sure you want to delete ${u.name}?`);
+    await act(async () => await userEvent.keyboard("{Control>}{Enter}{/Control}"));
     await expect.poll(async () => await deleted(u.key)).toBe(true);
   });
 

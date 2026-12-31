@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	gotesterrors "github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -47,6 +48,13 @@ func chainGenerate(
 	mainRel, ns string,
 ) *plugin.Response {
 	GinkgoHelper()
+	return MustSucceed(goPlugin.Generate(chainRequest(files, mainRel, ns)))
+}
+
+// chainRequest writes files into a temp repo, analyzes the schema at mainRel seeded
+// with its resource namespace, and returns a chain-backed request.
+func chainRequest(files map[string]string, mainRel, ns string) *plugin.Request {
+	GinkgoHelper()
 	root := GinkgoT().TempDir()
 	for rel, content := range files {
 		full := filepath.Join(root, rel)
@@ -58,14 +66,13 @@ func chainGenerate(
 	diag := analyzer.AnalyzeSeeded(
 		files[mainRel], mainRel, ns, diskLoader, table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
-	req := &plugin.Request{
+	Expect(diag).To(HaveNoDiagnostics())
+	return &plugin.Request{
 		Resolutions: table,
 		Versions: versions.NewResolver(
 			MustSucceed(versions.Discover(root)), diskLoader,
 		),
 	}
-	return MustSucceed(goPlugin.Generate(req))
 }
 
 var _ = Describe("Go Types Plugin", func() {
@@ -79,19 +86,12 @@ var _ = Describe("Go Types Plugin", func() {
 		goPlugin = types.New(types.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(goPlugin.Name()).To(Equal("go/types"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(goPlugin.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should have no dependencies", func() {
-			Expect(goPlugin.Requires()).To(BeNil())
-		})
-	})
+	DescribePlugin(
+		types.New(types.DefaultOptions()),
+		"go/types",
+		[]string{"go"},
+		nil,
+	)
 
 	Describe("Generate", func() {
 		It("Should generate the recursive Where of a filter", func() {
@@ -169,7 +169,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "ranger", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -201,7 +201,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 					table, diag := Analyze(source, "ranger", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -233,7 +233,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"compiler",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -313,7 +313,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -340,7 +340,7 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 				table, diag := Analyze(source, "status", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -366,7 +366,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -397,7 +397,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -419,7 +419,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "empty", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -445,7 +445,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 					table, diag := Analyze(source, "simple", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -479,7 +479,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "user", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -526,7 +526,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "channel", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				req := &plugin.Request{Resolutions: table}
 				resp := MustSucceed(goPlugin.Generate(req))
 				files := lo.SliceToMap(
@@ -559,7 +559,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "status", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -595,7 +595,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 					table, diag := Analyze(source, "ni", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -670,7 +670,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"priority",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -701,7 +701,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "direction", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -729,7 +729,7 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 					table, diag := Analyze(source, "status", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -751,6 +751,55 @@ var _ = Describe("Go Types Plugin", func() {
 			)
 
 			It(
+				"Should list the members of an enum whose readers drop unknown values",
+				func() {
+					source := `
+					@go output "core/rack"
+
+					Integration enum {
+						ni = "ni"
+						opc = "opc"
+						@unknown drop
+					}
+				`
+					table, diag := Analyze(source, "rack", loader)
+					Expect(diag).To(HaveNoDiagnostics())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+						`func IntegrationValues() []Integration {
+	return []Integration{
+		IntegrationNI,
+		IntegrationOpc,
+	}
+}`,
+					))
+				},
+			)
+
+			It(
+				"Should not list the members of an enum that keeps unknown values",
+				func() {
+					source := `
+					@go output "core/status"
+
+					Variant enum {
+						success = "success"
+					}
+				`
+					table, diag := Analyze(source, "status", loader)
+					Expect(diag).To(HaveNoDiagnostics())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(
+						string(resp.Files[0].Content),
+					).ToNot(ContainSubstring("Values()"))
+				},
+			)
+
+			It(
 				"Should generate the reference tag of each value of a direction enum",
 				func() {
 					source := `
@@ -763,7 +812,7 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 					table, diag := Analyze(source, "channel", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -807,7 +856,7 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 					table, diag := Analyze(source, "channel", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -834,7 +883,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"priority",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -873,7 +922,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"lineplot",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
@@ -904,7 +953,7 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 				table, diag := Analyze(source, "modbus", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				resp := MustSucceed(
 					goPlugin.Generate(&plugin.Request{Resolutions: table}),
 				)
@@ -939,15 +988,14 @@ var _ = Describe("Go Types Plugin", func() {
 					}
 				`
 					table, diag := Analyze(source, "modbus", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
 					)
-					file, ok := lo.Find(resp.Files, func(f plugin.File) bool {
+					file := MustBeOK(lo.Find(resp.Files, func(f plugin.File) bool {
 						return strings.HasPrefix(f.Path, "core/modbus/")
-					})
-					Expect(ok).To(BeTrue())
+					}))
 					content := string(file.Content)
 					Expect(content).To(ContainSubstring(`type DataType string`))
 					Expect(
@@ -976,7 +1024,7 @@ var _ = Describe("Go Types Plugin", func() {
 				}
 			`
 				table, diag := Analyze(source, "config", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1007,7 +1055,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"container",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1037,7 +1085,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"container",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1069,7 +1117,7 @@ var _ = Describe("Go Types Plugin", func() {
 						"container",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1138,7 +1186,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				"Should reject a type that ToAny cannot convert",
 				func(source, msg string) {
 					table, diag := Analyze(source, "box", loader)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(diag).To(HaveNoDiagnostics())
 					req := &plugin.Request{Resolutions: table}
 					Expect(goPlugin.Generate(req)).Error().To(MatchError(
 						"failed to generate core/box: " + msg,
@@ -1245,7 +1293,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				Alias = Original
 			`
 				table, diag := Analyze(source, "alias", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1265,7 +1313,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				Stratum = string[]
 			`
 				table, diag := Analyze(source, "ir", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1294,7 +1342,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						"control",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1319,7 +1367,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 				table, diag := Analyze(source, "label", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -1406,7 +1454,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "user", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1445,7 +1493,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "task", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1454,7 +1502,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					resp := MustSucceed(goPlugin.Generate(req))
 					Expect(resp.Files).To(HaveLen(2))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {
@@ -1497,7 +1544,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "task", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1505,7 +1552,6 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 
 					resp := MustSucceed(goPlugin.Generate(req))
 
-					// Find the task file
 					var taskContent string
 					for _, f := range resp.Files {
 						if f.Path == "core/task/types.gen.go" {
@@ -1539,7 +1585,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "user", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1578,7 +1624,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "user", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1893,7 +1939,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "child", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1939,7 +1985,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "status", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -1971,7 +2017,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "status", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2013,7 +2059,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						"entities",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2055,7 +2101,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						"entities",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2095,7 +2141,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 				table, diag := Analyze(source, "animals", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2122,7 +2168,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 				table, diag := Analyze(source, "order", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2154,7 +2200,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "user", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2190,7 +2236,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 				table, diag := Analyze(source, "config", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2218,7 +2264,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 				table, diag := Analyze(source, "config", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2245,7 +2291,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				}
 			`
 					table, diag := Analyze(source, "config", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2295,7 +2341,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						"compiler",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2342,7 +2388,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						"lineplot",
 						loader,
 					)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{Resolutions: table}
 					resp := MustSucceed(goPlugin.Generate(req))
@@ -2381,7 +2427,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					}
 				`
 					table, diag := Analyze(source, "rack", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2411,7 +2457,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					}
 				`
 				table, diag := Analyze(source, "channel", loader)
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 
 				req := &plugin.Request{
 					Resolutions: table,
@@ -2452,7 +2498,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					}
 				`
 					table, diag := Analyze(source, "module", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2497,7 +2543,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					}
 				`
 					table, diag := Analyze(source, "ir", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2602,7 +2648,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					}
 				`
 					table, diag := Analyze(source, "ir", loader)
-					Expect(diag.Ok()).To(BeTrue())
+					Expect(diag).To(HaveNoDiagnostics())
 
 					req := &plugin.Request{
 						Resolutions: table,
@@ -2777,6 +2823,25 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 						ToContain("type Wrapper[T any]")
 				},
 			)
+
+			It("Should pass the type arguments of a reference to it", func() {
+				source := `
+					@go output "core/wrapper"
+
+					Base struct<T> {
+						value T
+					}
+
+					Wrapper<T> Base<T>
+
+					Holder struct {
+						wrapped Wrapper<int32>
+					}
+				`
+				resp := MustGenerate(source, "wrapper", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").
+					ToContain("Wrapped Wrapper[int32]")
+			})
 		})
 
 		Context("generic alias types", func() {
@@ -3537,7 +3602,7 @@ func (u View) Type() ViewType {
 		"Should reject a union getter that has the name of another union method",
 		func(source, msg string) {
 			table, diag := Analyze(source, "view", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(
 				"failed to generate out: view.Shape: " + msg,

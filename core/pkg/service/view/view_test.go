@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -36,9 +37,21 @@ func rangeView(name string) view.View {
 	}
 }
 
+func channelView(name string) view.View {
+	return view.View{
+		Variant: view.ChannelView{
+			Base:     view.Base{Key: uuid.New(), Name: name},
+			Grouping: view.ChannelGroupingFolder,
+		},
+	}
+}
+
 func statusView(name string) view.View {
 	return view.View{
-		Variant: view.StatusView{Base: view.Base{Key: uuid.New(), Name: name}},
+		Variant: view.StatusView{
+			Base: view.Base{Key: uuid.New(), Name: name},
+			Sort: view.StatusSortNewest,
+		},
 	}
 }
 
@@ -86,6 +99,7 @@ var _ = Describe("View", func() {
 								In: []status.Variant{"bogus"},
 							}},
 						}},
+						Sort: view.StatusSortNewest,
 					}}
 					Expect(w.Create(ctx, &s)).To(MatchError(ContainSubstring(
 						`where.or.0.variant.in.0: invalid variant "bogus"`,
@@ -120,17 +134,80 @@ var _ = Describe("View", func() {
 					))
 				},
 			)
+			It(
+				"Should store a channel view with its where and layout",
+				func(ctx SpecContext) {
+					s := view.View{Variant: view.ChannelView{
+						Base: view.Base{Name: "Pressures"},
+						Where: &channel.Where{
+							Name:    &filter.String{Contains: new("pt")},
+							Virtual: new(false),
+						},
+						Grouping: view.ChannelGroupingDevice,
+					}}
+					Expect(w.Create(ctx, &s)).To(Succeed())
+					var retrieved view.View
+					Expect(svc.NewRetrieve().
+						Where(view.MatchKeys(s.GorpKey())).
+						Entry(&retrieved).
+						Exec(ctx, tx)).To(Succeed())
+					Expect(retrieved).To(Equal(s))
+				},
+			)
+			DescribeTable(
+				"Should reject an invalid channel view",
+				func(ctx SpecContext, variant view.ChannelView, matcher string) {
+					variant.Base = view.Base{Name: "Bad"}
+					Expect(w.Create(ctx, &view.View{Variant: variant})).
+						To(MatchError(ContainSubstring(matcher)))
+				},
+				Entry(
+					"with an invalid regex",
+					view.ChannelView{
+						Where: &channel.Where{
+							Name: &filter.String{Regex: new("(")},
+						},
+						Grouping: view.ChannelGroupingFolder,
+					},
+					"where.name.regex: error parsing regexp: missing closing )",
+				),
+				Entry(
+					"with a filter that has no operator",
+					view.ChannelView{
+						Where: &channel.Where{Or: []channel.Where{
+							{Key: &filter.Set[channel.Key]{}},
+						}},
+						Grouping: view.ChannelGroupingFolder,
+					},
+					"where.or.0.key: no operator set",
+				),
+				Entry(
+					"with an invalid grouping",
+					view.ChannelView{Grouping: "grid"},
+					"grouping: invalid grouping: grid",
+				),
+			)
 			It("Should reject a view with no name", func(ctx SpecContext) {
 				s := rangeView("")
 				Expect(
 					w.Create(ctx, &s),
 				).To(MatchError(ContainSubstring("name: required")))
 			})
+			It("Should reject a status view with an invalid sort", func(
+				ctx SpecContext,
+			) {
+				s := view.View{Variant: view.StatusView{
+					Base: view.Base{Name: "Bogus"}, Sort: "random",
+				}}
+				Expect(w.Create(ctx, &s)).
+					To(MatchError(ContainSubstring("sort: invalid sort: random")))
+			})
 			It("Should refuse a view whose key exists", func(ctx SpecContext) {
 				stored := rangeView("Test View")
 				Expect(w.Create(ctx, &stored)).To(Succeed())
 				again := view.View{Variant: view.StatusView{
 					Base: view.Base{Key: stored.GorpKey(), Name: "Updated Name"},
+					Sort: view.StatusSortNewest,
 				}}
 				Expect(w.Create(ctx, &again)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -173,6 +250,7 @@ var _ = Describe("View", func() {
 						Where: &status.Where{Variant: &filter.Set[status.Variant]{
 							In: []status.Variant{status.VariantSuccess},
 						}},
+						Sort: view.StatusSortName,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
 					Expect(w.Rename(ctx, s.GorpKey(), "After")).To(Succeed())

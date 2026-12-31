@@ -13,11 +13,13 @@ import {
   createTestClient,
   createTestUser,
   TEST_CREDENTIALS,
+  TEST_PICTURE,
+  TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import {
   createAsyncSynnaxWrapper,
@@ -29,7 +31,6 @@ import { User } from "@/user";
 const path = User.formPath;
 
 describe("User queries", () => {
-  let controller: AbortController;
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
   let role: access.role.Role;
@@ -39,12 +40,62 @@ describe("User queries", () => {
     role = await createEmptyRole(client);
   });
 
-  beforeEach(() => {
-    controller = new AbortController();
+  describe("useResultMultiple", () => {
+    it("should follow the users that exist and leave out the rest", async () => {
+      const [ada, grace] = await client.users.create([
+        { name: "Ada", role: role.key },
+        { name: "Grace", role: role.key },
+      ]);
+      const keys = [ada.key, uuid.create(), grace.key];
+      const { result } = renderHook(() => User.useResultMultiple({ keys }), {
+        wrapper,
+      });
+      const names = () => result.current.data?.map(({ name }) => name).sort();
+      await waitFor(() => expect(names()).toEqual(["Ada", "Grace"]));
+      await client.users.rename(ada.key, "Ada Lovelace");
+      await waitFor(() => expect(names()).toEqual(["Ada Lovelace", "Grace"]));
+    });
   });
 
-  afterEach(() => {
-    controller.abort();
+  describe("avatars", () => {
+    const createUser = async () =>
+      await client.users.create({ name: "Test User", role: role.key });
+
+    it("should show a picture once it is set, and none once it is removed or reset", async () => {
+      const { key } = await createUser();
+      const { result } = renderHook(
+        () => ({
+          image: User.useAvatarImage({ key }),
+          source: User.useAvatarSource({ key }),
+          set: User.useSetAvatar(),
+          remove: User.useRemoveAvatar(),
+          reset: User.useResetAvatar(),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.image.variant).toEqual("success"));
+      expect(result.current.image.data).toBeNull();
+      expect(result.current.source.data).toBeNull();
+      await act(async () => {
+        await result.current.set.updateAsync({ key, image: TEST_PICTURE });
+      });
+      await waitFor(() =>
+        expect(result.current.image.data).toMatch(/^data:image\/jpeg;base64,\/9j\//),
+      );
+      expect(result.current.source.data).toEqual("uploaded");
+      await act(async () => {
+        await result.current.remove.updateAsync(key);
+      });
+      await waitFor(() => expect(result.current.image.data).toBeNull());
+      expect(result.current.source.data).toEqual("removed");
+      const [stored] = await client.avatars.retrieve({ users: [key] });
+      expect(stored.source).toEqual("removed");
+      await act(async () => {
+        await result.current.reset.updateAsync(key);
+      });
+      await waitFor(() => expect(result.current.source.data).toBeNull());
+      expect(await client.avatars.retrieve({ users: [key] })).toEqual([]);
+    });
   });
 
   describe("useDelete", () => {
@@ -118,7 +169,7 @@ describe("User queries", () => {
       });
       expect(result.current.variant).toEqual("error");
       expect(result.current.status.description).toEqual(
-        `cannot change the role of root user ${root.name}`,
+        `Cannot change the role of root user ${root.name}`,
       );
       expect((await client.users.retrieve(root.key)).role).not.toEqual(role.key);
     });
@@ -202,7 +253,7 @@ describe("User queries", () => {
       const viewer = roles.find((r) => r.name === "Viewer");
       assert(viewer != null);
       const { user: u, username } = await createTestUser(client, { role: viewer.key });
-      const userClient = createTestClient({ username, password: "test" });
+      const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
       const { result } = renderHook(() => User.useResult({}), {
         wrapper: createSynnaxWrapper({ client: userClient }),
       });
@@ -260,7 +311,7 @@ describe("User queries", () => {
         act(() => {
           result.current.form.set(path.username, username);
           result.current.form.set(path.name, "Form Test");
-          result.current.form.set(path.password, "password123");
+          result.current.form.set(path.password, "synnax-password");
           result.current.form.set(path.role, role.key);
         });
 
@@ -286,7 +337,7 @@ describe("User queries", () => {
         act(() => {
           result.current.form.set(path.username, username);
           result.current.form.set(path.name, name);
-          result.current.form.set(path.password, "password123");
+          result.current.form.set(path.password, "synnax-password");
           result.current.form.set(path.role, role.key);
         });
         await act(async () => {
@@ -357,7 +408,9 @@ describe("User.formSchema", () => {
   });
 
   it("should accept a username with a password", () => {
-    expect(errorPaths({ username: "ada", password: "seldon" })).toBeUndefined();
+    expect(
+      errorPaths({ username: "ada", password: "synnax-password" }),
+    ).toBeUndefined();
   });
 
   it("should require a password with a username", () => {
@@ -365,7 +418,30 @@ describe("User.formSchema", () => {
   });
 
   it("should require a username with a password", () => {
-    expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
+    expect(errorPaths({ password: "synnax-password" })).toEqual(["username"]);
+  });
+
+  it.each([
+    ["a space", "bad name"],
+    ["more than 64 characters", "a".repeat(65)],
+  ])("should report %s in the username on its field", (_, username) => {
+    expect(errorPaths({ username, password: "synnax-password" })).toEqual(["username"]);
+  });
+
+  it.each([
+    ["fewer than 15 characters", "a".repeat(14)],
+    ["more than 256 characters", "a".repeat(257)],
+  ])("should report %s in the password on its field", (_, password) => {
+    expect(errorPaths({ username: "ada", password })).toEqual(["password"]);
+  });
+
+  it("should report a bad username and a missing password together", () => {
+    expect(errorPaths({ username: "bad name" })).toEqual(["password", "username"]);
+  });
+
+  it("should report every bad field together", () => {
+    const paths = errorPaths({ name: "", role: "", username: "bad name" });
+    expect(new Set(paths)).toEqual(new Set(["name", "password", "role", "username"]));
   });
 
   it("should report the name and the pair together", () => {

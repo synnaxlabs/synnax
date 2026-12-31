@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from synnax.exceptions import PathError
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -24,109 +25,10 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
     return client.opcua.servers.create(
         sy.opcua.server.Server(
             rack=task_targets.rack,
-            name="PLC",
+            name=random_name(),
             connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
         )
     ).key
-
-
-@pytest.mark.opcua
-class TestOPCDevice:
-    def test_certificate_properties(self) -> None:
-        """Should write the keys of the certificates that the Driver reads."""
-        client_key = uuid4()
-        server_key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            security_mode="SignAndEncrypt",
-            security_policy="Basic256Sha256",
-            client_certificate=client_key,
-            server_certificate=server_key,
-            certificate_validation_disabled=True,
-        )
-        assert dev.properties["version"] == "2.0.0"
-        assert dev.properties["connection"] == {
-            "endpoint": "opc.tcp://localhost:4840",
-            "security_mode": "SignAndEncrypt",
-            "security_policy": "Basic256Sha256",
-            "certificate_validation_disabled": True,
-            "client_timeout_ms": 5_000,
-            "secure_channel_lifetime_ms": 600_000,
-            "session_timeout_ms": 1_200_000,
-            "client_certificate": str(client_key),
-            "server_certificate": str(server_key),
-        }
-
-    def test_timeout_properties(self) -> None:
-        """Should write the timeouts that the Driver reads."""
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            client_timeout_ms=2_000,
-            secure_channel_lifetime_ms=60_000,
-            session_timeout_ms=120_000,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["client_timeout_ms"] == 2_000
-        assert connection["secure_channel_lifetime_ms"] == 60_000
-        assert connection["session_timeout_ms"] == 120_000
-
-    def test_password_properties(self) -> None:
-        """Should write the key of the password secret, and no password when none."""
-        key = uuid4()
-        dev = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-            username="operator",
-            password=key,
-        )
-        connection = dev.properties["connection"]
-        assert isinstance(connection, dict)
-        assert connection["username"] == "operator"
-        assert connection["password"] == str(key)
-        anonymous = sy.opcua.Device(
-            name="Test Device",
-            location="Test Location",
-            rack=1,
-            endpoint="opc.tcp://localhost:4840",
-        )
-        connection = anonymous.properties["connection"]
-        assert isinstance(connection, dict)
-        assert "password" not in connection
-
-    def test_plain_text_password(self) -> None:
-        """Should refuse a password that is not the key of a secret."""
-        plain: Any = "hunter2"
-        with pytest.raises(TypeError, match="password must be the key of a secret"):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                password=plain,
-            )
-
-    def test_certificate_path(self) -> None:
-        """Should refuse a certificate that is not the key of a certificate."""
-        path: Any = "/pki/own/certs/client.der"
-        with pytest.raises(
-            TypeError, match="client_certificate must be the key of a certificate"
-        ):
-            sy.opcua.Device(
-                name="Test Device",
-                location="Test Location",
-                rack=1,
-                endpoint="opc.tcp://localhost:4840",
-                client_certificate=path,
-            )
 
 
 @pytest.mark.opcua
@@ -150,7 +52,6 @@ class TestOPCReadTask:
                             "node_id": "NS=2;I=8",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -170,7 +71,6 @@ class TestOPCReadTask:
                             "node_id": "NS=2;I=8",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -205,7 +105,6 @@ class TestOPCReadTask:
                             "node_name": "some-node-name",
                             "channel": 1234,
                             "disabled": False,
-                            "is_index": False,
                         },
                     ],
                 },
@@ -231,6 +130,22 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(device=uuid4())
         assert task.config.model_dump()["sampling"] == {"type": "unary"}
 
+    def test_schema_rates_by_default(self) -> None:
+        """Should sample at 50 Hz and stream at 25 Hz when no rates are given."""
+        task = sy.opcua.ReadTask(device=uuid4())
+        assert task.config.sample_rate == sy.Rate(50)
+        assert task.config.stream_rate == sy.Rate(25)
+
+    def test_stream_rate_at_most_a_low_sample_rate(self) -> None:
+        """Should stream at the sample rate when only a rate below 25 Hz is given."""
+        task = sy.opcua.ReadTask(device=uuid4(), sample_rate=10)
+        assert task.config.stream_rate == sy.Rate(10)
+
+    def test_given_stream_rate(self) -> None:
+        """Should keep a stream rate that the caller gives."""
+        task = sy.opcua.ReadTask(device=uuid4(), sample_rate=10, stream_rate=2)
+        assert task.config.stream_rate == sy.Rate(2)
+
     def test_array_sampling(self) -> None:
         """Should write the array sampling and its size."""
         task = sy.opcua.ReadTask(
@@ -244,14 +159,188 @@ class TestOPCReadTask:
         with pytest.raises(ValidationError, match="sample_rate"):
             sy.opcua.ReadConfig(device=uuid4(), sample_rate=sy.Rate(0))
 
+    def test_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, except
+        while the stream rate is 0."""
+
+        def config(stream_rate: float) -> sy.opcua.ReadConfig:
+            return sy.opcua.ReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"key": "a", "node_id": "ns=2;i=1"},
+                        {"key": "b", "node_id": "ns=2;i=2", "disabled": True},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(9.9)
+        assert config(10).stream_rate == sy.Rate(10)
+        assert config(0).stream_rate == sy.Rate(0)
+
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
         with pytest.raises(ValidationError):
             sy.opcua.ArraySampling(size=0)
 
-    def test_create_and_retrieve_task(
+    def test_configure_a_disabled_channel_with_no_name(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should ask for no name and create no channel for a disabled entry."""
+        task = sy.opcua.ReadTask(
+            name=random_name(),
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=8",
+                    name=random_name(),
+                    data_type=sy.DataType.FLOAT32,
+                ),
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=9", data_type=sy.DataType.FLOAT32, disabled=True
+                ),
+            ],
+        )
+        client.tasks.configure(task)
+        got = sy.opcua.ReadTask(client.tasks.retrieve(name=task.name))
+        assert got.config.channels[0].channel != 0
+        assert got.config.channels[1].channel == 0
+
+    def test_configure_an_entry_with_no_name(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should ask for the name of the entry, and deploy once it has one."""
+        entry = sy.opcua.ReadChannel(node_id="NS=2;I=8")
+        task = sy.opcua.ReadTask(
+            name=random_name(), device=opc_server, channels=[entry]
+        )
+        with pytest.raises(
+            PathError, match="enter a name for the channel of node"
+        ) as refused:
+            client.tasks.configure(task)
+        assert refused.value.path == ["config", "channels", "0", "name"]
+        task.config.channels[0].name = random_name()
+        client.tasks.configure(task)
+        key = task.config.channels[0].channel
+        assert client.channels.retrieve(key).name == task.config.channels[0].name
+
+    @pytest.mark.parametrize(
+        "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]
+    )
+    def test_configure_a_channel_of_an_entry_with_no_data_type(
         self,
         client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        data_type: str,
+    ) -> None:
+        """Should keep the channel and its data type for a read and a write."""
+        read, command = client.channels.create(
+            [
+                sy.Channel(name=random_name(), data_type=data_type, virtual=True)
+                for _ in range(2)
+            ]
+        )
+        client.tasks.configure(
+            sy.opcua.ReadTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[sy.opcua.ReadChannel(node_id="NS=2;I=8", channel=read.key)],
+            )
+        )
+        client.tasks.configure(
+            sy.opcua.WriteTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.WriteChannel(node_id="NS=2;I=9", cmd_channel=command.key)
+                ],
+            )
+        )
+        for key in (read.key, command.key):
+            assert client.channels.retrieve(key).data_type == data_type
+
+    @pytest.mark.parametrize(
+        ("node_type", "command_type"),
+        [
+            (sy.DataType.BOOLEAN, sy.DataType.FLOAT32),
+            (sy.DataType.FLOAT32, sy.DataType.BOOLEAN),
+            (sy.DataType.FLOAT32, sy.DataType.STRING),
+        ],
+    )
+    def test_configure_an_output_with_a_command_of_another_kind(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+        node_type: sy.DataType,
+        command_type: sy.DataType,
+    ) -> None:
+        """Should keep the command channel and its data type."""
+        command = client.channels.create(
+            name=random_name(), data_type=command_type, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.WriteTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.WriteChannel(
+                        node_id="NS=2;I=9", data_type=node_type, cmd_channel=command.key
+                    )
+                ],
+            )
+        )
+        assert client.channels.retrieve(command.key).data_type == command_type
+
+    def test_configure_a_float_entry_on_an_integer_channel(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should make the channel a float, so the values keep their decimals."""
+        ch = client.channels.create(
+            name=random_name(), data_type=sy.DataType.INT16, virtual=True
+        )
+        client.tasks.configure(
+            sy.opcua.ReadTask(
+                name=random_name(),
+                device=opc_server,
+                channels=[
+                    sy.opcua.ReadChannel(
+                        node_id="NS=2;I=8",
+                        channel=ch.key,
+                        data_type=sy.DataType.FLOAT32,
+                    )
+                ],
+            )
+        )
+        got = client.channels.retrieve(ch.key)
+        assert got.data_type == sy.DataType.FLOAT32
+
+    def test_configure_a_scale_on_an_integer_channel(
+        self, client: sy.Synnax, opc_server: sy.opcua.server.Key
+    ) -> None:
+        """Should make the channel a float when its entry gets a scale."""
+        task = sy.opcua.ReadTask(
+            name=random_name(),
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(
+                    node_id="NS=2;I=8", name=random_name(), data_type=sy.DataType.INT16
+                )
+            ],
+        )
+        client.tasks.configure(task)
+        key = task.config.channels[0].channel
+        assert client.channels.retrieve(key).data_type == sy.DataType.INT16
+        task.config.channels[0].scale = client.scales.create(
+            name=random_name(), curve=sy.curve.linear()
+        ).key
+        client.tasks.configure(task)
+        assert task.config.channels[0].channel == key
+        assert client.channels.retrieve(key).data_type == sy.DataType.FLOAT64
+
+    def test_create_and_retrieve_task(
+        self,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -270,14 +359,7 @@ class TestOPCReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        createdTask = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-task",
-            type="opc_read",
-            config=task.config,
-        )
-        sy.opcua.ReadTask(createdTask)
+        task_targets.assert_round_trip(task, "test-task")
 
     def test_nan_fill_enabled_round_trip(
         self,
@@ -289,130 +371,26 @@ class TestOPCReadTask:
         task = sy.opcua.ReadTask(
             name="test-task", device=opc_server, nan_fill_enabled=True
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-task",
-            type="opc_read",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-task")
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
 
-    def test_configure_binds_the_nodes_on_the_server(
+    def test_time_round_trip(
         self,
         client: sy.Synnax,
+        task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
-        """Should bind each read channel to its node on the server, and rebind a node
-        to the channel of a later configure."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        speed, double, replaced = client.channels.create(
-            [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-                )
-                for _ in range(3)
-            ]
-        )
-        task = sy.opcua.ReadTask(
-            name="test-task",
-            device=opc_server,
-            channels=[
-                sy.opcua.ReadChannel(
-                    node_id="nsu=urn:test;s=Motor", field="Speed", channel=speed.key
-                ),
-                sy.opcua.ReadChannel(node_id="NS=2;I=8", channel=double.key),
-            ],
-        )
-        client.tasks.configure(task)
-        server = client.opcua.servers.retrieve(key=opc_server)
-        assert server.reads == [
-            sy.opcua.server.Read(
-                key=str(speed.key),
-                node="nsu=urn:test;s=Motor",
-                field="Speed",
-                index=index.key,
-                channel=speed.key,
-            )
-        ]
-        assert server.unresolved == [
-            sy.opcua.server.ReadUnresolved(
-                key=str(double.key),
-                node="NS=2;I=8",
-                index=index.key,
-                channel=double.key,
-            )
-        ]
-        task.config.channels[0].channel = replaced.key
-        client.tasks.configure(task)
-        server = client.opcua.servers.retrieve(key=opc_server)
-        assert [r.channel for r in server.reads] == [replaced.key]
-        assert [u.channel for u in server.unresolved] == [double.key]
+        """Should keep the time node through a create and retrieve."""
+        time = sy.opcua.TimeNode(node_id="NS=2;I=7", node_name="Clock")
+        task = sy.opcua.ReadTask(name="test-task", device=opc_server, time=time)
+        created = task_targets.create(task, "test-task")
+        retrieved = client.tasks.retrieve(key=created.key)
+        assert sy.opcua.ReadTask(retrieved).config.time == time
 
-    def test_configure_rebinds_a_changed_field(
-        self,
-        client: sy.Synnax,
-        opc_server: sy.opcua.server.Key,
-    ) -> None:
-        """Should rebind a channel whose field changes on the same node."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        ch = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-        )
-        task = sy.opcua.ReadTask(
-            name="test-task",
-            device=opc_server,
-            channels=[
-                sy.opcua.ReadChannel(
-                    node_id="nsu=urn:test;s=Motor", field="Speed", channel=ch.key
-                )
-            ],
-        )
-        client.tasks.configure(task)
-        task.config.channels[0].field = "Torque"
-        client.tasks.configure(task)
-        server = client.opcua.servers.retrieve(key=opc_server)
-        assert [(r.channel, r.field) for r in server.reads] == [(ch.key, "Torque")]
-
-    def test_configure_swaps_the_nodes_of_two_channels(
-        self,
-        client: sy.Synnax,
-        opc_server: sy.opcua.server.Key,
-    ) -> None:
-        """Should bind each channel to the node of the other after a swap."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        first, second = client.channels.create(
-            [
-                sy.Channel(
-                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-                )
-                for _ in range(2)
-            ]
-        )
-        task = sy.opcua.ReadTask(
-            name="test-task",
-            device=opc_server,
-            channels=[
-                sy.opcua.ReadChannel(node_id="nsu=urn:test;s=A", channel=first.key),
-                sy.opcua.ReadChannel(node_id="nsu=urn:test;s=B", channel=second.key),
-            ],
-        )
-        client.tasks.configure(task)
-        task.config.channels[0].node_id = "nsu=urn:test;s=B"
-        task.config.channels[1].node_id = "nsu=urn:test;s=A"
-        client.tasks.configure(task)
-        server = client.opcua.servers.retrieve(key=opc_server)
-        assert {r.channel: r.node for r in server.reads} == {
-            first.key: "nsu=urn:test;s=B",
-            second.key: "nsu=urn:test;s=A",
-        }
+    def test_no_time_by_default(self) -> None:
+        """Should time the reads by the Driver clock when no time node is given."""
+        assert sy.opcua.ReadTask(name="test-task").config.time is None
 
 
 @pytest.mark.opcua
@@ -465,7 +443,6 @@ class TestOPCWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -482,19 +459,12 @@ class TestOPCWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        createdTask = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-write-task",
-            type="opc_write",
-            config=task.config,
-        )
-        sy.opcua.WriteTask(createdTask)
+        task_targets.assert_round_trip(task, "test-write-task")
 
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
         """Test that disabled channels are handled correctly."""
         task = sy.opcua.WriteTask(
-            name="test-disabled-channels",
+            name=f"test-disabled-channels {uuid4()}",
             device=uuid4(),
             auto_start=False,
             channels=[
@@ -512,7 +482,6 @@ class TestOPCWriteTask:
                 ),
             ],
         )
-        # Both channels should be in the config (enabled and disabled)
         assert len(task.config.channels) == 2
         assert task.config.channels[0].disabled is False
         assert task.config.channels[1].disabled is True
@@ -540,7 +509,6 @@ class TestOPCWriteTask:
 
     def test_write_task_serialization_round_trip(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -565,49 +533,7 @@ class TestOPCWriteTask:
             ],
         )
 
-        # Create task in database
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="opc_write",
-            config=original_task.config,
-        )
-
-        # Deserialize from database
-        retrieved_task = sy.opcua.WriteTask(created_task)
-
-        assert retrieved_task.config.device == original_task.config.device
-        assert retrieved_task.config.auto_start == original_task.config.auto_start
-        assert len(retrieved_task.config.channels) == len(original_task.config.channels)
-
-        for orig_ch, retr_ch in zip(
-            original_task.config.channels, retrieved_task.config.channels, strict=True
-        ):
-            assert retr_ch.key == orig_ch.key
-            assert retr_ch.node_id == orig_ch.node_id
-            assert retr_ch.cmd_channel == orig_ch.cmd_channel
-            assert retr_ch.disabled == orig_ch.disabled
-
-    def test_configure_binds_the_nodes_on_the_server(
-        self,
-        client: sy.Synnax,
-        opc_server: sy.opcua.server.Key,
-    ) -> None:
-        """Should bind each command channel to its node on the server."""
-        cmd = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
-        )
-        task = sy.opcua.WriteTask(
-            name="test-task",
-            device=opc_server,
-            channels=[sy.opcua.WriteChannel(node_id="i=2258", cmd_channel=cmd.key)],
-        )
-        client.tasks.configure(task)
-        server = client.opcua.servers.retrieve(key=opc_server)
-        assert server.writes == [
-            sy.opcua.server.Write(key=str(cmd.key), node="i=2258", channel=cmd.key)
-        ]
+        task_targets.assert_round_trip(original_task, "test-round-trip")
 
 
 @pytest.mark.opcua
@@ -628,8 +554,6 @@ class TestOPCServerResource:
         assert isinstance(server.connection.auth, sy.opcua.server.AnonymousAuth)
         assert isinstance(server.connection.security, sy.opcua.server.NoneSecurity)
         assert server.connection.client_timeout == 5 * sy.TimeSpan.SECOND
-        assert server.reads == []
-        assert server.writes == []
 
     def test_defaults_a_secured_connection_to_first_use(self) -> None:
         """Should trust the first server certificate by default."""
@@ -687,13 +611,6 @@ class TestOPCServerResource:
                         + sy.TimeSpan.MICROSECOND,
                     },
                 }
-            )
-
-    def test_rejects_a_read_without_an_index(self) -> None:
-        """Should require the index channel of a read."""
-        with pytest.raises(ValidationError):
-            sy.opcua.server.Server.model_validate(
-                {**self.SERVER, "reads": [{"node": "i=85", "channel": 2}]}
             )
 
     def test_rejects_a_server_without_a_rack(self) -> None:
