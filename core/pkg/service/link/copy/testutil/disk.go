@@ -49,6 +49,15 @@ func OpenOnDisk(ctx context.Context) (c Core, setFree func(telem.Size)) {
 	return open(ctx, node), setFree
 }
 
+// ServeOnFS opens a Core as Serve does, whose samples are in fs.
+func ServeOnFS(ctx context.Context, name string, fs xfs.FS) Core {
+	GinkgoHelper()
+	node, _ := nodeOn(ctx, storage.LayerConfig{
+		Dirname: "data", Version: "0.0.0", KVFS: vfs.NewMem(), TSFS: fs,
+	})
+	return serve(ctx, node, name, &line{})
+}
+
 func nodeOnDisk(ctx context.Context) (n testutil.Node, setFree func(telem.Size)) {
 	GinkgoHelper()
 	d := &disk{FS: vfs.NewMem()}

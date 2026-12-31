@@ -9,6 +9,7 @@
 
 import {
   AuthError,
+  type certificate,
   DisconnectedError,
   InvalidCredentialsError,
   type link,
@@ -18,11 +19,20 @@ import {
   tls,
   Unreachable,
 } from "@synnaxlabs/client";
-import { type breaker, errors, net, sync, TimeSpan, url } from "@synnaxlabs/x";
+import {
+  type breaker,
+  errors,
+  net,
+  sync,
+  TimeSpan,
+  TimeStamp,
+  url,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Core } from "@/platform/core";
 import { dial, NameError, pair, retrieveName } from "@/platform/core-link/pair";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 /** The port of a Core whose address has none. */
@@ -92,18 +102,53 @@ export const findKnown = (
       insecure === (transport.type === "plaintext"),
   );
 
-/** What a client needs to reach the Core at the address of the values. */
-export const reachParamsOf = (
+/** Returns the fingerprint of the CA certificate, or undefined if it is unreadable. */
+const retrieveFingerprint = async (
+  here: Synnax,
+  key: certificate.Key,
+): Promise<string | undefined> => {
+  try {
+    return (await here.certificates.retrieve({ key })).details?.sha256;
+  } catch (error) {
+    // The operating system can still trust the other Core.
+    console.warn("Failed to read the chosen CA certificate", error);
+    return undefined;
+  }
+};
+
+/**
+ * Returns what a client of this Console needs to reach the Core at the address of the
+ * values. The Console trusts the CA certificate that the values choose only when that
+ * Core sends it. Without that, the operating system decides.
+ */
+export const retrieveReachParams = async (
+  here: Synnax,
   { address, transport }: Pick<Values, "address" | "transport">,
   known?: Session.Core.Core,
-): Session.Core.ReachParams =>
-  Session.Core.reachParamsOf({
+): Promise<Session.Core.ReachParams> => {
+  const reach: Session.Core.Reach = {
     host: address.host,
     port: address.port ?? DEFAULT_PORT,
     insecure: transport.type === "plaintext",
     ca: known?.ca,
     cnsa2: known?.cnsa2,
-  });
+  };
+  if (
+    Session.Runtime.ENGINE === "tauri" &&
+    reach.ca == null &&
+    transport.type === "tls" &&
+    transport.serverTrust.type === "certificate_authority" &&
+    transport.serverTrust.certificate !== ""
+  ) {
+    const ca = await retrieveFingerprint(here, transport.serverTrust.certificate);
+    if (ca != null) {
+      const chosen = { ...reach, ca };
+      const read = await Trust.retrieve(chosen);
+      if (read?.state === "trusted") return Session.Core.reachParamsOf(chosen);
+    }
+  }
+  return Session.Core.reachParamsOf(reach);
+};
 
 /** Says why a login to the Core at the address failed, and what the person can do. */
 const explainLoginFailure = (
@@ -126,6 +171,7 @@ const explainLoginFailure = (
 };
 
 const loginParamsOf = async (
+  here: Synnax,
   values: Values,
   login: ClientLogin,
   known: Session.Core.Core | undefined,
@@ -137,7 +183,7 @@ const loginParamsOf = async (
     return params;
   }
   return {
-    ...reachParamsOf(values, known),
+    ...(await retrieveReachParams(here, values, known)),
     username: login.username,
     password: login.password,
   };
@@ -179,22 +225,26 @@ export const connect = async ({
       transport,
       secret: login.secret,
     });
-  const there = new Synnax({
-    ...(await loginParamsOf(values, login, known)),
-    retry: LOGIN_RETRY,
-  });
-  let isLoggedIn = false;
-  try {
-    let thereName: string | undefined;
+  const started = TimeStamp.now();
+  // The read of the certificate and the login share one limit.
+  const limit = async <T>(step: Promise<T>): Promise<T> => {
     try {
-      thereName = await sync.withTimeout(
-        retrieveName(there),
-        LOGIN_LIMIT,
+      return await sync.withTimeout(
+        step,
+        LOGIN_LIMIT.sub(TimeStamp.since(started)),
         () => new Timeout(`no answer within ${LOGIN_LIMIT.toString()}`),
       );
     } catch (e) {
       throw explainLoginFailure(e, login, address);
     }
+  };
+  const there = new Synnax({
+    ...(await limit(loginParamsOf(here, values, login, known))),
+    retry: LOGIN_RETRY,
+  });
+  let isLoggedIn = false;
+  try {
+    const thereName = await limit(retrieveName(there));
     isLoggedIn = true;
     if (viewable && thereName == null) {
       if (name === "") throw new NameError("Enter a name. The other Core has none.");
