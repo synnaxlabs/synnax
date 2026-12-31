@@ -193,7 +193,7 @@ export class SyntheticCore {
     this.clockOnly = clockOnly;
     this.index = new channel.Channel({
       key: INDEX_KEY,
-      name: "time",
+      handle: "time",
       dataType: DataType.TIMESTAMP,
       leaseholder: NODE,
     });
@@ -202,7 +202,7 @@ export class SyntheticCore {
       (_, i) =>
         new channel.Channel({
           key: INDEX_KEY + 1 + i,
-          name: `data_${i}`,
+          handle: `data_${i}`,
           dataType: DataType.FLOAT32,
           leaseholder: NODE,
         }),
@@ -210,21 +210,21 @@ export class SyntheticCore {
     if (derived) {
       this.calculated = new channel.Channel({
         key: INDEX_KEY + 1 + channels,
-        name: "calculated",
+        handle: "calculated",
         dataType: DataType.FLOAT32,
         virtual: true,
         calculated: true,
       });
       this.virtual = new channel.Channel({
         key: INDEX_KEY + 2 + channels,
-        name: "virtual",
+        handle: "virtual",
         dataType: DataType.FLOAT32,
         virtual: true,
       });
     }
     this.historyChange = new channel.Channel({
       key: HISTORY_CHANGE_KEY,
-      name: "sy_history_change",
+      handle: "sy_history_change",
       dataType: DataType.JSON,
       virtual: true,
     });

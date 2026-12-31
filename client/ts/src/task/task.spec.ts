@@ -549,7 +549,7 @@ describe("Task", async () => {
         const [made, skipped] = channelsOf(configured);
         expect(skipped).toBe(0);
         const ch = await client.channels.retrieve(made);
-        expect(ch.name).toBe(`${dev.identifier}_AIN0`);
+        expect(ch.handle).toBe(`${dev.identifier}_AIN0`);
         expect(configured.rack).toBe(testRack.key);
       });
 
@@ -574,7 +574,9 @@ describe("Task", async () => {
         });
         const [a, b] = channelsOf(second);
         expect(a).toBe(kept);
-        expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
+        expect((await client.channels.retrieve(b)).handle).toBe(
+          `${dev.identifier}_AIN1`,
+        );
       });
 
       it("should make new channels in the folder of the task", async () => {

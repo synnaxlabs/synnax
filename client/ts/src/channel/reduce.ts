@@ -70,11 +70,12 @@ const documentZ = z.object({
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   handle: handleZ,
+  name: z.string(),
 });
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, calculated flag, calculation, project, group, and handle.
+ * type, calculated flag, calculation, project, group, handle, and name.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {

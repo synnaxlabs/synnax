@@ -150,7 +150,7 @@ class TestCalculationClient:
 
     def test_create_requires_output(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names neither an output nor a name."""
-        with pytest.raises(sy.ValidationError, match="name"):
+        with pytest.raises(sy.ValidationError, match="handle: required"):
             untyped(client.calculations.create)(expression="return 2")
 
     def test_create_with_name(self, client: sy.Synnax) -> None:

@@ -305,7 +305,7 @@ describe("channel.Client", () => {
       const refused = new ValidationError("name is taken");
       answered.reject(refused);
       await expect(renamed).rejects.toBe(refused);
-      expect(channels.store.get(RENAMED.key)?.name).toEqual(RENAMED.handle);
+      expect(channels.store.get(RENAMED.key)?.name).toEqual(RENAMED.name);
     });
 
     it("should send nothing when the optimistic callback fails", async () => {
@@ -317,7 +317,7 @@ describe("channel.Client", () => {
         channels.rename(RENAMED.key, "first", { onOptimistic }),
       ).rejects.toThrow("optimistic failed");
       expect(dispatchKeys).toEqual([]);
-      expect(channels.store.get(RENAMED.key)?.name).toEqual(RENAMED.handle);
+      expect(channels.store.get(RENAMED.key)?.name).toEqual(RENAMED.name);
     });
   });
 
@@ -1341,7 +1341,7 @@ describe("channel.Client", () => {
           ]),
         }),
       );
-      await expect.poll(() => channels.store.get(OTHER.key)?.handle).toEqual(mark);
+      await expect.poll(() => channels.store.get(OTHER.key)?.name).toEqual(mark);
     };
     const setOf = (path: string, value: unknown): channel.Action =>
       channel.set({ path: [path], value });
@@ -1397,7 +1397,7 @@ describe("channel.Client", () => {
       const { stream, channels } = await createStreamedClient({ host: 2 });
       const key = channel.keyZ.parse(prefix * 2 ** 20 + 7);
       stream.push(createdFrame(1, { ...CREATED, key }));
-      await expect.poll(() => channels.store.get(key)?.handle).toEqual("created");
+      await expect.poll(() => channels.store.get(key)?.name).toEqual("created");
       expect(channels.store.get(key)?.leaseholder).toEqual(leaseholder);
     });
 
@@ -1413,9 +1413,7 @@ describe("channel.Client", () => {
     it("should keep the leaseholder of a cached channel", async () => {
       const { stream, channels } = await createStreamedClient({ host: 2 });
       stream.push(createdFrame(1, { ...CREATED, key: RENAMED.key }));
-      await expect
-        .poll(() => channels.store.get(RENAMED.key)?.handle)
-        .toEqual("created");
+      await expect.poll(() => channels.store.get(RENAMED.key)?.name).toEqual("created");
       expect(channels.store.get(RENAMED.key)?.leaseholder).toEqual(RENAMED.leaseholder);
     });
 
@@ -1425,9 +1423,7 @@ describe("channel.Client", () => {
     ])("should %s between writers", async (_, virtual, concurrency) => {
       const { stream, channels } = await createStreamedClient();
       stream.push(createdFrame(1, { ...CREATED, virtual }));
-      await expect
-        .poll(() => channels.store.get(CREATED_KEY)?.handle)
-        .toEqual("created");
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
       expect(channels.store.get(CREATED_KEY)?.concurrency).toEqual(concurrency);
     });
 
@@ -1450,9 +1446,7 @@ describe("channel.Client", () => {
           ]),
         }),
       );
-      await expect
-        .poll(() => channels.store.get(CREATED_KEY)?.handle)
-        .toEqual("created");
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
     });
 
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {

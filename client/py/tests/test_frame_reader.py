@@ -218,7 +218,7 @@ class TestReader:
 
     def test_read_by_path_to_df(self, client: sy.Synnax) -> None:
         """Should index the DataFrame of a read by path by time, and find the channel
-        and its time by key and by bare name.
+        and its time by key and by path.
         """
         g = client.groups.create(f"test_{random_name()}", scope="channel")
         data_ch = client.channels.create(
@@ -231,7 +231,7 @@ class TestReader:
             w.write({"time": stamps, data_ch.key: [1.0, 2.0, 3.0]})
         path = f"{g.handle}.{data_ch.handle}"
         fr = client.read(sy.TimeRange.MAX, [path])
-        for lookup in (data_ch.key, data_ch.handle):
+        for lookup in (data_ch.key, path):
             assert lookup in fr
             assert list(fr[lookup]) == [1.0, 2.0, 3.0]
             assert list(fr.time(lookup)) == list(stamps)
@@ -243,7 +243,8 @@ class TestReader:
         assert list(df.index) == list(times)
 
     def test_read_by_path_to_df_shared_name(self, client: sy.Synnax) -> None:
-        """Should join on time the channels of two groups that share a name."""
+        """Should join on time the channels of two groups that share a handle, which
+        alone finds neither."""
         data_name = f"test_{random_name()}"
         g1 = client.groups.create(f"test_{random_name()}", scope="channel")
         g2 = client.groups.create(f"test_{random_name()}", scope="channel")
@@ -255,11 +256,10 @@ class TestReader:
         )
         _write(client, d1, [1.0, 2.0, 3.0])
         _write(client, d2, [4.0, 5.0, 6.0])
-        p1, p2 = f"{g1.name}.{data_name}", f"{g2.name}.{data_name}"
+        p1, p2 = f"{g1.handle}.{data_name}", f"{g2.handle}.{data_name}"
         fr = client.read(sy.TimeRange.MAX, [p1, p2])
         assert fr.channels == [p1, p2]
-        with pytest.raises(sy.MultipleFoundError):
-            fr[data_name]
+        assert data_name not in fr
         df = fr.to_df()
         assert list(df.columns) == [p1, p2]
         assert df.index.name == "time"
@@ -590,12 +590,12 @@ class TestReader:
         for dt, ch in by_type.items():
             assert by_name[ch.handle].data_type is _TDMS_TYPES[dt]
         for dt, values in numeric.items():
-            read = by_name[by_type[dt].name][:]
+            read = by_name[by_type[dt].handle][:]
             assert read.dtype == values.dtype
             np.testing.assert_array_equal(read, values)
         for dt, (_, expected) in text.items():
-            assert by_name[by_type[dt].name][:].tolist() == expected
-        tdms_stamps = by_name[by_type[sy.DataType.TIMESTAMP].name]
+            assert by_name[by_type[dt].handle][:].tolist() == expected
+        tdms_stamps = by_name[by_type[sy.DataType.TIMESTAMP].handle]
         assert _tdms_timestamps(tdms_stamps) == stamps
 
     def test_read_tdms_groups(self, client: sy.Synnax, tmp_path: pathlib.Path) -> None:

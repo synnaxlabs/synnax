@@ -944,7 +944,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Entry("in a folder", "plant", "temp_f", "return time.of(plant.temp_f)"),
 		Entry("with a keyword", "", "stage", "return time.of('stage')"),
 		Entry("in a folder with a space",
-			"Hot side", "temp_f", "return time.of('Hot side.temp_f')"),
+			"Hot side", "temp_f", "return time.of(hot_side.temp_f)"),
 		Entry("with the name of a module", "", "time", "return time.of('time')"),
 		Entry("in a folder with the name of a module",
 			"math", "temp_f", "return time.of('math.temp_f')"),

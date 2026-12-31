@@ -38,7 +38,7 @@ const { start: START } = grid.tileRange({ level: TILE, tile: 20_000_000 });
 
 const calc = new channel.Channel({
   key: CALC,
-  name: "calc",
+  handle: "calc",
   dataType: DataType.FLOAT32,
   virtual: true,
   calculated: true,
@@ -48,7 +48,7 @@ const calc = new channel.Channel({
 const CALC2 = 4095 * 2 ** 20 + 9;
 const calc2 = new channel.Channel({
   key: CALC2,
-  name: "calc2",
+  handle: "calc2",
   dataType: DataType.FLOAT32,
   virtual: true,
   calculated: true,

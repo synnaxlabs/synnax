@@ -280,7 +280,7 @@ var _ = Describe("Retired channels", func() {
 			)),
 		}))
 		Expect(retrieve(ctx, n.DB, second)).
-			To(ConsistOf(HaveField("Name", "sy_device_set")))
+			To(ConsistOf(HaveField("Handle", "sy_device_set")))
 		kept := logs.FilterMessage(
 			"kept a retired channel that another record references",
 		).All()

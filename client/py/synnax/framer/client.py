@@ -119,8 +119,7 @@ class Client:
     def __reduce__(self) -> tuple[Any, ...]:
         raise TypeError(
             "cannot pickle an object that came from a Synnax client, because it holds "
-            "open connections. Pass its key or path, and retrieve it in the other "
-            "process."
+            "open connections. Pass its key, and retrieve it in the other process."
         )
 
     @deprecate_positional("authorities")

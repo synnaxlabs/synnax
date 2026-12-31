@@ -115,7 +115,7 @@ class TestSiftEnvironmentClient:
                 for name in names
             ]
         )
-        assert [e.handle for e in created] == names
+        assert [e.name for e in created] == names
 
     def test_retrieve_one_by_name(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
@@ -137,12 +137,12 @@ class TestSiftEnvironmentClient:
             _create(client, rack, api_key, name)
         order = environment.Order(field="name", descending=True)
         first = client.sift.environments.retrieve(rack=rack.key, order=order, limit=2)
-        assert [e.handle for e in first] == [c, b]
-        after = environment.Cursor(key=first[-1].key, name=first[-1].handle)
+        assert [e.name for e in first] == [c, b]
+        after = environment.Cursor(key=first[-1].key, name=first[-1].name)
         rest = client.sift.environments.retrieve(
             rack=rack.key, order=order, after=after
         )
-        assert [e.handle for e in rest] == [a]
+        assert [e.name for e in rest] == [a]
 
     def test_retrieve_where_joins_fields(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret

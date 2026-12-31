@@ -305,7 +305,7 @@ describe("Store", () => {
       store.setChannel(
         new channel.Channel({
           key: 1,
-          name: "data",
+          handle: "data",
           dataType: "float32",
           leaseholder: 1,
           virtual,
@@ -332,7 +332,7 @@ describe("Store", () => {
       store.setChannel(
         new channel.Channel({
           key: 1,
-          name: "data",
+          handle: "data",
           dataType: "float32",
           leaseholder: 2,
         }).payload,
@@ -462,7 +462,7 @@ describe("Store", () => {
   describe("clock", () => {
     const DATA = new channel.Channel({
       key: 1,
-      name: "data",
+      handle: "data",
       dataType: DataType.FLOAT32,
     }).payload;
 
@@ -854,12 +854,12 @@ describe("Store", () => {
     // The index of the calculation's primary input, which clocks the calculation.
     const index = new channel.Channel({
       key: channel.MIN_KEY + 1,
-      name: "time",
+      handle: "time",
       dataType: DataType.TIMESTAMP,
     }).payload;
     const calc = new channel.Channel({
       key: channel.MIN_KEY + 2,
-      name: "calc",
+      handle: "calc",
       dataType: DataType.FLOAT32,
       virtual: true,
       calculated: true,
@@ -967,7 +967,7 @@ describe("Store", () => {
       const store = createStore();
       const data = new channel.Channel({
         key: channel.MIN_KEY + 900,
-        name: "data",
+        handle: "data",
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
@@ -1009,7 +1009,7 @@ describe("Store", () => {
       const store = createStore();
       const data = new channel.Channel({
         key: channel.MIN_KEY + 900,
-        name: "data",
+        handle: "data",
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
@@ -1057,7 +1057,7 @@ describe("Store", () => {
     describe("beside a calculation with no history", () => {
       const historyless = new channel.Channel({
         key: calc.key + 50,
-        name: "historyless",
+        handle: "historyless",
         dataType: DataType.FLOAT32,
         virtual: true,
         calculated: true,
@@ -1145,12 +1145,12 @@ describe("Store", () => {
   describe("live samples", () => {
     const index = new channel.Channel({
       key: 1,
-      name: "time",
+      handle: "time",
       dataType: DataType.TIMESTAMP,
     }).payload;
     const data = new channel.Channel({
       key: 2,
-      name: "data",
+      handle: "data",
       dataType: DataType.FLOAT32,
     }).payload;
 

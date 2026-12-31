@@ -170,10 +170,12 @@ class TestRegistry:
         look_up = retriever.look_up
         asked: list[sy.channel.Params] = []
 
-        def counted(channels: sy.channel.Params) -> list[sy.channel.Payload]:
+        def counted(
+            channels: sy.channel.Params, *, include_path: bool = False
+        ) -> list[sy.channel.Payload]:
             if channels == missing:
                 asked.append(channels)
-            return look_up(channels)
+            return look_up(channels, include_path=include_path)
 
         monkeypatch.setattr(retriever, "look_up", counted)
         reads = 0

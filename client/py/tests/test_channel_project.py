@@ -243,13 +243,13 @@ class TestChannelsOfTwoProjects:
     def test_refuse_a_global_folder(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:
-        """Should refuse a global folder of a name that a folder in a project has,
+        """Should refuse a global folder of a handle that a folder in a project has,
         and name the project.
         """
-        folder = random_name()
+        folder = random_name().lower()
         create_at(client, folder, project)
         with pytest.raises(sy.ValidationError, match=re.escape(project.name)):
-            client.groups.create(folder, scope="channel")
+            client.groups.create("Stand", handle=folder, scope="channel")
 
     def test_create_at_the_top_of_a_project(
         self, client: sy.Synnax, project: sy.project.Project

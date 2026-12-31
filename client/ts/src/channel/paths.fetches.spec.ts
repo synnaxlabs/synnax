@@ -111,7 +111,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       const name = `path_${id.create()}`;
       await remote.channels.rename(outside.key, name);
       await expect
-        .poll(() => client.channels.store.get(outside.key)?.handle)
+        .poll(() => client.channels.store.get(outside.key)?.name)
         .toEqual(name);
       await sleep.sleep(SETTLE);
     }
@@ -211,7 +211,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       keys.map((key) => client.channels.retrieve({ key, includePath: true })),
     );
     expect(got.map(({ path }) => path)).toEqual(
-      chs.map((ch, i) => `${folders[i].name}.${ch.handle}`),
+      chs.map((ch, i) => `${folders[i].handle}.${ch.handle}`),
     );
     expect(retrievesOf(count, keys)).toHaveLength(1);
   });

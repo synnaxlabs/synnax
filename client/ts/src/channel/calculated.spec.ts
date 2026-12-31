@@ -32,10 +32,10 @@ const SUBJECTS: Record<string, () => Promise<Synnax>> = {
 };
 
 const WHERES: Record<string, (prefix: string) => channel.Where> = {
-  calculated: (prefix) => ({ calculated: true, name: { startsWith: prefix } }),
+  calculated: (prefix) => ({ calculated: true, handle: { startsWith: prefix } }),
   "not virtual or calculated": (prefix) => ({
     or: [{ virtual: false }, { calculated: true }],
-    name: { startsWith: prefix },
+    handle: { startsWith: prefix },
   }),
 };
 

@@ -13,7 +13,6 @@ from typing import Any
 from uuid import uuid4
 
 import numpy as np
-import pydantic
 import pytest
 
 import synnax as sy
@@ -59,8 +58,8 @@ class TestChannel:
             untyped(client.channels.create)(name=channel_name())
 
     def test_create_no_name(self, client: sy.Synnax) -> None:
-        """Should raise a validation error for a channel with no name."""
-        with pytest.raises(pydantic.ValidationError):
+        """Should refuse a channel with no name and no handle."""
+        with pytest.raises(sy.ValidationError, match="handle: required"):
             client.channels.create(data_type=sy.DataType.FLOAT64)
 
     @pytest.mark.parametrize("field", [{"is_index": True}, {"index": 1}])
@@ -438,7 +437,7 @@ class TestChannel:
         assert [c.key for c in client.channels.retrieve([name])] == [ch2.key]
 
     def test_single_rename(self, client: sy.Synnax) -> None:
-        """Should rename a single channel"""
+        """Should change the name of a channel and keep its handle"""
         name = channel_name()
         channel = client.channels.create(
             sy.Channel(
@@ -449,10 +448,9 @@ class TestChannel:
         )
         new_name = channel_name()
         client.channels.rename(channel.key, new_name)
-        retrieved = client.channels.retrieve(new_name)
-        assert retrieved.handle == new_name
+        assert client.channels.retrieve(name).name == new_name
         with pytest.raises(sy.NotFoundError):
-            client.channels.retrieve(name)
+            client.channels.retrieve(new_name)
 
     def test_rename_retrieved_channel(self, client: sy.Synnax) -> None:
         """Should give a retrieved channel its new name when it renames itself"""
@@ -463,8 +461,8 @@ class TestChannel:
         channel = client.channels.retrieve(name)
         new_name = channel_name()
         channel.rename(new_name)
-        assert channel.handle == new_name
-        assert client.channels.retrieve(new_name).key == channel.key
+        assert channel.name == new_name
+        assert client.channels.retrieve(name).name == new_name
 
     def test_rename_refused_keeps_name(self, client: sy.Synnax) -> None:
         """Should keep a channel's name when the Core refuses its rename"""
@@ -500,9 +498,10 @@ class TestChannel:
         )
         new_names = [channel_name(), channel_name()]
         client.channels.rename([channel.key for channel in channels], new_names)
-        for name in new_names:
-            retrieved = client.channels.retrieve(name)
-            assert retrieved.handle == name
+        renamed = client.channels.retrieve([channel.key for channel in channels])
+        assert {ch.key: ch.name for ch in renamed} == {
+            ch.key: name for ch, name in zip(channels, new_names, strict=True)
+        }
 
     def test_multiple_rename_missing_key(self, client: sy.Synnax) -> None:
         """Should rename no channel when one key of the batch does not exist"""

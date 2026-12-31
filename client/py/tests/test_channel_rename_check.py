@@ -23,7 +23,7 @@ class TestChannelRenameCheck:
         retrieved = client.channels.retrieve(created.key)
         name = random_name()
         retrieved.rename(name)
-        assert client.channels.retrieve(created.key).handle == name
+        assert client.channels.retrieve(created.key).name == name
 
     def test_rename_a_created_channel(self, client: sy.Synnax) -> None:
         """Should rename a channel that the client created"""
@@ -32,4 +32,4 @@ class TestChannelRenameCheck:
         )
         name = random_name()
         created.rename(name)
-        assert client.channels.retrieve(created.key).handle == name
+        assert client.channels.retrieve(created.key).name == name

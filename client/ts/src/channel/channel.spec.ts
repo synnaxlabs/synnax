@@ -277,7 +277,7 @@ describe("Channel", () => {
       await expect(
         client.channels.retrieve({ where: { handle: { eq: name } } }),
       ).rejects.toThrow(
-        new PathError(["where", "name"], new ValidationError("no operator set")),
+        new PathError(["where", "handle"], new ValidationError("no operator set")),
       );
     });
     test("retrieve by name", async () => {
@@ -512,7 +512,7 @@ describe("Channel", () => {
     });
     test("reject a rename of a channel that was not created", async () => {
       const unsaved = new channel.Channel({
-        name: id.create(),
+        handle: id.create(),
         virtual: true,
         dataType: DataType.FLOAT32,
       });
@@ -616,7 +616,7 @@ describe("Channel", () => {
   describe("payload", () => {
     it("keeps shared concurrency through a round trip", () => {
       const ch = new channel.Channel({
-        name: "shared",
+        handle: "shared",
         dataType: DataType.FLOAT32,
         virtual: true,
         concurrency: control.Concurrency.shared,
@@ -660,7 +660,7 @@ describe("cached reads", () => {
       // Unsubscribed queries hold no frozen answer: repeat retrieves refetch
       // and converge on the remote change once it streams in.
       await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).handle)
+        .poll(async () => (await client.channels.retrieve(ch.key)).name)
         .toBe(renamed);
     });
 
@@ -905,10 +905,13 @@ describe("cached reads", () => {
       ).rejects.toSatisfy(DisconnectedError.matches);
     }, 30000);
 
-    it("stops resolving a stale name after a rename", async () => {
+    it("stops resolving a stale handle after a change of it", async () => {
       const ch = await createVirtual();
       const renamed = `qry_${id.create()}`;
-      await client.channels.rename(ch.key, renamed);
+      await client.channels.dispatch(
+        ch.key,
+        channel.set({ path: ["handle"], value: renamed }),
+      );
       expect(await client.channels.retrieve([ch.handle])).toHaveLength(0);
       const res = await client.channels.retrieve([renamed]);
       expect(res).toHaveLength(1);
@@ -929,7 +932,7 @@ describe("cached reads", () => {
         await expect
           .poll(() => {
             const cached = client.channels.watch(ch.key).getCached();
-            return query.isLive(cached) && cached.handle === renamed;
+            return query.isLive(cached) && cached.name === renamed;
           })
           .toBe(true);
         expect(handler).toHaveBeenCalled();
@@ -958,7 +961,7 @@ describe("cached reads", () => {
     });
 
     it(
-      "should admit a renamed channel to a name query locally",
+      "should admit a channel with a new handle to a handle query locally",
       { retry: RECONCILE_RETRY },
       async () => {
         const ch = await createVirtual();
@@ -968,7 +971,10 @@ describe("cached reads", () => {
         try {
           expect((await list.retrieve()).records).toEqual([]);
           const count = await countRequests(client);
-          await client.channels.rename(ch.key, name);
+          await client.channels.dispatch(
+            ch.key,
+            channel.set({ path: ["handle"], value: name }),
+          );
           expect(list.getCached()?.records.map((c) => c.key)).toEqual([ch.key]);
           await sleep.sleep(TimeSpan.milliseconds(250));
           expect(count.to("/channel/dispatch")).toHaveLength(1);

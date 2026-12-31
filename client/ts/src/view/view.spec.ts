@@ -242,7 +242,7 @@ describe("View", () => {
 
     it("should store a channel view with its where and grouping", async () => {
       const client = createTestClient();
-      const where = { name: { contains: "pt" }, virtual: false };
+      const where = { handle: { contains: "pt" }, virtual: false };
       const v = await createChannelView(client, {
         name: "Pressures",
         where,
@@ -263,13 +263,13 @@ describe("View", () => {
       await client.views.dispatch(v.key, [
         view.set({
           path: ["where"],
-          value: { name: { starts_with: "ox_", case_insensitive: false } },
+          value: { handle: { starts_with: "ox_", case_insensitive: false } },
         }),
         view.set({ path: ["grouping"], value: "device" }),
       ]);
       const expected = {
         type: "channel",
-        where: { name: { startsWith: "ox_" } },
+        where: { handle: { startsWith: "ox_" } },
         grouping: "device",
       };
       expect(await client.views.retrieve({ key: v.key })).toMatchObject(expected);
@@ -282,10 +282,10 @@ describe("View", () => {
         createTestClient().views.create({
           name: "Bad",
           type: "channel",
-          where: { name: { regex: "(" } },
+          where: { handle: { regex: "(" } },
         }),
       ).rejects.toSatisfy(
-        (e) => PathError.matches(e) && e.path.join(".") === "where.name.regex",
+        (e) => PathError.matches(e) && e.path.join(".") === "where.handle.regex",
       );
     });
 

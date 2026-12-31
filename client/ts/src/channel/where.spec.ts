@@ -218,7 +218,7 @@ describe("Where with a Core", () => {
     await waitForStreamLive(reader.connection);
     const where = channel.whereZ.parse({
       virtual: true,
-      name: { startsWith: `where_hidden_${input.key}` },
+      handle: { startsWith: `where_hidden_${input.key}` },
     });
     const list = reader.channels.watch({ where });
     const close = list.onChange(() => {});

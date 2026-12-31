@@ -164,7 +164,7 @@ describe("Iterator", () => {
   describe("next after the Core closes the iterator with an error", () => {
     const time = new channel.Channel({
       key: 1,
-      name: "time",
+      handle: "time",
       dataType: DataType.TIMESTAMP,
     });
 

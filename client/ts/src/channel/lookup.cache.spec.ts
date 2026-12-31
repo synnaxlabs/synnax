@@ -114,21 +114,6 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     expect(retrieves(count)).toEqual(1);
   });
 
-  it("should look up text in another normal form from the cache", async () => {
-    const local = await createCurrentClient();
-    const suffix = id.create();
-    const folder = await local.groups.create({
-      name: `Caf\u00E9_${suffix}`,
-      scope: "channel",
-    });
-    const ch = await createChannel(local, undefined, folder);
-    await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.handle}`]);
-    const count = await countRequests(local);
-    const [found] = await local.channels.lookUp([`Cafe\u0301_${suffix}.${ch.handle}`]);
-    expect(found.key).toEqual(ch.key);
-    expect(retrieves(count)).toEqual(0);
-  });
-
   it("should send a path through a folder that the client does not hold to the Core once", async () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
@@ -250,10 +235,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const ch = await createChannel(local);
     const other = await createChannel(local);
     const count = await countRequests(local);
-    // A Core with no name rule can hold two channels of one name, and a cache that lags
-    // can too.
+    // A cache that lags can hold two channels of one handle.
     local.channels.store.set([
-      new channel.Channel({ ...other.payload, name: ch.handle }),
+      new channel.Channel({ ...other.payload, handle: ch.handle }),
     ]);
     const [found] = await local.channels.lookUp([ch.handle]);
     expect(found.key).toEqual(ch.key);
@@ -310,17 +294,13 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     });
 
     it("should return each channel once, at the first lookup that finds it", async () => {
-      const suffix = id.create();
-      const folder = await remote.groups.create({
-        name: `Caf\u00E9_${suffix}`,
-        scope: "channel",
-      });
+      const folder = await createFolder(remote);
       const first = await createChannel(remote, undefined, folder);
       const top = await createChannel(remote);
       const last = await createChannel(remote, undefined, folder);
       // The Core does not keep the order of the lookups.
       const lookups = [
-        `Cafe\u0301_${suffix}.${first.handle}`,
+        `${folder.handle}.${first.handle}`,
         last.key,
         top.handle,
         `${folder.handle}.${first.handle}`,
@@ -366,7 +346,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const top = await createChannel(local);
       const count = await countRequests(local);
       local.channels.store.set([
-        new channel.Channel({ ...other.payload, name: ch.handle }),
+        new channel.Channel({ ...other.payload, handle: ch.handle }),
       ]);
       const found = await local.channels.retrieve([top.handle, ch.handle]);
       expect(found.map(({ key }) => key)).toEqual([top.key, ch.key]);

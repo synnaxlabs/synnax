@@ -128,13 +128,6 @@ class TestReadUnits:
         adapter.update([b.key])
         assert adapter.take_units() is None
 
-    def test_name_before_digits(self) -> None:
-        """Should read a label as the name of a channel of the reader first."""
-        ch = _channel(0, name=str(_KEYS + 5))
-        adapter = ReadFrameAdapter(Retriever(client=ChannelUnaryClient([ch])))
-        adapter.open([ch.handle], {ch.handle: "psi"})
-        assert adapter.take_units() == UnitSelection(texts={ch.key: "psi"})
-
     @pytest.mark.parametrize(
         ("unit", "error", "match"),
         [

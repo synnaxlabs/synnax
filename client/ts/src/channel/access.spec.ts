@@ -211,14 +211,11 @@ describe("channel", () => {
       await client.channels.rename(ch.key, renamed);
       await grant();
       await expect
-        .poll(async () => (await restricted.channels.retrieve(ch.key)).handle, {
+        .poll(async () => (await restricted.channels.retrieve(ch.key)).name, {
           timeout: 5000,
         })
         .toEqual(renamed);
       expect(restricted.channels.store.get(ch.key)?.name).toEqual(renamed);
-      await expect(restricted.channels.retrieve(ch.handle)).rejects.toSatisfy(
-        NotFoundError.matches,
-      );
     });
   });
 });

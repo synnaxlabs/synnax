@@ -137,7 +137,7 @@ class TestScaleClient:
     def test_retrieve_by_names(self, client: sy.Synnax) -> None:
         """Should retrieve several scales by their names."""
         a, b = _create(client), _create(client)
-        res = client.scales.retrieve(names=[a.handle, b.handle])
+        res = client.scales.retrieve(names=[a.name, b.name])
         assert {s.key for s in res} == {a.key, b.key}
 
     def test_retrieve_by_serial_number(self, client: sy.Synnax) -> None:

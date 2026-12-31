@@ -123,7 +123,7 @@ var _ = Describe("Index facts of an upgrade", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(channels).To(HaveExactElements(SatisfyAll(
 			HaveField("RawKey", data.Key()),
-			HaveField("Name", "ai_0"),
+			HaveField("Handle", "ai_0"),
 			HaveField("DataType", telem.Float32T),
 		)))
 	},

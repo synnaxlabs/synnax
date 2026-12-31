@@ -88,7 +88,7 @@ class TestTextStyleClient:
     def test_retrieve_by_names(self, client: sy.Synnax) -> None:
         """Should retrieve several text styles by their names."""
         a, b = _create(client), _create(client)
-        res = client.text_styles.retrieve(names=[a.handle, b.handle])
+        res = client.text_styles.retrieve(names=[a.name, b.name])
         assert {s.key for s in res} == {a.key, b.key}
 
     def test_retrieve_by_project(self, client: sy.Synnax) -> None:
@@ -108,7 +108,7 @@ class TestTextStyleClient:
     def test_retrieve_builtins(self, client: sy.Synnax) -> None:
         """Should retrieve the shipped values of the built-in text styles."""
         builtins = client.text_styles.retrieve_builtins()
-        assert [(s.handle, s.size, s.weight) for s in builtins] == [
+        assert [(s.name, s.size, s.weight) for s in builtins] == [
             ("Title", 27, 600),
             ("Heading", 16, 600),
             ("Label", 14, 400),

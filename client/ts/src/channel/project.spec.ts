@@ -47,7 +47,7 @@ const createAt = async (
 };
 
 const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
-  const [folder, name] = [id.create(), `ch_${id.create()}`];
+  const [folder, name] = [id.create().toLowerCase(), `ch_${id.create()}`];
   return { ch: await createAt(folder, name), path: `${folder}.${name}` };
 };
 
@@ -135,7 +135,8 @@ describe("a channel lookup in a project", () => {
   });
 
   describe("channels of two projects", () => {
-    const [pressure, facility] = [`pressure_${id.create()}`, `facility_${id.create()}`];
+    const suffix = id.create().toLowerCase();
+    const [pressure, facility] = [`pressure_${suffix}`, `facility_${suffix}`];
     const path = `${pressure}.pt_01`;
     let stand3: project.Project;
     let stand4: project.Project;
@@ -172,10 +173,12 @@ describe("a channel lookup in a project", () => {
       await expect(client.channels.retrieve(path)).rejects.toThrow(MultipleFoundError);
     });
 
-    it("should refuse a global folder of a name that a project holds", async () => {
+    it("should refuse a global folder of a handle that a project holds", async () => {
       await expect(
-        client.groups.create({ name: pressure, scope: "channel" }),
-      ).rejects.toThrow(/a group named .* already exists in the project stand_/);
+        client.groups.create({ name: "Stand", handle: pressure, scope: "channel" }),
+      ).rejects.toThrow(
+        /a group with the handle .* already exists in the project stand_/,
+      );
     });
 
     it("should create a channel at the top of a project", async () => {
