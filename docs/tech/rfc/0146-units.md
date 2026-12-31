@@ -474,7 +474,8 @@ compile when `dp` gets psi.
 
 A write in text converts to the unit of the channel, as a write to a variable does:
 `p_psi -> p_bar` writes bar. When one of them has no unit, the number goes in as it is.
-A graph refuses an edge between two units, and names both.
+A graph refuses an edge between two units, and names both, and so does a write of a
+whole series.
 
 An automation that compiled before must not change its meaning. The Core compiles it
 again when its Driver restarts, so a rule that waits for a deploy is not enough. So the
