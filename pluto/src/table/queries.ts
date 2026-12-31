@@ -81,7 +81,7 @@ export interface CopyParams extends KeyParams {
 
 export interface CopyRead extends Pick<
   table.ReadoutCellConfig,
-  "channel" | "precision" | "notation" | "enumeration"
+  "channel" | "precision" | "notation" | "units" | "enumeration"
 > {
   key: string;
   /** The cells that show the value. */
@@ -116,7 +116,9 @@ const copySourcesIn = (
         continue;
       }
       const { channel, precision, notation, enumeration } = config;
-      const key = [channel, precision, notation, enumeration].join(" ");
+      // The name of a value goes by the number that was recorded.
+      const units = enumeration == null ? config.units : "";
+      const key = [channel, precision, notation, enumeration, units].join(" ");
       const read = reads.get(key);
       if (read != null) read.cells.push(cell);
       else
@@ -125,6 +127,7 @@ const copySourcesIn = (
           channel,
           precision,
           notation,
+          units,
           enumeration,
           cells: [cell],
         });

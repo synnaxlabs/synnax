@@ -520,17 +520,28 @@ class ChannelText extends ChannelValue<string, typeof streamChannelValuePropsZ> 
   }
 }
 
+const channelSamplePropsZ = streamChannelValuePropsZ.extend({
+  /** The unit to give a number in. Empty keeps the unit of the sample. */
+  units: z.string().default(""),
+});
+
 /**
  * A source of the newest sample of a channel of any data type: text for one of variable
  * density, and a number for any other.
  */
-class ChannelSample extends ChannelValue<
-  number | string,
-  typeof streamChannelValuePropsZ
-> {
+class ChannelSample extends ChannelValue<number | string, typeof channelSamplePropsZ> {
   static readonly TYPE = "stream-channel-sample";
-  schema = streamChannelValuePropsZ;
+  schema = channelSamplePropsZ;
   protected readonly empty = "";
+
+  override value(): Result<number | string> {
+    const result = super.value();
+    const { newestSeries: newest } = this;
+    if (newest == null || typeof result.data === "string") return result;
+    const { conversion } = unit.show(unitOf(newest, this.labels), this.props.units);
+    if (conversion != null) result.data = conversion.value(result.data);
+    return result;
+  }
 
   protected convert(series: Series): number | string {
     return series.dataType.isVariable
@@ -1282,7 +1293,9 @@ export const streamChannelStringValue = (
  * @returns the spec of a source of the newest sample of a channel, for a reader that
  * does not know the data type of the channel.
  */
-export const streamChannelSample = (props: StreamChannelValueProps): Spec => ({
+export const streamChannelSample = (
+  props: z.input<typeof channelSamplePropsZ>,
+): Spec => ({
   type: ChannelSample.TYPE,
   props,
   variant: "source",

@@ -340,8 +340,9 @@ describe("remote", () => {
       const createSample = (
         core: SyntheticCore,
         ch: channel.Key,
+        units?: string,
       ): telem.Source<number | string> => {
-        const spec = telem.streamChannelSample({ channel: ch });
+        const spec = telem.streamChannelSample({ channel: ch, units });
         const source = new telem.RemoteFactory(connect(core), BREAKER).create(
           spec,
         ) as telem.Source<number | string>;
@@ -356,6 +357,15 @@ describe("remote", () => {
         await expect
           .poll(() => source.value().data, POLL)
           .toBe(newest(core, key).at(-1));
+      });
+
+      it("should convert a number to the unit asked", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        core.setUnit(key, "bar");
+        const source = createSample(core, key, "kPa");
+        const recorded = Number(newest(core, key).at(-1, true));
+        await expect.poll(() => source.value().data, POLL).toBeCloseTo(recorded * 100);
       });
 
       it("should read a string as text", async () => {
