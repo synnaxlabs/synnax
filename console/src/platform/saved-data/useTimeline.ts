@@ -149,7 +149,7 @@ export const useTimeline = ({
     const from = view;
     const began = performance.now();
     const advance = (at: number): void => {
-      // On a busy page, the time of the first frame is before the zoom began.
+      // On a busy page, the time of the first frame can be before the zoom began.
       const t = Math.min(1, Math.max(0, at - began) / ZOOM_MS);
       setView(between(from, to, 1 - (1 - t) ** 3));
       if (t < 1) motion.current = requestAnimationFrame(advance);
