@@ -172,6 +172,13 @@ describe("Legend", () => {
       expect(await screen.findByText("T0")).toBeDefined();
     });
 
+    it("should mark a range with a crude custom T0", async () => {
+      const start = ZERO.add(TimeStamp.seconds(5)).valueOf();
+      const ranges = [{ ...RANGES[0], zero: ZERO.valueOf(), start }];
+      renderLegend(LINES, { ranges });
+      expect(await screen.findByText("T0")).toBeDefined();
+    });
+
     it("should note a range that has no zero, with no eye", async () => {
       const ranges = [{ ...RANGES[0], zero: undefined }];
       renderLegend(LINES, { ranges, onRangeVisibleChange: vi.fn() });

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 
@@ -42,8 +42,8 @@ export const RATE: schematic.symbol.NumberState = {
  * @returns whether a line shows a channel of the data type as on or off. A line shows
  * any other channel as a rate.
  */
-export const showsState = (dataType: DataType): boolean =>
-  dataType.equals(DataType.BOOLEAN) || dataType.equals(DataType.UINT8);
+export const showsState = (dataType: CrudeDataType): boolean =>
+  DataType.BOOLEAN.equals(dataType) || DataType.UINT8.equals(dataType);
 
 /** Returns the signed speed for a fraction of nominal flow. */
 export const speed = (fraction: number, nominal = 66): number => {

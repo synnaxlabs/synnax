@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type DataType, query } from "@synnaxlabs/client";
+import { query } from "@synnaxlabs/client";
 import type { Haul } from "@synnaxlabs/lyra/haul";
+import type { CrudeDataType } from "@synnaxlabs/x";
 
 import { filterHaulItems, type HaulItem } from "@/channel/types";
 import { Synnax } from "@/synnax";
@@ -21,12 +22,12 @@ import { Synnax } from "@/synnax";
  * data type in excluded.
  */
 export const useHaulFilter = (
-  excluded: DataType[],
+  excluded: CrudeDataType[],
 ): ((items: Haul.Item[]) => HaulItem[]) => {
   const client = Synnax.use();
   return (items) =>
     filterHaulItems(items).filter(({ key }) => {
       const ch = client?.channels.watch(key).getCached();
-      return !query.isLive(ch) || !excluded.some((t) => t.equals(ch.dataType));
+      return !query.isLive(ch) || !excluded.some((t) => ch.dataType.equals(t));
     });
 };

@@ -241,7 +241,22 @@ const DAY = TimeSpan.days(1);
 const rangeOf = (start: TimeStamp, end: TimeStamp): ranger.Range =>
   ({ timeRange: new TimeRange(start, end) }) as ranger.Range;
 
+describe("stageWhere", () => {
+  it.each(ranger.STAGES)("should take a crude instant for %s", (stage) => {
+    expect(Ranger.stageWhere(stage, AT.valueOf())).toEqual(
+      Ranger.stageWhere(stage, AT),
+    );
+  });
+});
+
 describe("nextCrossing", () => {
+  it("should take a crude instant", () => {
+    const start = AT.add(TimeSpan.SECOND);
+    const ranges = [rangeOf(start, TimeStamp.MAX)];
+    const where: ranger.Where = { stages: ["to_do"] };
+    expect(Ranger.nextCrossing(where, ranges, AT.valueOf())).toEqual(start);
+  });
+
   it("should return null for a filter that reads no time", () => {
     const ranges = [rangeOf(AT.add(TimeSpan.SECOND), TimeStamp.MAX)];
     expect(Ranger.nextCrossing({ labeled: true }, ranges, AT)).toBeNull();

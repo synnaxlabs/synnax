@@ -14,6 +14,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { aetherTest } from "@/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper, stubResizeObserver } from "@/testutil";
 import { Video } from "@/video";
@@ -120,6 +121,21 @@ describe("Video.Base", () => {
     await show(TimeSpan.minutes(10).add(TimeSpan.hours(2)));
     press("h");
     expect(await screen.findByText("Paused 2h ago")).toBeTruthy();
+  });
+
+  it("should span a crude time range", async () => {
+    const recorder = aetherTest.createRecorder(video.Video.TYPE, video.videoStateZ);
+    const wrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: recorder.registry,
+      renderContext: canvasTest.record(),
+    });
+    const range = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
+    const { start, end } = range;
+    render(<Video.Base range={{ start: start.valueOf(), end: end.valueOf() }} />, {
+      wrapper,
+    });
+    await waitFor(() => expect(recorder.last()?.range).toEqual(range));
   });
 
   it("should hold its source while it is not visible", async () => {

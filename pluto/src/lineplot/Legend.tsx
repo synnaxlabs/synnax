@@ -9,7 +9,13 @@
 
 import type { color } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type color as xcolor, compare, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import {
+  type color as xcolor,
+  compare,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { type LineSpec, useContext } from "@/lineplot/Frame";
@@ -31,11 +37,11 @@ export interface LegendRange {
   /** The stored reference that color comes from. */
   pickedColor?: color.Ref;
   /** The time that the range draws at zero. A range with none does not draw. */
-  zero?: TimeStamp;
+  zero?: CrudeTimeStamp;
   /**
    * The start of a range whose zero is a custom T0. Undefined when zero is the start.
    */
-  start?: TimeStamp;
+  start?: CrudeTimeStamp;
 }
 
 export interface LegendProps extends Omit<
@@ -77,9 +83,13 @@ const groupLines = (lines: LineSpec[], isFaded: IsFaded): Base.GroupData[] =>
 
 const ABSOLUTE_ONLY = "Shows in absolute time only";
 
-const zeroBadge = (zero: TimeStamp, start: TimeStamp): Base.GroupData["badge"] => {
+const zeroBadge = (
+  crudeZero: CrudeTimeStamp,
+  start: CrudeTimeStamp,
+): Base.GroupData["badge"] => {
+  const zero = new TimeStamp(crudeZero);
   const offset = axis.formatRelativeTime(
-    Number(start.valueOf() - zero.valueOf()),
+    Number(new TimeStamp(start).valueOf() - zero.valueOf()),
     Number(TimeSpan.MILLISECOND.valueOf()),
   );
   return {
