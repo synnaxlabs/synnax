@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 const WWW = path.resolve(import.meta.dirname, "..");
 const COMMON = path.resolve(WWW, "../../common/src");
+const THEME = path.resolve(WWW, "../../../lyra/src/theming");
 
 /** Lists the files under a folder that can hold CSS. */
 const styled = (dir: string): string[] =>
@@ -28,6 +29,7 @@ describe("styles", () => {
   it.each([
     ["the website", WWW],
     ["site/common", COMMON],
+    ["the Lyra theme", THEME],
   ])("should jump to a heading at once in %s", (_, dir) => {
     const files = styled(dir);
     expect(files.length).toBeGreaterThan(0);
