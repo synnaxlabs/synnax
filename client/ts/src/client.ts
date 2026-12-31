@@ -803,10 +803,22 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    const refit: task.RefitConfig = {
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
+      refreshTasks: async (device) => {
+        await this.tasks.retrieve({ where: { devices: [device] } });
+      },
+    };
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
-    this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.labjack = new labjack.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.sift = new sift.Client({
       unary,
@@ -814,7 +826,12 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       tasks: this.tasks,
     });
-    this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.ni = new ni.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      ...refit,
+    });
     this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
