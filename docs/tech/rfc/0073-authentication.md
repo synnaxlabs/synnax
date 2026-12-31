@@ -303,11 +303,11 @@ Session struct {
 }
 ```
 
-A session is a Gorp record, so it survives a restart and every node sees it. It replaces
-the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
-key on every node. The cost is one replicated write per login. `credential` and
-`credential_version` let a deleted, changed, or expired credential end its sessions. The
-Core replaces a SHA-256 hash from an earlier release when its token is next used.
+A session is a Gorp record, so it survives a restart. It replaces the JWT, which cannot
+be revoked and gives a stream nothing to watch. The cost is one transaction per login.
+`credential` and `credential_version` let a deleted, changed, or expired credential end
+its sessions. The Core replaces a SHA-256 hash from an earlier release when its token is
+next used.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a
