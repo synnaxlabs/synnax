@@ -1107,6 +1107,18 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(await stored()).toEqual([]);
     });
 
+    it("should refuse with the handle of a channel that has no name", async () => {
+      const { ch, command, controller, statuses } = await setupIn("psi", "°C");
+      await client.channels.rename(ch.key, "");
+      await expect
+        .poll(async () => (await controller.client?.channels.retrieve(ch.key))?.name)
+        .toEqual("");
+      command.set(50);
+      await expect
+        .poll(() => statuses().at(-1)?.description)
+        .toEqual(`${ch.handle} takes psi, and °C does not convert to it.`);
+    });
+
     it("should follow a corrected label of the unit that its writer opened in", async () => {
       const { ch, command, controller, stored } = await setupIn("psi", "bar");
       command.set(1);
