@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CSSProperties, useCallback, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type FocusEvent,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 
 interface Step {
   duration: number;
@@ -24,23 +30,28 @@ interface Timeline<S extends Step> {
   /** Changes on each resume, so a key that holds it restarts the step animation. */
   playKey: string;
   selectTab: (index: number) => void;
-  /** Spread onto the container to pause on hover and to set `--play-state`. */
+  /** Spread onto the container to pause it and to set `--play-state`. */
   containerProps: {
     style: CSSProperties;
     onMouseEnter: () => void;
     onMouseLeave: () => void;
+    onFocus: (e: FocusEvent) => void;
+    onBlur: () => void;
   };
 }
 
 /**
  * Plays the steps of the active example in a loop, each for its `duration` in
- * milliseconds. Playback pauses while the pointer is over the container and restarts
- * the current step on leave. Selecting a tab starts its example from the first step.
+ * milliseconds. Playback pauses while the pointer or the keyboard focus is in the
+ * container and restarts the current step when both have left. Selecting a tab starts
+ * its example from the first step.
  */
 export const useTimeline = <S extends Step>(examples: Example<S>[]): Timeline<S> => {
   const [activeTab, setActiveTab] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
   const [tick, setTick] = useState(0);
 
   const { steps } = examples[activeTab];
@@ -64,9 +75,18 @@ export const useTimeline = <S extends Step>(examples: Example<S>[]): Timeline<S>
     [activeTab],
   );
 
-  const onMouseEnter = useCallback(() => setPaused(true), []);
+  const onMouseEnter = useCallback(() => setHovered(true), []);
   const onMouseLeave = useCallback(() => {
-    setPaused(false);
+    setHovered(false);
+    setTick((t) => t + 1);
+  }, []);
+  // A click also leaves focus on a tab, which must not hold the example.
+  const onFocus = useCallback(
+    ({ target }: FocusEvent) => setFocused(target.matches(":focus-visible")),
+    [],
+  );
+  const onBlur = useCallback(() => {
+    setFocused(false);
     setTick((t) => t + 1);
   }, []);
 
@@ -80,6 +100,8 @@ export const useTimeline = <S extends Step>(examples: Example<S>[]): Timeline<S>
       style: { "--play-state": paused ? "paused" : "running" } as CSSProperties,
       onMouseEnter,
       onMouseLeave,
+      onFocus,
+      onBlur,
     },
   };
 };
