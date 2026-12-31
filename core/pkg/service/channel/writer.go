@@ -41,8 +41,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
-	// openWriters is whether a unit changes while a writer that names none is open.
-	openWriters bool
+	// deploys is the task of ForDeploy, or zero.
+	deploys resource.ID
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -59,12 +59,11 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// AllowOpenWriters returns a copy of the writer that changes the unit of a channel
-// while
-// a writer that names no unit for it has it open. That writer keeps the old unit until
-// it opens again.
-func (w Writer) AllowOpenWriters() Writer {
-	w.openWriters = true
+// ForDeploy returns a copy of the writer for a deploy of task, which opens its writers
+// again after the edits and names the units that it states. A unit then changes while a
+// writer that names none has the channel open, and CheckUnit gets task.
+func (w Writer) ForDeploy(task resource.ID) Writer {
+	w.deploys = task
 	return w
 }
 
@@ -167,7 +166,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit && !w.openWriters {
+	if next.Unit != prev.Unit && w.deploys.IsZero() {
 		w.claimUnit(next)
 	}
 	if typed && !setsDataType(acts) {
@@ -215,7 +214,7 @@ func (w Writer) unitsEdited(
 		prev = step
 	}
 	if f := w.svc.cfg.CheckUnit; f != nil && next.Unit != first.Unit {
-		return validate.PathedError(f(ctx, w.tx, next, moved), "unit")
+		return validate.PathedError(f(ctx, w.tx, next, moved, w.deploys), "unit")
 	}
 	return nil
 }

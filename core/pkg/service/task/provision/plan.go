@@ -42,11 +42,11 @@ type step struct {
 	// channel is the channel that the slot holds. When it holds none, it is the channel
 	// that a deploy makes, with no name while none is known.
 	channel channel.Channel
-	// prev is the channel before a changeEdit of the step.
+	// prev is the channel that the slot holds, as it is stored before the deploy.
 	prev   channel.Channel
 	change change
-	// unitEdits change the unit of prev to the unit of channel.
-	unitEdits []channel.Action
+	// edits are what a changeEdit applies to the channel.
+	edits []channel.Action
 	// err refuses the deploy.
 	err error
 }
@@ -76,8 +76,8 @@ func (s *Service) Slots(
 		}
 		if key := st.channel.Key(); key != 0 {
 			out.Channel, out.DataType = new(key), new(types[key])
-			key, _ := st.prev.Distribution().FindUnit(st.slot.Unit)
-			out.UnitKey = channel.UnitKey(key)
+			unitKey, _ := st.prev.Distribution().FindUnit(st.slot.Unit)
+			out.UnitKey = channel.UnitKey(unitKey)
 			return out
 		}
 		out.Name = st.channel.Name
@@ -173,7 +173,7 @@ func (s *Service) plan(
 	steps := make([]step, 0, len(slots))
 	for i, slot := range slots {
 		if !slot.RawOf || p.hasRaw(slots[i-1]) {
-			steps = append(steps, step{slot: slot})
+			steps = append(steps, step{slot: slot, prev: stored[slot.Channel]})
 		}
 	}
 	// The names of disabled slots come last, so they move no name that a deploy uses.
@@ -408,17 +408,18 @@ func (p planner) settle(
 // keep gives st the channel ch, which its slot holds, with the data type of the slot
 // when the slot can change it, and with the unit that the slot states.
 func (p planner) keep(st *step, ch channel.Channel) {
-	st.prev, st.channel = ch, ch
+	st.channel = ch
 	if st.slot.Disabled {
 		return
 	}
 	if st.slot.Misfit == config.MisfitChange && !fits(*st) && bothNumbers(*st) {
 		st.channel.DataType = st.slot.DataType
+		st.edits = append(st.edits, channel.NewSetAction(channel.SetPayload{
+			Path: []string{"data_type"}, Value: st.slot.DataType,
+		}))
 	}
-	if err := p.takeUnit(st); err != nil && st.err == nil {
-		st.err = err
-	}
-	if len(edits(*st)) > 0 {
+	p.takeUnit(st)
+	if len(st.edits) > 0 {
 		st.change = changeEdit
 		// A later slot of the same channel starts from the new one.
 		p.stored[st.slot.Channel] = st.channel
@@ -445,9 +446,7 @@ func (p planner) create(
 	} else if st.err == nil && st.slot.Unnamed != nil {
 		st.err = validate.PathedError(st.slot.Unnamed, "config")
 	}
-	if err := p.takeUnit(st); err != nil && st.err == nil {
-		st.err = err
-	}
+	p.takeUnit(st)
 	if st.channel.Name == "" {
 		return nil
 	}

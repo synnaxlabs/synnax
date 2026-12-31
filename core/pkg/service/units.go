@@ -138,11 +138,13 @@ type unitCheck struct {
 // c left a unit, which moved reports, and a task sends its values out. A task that
 // states a unit for c names it to the Core, so it writes c and converts from it as
 // before. A writer goes on when c has no unit any more, since that converts no sample.
+// deploys is the task whose deploy gives c the unit that it states, or zero.
 func (u unitCheck) check(
 	ctx context.Context,
 	tx gorp.Tx,
 	c channel.Channel,
 	moved bool,
+	deploys resource.ID,
 ) error {
 	uses, err := u.channels.Uses(ctx, tx, []channel.Key{c.Key()})
 	if err != nil {
@@ -160,7 +162,7 @@ func (u unitCheck) check(
 			continue
 		}
 		id, ok := u.holders.TaskOf(use.Holder)
-		if !ok {
+		if !ok || id == deploys {
 			continue
 		}
 		reads := use.Direction == channel.DirectionRead

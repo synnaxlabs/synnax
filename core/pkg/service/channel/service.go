@@ -130,10 +130,16 @@ type ServiceConfig struct {
 	) error
 	// CheckUnit runs in tx after Apply gives the new samples of c another unit. An
 	// error refuses the change. moved is false when no unit was left, as for the first
-	// unit of c.
+	// unit of c. deploys is the task that states the unit in a deploy, or zero.
 	//
 	// [OPTIONAL] - Defaults to refusing nothing.
-	CheckUnit func(ctx context.Context, tx gorp.Tx, c Channel, moved bool) error
+	CheckUnit func(
+		ctx context.Context,
+		tx gorp.Tx,
+		c Channel,
+		moved bool,
+		deploys resource.ID,
+	) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.

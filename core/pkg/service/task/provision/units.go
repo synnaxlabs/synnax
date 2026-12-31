@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -78,6 +79,21 @@ func (s *Service) stateUnits(
 	return nil
 }
 
+// stated returns the task with key and its slots, each with the unit that the task
+// states. A config that cannot deploy yet has none.
+func (s *Service) stated(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key task.Key,
+) (task.Task, []config.Slot, error) {
+	t, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return task.Task{}, nil, err
+	}
+	slots, err := s.slots(ctx, snap, t)
+	return t, slots, errors.Skip(err, validate.ErrValidation)
+}
+
 // StatedUnit returns the unit that the task with key gives the samples of the channel
 // with key ch, or an empty string when its config does not say.
 func (s *Service) StatedUnit(
@@ -86,17 +102,9 @@ func (s *Service) StatedUnit(
 	key task.Key,
 	ch channel.Key,
 ) (string, error) {
-	t, err := s.retrieve(ctx, snap, key)
-	if err != nil {
-		return "", err
-	}
-	slots, err := s.slots(ctx, snap, t)
-	// A config that cannot deploy yet states nothing.
-	if err = errors.Skip(err, validate.ErrValidation); err != nil {
-		return "", err
-	}
+	_, slots, err := s.stated(ctx, snap, key)
 	held, _ := lo.Find(slots, func(s config.Slot) bool { return s.Channel == ch })
-	return held.Unit, nil
+	return held.Unit, err
 }
 
 // AffectedBy returns the tasks that send commands in other numbers after changes, or
@@ -108,48 +116,49 @@ func (s *Service) AffectedBy(
 	snap gorp.Snapshot,
 	changes channel.Changes,
 ) ([]channel.AffectedProgram, error) {
+	changes = lo.Filter(changes, func(c channel.Change, _ int) bool {
+		return !c.Moves() && c.Prev.UnitText() != c.Next.UnitText()
+	})
 	uses, err := s.cfg.Channel.Uses(ctx, snap, changes.Keys())
 	if err != nil {
 		return nil, err
 	}
-	var (
-		holders  = config.NewHolders()
-		affected []channel.AffectedProgram
-	)
-	for i, c := range changes {
-		if c.Moves() || c.Prev.UnitText() == c.Next.UnitText() {
-			continue
+	holders := config.NewHolders()
+	outputs := lo.FilterMap(lo.Flatten(uses), func(u channel.Use, _ int) (
+		resource.ID, bool,
+	) {
+		id, ok := holders.TaskOf(u.Holder)
+		return id, ok && u.Direction == channel.DirectionRead
+	})
+	var affected []channel.AffectedProgram
+	for _, id := range lo.Uniq(outputs) {
+		key, err := uuid.Parse(id.Key)
+		if err != nil {
+			return nil, err
 		}
-		for _, use := range uses[i] {
-			id, ok := holders.TaskOf(use.Holder)
-			if !ok || use.Direction != channel.DirectionRead {
+		t, slots, err := s.stated(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		var found []channel.ProgramChange
+		for _, slot := range slots {
+			c, ok := changes.Of(slot.Channel)
+			if !ok || !slot.Command || slot.Disabled {
 				continue
 			}
-			key, err := uuid.Parse(id.Key)
-			if err != nil {
-				return nil, err
-			}
-			t, err := s.retrieve(ctx, snap, key)
-			if err != nil {
-				return nil, err
-			}
-			stated, err := s.StatedUnit(ctx, snap, key, c.Next.Key())
-			if err != nil {
-				return nil, err
-			}
-			message := describeCommands(c.Next.UnitText(), stated)
-			if before := describeCommands(
-				c.Prev.UnitText(),
-				stated,
-			); message == before {
+			before := describeCommands(c.Prev.UnitText(), slot.Unit)
+			message := describeCommands(c.Next.UnitText(), slot.Unit)
+			if message == before {
 				continue
-			} else if message == "" {
+			}
+			if message == "" {
 				message = before + " until this change"
 			}
+			found = append(found, channel.ProgramChange{Message: message})
+		}
+		if len(found) > 0 {
 			affected = append(affected, channel.AffectedProgram{
-				Record:  id,
-				Name:    t.Name,
-				Changes: []channel.ProgramChange{{Message: message}},
+				Record: id, Name: t.Name, Changes: lo.Uniq(found),
 			})
 		}
 	}
@@ -175,25 +184,30 @@ func describeCommands(has, stated string) string {
 
 // takeUnit gives the channel of st the unit that its slot states. The task converts
 // commands from the unit of their channel, so a command changes only a channel that has
-// none. It returns a path error when the task cannot convert them.
-func (p planner) takeUnit(st *step) error {
+// none. takeUnit refuses the deploy when the task cannot convert them.
+func (p planner) takeUnit(st *step) {
 	next, held := st.slot.Unit, st.channel.UnitText()
 	if next == "" || next == held || !unit.Measures(st.channel.DataType) {
-		return nil
+		return
+	}
+	refuse := func(err error) {
+		if st.err == nil {
+			st.err = slotError(err, st.slot)
+		}
 	}
 	if st.slot.Command && held != "" {
-		if unit.Converts(held, next) {
-			return nil
+		if !unit.Converts(held, next) {
+			refuse(validate.Errorf(
+				"channel %s is in %s, but %s takes %s. Pick a channel in a unit that "+
+					"converts to %s, or add a scale, then deploy the task.",
+				st.channel.Name,
+				held,
+				st.slot.Entry,
+				next,
+				next,
+			))
 		}
-		return slotError(validate.Errorf(
-			"channel %s is in %s, but %s takes %s. Pick a channel in a unit that converts "+
-				"to %s, or add a scale, then deploy the task.",
-			st.channel.Name,
-			held,
-			st.slot.Entry,
-			next,
-			next,
-		), st.slot)
+		return
 	}
 	acts := []channel.Action{
 		channel.NewSetUnitAction(channel.SetUnitPayload{Unit: next}),
@@ -203,10 +217,10 @@ func (p planner) takeUnit(st *step) error {
 	}
 	ch, err := channel.Reduce(st.channel, acts...)
 	if err != nil {
-		return slotError(err, st.slot)
+		refuse(err)
+		return
 	}
-	st.channel, st.unitEdits = ch, acts
-	return nil
+	st.channel, st.edits = ch, append(st.edits, acts...)
 }
 
 // relabel returns the actions that call the unit of ch text, for its stored samples
@@ -221,16 +235,4 @@ func relabel(ch channel.Channel, text string) []channel.Action {
 		}
 	}
 	return acts
-}
-
-// edits returns the actions that change the channel of st from what it was to what the
-// deploy makes of it.
-func edits(st step) []channel.Action {
-	var acts []channel.Action
-	if st.channel.DataType != st.prev.DataType {
-		acts = append(acts, channel.NewSetAction(channel.SetPayload{
-			Path: []string{"data_type"}, Value: st.channel.DataType,
-		}))
-	}
-	return append(acts, st.unitEdits...)
 }

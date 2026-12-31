@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -338,13 +339,14 @@ var _ = Describe("Unit", func() {
 				Expect(stored.Units).To(BeEmpty())
 			})
 
-			It("Should set the unit when the caller allows the writer", func(
+			It("Should set the unit in a deploy", func(
 				ctx SpecContext,
 			) {
 				ch := create(ctx)
 				open(ctx, ch)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.NewWriter(tx).AllowOpenWriters().
+					_, err := svc.NewWriter(tx).
+						ForDeploy(resource.ID{Type: resource.TypeTask, Key: "1"}).
 						Apply(ctx, ch.Key(), set("psi"))
 					return err
 				})).To(Succeed())

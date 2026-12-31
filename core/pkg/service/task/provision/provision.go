@@ -152,7 +152,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, steps)
+	sets, err := w.makeChannels(ctx, key, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -201,14 +201,14 @@ func (s *Service) retrieve(
 	return t, err
 }
 
-// makeChannels creates and changes the channels that steps name. It returns the actions
-// that put the key of each new channel in its slot.
+// makeChannels creates and changes the channels that steps, the plan of the task with
+// key, name. It returns the actions that put the key of each new channel in its slot.
 func (w Writer) makeChannels(
 	ctx context.Context,
+	key task.Key,
 	steps []step,
 ) ([]task.Action, error) {
-	// The writers of the task open again when it starts, with the units that it states.
-	writer := w.svc.cfg.Channel.NewWriter(w.tx).AllowOpenWriters()
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy(task.ResourceID(key))
 	var (
 		created []channel.Channel
 		slots   []config.Slot
@@ -222,7 +222,7 @@ func (w Writer) makeChannels(
 				created, slots = append(created, s.channel), append(slots, s.slot)
 			case changeEdit:
 				if _, err := writer.Apply(
-					ctx, s.channel.Key(), edits(s)...,
+					ctx, s.channel.Key(), s.edits...,
 				); err != nil {
 					return slotError(err, s.slot)
 				}

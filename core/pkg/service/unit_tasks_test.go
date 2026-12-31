@@ -310,6 +310,38 @@ var _ = Describe("Units and tasks", func() {
 		Expect(unit(ctx, sent.Key())).To(Equal("bar"))
 	})
 
+	It("Should refuse a deploy that gives the commands of an output a new unit", func(
+		ctx SpecContext,
+	) {
+		key := create(ctx, false).Key()
+		pressure := MustSucceed(scaletestutil.Create(ctx, node.DB, l.Scale, "V"))
+		state := func(unit string) {
+			GinkgoHelper()
+			Expect(scaletestutil.Set(
+				ctx, node.DB, l.Scale, pressure, unit, "scaled_unit",
+			)).To(Succeed())
+		}
+		reads := createModbus(ctx, "modbus_read", key, map[string]any{
+			"type": "holding_register", "data_type": "float32", "scale": pressure,
+		})
+		setRunning(ctx, reads, true)
+		deploy := func() error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := l.TaskProvision.NewWriter(tx).
+					Apply(ctx, uuid.MustParse(reads.Key))
+				return err
+			})
+		}
+		state("psi")
+		Expect(deploy()).To(Succeed())
+		writes := createModbus(ctx, "modbus_write", key)
+		state("bar")
+		Expect(MustBeOK(errors.AsType[service.UnitTasksError](deploy()))).To(Equal(
+			service.UnitTasksError{Outputs: []resource.ID{writes}},
+		))
+		Expect(unit(ctx, key)).To(Equal("psi"))
+	})
+
 	It("Should change the unit under a Sift stream", func(ctx SpecContext) {
 		key := create(ctx, false).Key()
 		Expect(apply(ctx, key, set("psi"))).To(Succeed())

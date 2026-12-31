@@ -1520,6 +1520,20 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 		})
 
+		It("Should give one key to a new unit of a command and state channel", func(
+			ctx SpecContext,
+		) {
+			ch := createChannel(ctx, channel.Channel{})
+			t := writeTask(dev, analog("a", "DAC0", entry{
+				"cmd_channel": ch.Key(), "state_channel": ch.Key(),
+			}))
+			store(ctx, &t)
+			for _, slot := range MustSucceed(plan(ctx, t)) {
+				Expect(slot.Unit).To(Equal("V"))
+				Expect(slot.UnitKey).To(BeZero())
+			}
+		})
+
 		Describe("AffectedBy", func() {
 			// output returns a task that takes commands of ch in bar.
 			output := func(ctx SpecContext, ch channel.Channel) task.Task {
@@ -1530,13 +1544,11 @@ var _ = Describe("Service", func() {
 				return t
 			}
 			affected := func(
-				ctx SpecContext, prev, next channel.Channel,
+				ctx SpecContext, changes ...channel.Change,
 			) (programs []channel.AffectedProgram) {
 				GinkgoHelper()
 				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-					programs, err = svc.AffectedBy(
-						ctx, snap, channel.Changes{{Prev: prev, Next: next}},
-					)
+					programs, err = svc.AffectedBy(ctx, snap, changes)
 					return err
 				})).To(Succeed())
 				return programs
@@ -1560,7 +1572,9 @@ var _ = Describe("Service", func() {
 					next = correct(ch, is)
 				}
 				t := output(ctx, ch)
-				Expect(affected(ctx, ch, next)).To(Equal([]channel.AffectedProgram{{
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: next}),
+				).To(Equal([]channel.AffectedProgram{{
 					Record:  task.ResourceID(t.Key),
 					Name:    t.Name,
 					Changes: []channel.ProgramChange{{Message: message}},
@@ -1578,12 +1592,43 @@ var _ = Describe("Service", func() {
 					"converts each command from psi to bar until this change"),
 			)
 
+			It("Should return an output with several channels once", func(
+				ctx SpecContext,
+			) {
+				a, b, c := in(ctx, "psi"), in(ctx, "psi"), in(ctx, "psi")
+				scale := pressure(ctx, "bar")
+				t := writeTask(
+					dev,
+					analog("a", "DAC0", entry{"cmd_channel": a.Key(), "scale": scale}),
+					analog("b", "DAC1", entry{"cmd_channel": b.Key(), "scale": scale}),
+					analog("c", "DAC2", entry{"cmd_channel": c.Key(), "scale": scale}),
+				)
+				store(ctx, &t)
+				Expect(affected(ctx,
+					channel.Change{Prev: a, Next: correct(a, "kPa")},
+					channel.Change{Prev: b, Next: correct(b, "kPa")},
+					channel.Change{Prev: c, Next: correct(c, "°C")},
+				)).To(Equal([]channel.AffectedProgram{{
+					Record: task.ResourceID(t.Key),
+					Name:   t.Name,
+					Changes: []channel.ProgramChange{
+						{Message: "converts each command from kPa to bar"},
+						{
+							Message: "skips each command, since °C does not convert to bar",
+						},
+					},
+				}}))
+			})
+
 			It("Should not return an output whose commands convert", func(
 				ctx SpecContext,
 			) {
 				ch := in(ctx, "psi")
 				output(ctx, ch)
-				Expect(affected(ctx, ch, inUnit(ch, "kPa"))).To(BeEmpty())
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: inUnit(ch, "kPa")}),
+				).
+					To(BeEmpty())
 			})
 
 			It("Should not return an output that states no unit", func(
@@ -1595,7 +1640,10 @@ var _ = Describe("Service", func() {
 					digital("a", "DIO4", entry{"cmd_channel": ch.Key()}),
 				)
 				store(ctx, &t)
-				Expect(affected(ctx, ch, correct(ch, "bar"))).To(BeEmpty())
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: correct(ch, "bar")}),
+				).
+					To(BeEmpty())
 			})
 
 			It("Should not return a task that writes the channel", func(
@@ -1606,7 +1654,10 @@ var _ = Describe("Service", func() {
 					"channel": ch.Key(), "scale": pressure(ctx, "bar"),
 				}))
 				store(ctx, &t)
-				Expect(affected(ctx, ch, correct(ch, "kPa"))).To(BeEmpty())
+				Expect(
+					affected(ctx, channel.Change{Prev: ch, Next: correct(ch, "kPa")}),
+				).
+					To(BeEmpty())
 			})
 		})
 
