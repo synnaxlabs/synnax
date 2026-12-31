@@ -153,7 +153,7 @@ A function can call itself. The compiler finds some recursion that never ends, s
 A variable declared with `$=` keeps its value from one call to the next. Each call site
 in a flow keeps its own state:
 
-```arc channels="fast_count, slow_count" bodies="counter"
+```arc channels="fast_count, slow_count" bodies="counter" types="fast_count i64, slow_count i64"
 import time
 
 func counter() i64 {
