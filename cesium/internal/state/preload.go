@@ -163,9 +163,11 @@ func (c *core) addUsers(
 }
 
 // mayTime reports whether a record can use the stamps of c. A clock times its own
-// segments, so a key with a visible segment on another clock is not one.
+// segments, so a key is not one when each of its segments is on another clock. A key
+// with records in parts can be one, since c does not know the clocks of those.
 func (c *keyEntry) mayTime() bool {
-	return len(c.next.clocks) == 0 || slices.Contains(c.next.clocks, c.next.Key)
+	return c.next.Oldest != 0 || len(c.next.clocks) == 0 ||
+		slices.Contains(c.next.clocks, c.next.Key)
 }
 
 // inParts reports whether record, which its part does not mark dead, is live in c: the

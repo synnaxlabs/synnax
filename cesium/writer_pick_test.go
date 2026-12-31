@@ -878,6 +878,56 @@ var _ = Describe("Picked clocks", func() {
 				telem.NewRangeSeconds(10, 13), telem.NewRangeSeconds(30, 31)),
 		)
 
+		// writeValues writes values on a picked clock as the data of idx, whose data
+		// type
+		// is now int64, at the seconds at.
+		writeValues := func(ctx SpecContext, at []telem.TimeStamp, values ...int64) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  map[cesium.ChannelKey]telem.DataType{idx: telem.Int64T},
+				Groups: []cesium.Group{group(idx)},
+				Start:  at[0] * telem.SecondTS,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], idx},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at...), telem.NewSeries(values),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+
+		DescribeTable("Should refuse a delete of the stamps of old samples in parts",
+			func(ctx SpecContext, newer func(SpecContext)) {
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11, 12), d1)
+				switchTwice(now, taken)
+				newer(ctx)
+				Expect(db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{idx}, nil, telem.NewRangeSeconds(10, 13),
+				)).To(MatchError(ContainSubstring("needs these timestamps")))
+				Expect(
+					values(ctx, telem.TimeRangeMax, d1),
+				).To(Equal([]int64{10, 11, 12}))
+			},
+			Entry("with no newer samples", func(SpecContext) {}),
+			Entry("with newer samples in memory", func(ctx SpecContext) {
+				writeData(ctx, seconds(20, 21), seconds(120, 121))
+			}),
+			Entry("with newer samples of another data type in memory", func(
+				ctx SpecContext,
+			) {
+				writeValues(ctx, seconds(20, 21), 1, 2)
+			}),
+		)
+
 		It("Should lose all of its samples in a delete", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11))
 			writeData(ctx, seconds(20, 21), seconds(120, 121))
