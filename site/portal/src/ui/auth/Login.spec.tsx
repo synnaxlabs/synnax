@@ -84,7 +84,10 @@ describe("Login", () => {
 
   it("should focus the first field with an error", async () => {
     render(<Auth.Login target="/" invited={INVITED} />);
-    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
+    const submit = screen.getByText("Log in", { selector: "button" });
+    // The field has focus from the start, and a press on the button takes it away.
+    submit.focus();
+    fireEvent.click(submit);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByLabelText("Password")),
     );
