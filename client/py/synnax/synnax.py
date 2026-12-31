@@ -364,13 +364,6 @@ class Synnax(framer.Client):
         try:
             auth_client.authenticate()
         except Unreachable as e:
-            if _plaintext_reply(e):
-                raise NoTLS(
-                    target=e.target,
-                    message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
-                    "If it runs with --insecure, "
-                    f"{_no_tls_fix(host, insecure, secure, ca_cert, embedded)}.",
-                ) from e
             if _requires_tls(e):
                 fix = _requires_tls_fix(host, insecure, secure, embedded)
                 raise RequiresTLS(
@@ -378,6 +371,13 @@ class Synnax(framer.Client):
                     message=f"The Core at {host_port(opts.host, opts.port)} uses TLS. "
                     f"To connect with TLS, {fix}. If this computer does not trust the "
                     "certificate of the Core, also give its CA certificate.",
+                ) from e
+            if _plaintext_reply(e):
+                raise NoTLS(
+                    target=e.target,
+                    message=f"The Core at {opts.host}:{opts.port} does not use TLS. "
+                    "If it runs with --insecure, "
+                    f"{_no_tls_fix(host, insecure, secure, ca_cert, embedded)}.",
                 ) from e
             if embedded and _connect_failed(e):
                 raise Unreachable(
