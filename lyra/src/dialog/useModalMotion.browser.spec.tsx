@@ -305,7 +305,7 @@ const isAddedShown = (): boolean => {
 
 /** Clicks a button that a moving line can cover. */
 const clickCovered = (name: string): void =>
-  page
+  void page
     .getByRole("button", { name })
     .element()
     .dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -572,6 +572,22 @@ describe("useModalMotion", () => {
         const start = surfaceOf().getBoundingClientRect();
         expect(start.top).toBeCloseTo(before.top, 0);
         expect(start.height).toBeCloseTo(before.height, 0);
+      });
+    });
+
+    it("should keep its top when the window changes size", async () => {
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      await withModal(<Steps height={200} />, async () => {
+        const before = surfaceOf().getBoundingClientRect().top;
+        await click("Next");
+        await expect.element(page.getByTestId("second")).toBeVisible();
+        const resized = new Promise((resolve) =>
+          window.addEventListener("resize", resolve, { once: true }),
+        );
+        await page.viewport(innerWidth, innerHeight + 40);
+        await resized;
+        expect(surfaceOf().getBoundingClientRect().top).toBeCloseTo(before, 0);
       });
     });
 

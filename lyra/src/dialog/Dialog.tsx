@@ -85,9 +85,9 @@ const Modal = ({
   const [replaced, setReplaced] = useState<ModalPlace | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
   const drawn = shown != null && !pending;
-  useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
+  const topRef = useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
   // Before the effect that closes the dialog, since a closed one has no place to read.
-  useModalMotion(surfaceRef, drawn, replaced?.height, replacedRef);
+  useModalMotion(surfaceRef, drawn, replaced?.height, topRef, replacedRef);
   // React runs this cleanup before it removes the dialog, so close() gives the focus
   // back to the opener.
   useLayoutEffect(() => {

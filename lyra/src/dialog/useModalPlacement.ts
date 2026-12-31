@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type RefObject, useLayoutEffect } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
 import { useWindowResize } from "@/hooks";
@@ -27,14 +27,16 @@ const TALL = 0.6;
  * is taller when it is placed goes by its own height.
  * @param replacedTop - The top of the modal that this one replaces, if any. The top
  * holds still, unless this modal needs a higher one.
+ * @returns a ref with the top of the modal, in pixels.
  */
 export const useModalPlacement = (
   surfaceRef: RefObject<HTMLElement | null>,
   drawn: boolean,
   fullHeight = 0,
   replacedTop = Infinity,
-): void => {
-  const place = (highest = Infinity): void => {
+): RefObject<number> => {
+  const topRef = useRef(0);
+  const place = (): void => {
     const surface = surfaceRef.current;
     if (!drawn || surface == null) return;
     const { style } = surface;
@@ -44,9 +46,12 @@ export const useModalPlacement = (
     if (height > window.innerHeight * TALL)
       style.setProperty(TOP, `clamp(0px, (100% - ${height}px) / 2, 8%)`);
     else style.removeProperty(TOP);
-    if (highest < parseFloat(getComputedStyle(surface).top))
-      style.setProperty(TOP, `${highest}px`);
+    topRef.current = parseFloat(getComputedStyle(surface).top);
+    if (replacedTop >= topRef.current) return;
+    topRef.current = replacedTop;
+    style.setProperty(TOP, `${replacedTop}px`);
   };
-  useWindowResize(() => place());
-  useLayoutEffect(() => place(replacedTop), [drawn, fullHeight]);
+  useWindowResize(place);
+  useLayoutEffect(place, [drawn, fullHeight]);
+  return topRef;
 };

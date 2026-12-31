@@ -36,7 +36,8 @@ export interface ModalPlace {
   height: number;
 }
 
-interface Layout extends ModalPlace {
+interface Layout {
+  height: number;
   scroll: number;
   /** Whether the body holds more than it shows. */
   overflows: boolean;
@@ -61,10 +62,8 @@ const findLines = (stack: Element): HTMLElement[] =>
     return [child];
   });
 
-const getPlace = (surface: HTMLElement): ModalPlace => {
-  const { top, height } = getComputedStyle(surface);
-  return { top: parseFloat(top), height: parseFloat(height) };
-};
+const getHeight = (surface: HTMLElement): number =>
+  parseFloat(getComputedStyle(surface).height);
 
 /** A change of size takes as long as the entrance of the modal, in milliseconds. */
 const getDuration = (surface: HTMLElement): number =>
@@ -91,9 +90,9 @@ const getShift = (el: Element): number => {
  *
  * @param surface - The surface of the modal.
  * @param from - The height that the bottom edge starts at, if not at its own.
- * @returns a function that stops it and returns the place that shows.
+ * @returns a function that stops it and returns the height that shows.
  */
-const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
+const animate = (surface: HTMLElement, from?: number): (() => number) => {
   let moves: Animation[] = [];
   const isMoving = (): boolean =>
     moves.some(({ playState }) => playState !== "finished");
@@ -102,11 +101,12 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
 
   const measure = (): Layout => {
     const body = getBody();
-    const place = getPlace(surface);
+    const modalHeight = getHeight(surface);
     const lines = new Map<HTMLElement, Line>();
-    if (body == null) return { ...place, scroll: 0, overflows: false, lines };
+    if (body == null)
+      return { height: modalHeight, scroll: 0, overflows: false, lines };
     // The entrance animation scales the modal.
-    const scale = surface.getBoundingClientRect().height / place.height;
+    const scale = surface.getBoundingClientRect().height / modalHeight;
     const { top } = body.getBoundingClientRect();
     const { scrollTop: scroll, scrollHeight, clientHeight } = body;
     findLines(body).forEach((el) => {
@@ -116,7 +116,8 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
         height: rect.height / scale,
       });
     });
-    return { ...place, scroll, overflows: scrollHeight > clientHeight, lines };
+    const overflows = scrollHeight > clientHeight;
+    return { height: modalHeight, scroll, overflows, lines };
   };
 
   let last = measure();
@@ -155,7 +156,7 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     last.lines.forEach(({ y }, el) => {
       if (el.isConnected) before.set(el, y - last.scroll + (moving ? getShift(el) : 0));
     });
-    const { height } = moving ? getPlace(surface) : last;
+    const height = moving ? getHeight(surface) : last.height;
     settle();
     last = measure();
     last.lines.forEach((_, el) => {
@@ -214,9 +215,10 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     mutations.disconnect();
     resizes.disconnect();
     surface.removeEventListener("scroll", handleScroll, { capture: true });
-    const place = getPlace(surface);
+    // A read here lays out the whole page again, so only a modal that moves is read.
+    const height = isMoving() ? getHeight(surface) : last.height;
     settle();
-    return place;
+    return height;
   };
 };
 
@@ -226,6 +228,7 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
  * @param surfaceRef - Holds the modal surface.
  * @param drawn - Whether the modal draws.
  * @param from - The height of the modal that this one replaces, if any.
+ * @param topRef - Holds the top of the modal, in pixels.
  * @param replacedRef - Gets the place of this modal when it goes away. It holds the
  * place only until the render that removed the modal is done, so only a modal that
  * takes its place in the same render reads it.
@@ -234,6 +237,7 @@ export const useModalMotion = (
   surfaceRef: RefObject<HTMLElement | null>,
   drawn: boolean,
   from: number | undefined,
+  topRef: RefObject<number>,
   replacedRef: RefObject<ModalPlace | null>,
 ): void =>
   useLayoutEffect(() => {
@@ -241,7 +245,7 @@ export const useModalMotion = (
     if (!drawn || surface == null) return;
     const stop = animate(surface, from);
     return () => {
-      replacedRef.current = stop();
+      replacedRef.current = { top: topRef.current, height: stop() };
       queueMicrotask(() => {
         replacedRef.current = null;
       });
