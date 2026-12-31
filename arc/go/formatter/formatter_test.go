@@ -354,7 +354,8 @@ var _ = Describe("Formatter", func() {
 	DescribeTable(
 		"SplitBodyLines",
 		func(input, split, hoisted string) {
-			Expect(formatter.SplitBodyLines(input, nil)).To(Equal(split))
+			cfg := parser.Config{FreeLines: true}
+			Expect(formatter.SplitBodyLines(input, nil, cfg)).To(Equal(split))
 			Expect(formatter.HoistDeclarations(split, nil)).To(Equal(hoisted))
 		},
 		Entry(
