@@ -94,13 +94,25 @@ void bench_filter(
     );
 }
 
-void BM_LowPass(benchmark::State &bench) {
-    bench_filter(bench, "low_pass", {param("cutoff", types::Kind::F64, 10.0)});
+types::Param order_param(const int64_t order) {
+    return param("order", types::Kind::I64, order);
 }
-BENCHMARK(BM_LowPass);
+
+void BM_LowPass(benchmark::State &bench) {
+    bench_filter(
+        bench,
+        "low_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(bench.range(0))}
+    );
+}
+BENCHMARK(BM_LowPass)->Arg(1)->Arg(2)->Arg(4);
 
 void BM_HighPass(benchmark::State &bench) {
-    bench_filter(bench, "high_pass", {param("cutoff", types::Kind::F64, 10.0)});
+    bench_filter(
+        bench,
+        "high_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(1)}
+    );
 }
 BENCHMARK(BM_HighPass);
 
@@ -108,7 +120,9 @@ void BM_BandPass(benchmark::State &bench) {
     bench_filter(
         bench,
         "band_pass",
-        {param("low", types::Kind::F64, 1.0), param("high", types::Kind::F64, 10.0)}
+        {param("low", types::Kind::F64, 1.0),
+         param("high", types::Kind::F64, 10.0),
+         order_param(1)}
     );
 }
 BENCHMARK(BM_BandPass);

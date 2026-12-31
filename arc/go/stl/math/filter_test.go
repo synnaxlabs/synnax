@@ -10,7 +10,9 @@
 package math_test
 
 import (
+	"encoding/json"
 	"math"
+	"os"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,6 +32,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+const vectorsPath = "../../../../x/testdata/filter/butterworth.json"
+
 // alpha is the weight a first-order low-pass stage gives a new sample dt seconds after
 // the last one, at the cutoff fc.
 func alpha(fc, dt float64) float64 { return 1 - math.Exp(-2*math.Pi*fc*dt) }
@@ -39,6 +43,9 @@ var _ = Describe("Filters", func() {
 	hz := func(name string, v float64) types.Param {
 		return types.Param{Name: name, Type: types.F64(), Value: v}
 	}
+	order := func(v int64) types.Param {
+		return types.Param{Name: "order", Type: types.I64(), Value: v}
+	}
 	open := func(
 		ctx SpecContext,
 		nodeType string,
@@ -46,6 +53,10 @@ var _ = Describe("Filters", func() {
 		inputs ...types.Param,
 	) mathSetup {
 		GinkgoHelper()
+		// Lowering gives a call with no order the default.
+		if !types.Params(inputs).Has("order") {
+			inputs = append(inputs, order(1))
+		}
 		g := makeMathGraph("math."+nodeType, dt, inputs)
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
@@ -57,6 +68,40 @@ var _ = Describe("Filters", func() {
 			Program: program.Program{IR: analyzed},
 		}))
 		return mathSetup{state: s, inputNode: s.Node("input"), n: n}
+	}
+	// openLive opens a low_pass whose input bound reads the variable node w of type t.
+	openLive := func(
+		ctx SpecContext,
+		bound string,
+		t types.Type,
+		inputs ...types.Param,
+	) mathSetup {
+		GinkgoHelper()
+		g := makeMathGraph("math.low_pass", types.F64(), inputs)
+		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+		analyzed.Nodes = append(analyzed.Nodes, ir.Node{
+			Key:     "w",
+			Type:    "variable",
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
+		})
+		var mathNode ir.Node
+		for i := range analyzed.Nodes {
+			if n := &analyzed.Nodes[i]; n.Key == "math" {
+				j := n.Inputs.GetIndex(bound)
+				n.Inputs[j].Type, n.Inputs[j].Value = types.VarRef(t, "w"), nil
+				mathNode = *n
+			}
+		}
+		mathNode.Type = "low_pass"
+		state := MustSucceed(node.New(analyzed))
+		host := MustSucceed(stlmath.NewHost(ctx, nil))
+		n := MustSucceed(host.Create(node.Config{
+			Node:    mathNode,
+			State:   state.Node("math"),
+			Program: program.Program{IR: analyzed},
+		}))
+		return mathSetup{state: state, inputNode: state.Node("input"), n: n}
 	}
 	send := func(ctx SpecContext, s mathSetup, data, stamps telem.Series) {
 		GinkgoHelper()
@@ -207,7 +252,81 @@ var _ = Describe("Filters", func() {
 		})
 	})
 
-	DescribeTable("Should refuse cutoffs that are not valid",
+	Describe("Butterworth orders", func() {
+		var file struct {
+			Values []float64 `json:"values"`
+			Cases  []struct {
+				Name     string            `json:"name"`
+				Filter   string            `json:"filter"`
+				Order    int64             `json:"order"`
+				Cutoff   *float64          `json:"cutoff"`
+				Low      *float64          `json:"low"`
+				High     *float64          `json:"high"`
+				Stamps   []telem.TimeStamp `json:"stamps"`
+				Expected []float64         `json:"expected"`
+			} `json:"cases"`
+		}
+		Expect(json.Unmarshal(MustSucceed(os.ReadFile(vectorsPath)), &file)).
+			To(Succeed())
+		for _, c := range file.Cases {
+			It("Should give the output of "+c.Name, func(ctx SpecContext) {
+				inputs := []types.Param{order(c.Order)}
+				if c.Cutoff != nil {
+					inputs = append(inputs, hz("cutoff", *c.Cutoff))
+				} else {
+					inputs = append(inputs, hz("low", *c.Low), hz("high", *c.High))
+				}
+				s := open(ctx, c.Filter, types.F64(), inputs...)
+				send(
+					ctx,
+					s,
+					telem.NewSeriesV(file.Values[:9]...),
+					telem.NewSeriesV(c.Stamps[:9]...),
+				)
+				expectFiltered(s, c.Expected[:9]...)
+				send(
+					ctx,
+					s,
+					telem.NewSeriesV(file.Values[9:]...),
+					telem.NewSeriesV(c.Stamps[9:]...),
+				)
+				expectFiltered(s, c.Expected[9:]...)
+			})
+		}
+
+		It("Should skip NaN, infinity, and stamps that are not later",
+			func(ctx SpecContext) {
+				ms := telem.MillisecondTS
+				plain := open(ctx, "low_pass", types.F64(), hz("cutoff", 50), order(3))
+				send(ctx, plain,
+					telem.NewSeriesV(2.0, 4.0, 5.0), telem.NewSeriesV(0, 1*ms, 5*ms))
+				want := plain.state.Node("math").Output(0).Unmarshal[float64]()
+				s := open(ctx, "low_pass", types.F64(), hz("cutoff", 50), order(3))
+				send(ctx, s,
+					telem.NewSeriesV(2.0, 4.0, math.NaN(), math.Inf(-1), 9.0, 9.0, 5.0),
+					telem.NewSeriesV(0, 1*ms, 2*ms, 3*ms, 1*ms, 0, 5*ms))
+				expectFiltered(
+					s,
+					want[0],
+					want[1],
+					math.NaN(),
+					math.Inf(-1),
+					want[1],
+					want[1],
+					want[2],
+				)
+			})
+
+		It("Should start over on a reset", func(ctx SpecContext) {
+			s := open(ctx, "low_pass", types.F64(), hz("cutoff", 0.1), order(4))
+			send(ctx, s, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesSecondsTSV(1, 2))
+			s.n.Reset(node.Context{})
+			send(ctx, s, telem.NewSeriesV(10.0, 10.0), telem.NewSeriesSecondsTSV(1, 2))
+			expectFiltered(s, 10, 10)
+		})
+	})
+
+	DescribeTable("Should refuse inputs that are not valid",
 		func(ctx SpecContext, nodeType, message string, inputs ...types.Param) {
 			prog := ir.IR{Nodes: ir.Nodes{{
 				Key:  "math",
@@ -262,6 +381,10 @@ var _ = Describe("Filters", func() {
 			hz("low", 3),
 			hz("high", 2),
 		),
+		Entry("an order of 0", "low_pass", "low_pass order must be from 1 to 8",
+			hz("cutoff", 1), order(0)),
+		Entry("an order of 9", "band_pass", "band_pass order must be from 1 to 8",
+			hz("low", 1), hz("high", 2), order(9)),
 	)
 
 	It("Should refuse a cutoff that is not a number", func(ctx SpecContext) {
@@ -349,6 +472,16 @@ var _ = Describe("Filters", func() {
 				Expect(reported).To(HaveLen(2))
 			})
 
+		It("Should give the same one warning at a higher order",
+			func(ctx SpecContext) {
+				s = open(ctx, "low_pass", types.F64(), hz("cutoff", 50), order(4))
+				ms := telem.MillisecondTS
+				next(ctx, 0, 10*ms, 20*ms, 30*ms, 40*ms, 50*ms, 60*ms, 70*ms)
+				Expect(reported).To(ConsistOf(
+					HaveField("Message", "Cutoff is near the Nyquist limit"),
+				))
+			})
+
 		It("Should not warn for one long gap in the data", func(ctx SpecContext) {
 			ms := telem.MillisecondTS
 			next(ctx, 0, 1*ms, 2*ms, 102*ms, 103*ms, 203*ms, 204*ms, 304*ms)
@@ -357,40 +490,13 @@ var _ = Describe("Filters", func() {
 	})
 
 	It("Should report invalid live cutoffs once", func(ctx SpecContext) {
-		g := makeMathGraph("math.low_pass", types.F64(), types.Params{hz("cutoff", 1)})
-		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-		analyzed.Nodes = append(analyzed.Nodes, ir.Node{
-			Key:     "w",
-			Type:    "variable",
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
-		})
-		var mathNode ir.Node
-		for i := range analyzed.Nodes {
-			if n := &analyzed.Nodes[i]; n.Key == "math" {
-				for j := range n.Inputs {
-					if p := &n.Inputs[j]; p.Name == "cutoff" {
-						p.Type, p.Value = types.VarRef(types.F64(), "w"), 0.0
-					}
-				}
-				mathNode = *n
-			}
-		}
-		mathNode.Type = "low_pass"
-		state := MustSucceed(node.New(analyzed))
-		host := MustSucceed(stlmath.NewHost(ctx, nil))
-		n := MustSucceed(host.Create(node.Config{
-			Node:    mathNode,
-			State:   state.Node("math"),
-			Program: program.Program{IR: analyzed},
-		}))
-		s := mathSetup{state: state, inputNode: state.Node("input"), n: n}
+		s := openLive(ctx, "cutoff", types.F64(), hz("cutoff", 1))
 		var reported []error
 		next := func(data, stamps telem.Series) bool {
 			*s.inputNode.Output(0), *s.inputNode.OutputTime(0) = data, stamps
 			s.inputNode.MarkFresh(0)
 			changed := false
-			n.Next(node.Context{
+			s.n.Next(node.Context{
 				Context:     ctx,
 				MarkChanged: func(int) { changed = true },
 				ReportError: func(err error) { reported = append(reported, err) },
@@ -405,7 +511,7 @@ var _ = Describe("Filters", func() {
 			MatchError(ContainSubstring("low_pass cutoff must be positive and finite")),
 		)
 
-		w := state.Node("w")
+		w := s.state.Node("w")
 		*w.Output(0) = telem.NewSeriesV(0.2)
 		Expect(next(telem.NewSeriesV(3.0, 5.0), telem.NewSeriesSecondsTSV(3, 4))).
 			To(BeTrue())
@@ -416,6 +522,18 @@ var _ = Describe("Filters", func() {
 		Expect(reported).To(HaveLen(2))
 	})
 
+	It("Should start again when a live order changes", func(ctx SpecContext) {
+		s := openLive(
+			ctx, "order", types.I64(), hz("cutoff", 0.1), order(1),
+		)
+		w := s.state.Node("w")
+		*w.Output(0) = telem.NewSeriesV[int64](2)
+		send(ctx, s, telem.NewSeriesV(1.0, 2.0), telem.NewSeriesSecondsTSV(1, 2))
+		*w.Output(0) = telem.NewSeriesV[int64](3)
+		send(ctx, s, telem.NewSeriesV(7.0, 7.0), telem.NewSeriesSecondsTSV(3, 4))
+		expectFiltered(s, 7, 7)
+	})
+
 	It("Should stamp the cycle when the input is a literal", func(ctx SpecContext) {
 		prog := ir.IR{Nodes: ir.Nodes{{
 			Key:  "n",
@@ -423,6 +541,7 @@ var _ = Describe("Filters", func() {
 			Inputs: types.Params{
 				{Name: ir.DefaultInputParam, Type: types.F64(), Value: 5.0},
 				hz("cutoff", 1),
+				order(1),
 			},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 		}}}
@@ -505,6 +624,9 @@ var _ = Describe("Filter arguments", func() {
 		Entry("a computed cutoff", "low_pass(cutoff=2.0*3.0)"),
 		Entry("two cutoffs", "band_pass(low=1hz, high=10hz)"),
 		Entry("two positional cutoffs", "band_pass(1hz, 10hz)"),
+		Entry("an order", "low_pass(cutoff=5hz, order=2)"),
+		Entry("the highest order", "band_pass(low=1hz, high=10hz, order=8)"),
+		Entry("a positional order", "high_pass(5hz, 3)"),
 	)
 	DescribeTable(
 		"Should reject cutoffs that are not valid",
@@ -523,6 +645,14 @@ var _ = Describe("Filter arguments", func() {
 			"band_pass(low=2hz, high=2hz)", "high must be above low"),
 		Entry("a low cutoff above the high cutoff",
 			"band_pass(1khz, 10hz)", "high must be above low"),
+		Entry("an order of 0",
+			"low_pass(cutoff=5hz, order=0)", "order must be from 1 to 8"),
+		Entry("a negative order",
+			"high_pass(5hz, -2)", "order must be from 1 to 8"),
+		Entry("an order that is too high",
+			"band_pass(low=1hz, high=2hz, order=9)", "order must be from 1 to 8"),
+		Entry("an order that is not whole",
+			"low_pass(cutoff=5hz, order=2.5)", "parameter 'order'"),
 		Entry(
 			"a time",
 			"low_pass(cutoff=5s)",
