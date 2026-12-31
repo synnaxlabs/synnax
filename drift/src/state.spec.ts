@@ -105,6 +105,13 @@ describe("createWindow", () => {
     expect(created(withMain()).position).toBeUndefined();
   });
 
+  it("should leave a window unplaced when the slice has no main window", () => {
+    const s: SliceState = { ...noPrerender, windows: {}, labelKeys: {}, keyLabels: {} };
+    const win = created(s, { width: 400, height: 200 });
+    expect(win.key).toEqual("a");
+    expect(win.position).toBeUndefined();
+  });
+
   it("should keep a position the caller asked for", () => {
     const s = withMain({ defaultWindowProps: { size: { width: 400, height: 200 } } });
     const next = reducer(
