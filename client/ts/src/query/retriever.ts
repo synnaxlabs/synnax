@@ -288,7 +288,7 @@ export type RetrieverParams<
    * `single`, whose params are then `{ key, includeUses }`. A client that writes new
    * records to the table before the Core answers calls {@link Retriever.created} first.
    */
-  uses?: Pick<UsesConfig<K, V, Params & { includeUses?: boolean }>, "key" | "type">;
+  uses?: Pick<UsesConfig<K, V, UsesQuery>, "key" | "type">;
   /** Custom single space for domains whose single query is richer than a key. */
   single?: {
     /**
@@ -303,40 +303,8 @@ export type RetrieverParams<
   };
 };
 
-type RequestParams<
-  Z extends z.ZodType<Params>,
-  K extends record.Key,
-  V extends Keyed<K>,
-> = RetrieverParams<Z, K, V, Data>["request"];
-
-type UsesQuery<Z extends z.ZodType<Params>> = z.output<Z> & { includeUses?: boolean };
-
-/** @returns the request with its fetch, matches, and triggers connected to uses. */
-const connectUses = <
-  Z extends z.ZodType<Params>,
-  K extends record.Key,
-  V extends Keyed<K>,
->(
-  uses: Uses<K, V, UsesQuery<Z>>,
-  request: RequestParams<Z, K, V>,
-): RequestParams<Z, K, V> => {
-  const { matches, triggers = [] } = request;
-  return {
-    ...request,
-    fetch: async (query) => await uses.fetch(query as UsesQuery<Z>),
-    // A matching record whose uses the client does not hold fetches the query again.
-    matches:
-      matches == null
-        ? undefined
-        : (record, query) => {
-            const matched = matches(record, query);
-            return matched == null
-              ? null
-              : uses.match(record, query as UsesQuery<Z>, matched);
-          },
-    triggers: [uses.trigger as unknown as Trigger<z.output<Z>, K>, ...triggers],
-  };
-};
+/** A request as {@link Uses} reads it. */
+type UsesQuery = Params & { includeUses?: boolean };
 
 /**
  * A domain client's cached read surface, routing each query to the single or request
@@ -374,7 +342,7 @@ export abstract class Retriever<
   Shortcut extends record.Key = K,
 > {
   private readonly name: string;
-  private readonly recordUses: Uses<K, V, UsesQuery<Z>> | null;
+  private readonly recordUses: Uses<K, V, UsesQuery> | null;
   private readonly singleSpace: Retrieves<Params, D | D[]>;
   private readonly oneSpace: Retrieves<Params, D | D[]>;
   private readonly requestSpace: Retrieves<Params, D | D[]>;
@@ -403,17 +371,15 @@ export abstract class Retriever<
     const uses =
       params.uses == null
         ? null
-        : new Uses<K, V, UsesQuery<Z>>({
+        : new Uses<K, V, UsesQuery>({
             ...params.uses,
             name,
             cache,
             table,
-            retrieve: async (query) => await params.request.fetch(query),
-            request: (key) =>
-              ({ where: { key }, includeUses: true }) as unknown as UsesQuery<Z>,
+            retrieve: async (query) => await params.request.fetch(query as z.output<Z>),
+            request: (key) => ({ where: { key }, includeUses: true }),
           });
     this.recordUses = uses;
-    const request = uses == null ? params.request : connectUses(uses, params.request);
     const {
       compose = (record: V, query: Params) =>
         (uses == null ? record : uses.compose(record, query)) as unknown as D,
@@ -421,13 +387,31 @@ export abstract class Retriever<
     } = params;
     const {
       schema,
-      fetch,
-      matches,
+      fetch: fetchRecords,
+      matches: matchesFilter,
       serverFields = DEFAULT_SERVER_FIELDS,
       serverComputed,
-      triggers,
+      triggers: foreign = [],
       list,
-    } = request;
+    } = params.request;
+    const fetch: typeof fetchRecords =
+      uses == null
+        ? fetchRecords
+        : async (query) => await uses.fetch(query as UsesQuery);
+    // A matching record whose uses the client does not hold fetches the query again.
+    const matches: typeof matchesFilter =
+      uses == null || matchesFilter == null
+        ? matchesFilter
+        : (record, query) => {
+            const matched = matchesFilter(record, query);
+            return matched == null
+              ? null
+              : uses.match(record, query as UsesQuery, matched);
+          };
+    const triggers: Array<Trigger<z.output<Z>, K>> =
+      uses == null
+        ? foreign
+        : [uses.trigger as unknown as Trigger<z.output<Z>, K>, ...foreign];
     const requestSpace: Retrieves<z.output<Z>, D[]> = cache.queries<
       z.output<Z>,
       D[],
