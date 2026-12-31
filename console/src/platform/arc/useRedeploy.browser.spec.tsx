@@ -10,7 +10,7 @@
 import { arc, type status, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Arc } from "@/platform/arc";
 import { createArcBeforeUnits } from "@/platform/arc/testutil";
@@ -64,6 +64,34 @@ describe("Arc.useRedeploy", () => {
     } finally {
       streamer.close();
     }
+  });
+
+  it("should ask nothing when the units change no number", async () => {
+    const { arc: a, task: tsk } = await createArcBeforeUnits();
+    await reportTaskRunning(client, tsk);
+    const as = createTestClient();
+    vi.spyOn(as.arcs, "retrieveUnitChanges").mockResolvedValue({
+      effects: [],
+      hidden: 0,
+    });
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      await renderMenu(a, as);
+      fireEvent.click(await screen.findByText("Redeploy"));
+      expect((await awaitCommand(streamer, tsk.key)).type).toBe("start");
+      expect(await ignores(a)).toBe(false);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      streamer.close();
+    }
+  });
+
+  it("should not deploy with units that the program does not compile with", async () => {
+    const { arc: a, task: tsk } = await createArcBeforeUnits("K");
+    await reportTaskRunning(client, tsk);
+    const dialog = within(await openDialog(a));
+    expect(dialog.getByText(/^Line 1: .*incompatible dimensions/)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: /^Redeploy/ })).toBeDisabled();
   });
 
   it("should change nothing on Cancel", async () => {

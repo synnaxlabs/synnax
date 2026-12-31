@@ -771,6 +771,11 @@ var _ = Describe("Units", func() {
 				ConsistOf(HaveField("Changes", ConsistOf(
 					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
 				)))),
+			Entry("a number that a line holds twice",
+				"(lc_input > 50psi) and not (lc_input > 50psi) -> au_out", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				)))),
 			Entry("a write", "lc_input -> au_bar", "kPa",
 				ConsistOf(HaveField("Changes", ConsistOf(
 					channel.UnitChange{

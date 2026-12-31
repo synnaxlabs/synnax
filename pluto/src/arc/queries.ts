@@ -290,10 +290,11 @@ export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
  * What a new unit changes in the programs that read the channel, or in an Arc that
  * ignores the units of its channels. Reads nothing while the query is null.
  */
-export const { useResult: useResultUnitChanges } = Flux.createRetrieve<
-  arc.UnitChangesParams,
-  arc.UnitChanges
->({
+export const {
+  useResult: useResultUnitChanges,
+  /** Discards an answer, so that the next read of its query asks the Core again. */
+  useInvalidate: useInvalidateUnitChanges,
+} = Flux.createRetrieve<arc.UnitChangesParams, arc.UnitChanges>({
   name: "Unit changes",
   retrieve: async ({ client, query }) => await client.arcs.retrieveUnitChanges(query),
 });

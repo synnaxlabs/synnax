@@ -354,7 +354,7 @@ func (s *Service) changesOf(
 }
 
 // compareUnits returns what changes in a as if next were its base, with the units of
-// view.
+// view, each change once.
 func (s *Service) compareUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -380,7 +380,7 @@ func (s *Service) compareUnits(
 			changes[i].Line = 0
 		}
 	}
-	return changes, nil
+	return lo.Uniq(changes), nil
 }
 
 // programChanges returns one change when a does something else with base and view, such

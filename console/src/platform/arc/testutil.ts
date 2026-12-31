@@ -48,29 +48,29 @@ export const createBoundArc = async (
 
 /**
  * Creates a bound automation that compares a channel with 50psi, then gives the channel
- * its first unit, bar. So the automation ignores the unit.
+ * its first unit. So the automation ignores the unit.
  */
 export const createArcBeforeUnits = async (
-  c: Synnax = client,
+  unit = "bar",
 ): Promise<{ arc: arc.Arc; task: task.Task }> => {
-  const [input, output] = await c.channels.create([
+  const [input, output] = await client.channels.create([
     { name: uniqueName("pressure"), dataType: "float32", virtual: true },
     { name: uniqueName("high"), dataType: "boolean", virtual: true },
   ]);
-  const created = await c.arcs.create({
+  const created = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
     source: { mode: "text", text: { raw: `${input.name} > 50psi -> ${output.name}` } },
   });
-  const rck = await c.racks.create({
+  const rck = await client.racks.create({
     name: uniqueName("rack"),
     integrations: [rack.integrationZ.enum.arc],
   });
-  const tsk = await c.arcs.updateTask(created.key, { rack: rck.key });
+  const tsk = await client.arcs.updateTask(created.key, { rack: rck.key });
   if (tsk == null) throw new Error("expected a deployment task");
-  await c.channels.dispatch(
+  await client.channels.dispatch(
     input.key,
-    channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+    channel.labelUnit({ key: channel.UNLABELED_UNIT, unit }),
   );
   return { arc: created, task: tsk };
 };
