@@ -169,8 +169,9 @@ std::size_t Processor::header_callback(
     void *data
 ) {
     const auto bytes = size * nitems;
-    // Each response starts with a status line, a redirect or a 1xx included.
-    if (std::string_view(line, bytes).starts_with("HTTP/")) {
+    // Each response starts with a status line, a redirect or a 1xx included. curl
+    // accepts its prefix in any letter case.
+    if (absl::StartsWithIgnoreCase(std::string_view(line, bytes), "HTTP/")) {
         auto *t = static_cast<ActiveTransfer *>(data);
         t->answered_after = t->stopwatch.elapsed();
     }
@@ -216,7 +217,8 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             .sample_time = std::min(
                 x::telem::Timestamp::midpoint(
                     t.start + t.sent_after,
-                    t.start + t.answered_after
+                    // A request with no answer can still hold the time of a redirect.
+                    t.start + std::max(t.sent_after, t.answered_after)
                 ),
                 end
             ),

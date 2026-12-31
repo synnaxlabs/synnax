@@ -305,6 +305,7 @@ sockaddr_in loopback(const int port) {
 
 struct HangupServer::Impl {
     Hangup hangup = Hangup::CLOSE;
+    std::vector<RawResponse> responses;
     socket_t listener = INVALID_SOCKET;
     int port = 0;
     std::atomic<bool> running = false;
@@ -319,7 +320,14 @@ struct HangupServer::Impl {
                 httplib::detail::close_socket(conn);
                 break;
             }
-            if (read_request(conn)) ++this->requests;
+            if (read_request(conn)) {
+                const std::size_t i = this->requests++;
+                if (i < this->responses.size()) {
+                    const auto &[bytes, delay] = this->responses[i];
+                    std::this_thread::sleep_for(delay.chrono());
+                    ::send(conn, bytes.data(), static_cast<int>(bytes.size()), 0);
+                }
+            }
             if (this->hangup == Hangup::RESET) {
                 linger l{};
                 l.l_onoff = 1;
@@ -337,8 +345,10 @@ struct HangupServer::Impl {
     }
 };
 
-HangupServer::HangupServer(const Hangup hangup): impl(std::make_unique<Impl>()) {
+HangupServer::HangupServer(const Hangup hangup, std::vector<RawResponse> responses):
+    impl(std::make_unique<Impl>()) {
     this->impl->hangup = hangup;
+    this->impl->responses = std::move(responses);
 }
 
 HangupServer::~HangupServer() {

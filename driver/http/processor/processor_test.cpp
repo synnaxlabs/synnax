@@ -555,6 +555,60 @@ TEST(ProcessorTest, SampleTimeExcludesRedirect) {
     EXPECT_LE(resp.sample_time, resp.time_range.end);
 }
 
+/// @brief it should find the start of a response whose status line is in lower case, as
+/// curl does, also after a redirect.
+TEST(ProcessorTest, SampleTimeReadsLowerCaseStatusLine) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    const testutil::RawResponse redirect{
+        .bytes = "HTTP/1.1 302 Found\r\nLocation: /new\r\nContent-Length: 0\r\n"
+                 "Connection: close\r\n\r\n",
+    };
+    const testutil::RawResponse answer{
+        .bytes = "http/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        .delay = delay,
+    };
+    for (const auto &responses: {std::vector{answer}, std::vector{redirect, answer}}) {
+        testutil::HangupServer server(testutil::Hangup::CLOSE, responses);
+        ASSERT_NIL(server.start());
+
+        Processor proc;
+        const auto resp = ASSERT_NIL_P(
+            proc.execute(make_request(server.base_url(), "/old"))
+        );
+        EXPECT_EQ(resp.body, "ok");
+        EXPECT_EQ(server.requests(), responses.size());
+        // The answer comes after delay, so its midpoint with any send is past half.
+        EXPECT_GE(resp.sample_time, resp.time_range.start + delay / 2);
+        EXPECT_LE(resp.sample_time, resp.time_range.end);
+    }
+}
+
+/// @brief it should not put the sample time of a request with no answer before its
+/// send.
+TEST(ProcessorTest, SampleTimeWithNoAnswerIsNotBeforeSend) {
+    const auto delay = 200 * x::telem::MILLISECOND;
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/slow", 10 * x::telem::SECOND)},
+            .secure = true,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .handshake_delay = delay,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/slow");
+    req.tls.verification_disabled = true;
+
+    req.timeout = x::telem::SECOND;
+
+    Processor proc;
+    const auto [resp, err] = proc.execute(req);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
+    ASSERT_TRUE(resp.sent);
+    EXPECT_GE(resp.sample_time, resp.time_range.start + delay);
+}
+
 /// @brief it should keep the sample time within the time range on a reused connection,
 /// for a request with a body, and for a request that fails.
 TEST(ProcessorTest, SampleTimeIsWithinTimeRange) {

@@ -126,11 +126,22 @@ enum class Hangup {
     RESET,
 };
 
-/// @brief a TCP server that reads each request and then ends the connection with no
-/// response, like a device that reboots.
+/// @brief the exact bytes of a response, such as a status line that httplib cannot
+/// send.
+struct RawResponse {
+    /// @brief status line, headers, and body.
+    std::string bytes;
+    /// @brief delay before the bytes are sent.
+    x::telem::TimeSpan delay;
+};
+
+/// @brief a TCP server that reads each request and then ends the connection. With no
+/// responses it sends nothing, like a device that reboots.
 class HangupServer {
 public:
-    explicit HangupServer(Hangup hangup);
+    /// @param responses the response of each request in order. A later request gets
+    /// none.
+    explicit HangupServer(Hangup hangup, std::vector<RawResponse> responses = {});
     ~HangupServer();
 
     HangupServer(const HangupServer &) = delete;
