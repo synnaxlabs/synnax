@@ -43,6 +43,7 @@
     "./media/playback": "./src/media/playback/index.ts",
     "./note": "./src/note/index.ts",
     "./outline/OnThisPage.astro": "./src/outline/OnThisPage.astro",
+    "./outline/Outline.astro": "./src/outline/Outline.astro",
     "./outline/OutlineBar.astro": "./src/outline/OutlineBar.astro",
     "./outline/onThisPage": "./src/outline/onThisPage/index.ts",
     "./routes/consent": "./src/routes/consent.ts",
