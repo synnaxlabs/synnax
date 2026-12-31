@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { resource, task } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, type Flux, type Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
+import { createUseDelete } from "@/platform/device/createUseDelete";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -30,6 +31,8 @@ export interface CreateParentTreeItemParams<R extends StatusRecord> {
   resourceID: (key: string) => resource.ID;
   useRetrieve: (query: { key: string }) => { data?: R };
   useDelete: Flux.UseUpdate<string | string[]>;
+  /** Reads the tasks that use a device in one of the resources. */
+  useTasks: (parents: resource.ID[]) => Flux.Result<task.Task[]>;
   useRename: Flux.UseUpdate<record.KeyedNamed<string>>;
   /** Lists the resources that the resource holds. */
   children: Tree.Children;
@@ -47,15 +50,16 @@ export const createParentTreeItem = <R extends StatusRecord>({
   resourceID,
   useRetrieve,
   useDelete,
+  useTasks,
   useRename,
   children,
 }: CreateParentTreeItemParams<R>): Tree.Item => {
-  const useDeleteResource = Tree.createUseDelete({
+  const useDeleteResource = createUseDelete({
     type: typeName,
     icon,
     description: deleteDescription,
+    useTasks,
     useUpdate: useDelete,
-    convertKey: String,
   });
   const useRenameResource = Tree.createUseRename({
     useUpdate: useRename,
@@ -70,8 +74,8 @@ export const createParentTreeItem = <R extends StatusRecord>({
     const resourceIDs = ids.map((id) => resourceID(id.key));
     const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
     const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-    const handleDelete = useDeleteResource(props);
     const resources = Tree.useResources(props.state, ids);
+    const handleDelete = useDeleteResource(resources);
     const rename = useRenameResource();
     if (ids.length === 0) return null;
     return (

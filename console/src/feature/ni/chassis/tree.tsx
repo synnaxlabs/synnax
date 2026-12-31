@@ -7,13 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni } from "@synnaxlabs/client";
+import { ni, type resource, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { type Flux, Task } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/chassis/queries";
+import { Device as NIDevice } from "@/feature/ni/device";
 import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
+
+/** The tasks that use a device in one of the chassis. */
+const useTasks = (chassis: resource.ID[]): Flux.Result<task.Task[]> => {
+  const held = NIDevice.useRetrieveMultiple({
+    where: { chassis: { in: chassis.map(({ key }) => key) } },
+  });
+  const devices = held.data?.map(({ key }) => ni.device.resourceID(key));
+  const tasks = Task.useResultMultiple(devices == null ? null : { where: { devices } });
+  return held.data == null ? { ...held, data: undefined } : tasks;
+};
 
 const TreeItem = Device.createParentTreeItem({
   typeName: "NI chassis",
@@ -22,6 +34,7 @@ const TreeItem = Device.createParentTreeItem({
   resourceID: ni.chassis.resourceID,
   useRetrieve,
   useDelete,
+  useTasks,
   useRename,
   children: ({ client, id }) => [
     Tree.createSource(
