@@ -488,7 +488,9 @@ func (w *walker) lineEnd(t antlr.Token, rule layoutRule) {
 	case after:
 		rule = ruleTrailing
 	}
-	if arrow || w.value == nil || rule == ruleBrace {
+	// Parentheses would make a call that is split at a dot a value.
+	dot := w.prev.GetTokenType() == ArcLexerDOT || t.GetTokenType() == ArcLexerDOT
+	if arrow || dot || w.value == nil || rule == ruleBrace {
 		w.add(rule, t, w.join(t)...)
 		return
 	}
