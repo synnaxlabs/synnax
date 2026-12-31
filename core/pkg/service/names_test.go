@@ -562,7 +562,12 @@ var _ = Describe("Name upgrade", func() {
 			func(cs []channelv1.Channel) { cs[1].Expression = "return Metrics * 2" },
 			metrics,
 		)
-		arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, []string{"{ Metrics }"})
+		arcs := storeArcs(
+			ctx,
+			n,
+			[]string{"x := Metrics * 2"},
+			[]string{"{ x := Metrics }"},
+		)
 		check := func() {
 			GinkgoHelper()
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
@@ -570,7 +575,7 @@ var _ = Describe("Name upgrade", func() {
 			Expect(expressionOf(ctx, n, stored[1].Key())).
 				To(Equal("return Metrics_2 * 2"))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
-			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ Metrics_2 }"))
+			Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ x := Metrics_2 }"))
 			statuses := renameStatuses(ctx, n)
 			Expect(statuses).To(HaveLen(1))
 			Expect(statuses["Metrics_2"].Description).To(Equal(
