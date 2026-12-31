@@ -221,7 +221,23 @@ var _ = Describe("Refit", func() {
 			Changes: []move.Change{{Channel: keys[2], To: "AIN2"}},
 			Disable: channel.Keys{keys[3]},
 		}))
-		Expect(res.ClearedTares).To(ConsistOf(keys[1], keys[2]))
+		Expect(res.ClearedTares).To(Equal(channel.Keys{keys[2]}))
+	})
+
+	It("Should name a channel whose range changes at its port", func(ctx SpecContext) {
+		t8, _ := createLabJackModel(ctx, "t8")
+		key := readOn(ctx, t8,
+			input("a", "AIN0", keys[0], fields{"range": 11}),
+			input("b", "AIN1", keys[1], fields{"range": 1}),
+		)
+		tare(ctx, key, keys[:2]...)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			res, err := svc.NewWriter(tx, nil).Refit(ctx, move.Refit{
+				Device: t8, Replacement: dev,
+			})
+			Expect(res.ClearedTares).To(Equal(channel.Keys{keys[0]}))
+			return err
+		})).To(Succeed())
 	})
 
 	It("Should let a person keep an input at its port", func(ctx SpecContext) {
