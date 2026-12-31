@@ -767,11 +767,31 @@ describe("remote", () => {
       });
       const { data } = source.value();
       const toBar = unit.Conversion.between("psi", "bar");
-      expect(data).toBe(toBar?.float32Setting(recordedValue()));
+      expect(data).toBe(toBar?.storedSetting(recordedValue(), DataType.FLOAT32));
       expect(String(data).length).toBeLessThan(
         String(toBar?.value(recordedValue())).length,
       );
       expect(Math.fround(toBar?.invert().value(data) ?? NaN)).toBe(recordedValue());
+    });
+
+    it("should drop the digits that a whole number and a conversion add on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      // The synthetic Core cuts the fraction of a sample to store it in an int32.
+      const delta = 145.5 - Number(newest(core, key).at(-1, true));
+      core.rewrite(key, new TimeRange(START, core.now()), delta);
+      core.retype(key, DataType.INT32);
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const read = (shortest: boolean): (() => number) => {
+        const source = factory.create(
+          telem.streamChannelValue({ channel: key, units: "bar", shortest }),
+        ) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return () => source.value().data;
+      };
+      await expect.poll(read(true), POLL).toBe(10);
+      await expect.poll(read(false), POLL).toBeCloseTo(9.9974, 4);
     });
 
     it("should drop the digits that a conversion adds to a float64 on request", async () => {

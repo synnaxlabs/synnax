@@ -60,6 +60,7 @@ func (t *Tare) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Task) EncodeOrc(w *orc.Writer) error {
 	w.Write(t.Key[:])
+	w.String(t.Handle)
 	if t.Rack != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*t.Rack))
@@ -105,6 +106,9 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 func (t *Task) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(t.Key[:]); err != nil {
+		return err
+	}
+	if t.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{

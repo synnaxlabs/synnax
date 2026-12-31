@@ -248,6 +248,8 @@ const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
  */
 export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly key: Key;
+  /** Names the task in files, links, and scripts. */
+  readonly handle: string;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
   /** The folder of the channels that a deploy creates. */
@@ -273,6 +275,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   constructor(
     {
       key,
+      handle,
       rack,
       project,
       channelGroup,
@@ -289,6 +292,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
     sender?: CommandSender,
   ) {
     this.key = key;
+    this.handle = handle;
     this.rack = rack;
     this.project = project;
     this.channelGroup = channelGroup;
@@ -313,6 +317,7 @@ export class Task<S extends PayloadSchemas = PayloadSchemas> {
   get payload(): Payload<S> {
     return {
       key: this.key,
+      handle: this.handle,
       rack: this.rack,
       project: this.project,
       channelGroup: this.channelGroup,
