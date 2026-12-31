@@ -180,11 +180,11 @@ func (i *Iterator) fitDomain(
 		return 0, 0, err
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
-	from, err := i.resolver.byteOffset(ctx, &i.internal, r, start)
+	from, err := i.resolver.byteOffset(ctx, i.internal, r, start)
 	if err != nil {
 		return 0, 0, err
 	}
-	to, err := i.resolver.byteOffset(ctx, &i.internal, r, end)
+	to, err := i.resolver.byteOffset(ctx, i.internal, r, end)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -192,10 +192,10 @@ func (i *Iterator) fitDomain(
 		return end - start, to - from, nil
 	}
 	if !back {
-		n, err = i.resolver.countWithin(ctx, &i.internal, r, from, size)
+		n, err = i.resolver.countWithin(ctx, i.internal, r, from, size)
 		return min(n, end-start), 0, err
 	}
 	// The sample after those that end before the last size bytes can start before them.
-	n, err = i.resolver.countWithin(ctx, &i.internal, r, from, to-from-size)
+	n, err = i.resolver.countWithin(ctx, i.internal, r, from, to-from-size)
 	return max(end-start-n-1, 0), 0, err
 }

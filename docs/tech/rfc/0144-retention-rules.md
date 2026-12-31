@@ -177,10 +177,17 @@ nothing from before.
 
 ### 3.4 What a person sees
 
+- **Console**: One dialog, from the menu of a channel, folder, or project, and from a
+  command for the whole Core. It shows the saved data on a timeline, colored by what the
+  rule does to it, and each range that loses data. A target with no rule of its own
+  shows the rule that it follows. A person who may not edit rules can open the dialog,
+  and changes nothing in it.
 - **Preview**: `client.retention_rules.preview` takes what `create` takes, so the rule
   need not be saved. It takes the place of the rule that its target has. The preview
   returns when the rule starts, the size that it deletes at that time, the space that
-  returns, and the size and count of the ranges that it keeps. It deletes nothing.
+  returns, and the size and count of the ranges that it keeps. It deletes nothing. For a
+  rule that has started, the size includes the data that a pass still holds for its last
+  24 hours, because that data goes too.
 - **Retrieve**: `targets` finds the rules of given projects, folders, and channels, and
   `has_target=False` finds that of the whole Core.
 - **Status**: One for each rule, which the rule owns. It says what the last delete took
@@ -236,7 +243,6 @@ the rules and deletes nothing.
 - A rule that a person shortens deletes nothing for 24 hours, also what was due before.
 - An ungroup of a folder deletes its rule, and a move puts a channel under another one.
   Neither asks for the right to delete samples (§3.5). The 24 hours of §3.3 cover both.
-- The Console has no screen for the rules yet. That is a later plan.
 
 ## 6 Checks
 
@@ -253,8 +259,10 @@ the rules and deletes nothing.
 
 ## 7 Implementation phases
 
-One pull request, since rules with no pass do nothing. It lands before v0.63.0.
+Phase 1 is one pull request, since rules with no pass do nothing. Both land before
+v0.63.0.
 
-| Phase | Scope                                       | Touches                                                                                                    | Depends on |
-| ----- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add retention rules to the Core and clients | `schemas`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `client/py`, `client/ts`, `site/docs` | -          |
+| Phase | Scope                                        | Touches                                                                                                    | Depends on |
+| ----- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add retention rules to the Core and clients  | `schemas`, `core/pkg/service`, `core/pkg/api`, `core/pkg/transport`, `client/py`, `client/ts`, `site/docs` | -          |
+| 2     | Add the retention rule dialog to the Console | `console/src`, `pluto/src/retention`, `docs/agents/ux`, `site/docs`                                        | 1          |

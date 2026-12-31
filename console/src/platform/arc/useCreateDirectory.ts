@@ -54,6 +54,6 @@ export const useCreateDirectory = ({
     handleError(async () => {
       await updateAsync({ parent: parent.key, key: id.key, name: "" });
       done();
-    }, "Failed to create directory");
+    }, "Failed to create folder");
   };
 };

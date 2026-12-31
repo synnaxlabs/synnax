@@ -29,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { Panel } from "@/platform/panel";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import {
@@ -216,6 +217,59 @@ describe("Channel.ContextMenu", () => {
       );
       expect(await screen.findByText("Edit items")).toBeTruthy();
       expect(screen.queryByText("Move to folder")).toBeNull();
+    });
+  });
+
+  describe("Move to Global and to the open project", () => {
+    const projectsOf = async (channels: channel.Channel[]) =>
+      (await client.channels.retrieve(channels.map(({ key }) => key))).map(
+        ({ project: key }) => key,
+      );
+
+    const renderMenu = async (channels: channel.Channel[]) =>
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+
+    it("should move every channel out of its project to Global", async () => {
+      const projectKey = await createPanelProject(client);
+      const channels = [
+        await createVirtualChannel(client, projectKey),
+        await createVirtualChannel(client, projectKey),
+      ];
+      await renderMenu(channels);
+      fireEvent.click(await screen.findByText("Move to Global"));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([undefined, undefined]),
+      );
+    });
+
+    it("should move every global channel to the open project", async () => {
+      const channels = [
+        await createVirtualChannel(client),
+        await createVirtualChannel(client),
+      ];
+      const { store } = await renderMenu(channels);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      fireEvent.click(await screen.findByText(`Move to ${name}`));
+      await waitFor(async () =>
+        expect(await projectsOf(channels)).toEqual([open, open]),
+      );
+    });
+
+    it("should leave the move out for channels of a project and of Global", async () => {
+      const { store } = await renderMenu([
+        await createVirtualChannel(client),
+        await createVirtualChannel(client, await createPanelProject(client)),
+      ]);
+      const open = await selectTestProject(store, client);
+      const { name } = await client.projects.retrieve(open);
+      // The same permission shows both items.
+      await screen.findByText("Move to folder");
+      expect(screen.queryByText("Move to Global")).toBeNull();
+      expect(screen.queryByText(`Move to ${name}`)).toBeNull();
     });
   });
 
@@ -475,7 +529,7 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe.each(["Download data", "Delete data"])("%s", (item) => {
+  describe.each(["Download data", "Retention rule", "Delete data"])("%s", (item) => {
     it("should be there for the channels that hold samples", async () => {
       const [stored, live] = await Promise.all([
         newStoredChannel(client),
@@ -490,6 +544,46 @@ describe("Channel.ContextMenu", () => {
       );
       await waitFor(() => expect(screen.getAllByText("Copy")).toHaveLength(2));
       expect(screen.getAllByText(item)).toHaveLength(1);
+    });
+  });
+
+  describe("Download data", () => {
+    it("should open the dialog on the channels that a file can hold", async () => {
+      const [a, b, video, live] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+        newStoredChannel(client, DataType.VIDEO),
+        createVirtualChannel(client),
+      ]);
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[a.key, video.key, live.key, b.key]} />,
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Download data"));
+      await findDownloadDialog();
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+    });
+  });
+
+  describe("Retention rule", () => {
+    it("should open the rule of the channel", async () => {
+      const ch = await newStoredChannel(client);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Retention rule"));
+      expect(await screen.findByText("Applies to 1 channel.")).toBeTruthy();
+    });
+
+    it("should leave the item out for a user who cannot see the rules", async () => {
+      const ch = await newStoredChannel(client);
+      const subject = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Retention rule")).toBeNull();
     });
   });
 

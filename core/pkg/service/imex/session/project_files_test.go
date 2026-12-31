@@ -33,11 +33,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -238,6 +240,61 @@ var _ = Describe("Project files", func() {
 			Entry("by its path", "flow_raw", `"raw":{"channel":"flow_raw"}`),
 			Entry("when it does not exist yet", "", `"raw":{"channel":0}`),
 		)
+
+		Describe("Alerts", func() {
+			setStatus := func(ctx SpecContext, to core) {
+				GinkgoHelper()
+				to.write(ctx, func(tx gorp.Tx) error {
+					return to.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Name:    "Fridge pump",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})
+			}
+			var files []session.TreeFile
+			BeforeEach(func(ctx SpecContext) {
+				setStatus(ctx, c)
+				t := task.Task{
+					Name: "Alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{"alerts": []any{map[string]any{
+						"key": "a1", "status": "fridge",
+					}}},
+				}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Task.NewWriter(tx).Create(ctx, &t)
+				})
+				files = c.files(ctx, resource.ID{}, nil, resource.TypeTask)
+			})
+
+			It("Should keep the key of the status that an alert watches", func(
+				ctx SpecContext,
+			) {
+				Expect(texts(files)).To(HaveKeyWithValue(
+					"tasks/alerts.json", ContainSubstring(`"status":"fridge"`),
+				))
+				Expect(files[0].Unnamed).To(BeEmpty())
+
+				next := openCore(ctx)
+				setStatus(ctx, next)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(Equal(texts(files)))
+			})
+
+			It("Should clear a status that the Core does not have", func(
+				ctx SpecContext,
+			) {
+				next := openCore(ctx)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(HaveKeyWithValue(
+						"tasks/alerts.json", ContainSubstring(`"status":""`),
+					))
+			})
+		})
 
 		It("Should have no file for the task of an Arc", func(ctx SpecContext) {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{

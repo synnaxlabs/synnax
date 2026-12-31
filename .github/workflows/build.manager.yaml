@@ -130,10 +130,10 @@ jobs:
         run:
           pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-bundle
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.os == 'windows' && inputs.sign_binaries
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Sign the tool (Windows)
         if: inputs.os == 'windows' && inputs.sign_binaries
@@ -145,7 +145,7 @@ jobs:
           SIGNER: ${{ steps.signer.outputs.path }}
         run: >-
           & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
-          -c CodeSigningCertificateProfile -d "Synnax Core"
+          -c CodeSigningCertificateProfile -d "Synnax Core Manager"
           "$env:TARGET/synnax-manager.exe"
 
       # The layout_*.go files of core/pkg/manager hold the paths in the archive. Without
@@ -161,7 +161,7 @@ jobs:
             cp "$TARGET/synnax-manager.exe" manager/src-tauri/version "$FOLDER"
             tar -czf "$ARCHIVE" -C "$FOLDER" .
           else
-            tar -czf "$ARCHIVE" -C "$TARGET/bundle/macos" "Synnax Core.app"
+            tar -czf "$ARCHIVE" -C "$TARGET/bundle/macos" "Synnax Core Manager.app"
           fi
           tar -tzf "$ARCHIVE"
 

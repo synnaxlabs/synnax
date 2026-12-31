@@ -33,13 +33,19 @@ export const STRIP_ORDER = 3;
 // A size that shrinks by this many pixels or fewer keeps its track, so the plot does
 // not move each time a tick label narrows.
 const SHRINK_THRESHOLD = 7;
+// The tick labels of a y axis lose characters as live bounds move, such as "1.5" to
+// "1" and "-1.5" to "1". This threshold is the width of three characters.
+const Y_TICKS_SHRINK_THRESHOLD = 22;
 
 /**
  * @returns the size a track takes for next, given the size it took last. A track grows
- * at once and shrinks only past SHRINK_THRESHOLD.
+ * at once and shrinks only by more than threshold pixels.
  */
-export const settle = (prev: number | undefined, next: number): number =>
-  prev == null || next > prev || next < prev - SHRINK_THRESHOLD ? next : prev;
+export const settle = (
+  prev: number | undefined,
+  next: number,
+  threshold: number = SHRINK_THRESHOLD,
+): number => (prev == null || next > prev || next < prev - threshold ? next : prev);
 
 /**
  * @returns the size of an axis label across its track.
@@ -110,8 +116,9 @@ export const place = ({
   const tracks: Tracks = {};
   axes.forEach(({ key, loc, ticks: nextTicks, label: nextLabel }) => {
     const p = prev[key];
-    const ticks = settle(p?.ticks, nextTicks);
-    const label = isX(loc) ? settle(p?.label, nextLabel) : nextLabel;
+    const x = isX(loc);
+    const ticks = settle(p?.ticks, nextTicks, x ? undefined : Y_TICKS_SHRINK_THRESHOLD);
+    const label = x ? settle(p?.label, nextLabel) : nextLabel;
     tracks[key] = { key, loc, order: AXIS_ORDER, size: ticks + label, ticks, label };
   });
   strips.forEach(({ key, size }) => {

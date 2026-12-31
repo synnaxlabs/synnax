@@ -43,8 +43,8 @@ export const Question = ({ core, ca }: QuestionProps): ReactElement => {
         {installation.certificateCode(ca)}
       </Text.Text>
       <Text.Text flow level="p" color={9} className={CSS.BE("certificate", "text")}>
-        The Synnax Core window on the computer of the Core shows its code. On a computer
-        with no such window, <Text.Code>synnax cert code</Text.Code> prints it.
+        Synnax Core Manager on the computer of the Core shows its code. On a computer
+        without it, <Text.Code>synnax cert code</Text.Code> prints it.
       </Text.Text>
       <Button.Button
         variant="filled"

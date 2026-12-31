@@ -18,7 +18,7 @@ import (
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (bv Breakpoint) EncodeOrc(w *orc.Writer) error {
-	w.Float64(float64(bv.PreScaled))
+	w.Float64(float64(bv.Raw))
 	w.Float64(float64(bv.Scaled))
 	return nil
 }
@@ -26,7 +26,7 @@ func (bv Breakpoint) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (bv *Breakpoint) DecodeOrc(r *orc.Reader) error {
 	var err error
-	if bv.PreScaled, err = r.Float64(); err != nil {
+	if bv.Raw, err = r.Float64(); err != nil {
 		return err
 	}
 	if bv.Scaled, err = r.Float64(); err != nil {
@@ -44,8 +44,8 @@ func (c Curve) EncodeOrc(w *orc.Writer) error {
 		w.Float64(float64(v.Offset))
 	case MapCurve:
 		w.String("map")
-		w.Float64(float64(v.PreScaled.Lower))
-		w.Float64(float64(v.PreScaled.Upper))
+		w.Float64(float64(v.Raw.Lower))
+		w.Float64(float64(v.Raw.Upper))
 		if err := v.Scaled.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -93,10 +93,10 @@ func (c *Curve) DecodeOrc(r *orc.Reader) error {
 		c.Variant = v
 	case "map":
 		var v MapCurve
-		if v.PreScaled.Lower, err = r.Float64(); err != nil {
+		if v.Raw.Lower, err = r.Float64(); err != nil {
 			return err
 		}
-		if v.PreScaled.Upper, err = r.Float64(); err != nil {
+		if v.Raw.Upper, err = r.Float64(); err != nil {
 			return err
 		}
 		if err = v.Scaled.DecodeOrc(r); err != nil {

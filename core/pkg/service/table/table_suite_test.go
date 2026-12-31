@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -46,6 +47,7 @@ var (
 	projectSvc *project.Service
 	svc        *table.Service
 	imexSvc    *imex.Service
+	textSvc    *text.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -60,6 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 		DB: db,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,

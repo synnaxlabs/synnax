@@ -108,7 +108,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		Expect(
 			MustBeOK(errors.AsType[gorp.UniqueError](err)),
 		).To(Equal(gorp.UniqueError{
-			Space:  group.SiblingSpace(resource.TypeChannel),
+			Space:  "namespace.channel",
 			Holder: gorp.NewTarget("group", holder),
 			Value:  group.Sibling{Name: "pressure"},
 			Held:   group.Sibling{Project: stand3, Name: "pressure"},

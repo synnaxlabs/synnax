@@ -176,14 +176,14 @@ class TestTreeOutput:
                 "drops. To delete it: --take PATH. To leave it: --keep PATH\n",
             ),
             (
-                {"type": "cleanup_rule", "shortened": 1, "choice": None},
+                {"type": "retention_rule", "shortened": 1, "choice": None},
                 "  pick    logs/events.json  the Core would keep the recorded data of "
                 "1 channel for less time. To do it: --take PATH. To leave it: --keep "
                 "PATH\n",
             ),
             (
                 {
-                    "type": "cleanup_rule",
+                    "type": "retention_rule",
                     "change": "delete",
                     "shortened": 2,
                     "choice": None,
@@ -205,7 +205,7 @@ class TestTreeOutput:
                 "PATH\n",
             ),
             (
-                {"type": "cleanup_rule", "shortened": 2},
+                {"type": "retention_rule", "shortened": 2},
                 "  update  logs/events.json  the Core would keep the recorded data of "
                 "2 channels for less time\n",
             ),

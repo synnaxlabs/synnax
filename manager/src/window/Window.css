@@ -27,34 +27,6 @@
     min-height: 0;
 }
 
-/* The parts stand in the window itself, so the spaces between them can shrink. */
-.manager-window__hero {
-    display: contents;
-
-    & > * {
-        flex-shrink: 0;
-        align-self: center;
-        max-width: calc(100% - 6rem);
-    }
-
-    & > .manager-window__space {
-        flex: 0 9999 5rem;
-        min-height: 2rem;
-    }
-
-    /* The bar of the window stands above it, and is empty in the middle. */
-    & > .manager-window__space:first-child {
-        min-height: 0;
-    }
-
-    /* The space under the buttons gives way after the others. */
-    &::after {
-        content: "";
-        flex: 1 999 3rem;
-        min-height: 1rem;
-    }
-}
-
 .manager-window__mark {
     margin: 0;
 
@@ -65,26 +37,17 @@
     }
 }
 
-:is(.manager-window__mark--stop, .manager-window__mark--uninstall) > svg {
+.manager-window__mark--stop > svg {
     color: var(--pluto-error-z);
 }
 
-:is(
-        .manager-window__mark--update,
-        .manager-window__mark--update_file,
-        .manager-window__mark--resume_update
-    )
-    > svg {
+.manager-window__mark--update > svg {
     color: var(--pluto-secondary-z);
 }
 
 .manager-window__detail {
     padding: 0 3rem;
     text-align: center;
-}
-
-.manager-window__port {
-    width: 20rem;
 }
 
 .manager-window__setup {
@@ -103,62 +66,6 @@
     padding: 0 3rem;
 }
 
-/* The spaces above give way first, then the list of recordings, then all of it scrolls.
-   The state and the buttons always stay in view. */
-.manager-window__groups {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-}
-
-.manager-window__group {
-    flex-shrink: 0;
-    padding: 1.5rem 4rem;
-    border-top: var(--pluto-border);
-}
-
-/* At its smallest, a line cut in half shows that more follow. */
-.manager-window__group--scrolls {
-    flex-shrink: 1;
-    min-height: 7.5rem;
-    overflow-y: auto;
-}
-
-.manager-window__group-title {
-    padding-bottom: 0.5rem;
-}
-
-.manager-window__line {
-    height: 4.5rem;
-}
-
-.manager-window__label {
-    flex-shrink: 0;
-}
-
-/* A long value gives up its own width, never that of the label or of a button. */
-.manager-window__values {
-    min-width: 0;
-}
-
-/* The word of the button ends where the other values end. */
-.manager-window__update {
-    margin-right: -1rem;
-    padding: 0 1rem;
-}
-
-/* The border of the button ends where the other values end. */
-.manager-window__action {
-    margin-right: 1rem;
-}
-
 .manager-window__check {
     height: 4rem;
-}
-
-.manager-window__error {
-    overflow-wrap: anywhere;
-    user-select: text;
-    cursor: text;
 }

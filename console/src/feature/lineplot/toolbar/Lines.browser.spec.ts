@@ -17,7 +17,7 @@ import {
 import { dynamicWindow, staticWindow, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   client,
@@ -26,8 +26,10 @@ import {
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
+  captureBrowserDownloads,
   dragHandle,
   findDialogTriggerByText,
   findIconButton,
@@ -72,7 +74,12 @@ const renderLinesTab = async (x?: channel.Channel) => {
 };
 
 describe("lineplot download with plotted lines", () => {
-  it("resolves static and dynamic ranges and opens the modal with the line channels", async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resolves static and dynamic ranges and downloads the line channels", async () => {
+    const downloads = captureBrowserDownloads();
     const ch = await createChannel();
     const name = uniqueName("plot");
     const { result } = await renderLinePlot(Toolbar, {
@@ -91,8 +98,11 @@ describe("lineplot download with plotted lines", () => {
     });
     await screen.findByText("Data");
     fireEvent.click(getIconButton(result.container, "download-data"));
-    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    await findDownloadDialog();
     await waitFor(() => expect(isPlutoDisabled(findButton("Download"))).toBe(false));
+    fireEvent.click(findButton("Download"));
+    await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+    expect(downloads.anchors[0].download).toBe(`${name}.csv`);
   });
 });
 

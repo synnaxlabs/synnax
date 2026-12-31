@@ -5,6 +5,8 @@ description: "Connect a device, set its identifier, and read its status."
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
 import { Video } from "@/components/media/Media";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -68,11 +70,58 @@ names.
 
 <Divider.Divider x />
 
+## Replace a device
+
+When a LabJack, NI, or EtherCAT device breaks, a new device of the same model can take
+its place. The name, the identifier, the tasks, and the channels stay the same, so your
+plots and schematics keep working. The new device must be on the same Driver, and an
+EtherCAT module must be on the same network.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Disconnect the old device and connect the new one.
+2. In the "... connected" notification, click **Replace** and the name of the old
+   device. You can also right-click the old device in the devices toolbar and select
+   **Replace device**.
+3. Start the tasks of the device again.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Pass the key of the old device, then the key of the new one:
+
+```python
+client.labjack.devices.replace(old.key, new.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Pass the key of the old device, then the key of the new one:
+
+```typescript
+await client.labjack.devices.replace(old.key, replacement.key);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+In code, `client.ni.devices` and `client.ethercat.slaves` have the same method.
+
+- The name and the settings of the new device go away. A device that a task uses cannot
+  be the new device.
+- For an EtherCAT module, Synnax first stops each EtherCAT task on the network.
+- If the old device is still connected, it comes back as a new device.
+
+<Divider.Divider x />
+
 ## Devices toolbar
 
-To open the devices toolbar, click <Icon.Device /> in the left bar or press **D**. The
-toolbar shows each Driver, with its devices under it. NI modules show under their
-chassis. Each device shows its vendor logo, its name, its location, and a status dot.
+To open the devices toolbar, click <Icon.Device /> in the left bar or press **Alt+D**
+(**Option+D** on macOS). The toolbar shows each Driver, with its devices under it. NI
+modules show under their chassis. Each device shows its vendor logo, its name, its
+location, and a status dot.
 
 Click a device to show the channels that tasks read from it or write to it. The channels
 are in the order of their ports, and each one shows its port, its name, and its newest
@@ -101,8 +150,10 @@ Hover over a status dot to see its message.
 
 | Message                                        | Shown on                                                 | Meaning                                                                                                                                       |
 | ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Driver is starting                             | Driver                                                   | The Driver logged in to the Core but does not take commands yet. The Console and the TypeScript client hold a start for up to 5 seconds.      |
 | Driver is running                              | Driver                                                   | The Driver is connected to the Core.                                                                                                          |
 | Driver not running                             | Driver                                                   | The Core has not heard from the Driver for a few seconds.                                                                                     |
+| Driver stopped                                 | Driver                                                   | The Driver was stopped, or it restarts. It takes no commands until it runs again.                                                             |
 | Device present                                 | NI and LabJack devices                                   | The Driver found the device.                                                                                                                  |
 | Device connected                               | TCP, serial, and WebSocket devices                       | The Driver reached the server or the device.                                                                                                  |
 | Server connected                               | Modbus, OPC UA, and HTTP devices                         | The Driver reached the server.                                                                                                                |
@@ -134,9 +185,10 @@ Right-click a device in the devices toolbar to open its menu.
 | Item                                | What it does                                                                                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rename                              | Changes the device name.                                                                                                                                 |
-| Group selection                     | Puts the selected devices in a new group. Not for an NI module in a chassis or an EtherCAT module.                                                       |
+| Move to new folder                  | Puts the selected devices in a new folder. Not for an NI module in a chassis or an EtherCAT module.                                                      |
 | Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
 | Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |
+| [Replace device](#replace-a-device) | Puts a new LabJack, NI, or EtherCAT device of the same model in the place of this one.                                                                   |
 | Edit connection                     | Changes the address and settings of an Allen-Bradley, Modbus, OPC UA, HTTP, MQTT, Kafka, CAN, serial, TCP, UDP, WebSocket, RTSP, or Sift device.         |
 | Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                                           |
 | Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                                           |
@@ -152,7 +204,7 @@ Right-click a Driver to open its menu:
 | Item                           | What it does                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | Rename                         | Changes the Driver name.                                                                                                       |
-| Group selection                | Puts the selected Drivers in a new group.                                                                                      |
+| Move to new folder             | Puts the selected Drivers in a new folder.                                                                                     |
 | Connect device                 | Opens the connect dialog for the Driver.                                                                                       |
 | Create Arc automation          | Creates an [Arc automation](/reference/control/arc) on the Driver.                                                             |
 | Toggle NI device scanner       | Turns the search for NI hardware off or on.                                                                                    |

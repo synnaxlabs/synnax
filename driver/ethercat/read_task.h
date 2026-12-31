@@ -14,7 +14,6 @@
 #include <bit>
 #include <cmath>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +22,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -76,7 +76,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
 
         channel::Claims claims;
-        std::set<synnax::channel::Key> read_keys;
+        common::ChannelClaims channel_claims;
         cfg.iter("channels", [&](x::json::Parser &ch) {
             // The channels share one error list, so an earlier channel's error shows
             // in ch.error().
@@ -89,25 +89,34 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            if (!read_keys.insert(base.channel).second) {
-                ch.field_err("channel", "another channel in the task reads into it");
-                return;
-            }
             const auto *slave = this->slaves.resolve(*client, base.device, ch);
             if (slave == nullptr) return;
-            auto input = channel::make_input(parsed, *slave, ch);
-            if (input == nullptr) return;
-            claims.claim(input->entry, *slave, ch);
-            input->settings = common::reading_settings(ch.get_json());
-            if (const auto &cal = input->calibration)
-                input->settings["calibration"] = {
+            auto channel = channel::make_input(parsed, *slave, ch);
+            if (channel == nullptr) return;
+            if (!channel_claims.claim(
+                    client->channels,
+                    ch,
+                    "channel",
+                    base.channel,
+                    telem::format_index_sub_index(
+                        channel->entry.index,
+                        channel->entry.sub_index
+                    ) + " on module " +
+                        slave->name
+                ))
+                return;
+            claims.claim(channel->entry, *slave, ch);
+            auto &reading = channel->input.settings;
+            reading = common::reading_settings(ch.get_json());
+            if (const auto &cal = channel->calibration)
+                reading["calibration"] = {
                     cal->index,
                     cal->gain_sub_index,
                     cal->offset_sub_index,
                     cal->divisor,
                     cal->raw_offset,
                 };
-            this->channels.push_back(std::move(input));
+            this->channels.push_back(std::move(channel));
         });
 
         if (cfg.has("startup_parameters"))
@@ -125,7 +134,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 // A parameter can set the range of an entry.
                 for (const auto &ch: this->channels)
                     if (ch->entry.slave_position == slave->position)
-                        ch->settings["startup_parameters"].push_back(
+                        ch->input.settings["startup_parameters"].push_back(
                             s.get_json().value("parameters", x::json::json::array())
                         );
             });
@@ -155,14 +164,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->inputs.reserve(this->channels.size());
         for (size_t i = 0; i < this->channels.size(); i++) {
             const auto &ch = *this->channels[i];
-            const auto &input = this->inputs.emplace_back(
-                common::Input{
-                    .ch = std::move(synnax_channels[i]),
-                    .scale = ch.scale,
-                    .raw = ch.raw,
-                    .settings = ch.settings,
-                }
-            );
+            auto &input = this->inputs.emplace_back(ch.input);
+            input.ch = std::move(synnax_channels[i]);
             if (!ch.calibration || input.scale) continue;
             const auto &dt = input.ch.data_type;
             if (dt == x::telem::FLOAT32_T || dt == x::telem::FLOAT64_T) continue;

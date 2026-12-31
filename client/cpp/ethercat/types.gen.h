@@ -43,7 +43,7 @@ struct BaseReadChannel {
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
+    /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief device is the key of the slave the channel reads from, if any.
     std::optional<::synnax::ethercat::slave::Key> device;

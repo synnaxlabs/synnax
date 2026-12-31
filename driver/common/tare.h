@@ -54,6 +54,8 @@ class Tare {
         std::string name;
         /// @brief the hash of the input that fills the channel.
         std::string input;
+        /// @brief whether the channel holds floats, so it is not digital.
+        bool is_float;
     };
 
     /// @brief a command that waits for values or for the Core.
@@ -110,7 +112,7 @@ class Tare {
     /// @brief sends the requests to the Core. Starts with the first one.
     std::thread writer;
 
-    /// @returns the channels that args name, or all channels when it names none.
+    /// @returns the channels that args name, which can be none.
     [[nodiscard]] std::pair<std::vector<synnax::channel::Key>, x::errors::Error>
     parse_keys(const x::json::json::object_t &args) const;
 
@@ -163,8 +165,9 @@ public:
     Tare(const Tare &) = delete;
     Tare &operator=(const Tare &) = delete;
 
-    /// @brief tares the channels that args name, or all channels, with their next
-    /// values. Answers cmd_key once the Core stores every tare, or with an error when
+    /// @brief tares the channels that args name, or all float channels, with their next
+    /// values. Without the limit to floats, a digital input that is on would read as
+    /// off. Answers cmd_key once the Core stores every tare, or with an error when
     /// the task does not run. A channel tares as soon as it has a value, so one that is
     /// silent does not hold the others back. The answer names the channels that had no
     /// value in time, and they keep their old tare. Gives up on the Core at last

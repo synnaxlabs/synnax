@@ -2,11 +2,11 @@
   "version": 0,
   "type": "scale",
   "name": "plant_13",
-  "input_unit": "V/V",
-  "output_unit": "Pa",
+  "raw_unit": "V/V",
+  "scaled_unit": "Pa",
   "curve": {
     "type": "map",
-    "pre_scaled": {
+    "raw": {
       "lower": -1.25,
       "upper": 2.25
     },

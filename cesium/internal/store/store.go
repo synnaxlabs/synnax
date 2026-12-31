@@ -45,8 +45,6 @@ const (
 	logSwitchInterval = 24 * time.Hour
 	// restartRetryInterval is the wait between two tries of a refused recovery entry.
 	restartRetryInterval = time.Second
-	// StampSize is the stream bytes of one stamp of a clock.
-	StampSize = 8
 )
 
 // Engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -174,11 +172,11 @@ func OpenEngine(
 			return nil, nil, err
 		}
 		snapshot = &state.Snapshot{}
-	}
-	if created && old {
-		snapshot, e.Opened.Unread, err = convert(r.DB, bounds.Pointers)
-		if err != nil {
-			return nil, nil, err
+		if old {
+			snapshot, e.Opened.Unread, err = convert(r.DB, bounds.Pointers)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	e.Opened.DB, e.Opened.Converted = r.DB, created && old
@@ -239,7 +237,7 @@ func newEngine(cfg *EngineConfig) *Engine {
 		Cover:           newCover(),
 		Keys:            newKeys(),
 		Rewrites:        newRewriteSignal(),
-		rewritesOld:     cfg.Version0Room != nil,
+		rewritesOld:     cfg.Version0Rewritable,
 		Appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),
@@ -343,6 +341,7 @@ func (e *Engine) resume(r *recovery.Recovery) (err error) {
 		Generation:    r.Gen,
 		Sequence:      r.First,
 		DeleteReserve: e.Reserve,
+		Clock:         e.Clock,
 		After:         e.State.Done(),
 	}
 	if r.Fresh {
@@ -718,6 +717,9 @@ func (e *Engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.State.Replay(sequence, records)
+	if errors.Is(err, state.ErrRefused) {
+		return errors.Mark(err, recovery.ErrRecordRefused)
+	}
 	if !errors.Is(err, checkpoint.ErrPartReadFailed) {
 		return err
 	}
@@ -1133,17 +1135,19 @@ func (e *Engine) NextPointer(
 	from telem.TimeStamp,
 ) (state.Ref, bool, error) {
 	ch := e.State.Channel(key)
+	if ch != nil && ch.PartedLast >= from {
+		count := e.Register()
+		defer e.Unregister(count)
+		ch = e.LoadChannel(key)
+	}
 	if ch == nil || ch.Last() < from {
 		return state.Ref{}, false, nil
 	}
-	if ch.PartedLast < from {
-		next, ok := nextHeld(ch, from)
-		return next, ok, nil
+	next, found := nextHeld(ch, from)
+	if ch.Oldest == 0 || ch.PartedLast < from {
+		return next, found, nil
 	}
-	count := e.Register()
-	defer e.Unregister(count)
-	_, next, ok, err := e.loadNext(key, from)
-	return next, ok, err
+	return e.Ckpt.Cache().Next(ch, from, next)
 }
 
 // PartAfter confirms a possible backfill against parts alone. A failed read goes to the
@@ -1169,26 +1173,6 @@ func (e *Engine) LoadChannel(key channel.Key) *state.Channel {
 	var chs [1]*state.Channel
 	e.State.Load([]channel.Key{key}, chs[:])
 	return chs[0]
-}
-
-// loadNext searches both the retained pointers and the parts under the caller's count.
-func (e *Engine) loadNext(
-	key channel.Key,
-	from telem.TimeStamp,
-) (*state.Channel, state.Ref, bool, error) {
-	ch := e.LoadChannel(key)
-	if ch == nil || ch.Last() < from {
-		return ch, state.Ref{}, false, nil
-	}
-	next, found := nextHeld(ch, from)
-	if ch.Oldest == 0 || ch.PartedLast < from {
-		return ch, next, found, nil
-	}
-	next, found, err := e.Ckpt.Cache().Next(ch, from, next)
-	if err != nil {
-		return nil, state.Ref{}, false, err
-	}
-	return ch, next, found, nil
 }
 
 // nextHeld returns the pointer that NextPointer returns, of those of the segments that
@@ -1221,9 +1205,8 @@ func (e *Engine) CutAt(
 		if *buf == nil {
 			*buf = make([]byte, segment.BlockSize)
 		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
 		var err error
-		if offset, err = e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
+		if offset, err = e.variableOffset(rd, *buf, key, seg, p, int(k)); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1237,7 +1220,7 @@ func (e *Engine) CutAt(
 	}, nil
 }
 
-// variableOffset returns the stream offset of sample k of the pointer of edge, whose
+// variableOffset returns the stream offset of sample k of pointer p of seg, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
 // scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
 // which has none, the pointer from its start to the sample.
@@ -1245,15 +1228,15 @@ func (e *Engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,
 	key channel.Key,
-	edge *state.Edge,
+	seg state.Segment,
+	p state.Pointer,
 	k int,
 ) (uint32, error) {
-	p := edge.Pointer
-	com, err := e.Files.ReadCommitted(key, edge.Segment)
+	com, err := e.Files.ReadCommitted(key, seg)
 	if err != nil {
 		return 0, err
 	}
-	h := e.Files.Open(key, edge.Segment)
+	h := e.Files.Open(key, seg)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

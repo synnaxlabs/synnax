@@ -183,11 +183,13 @@ describe("Core.Badge", () => {
       <Core.Badge accountItems={<span>Profile</span>} coreItems={<span>About</span>} />,
     );
     clickAccountBadge(container);
-    expect(await screen.findByText("Profile")).toBeTruthy();
+    const account = await screen.findByRole("dialog", { name: "Account" });
+    expect(within(account).getByText("Profile")).toBeTruthy();
     expect(screen.queryByText("About")).toBeNull();
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     clickCoreBadge(container);
-    expect(await screen.findByText("About")).toBeTruthy();
+    const core = await screen.findByRole("dialog", { name: "Core" });
+    expect(within(core).getByText("About")).toBeTruthy();
   });
 
   it("should put the host of an IPv6 Core in brackets", async () => {
@@ -273,7 +275,7 @@ describe("Core.Badge", () => {
         details: {
           ...UNREACHABLE.details,
           error: new Error(
-            "Cannot reach Local at localhost:9090. The server may be down, or it may use TLS",
+            "Cannot reach Local at localhost:9090. The server may be down, or it may use TLS.",
           ),
           nodeVersion: "0.62.0",
         },

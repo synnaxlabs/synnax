@@ -66,6 +66,9 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 		{Path: "topics.*.records.*.messages.*.bindings.*.channel", Type: "channel"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.scale", Type: "scale"},
 		{Path: "topics.*.records.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "topics.*.records.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }
@@ -106,6 +109,12 @@ var WriteConfigLadder = imex.Ladder[WriteConfig]{
 			Path:     "targets.*.message.bindings.*.channel",
 			Type:     "channel",
 			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
 			Variants: []string{"channel"},
 		},
 	},

@@ -13,9 +13,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
@@ -47,10 +49,12 @@ const (
 	laterBlock = 1024
 )
 
-// WriterKey is a key that a writer writes, with the data type code of its samples.
+// WriterKey is a key that a writer writes, with the data type code and the unit of its
+// samples.
 type WriterKey struct {
 	Key      uint32
 	DataType uint8
+	Unit     uint16
 }
 
 // WriterConfig is the configuration of a writer.
@@ -195,7 +199,7 @@ type Writer struct {
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
-	types  map[uint32]uint8
+	keys   map[uint32]WriterKey
 	// last holds the last pointer of the segment of each key that w claims and sealed
 	// last. A commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
@@ -295,7 +299,7 @@ func (s *State) requestOpen(
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
-		types:     make(map[uint32]uint8, len(cfg.Keys)),
+		keys:      make(map[uint32]WriterKey, len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
 	}
 	if !checkOnly {
@@ -304,7 +308,7 @@ func (s *State) requestOpen(
 		w.last = map[uint32]Pointer{}
 	}
 	for _, k := range cfg.Keys {
-		w.types[k.Key] = k.DataType
+		w.keys[k.Key] = k
 	}
 	if err := s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
 		return s.openWriter(w, checkOnly)
@@ -319,7 +323,7 @@ func (s *State) requestOpen(
 func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
-	keys := slices.Collect(maps.Keys(w.types))
+	keys := slices.Collect(maps.Keys(w.keys))
 	if !checkOnly || w.cfg.Clock != 0 {
 		keys = append(keys, w.cfg.Clock)
 	}
@@ -334,7 +338,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 		if _, ok := w.unclaimed[key]; ok {
 			continue
 		}
-		_, written := w.types[key]
+		_, written := w.keys[key]
 		c := &claim{
 			w:       w,
 			start:   start,
@@ -350,7 +354,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
-	s.reserveForOpen(len(w.types))
+	s.reserveForOpen(len(w.keys))
 	return nil, nil
 }
 
@@ -388,7 +392,7 @@ func (s *State) admit(
 			}
 		}
 	}
-	if _, written := w.types[w.cfg.Clock]; !written {
+	if _, written := w.keys[w.cfg.Clock]; !written {
 		if released := s.cutting(w.cfg.Clock, start); released != nil {
 			return released, nil
 		}
@@ -506,6 +510,48 @@ func (w *Writer) startAfter(key uint32) telem.TimeStamp {
 	return max(w.cfg.Start, w.s.core.channel(key).last()+1)
 }
 
+// date returns t as a date for an error. TimeStamp.String cuts it at a millisecond.
+func date(t telem.TimeStamp) string { return t.Time().UTC().Format(time.RFC3339Nano) }
+
+// holding returns the key, the pointer, and the words that name p, stored data of key
+// from first to last, in a refusal of w. The refusal of a commit c names the first key
+// of c, in the order of the open of w, that holds data there. An open has no c, and
+// only its clock gives way to another key of w. When none of them holds data, the clock
+// holds only their times, and the refusal of c names the first key of c.
+func (w *Writer) holding(
+	c *log.Commit,
+	key uint32,
+	p Pointer,
+	first, last telem.TimeStamp,
+) (uint32, Pointer, string) {
+	const data = "its stored data"
+	if len(w.keys) == 1 || c == nil && key != w.cfg.Clock {
+		return key, p, data
+	}
+	committed := set.New[uint32]()
+	if c != nil {
+		for _, slot := range c.Slots {
+			if seg := w.s.core.segments[slot.Segment]; seg != nil {
+				committed.Add(seg.key)
+			}
+		}
+	}
+	named := key
+	for _, k := range w.cfg.Keys {
+		ch := w.s.core.channels[k.Key]
+		if ch == nil || k.Key == w.cfg.Clock || c != nil && !committed.Contains(k.Key) {
+			continue
+		}
+		if o, ok := w.pre.overlaps(ch, first, last); ok {
+			return k.Key, o, data
+		}
+		if c != nil && named == key {
+			named = k.Key
+		}
+	}
+	return named, p, "its stored times"
+}
+
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside
 // the stored data of key. It leaves out the part records that w.pre lacks.
 func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error {
@@ -514,16 +560,36 @@ func (s *State) checkStored(w *Writer, key uint32, start telem.TimeStamp) error 
 		return nil
 	}
 	if p, ok := w.pre.overlaps(ch, start, start); ok {
-		return errors.Wrapf(
+		key, p, held := w.holding(nil, key, p, start, start)
+		return channel.Wrap(key, errors.Wrapf(
 			errConflict,
-			"writer of key %d starts at %d, inside its stored data from %d to %d",
-			key,
-			start,
-			p.First,
-			p.Last,
-		)
+			"writer starts at %s, inside %s from %s to %s",
+			date(start),
+			held,
+			date(p.First),
+			date(p.Last),
+		))
 	}
 	return nil
+}
+
+// overlapError returns the refusal of a commit to key from first to last, which
+// overlaps p, a pointer of held.
+func overlapError(
+	key uint32,
+	first, last telem.TimeStamp,
+	held string,
+	p Pointer,
+) error {
+	return channel.Wrap(key, errors.Wrapf(
+		errConflict,
+		"commit from %s to %s overlaps %s from %s to %s",
+		date(first),
+		date(last),
+		held,
+		date(p.First),
+		date(p.Last),
+	))
 }
 
 // reachError returns the refusal of a writer of key that claims from start to end by o.
@@ -555,7 +621,10 @@ func (c *core) checkDropped(keys []uint32, drops uint64) error {
 func (c *core) liveIntent(keys []uint32) error {
 	for _, key := range keys {
 		if c.intents.Contains(key) {
-			return errors.Wrapf(channel.ErrNotFound, "key %d has a delete intent", key)
+			return channel.Wrap(
+				key,
+				errors.Wrap(channel.ErrNotFound, "has a delete intent"),
+			)
 		}
 	}
 	return nil
@@ -563,33 +632,35 @@ func (c *core) liveIntent(keys []uint32) error {
 
 // takeOver gives w, for each key it writes, an open segment that no writer holds, whose
 // commits are all durable, and whose last stamp is before the start of w, with the
-// clock, data type, and version of w. It takes the segment whose last pointer ends the
-// stretch that the clock keeps, so w can go on with that stretch, or else the first.
+// clock, data type, unit, and version of w. It takes the segment whose last pointer
+// ends the stretch that the clock keeps, so w can go on with that stretch, or else the
+// first.
 //
 // When w does not write its clock, its commits can go on with a stretch of another
 // writer, and then cover the time since the last pointer of the segment. So the key
 // must store nothing between that pointer and the start.
 func (s *State) takeOver(w *Writer) {
-	for key, t := range w.types {
+	for key, k := range w.keys {
 		if _, ok := w.unclaimed[key]; !ok {
-			s.takeOverKey(w, key, t, w.cfg.Start)
+			s.takeOverKey(w, k, w.cfg.Start)
 		}
 	}
 }
 
-// takeOverKey gives w the open segment of key, of data type t, that takeOver would give
-// it, for a first stamp at start.
-func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStamp) {
+// takeOverKey gives w the open segment of k that takeOver would give it, for a first
+// stamp at start.
+func (s *State) takeOverKey(w *Writer, k WriterKey, start telem.TimeStamp) {
 	kept := s.core.stretches[w.cfg.Clock]
 	end := telem.NewAlignment(kept.Number, kept.Next)
-	_, clocked := w.types[w.cfg.Clock]
+	_, clocked := w.keys[w.cfg.Clock]
 	var taken *segEntry
-	for _, seg := range s.core.channels[key].segs {
+	for _, seg := range s.core.channels[k.Key].segs {
 		if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
-			seg.vis.DataType != t || seg.vis.Version != s.cfg.Version(t) ||
+			seg.vis.DataType != k.DataType || seg.vis.Unit != k.Unit ||
+			seg.vis.Version != s.cfg.Version(k.DataType) ||
 			!seg.dur.created || seg.dur.length != seg.vis.Length ||
 			!endsBefore(seg.vis, start) ||
-			(!clocked && s.core.channels[key].storesAfter(seg.vis, start)) {
+			(!clocked && s.core.channels[k.Key].storesAfter(seg.vis, start)) {
 			continue
 		}
 		if taken == nil {
@@ -602,7 +673,7 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 	}
 	if taken != nil {
 		taken.holder = w
-		w.held[key] = taken
+		w.held[k.Key] = taken
 	}
 }
 
@@ -652,6 +723,7 @@ type segmentRequest struct {
 	w        *Writer
 	key      uint32
 	dataType uint8
+	unit     uint16
 	id       uint64
 }
 
@@ -705,7 +777,7 @@ func (w *Writer) NewSegment(key uint32) (uint64, error) {
 }
 
 func (s *State) checkNewSegment(r *segmentRequest) error {
-	t, ok := r.w.types[r.key]
+	k, ok := r.w.keys[r.key]
 	switch {
 	case !ok:
 		return errors.Wrapf(
@@ -721,7 +793,7 @@ func (s *State) checkNewSegment(r *segmentRequest) error {
 			r.key,
 		)
 	}
-	r.dataType = t
+	r.dataType, r.unit = k.DataType, k.Unit
 	return nil
 }
 
@@ -733,6 +805,7 @@ func (s *State) newSegment(r *segmentRequest) {
 		Clock:    r.w.cfg.Clock,
 		Version:  s.cfg.Version(r.dataType),
 		DataType: r.dataType,
+		Unit:     r.unit,
 	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
 	s.core.addSegment(seg)
 	ch := s.core.channel(r.key)
@@ -1075,29 +1148,28 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return err
 		}
 		if p, ok := w.pre.overlaps(ch, first, last); ok {
-			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First,
-				p.Last)
+			key, p, held := w.holding(c, seg.key, p, first, last)
+			return overlapError(key, first, last, held, p)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
-				return errors.Wrapf(errConflict, "commit of key %d from %d to %d "+
-					"overlaps an earlier record of its commit from %d to %d", seg.key,
-					first, last, p.First, p.Last)
+				return overlapError(
+					seg.key, first, last, "an earlier record of its commit", p,
+				)
 			}
 		}
 		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
 	clock := w.cfg.Clock
-	if _, written := w.types[clock]; written {
+	if _, written := w.keys[clock]; written {
 		return nil
 	}
-	if err := s.core.channels[clock].checkDeleteClaims(
-		telem.TimeStamp(c.First),
-		last,
-	); err != nil {
-		return err
+	// The pin of the clock keeps a delete from the stamps of c only when c reaches them
+	// before the delete claims them.
+	released := s.core.deleting(clock, telem.TimeStamp(c.First), last)
+	if released != nil {
+		return deletingError{released: released}
 	}
 	return s.checkStamps(w, c)
 }
@@ -1127,19 +1199,6 @@ func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
 	return nil
 }
 
-// checkDeleteClaims returns a deletingError when a commit against the stamps of the
-// clock c from first to last reaches the claim of a delete. The pin of the clock keeps
-// a delete from the stamps of the commit only when it reaches them before the delete
-// claims them.
-func (c *keyEntry) checkDeleteClaims(first, last telem.TimeStamp) error {
-	for _, o := range c.claims {
-		if o.w == nil && o.reaches(first, last) {
-			return deletingError{released: o.released}
-		}
-	}
-	return nil
-}
-
 // checkStamps refuses c, a commit of w against the stored stamps of its clock, unless
 // the visible pointers of the clock hold a stamp for each of its samples, with its
 // first and last stamps at its ends. It passes c when w.pre lacks the part records of
@@ -1158,16 +1217,14 @@ func (s *State) checkStamps(w *Writer, c *log.Commit) error {
 			return s.checkShared(w, c, old)
 		}
 	}
-	return errors.Wrapf(
+	return channel.Wrap(clock, errors.Wrapf(
 		index.ErrDiscontinuous,
-		"commit of %d samples at alignment %d from %d to %d finds no stored stamps "+
-			"of clock %d",
+		"commit of %d samples at alignment %d from %s to %s finds no stored stamps",
 		c.Samples,
 		uint64(a),
-		first,
-		last,
-		clock,
-	)
+		date(first),
+		date(last),
+	))
 }
 
 // checkShared refuses c, a commit of w, when a key of c holds a sample at one of the
@@ -1187,18 +1244,17 @@ func (s *State) checkShared(w *Writer, c *log.Commit, old span) error {
 			continue
 		}
 		if p, ok := ch.sharing(a, c.Samples, old, pl); ok {
-			return errors.Wrapf(
+			return channel.Wrap(ch.next.Key, errors.Wrapf(
 				errConflict,
-				"commit of %d samples at alignment %d: key %d holds the sample at "+
-					"alignment %d in its pointer from %d to %d, on clock stamps with no "+
-					"check yet",
+				"commit of %d samples at alignment %d finds a stored sample at "+
+					"alignment %d in its stored data from %s to %s, on clock stamps "+
+					"with no check yet",
 				c.Samples,
 				uint64(a),
-				ch.next.Key,
 				uint64(max(a, p.Alignment)),
-				p.First,
-				p.Last,
-			)
+				date(p.First),
+				date(p.Last),
+			))
 		}
 	}
 	return nil
@@ -1308,11 +1364,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 		return !s.sealPending(o)
 	})
 	w.sealing = append(w.sealing, seg)
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.sealRecord()
 }
 
 // Seal seals the open segment that w holds for key at its committed length, and returns
@@ -1522,11 +1574,7 @@ func (s *State) takeBackSealed(
 			// The take back can leave seg with no pointer, after a delete.
 			s.retrySeal(seg)
 		case seg.seal == sealOfWriter:
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+			seals = append(seals, seg.sealRecord())
 			w.sealing = append(w.sealing, seg)
 		}
 	}
@@ -1814,7 +1862,7 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 		passClaim(w, to, key)
 		delete(w.last, key)
 		if _, held := to.held[key]; !held {
-			s.takeOverKey(to, key, to.types[key], start)
+			s.takeOverKey(to, to.keys[key], start)
 		}
 	}
 	return nil, true, nil
@@ -1874,7 +1922,7 @@ func (s *State) claimFree(
 		w.claims[key] = c
 		ch.claims = append(ch.claims, c)
 		delete(w.unclaimed, key)
-		s.takeOverKey(w, key, w.types[key], start)
+		s.takeOverKey(w, w.keys[key], start)
 	}
 	return claimed, nil, nil
 }
@@ -1979,18 +2027,33 @@ type TakenError struct {
 
 func (e TakenError) Error() string {
 	return fmt.Sprintf(
-		"%s: key %d is taken from %d to %d", errConflict, e.Key, e.First, e.Last,
+		"its time is taken from %s to %s: %s", date(e.First), date(e.Last), errConflict,
 	)
 }
 
 func (TakenError) Unwrap() error { return errConflict }
+
+// claimedKeys yields the keys that w claims in the order of its open, with its clock
+// last.
+func (w *Writer) claimedKeys() iter.Seq[uint32] {
+	return func(yield func(uint32) bool) {
+		for _, k := range w.cfg.Keys {
+			if k.Key != w.cfg.Clock && w.claims[k.Key] != nil && !yield(k.Key) {
+				return
+			}
+		}
+		if w.claims[w.cfg.Clock] != nil {
+			yield(w.cfg.Clock)
+		}
+	}
+}
 
 // room returns the first stamp after last that stored data of a key of w or the claim
 // of a bounded writer on one holds, or telem.TimeStampMax when there is none. It
 // returns a TakenError when one of them reaches the range from first to last.
 func (s *State) room(w *Writer, first, last telem.TimeStamp) (telem.TimeStamp, error) {
 	room := telem.TimeStampMax
-	for key := range w.claims {
+	for key := range w.claimedKeys() {
 		ch := s.core.channels[key]
 		if ch == nil {
 			continue

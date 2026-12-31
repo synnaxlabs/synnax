@@ -4,7 +4,7 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 Q2172 Q2173 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
@@ -45,13 +45,14 @@ place a new fact, or review such a design. The principles behind it are in
       current type. A whole-array read of mixed types widens by NumPy's rule, text
       against numbers is an error, and a read per series keeps exact types.
   - Shared items:
-    - Scales, limits, single colors, enumerations, and ICDs are each their own data
-      structure, never fields on the channel. A named item binds to a channel or to a
-      symbol. Units, limits, and a link from a channel to an enumeration wait for a
-      design of their own.
-    - A scale turns one reading into one value with a line, two points, a table, or a
-      polynomial. Math that needs more than one input is a calculated channel. The scale
-      is also the calibration sheet of its sensor: units, serial number, and dates.
+    - Scales, limits, single colors, text styles, enumerations, and ICDs are each their
+      own data structure, never fields on the channel. A named item binds to a channel
+      or to a symbol. Units, limits, and a link from a channel to an enumeration wait
+      for a design of their own.
+    - A scale turns one raw reading into one scaled value with a line, two points, a
+      table, or a polynomial. Math that needs more than one input is a calculated
+      channel. The scale is also the calibration sheet of its sensor: units, serial
+      number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers
@@ -62,6 +63,9 @@ place a new fact, or review such a design. The principles behind it are in
       value. A color field is optional, and no derived color is stored.
     - One `color.Ref` union, named or fixed, is used everywhere. The record is
       `color.Named`.
+    - A text style holds a size in pixels, a weight, and an optional color. It has no
+      group and no position: every list sorts by size. Fill, lines, and spacing stay on
+      the table that draws them, never in a text style.
     - Enumeration entry values are `float64` for now. An entry stays one exact value;
       ranges wait for the `limit` type.
     - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in

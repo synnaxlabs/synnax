@@ -2,11 +2,11 @@
   "version": 0,
   "type": "scale",
   "name": "plant_2",
-  "input_unit": "g",
-  "output_unit": "accel-custom",
+  "raw_unit": "g",
+  "scaled_unit": "accel-custom",
   "curve": {
     "type": "map",
-    "pre_scaled": {
+    "raw": {
       "lower": -5.5,
       "upper": 5.5
     },

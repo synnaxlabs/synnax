@@ -190,6 +190,32 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
+			"Should reject a check of units without the tables it reads",
+			func(ctx SpecContext) {
+				Expect(config.OpenService(
+					ctx,
+					config.ServiceConfig[arctask.Config, *arctask.Config]{
+						DB:          db,
+						Type:        testType,
+						Ladder:      arcversions.ConfigLadder,
+						SetEntryKey: (*arctask.Config).SetKey,
+						PatchEntry:  (*arctask.Config).Patch,
+						HashEntry:   (*arctask.Config).HashContent,
+						CheckUnits: func(
+							context.Context,
+							gorp.Snapshot,
+							*arctask.Config,
+						) error {
+							return nil
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(
+					"check_units: requires hashed_tables",
+				)))
+			},
+		)
+
+		It(
 			"Should reject detach references without the tables they read",
 			func(ctx SpecContext) {
 				Expect(config.OpenService(
@@ -1797,6 +1823,22 @@ var _ = Describe("With a detach reference", func() {
 						}
 						return nil
 					},
+					CheckUnits: func(
+						ctx context.Context,
+						snap gorp.Snapshot,
+						c *arctask.Config,
+					) error {
+						var used target
+						if err := gorp.BindValue(targets.NewRetrieve().
+							Where(gorp.MatchKeys[uuid.UUID, *target](c.ArcKey)), &used).
+							Exec(ctx, snap); err != nil {
+							return err
+						}
+						if used.Name == "other unit" {
+							return validate.Errorf("target takes another unit")
+						}
+						return nil
+					},
 					DetachReferences: func(
 						ctx context.Context,
 						snap gorp.Snapshot,
@@ -1892,6 +1934,27 @@ var _ = Describe("With a detach reference", func() {
 					MatchError(ContainSubstring("target is broken")),
 				))
 			})
+
+			It(
+				"Should return the error of the check units hook, with which a task can "+
+					"start",
+				func(ctx SpecContext) {
+					svc.SetHooks(config.Hooks{
+						OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+							return nil
+						},
+					})
+					setTarget(ctx, "other unit")
+					Expect(svc.Check(ctx, ldb, key)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("target takes another unit")),
+					))
+					Expect(svc.CheckStart(ctx, ldb, key)).To(Succeed())
+					setTarget(ctx, "broken")
+					Expect(svc.CheckStart(ctx, ldb, key)).
+						To(MatchError(ContainSubstring("target is broken")))
+				},
+			)
 
 			It("Should return not found for a key with no record", func(
 				ctx SpecContext,

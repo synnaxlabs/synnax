@@ -176,6 +176,7 @@ func decodeGroupManifest(
 			manifestType, imex.Version(manifest.Version), manifestVersion,
 		)
 	}
+	manifest.Name = strings.TrimSpace(manifest.Name)
 	if manifest.Name == "" {
 		return imex.Manifest{}, nil, errors.Wrapf(
 			validate.ErrValidation, "%s names no group", manifestFilename,

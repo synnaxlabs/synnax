@@ -2,11 +2,11 @@
   "version": 0,
   "type": "scale",
   "name": "plant_3",
-  "input_unit": "A",
-  "output_unit": "percent-open",
+  "raw_unit": "A",
+  "scaled_unit": "percent-open",
   "curve": {
     "type": "map",
-    "pre_scaled": {
+    "raw": {
       "lower": 0.004,
       "upper": 0.02
     },

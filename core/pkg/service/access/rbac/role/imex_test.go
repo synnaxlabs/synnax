@@ -94,7 +94,7 @@ var _ = Describe("ImEx", func() {
 	It("Should never make a built-in role", func(ctx SpecContext) {
 		var env imex.Envelope
 		Expect(json.Unmarshal([]byte(
-			`{"version":0,"type":"role","name":"Shift lead","internal":true}`,
+			`{"version":1,"type":"role","name":"Shift lead","internal":true}`,
 		), &env)).To(Succeed())
 		id := MustSucceed(importOne(ctx, env, imex.ImportOptions{}))
 		Expect(retrieve(ctx, id).Internal).To(BeFalse())

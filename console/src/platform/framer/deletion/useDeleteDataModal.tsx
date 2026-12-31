@@ -16,7 +16,6 @@ import {
   type ranger,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { useClock } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -24,23 +23,26 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Channel as PChannel, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, DataType } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import { type Channel as PChannel, Ranger, Synnax } from "@synnaxlabs/pluto";
+import { DataType, type TimeRange } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
-import { loadLoss, loadSource, useLoaded } from "@/platform/framer/deletion/data";
-import type { DrawnRange, Edge } from "@/platform/framer/deletion/layout";
-import { Failure, Outcome } from "@/platform/framer/deletion/Outcome";
+import { loadLoss, loadSource, pauseAfter } from "@/platform/framer/deletion/data";
+import { MARKS } from "@/platform/framer/deletion/marks";
+import { Outcome } from "@/platform/framer/deletion/Outcome";
 import {
   type Time,
   TimeFields,
   timeRangeOf,
   withTimeRange,
 } from "@/platform/framer/deletion/TimeFields";
-import { Timeline } from "@/platform/framer/deletion/Timeline";
+import type { Edge } from "@/platform/framer/time/edges";
+import { Timeline } from "@/platform/framer/time/Timeline";
+import { useDrawnRanges } from "@/platform/framer/time/useDrawnRanges";
 import { Modals } from "@/platform/modals";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "delete-data";
 
@@ -51,6 +53,11 @@ export interface DeleteDataModalParams {
   folders?: group.Key[];
   /** Starts with the time of the range, in every channel. */
   range?: ranger.Key;
+  /**
+   * How long after each read of the saved data to read it again, because a delete also
+   * takes the samples that arrive while the dialog is open.
+   */
+  refresh?: SavedData.Pause;
 }
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
@@ -69,18 +76,9 @@ const startingKeys = (
   return range == null ? NO_KEYS : Channel.keysOf(root);
 };
 
-const useDrawnRanges = (keys: ranger.Key[]): DrawnRange[] => {
-  const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
-  const resolve = Color.useResolve();
-  return ranges.map(({ key, name, timeRange, color: ref }) => {
-    const resolved = resolve(ref);
-    const hex = resolved == null ? undefined : color.hex(resolved);
-    return { key, name, timeRange, color: hex };
-  });
-};
-
 const DeleteData = ({
   close,
+  refresh = pauseAfter,
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
@@ -100,11 +98,20 @@ const DeleteData = ({
   const [hovered, setHovered] = useState<ranger.Key>();
 
   const channels = picked ?? startingKeys(params, root);
+  // A delete is of a fixed list of channels, so one that joins the folder stays out.
+  if (picked == null && root != null) setPicked(channels);
   const selection = client == null || channels.length === 0 ? null : channels.join();
-  const source = useLoaded(
+  const [stored, setStored] = useState<TimeRange>();
+  const near = SavedData.useRangesIn(selection == null ? undefined : stored);
+  // A range that changes while the dialog is open changes what the delete takes.
+  const version = SavedData.hashRanges(near.ranges ?? []);
+  const source = SavedData.useLoaded(
     selection,
     async () => await loadSource(client!, channels, clock()),
+    { version, refresh },
   );
+  const next = source.value?.stored;
+  if (next != null && stored?.equals(next) !== true) setStored(next);
 
   const inRange = time.kind === "range";
   // A delete in a range is of the range's own data, so there is nothing to keep.
@@ -114,16 +121,17 @@ const DeleteData = ({
   );
   const timeRange = timeRangeOf(time, range?.timeRange);
   const valid = timeRange?.isValid === true;
-  const loss = useLoaded(
+  const loss = SavedData.useLoaded(
     selection == null || !valid ? null : `${selection} ${timeRange.toString()}`,
     async () => await loadLoss(client!, channels, timeRange!),
+    { version, refresh },
   );
   const taken = keepRanges ? loss.value?.outsideRanges : loss.value?.all;
   const size =
     taken == null || taken.size.isZero ? undefined : taken.size.toString("semantic");
 
   const held = source.value?.ranges ?? [];
-  const drawn = useDrawnRanges(held.map(({ key }) => key));
+  const drawn = useDrawnRanges(held.map(({ key }) => key)) ?? [];
 
   const handleDelete = (): void => {
     if (timeRange == null) return;
@@ -153,41 +161,48 @@ const DeleteData = ({
         selected.has(key) && dataType.equals(DataType.VIDEO),
     );
   return (
-    <Modal.Frame className={CSS.B(B)}>
+    <SavedData.Frame>
       <Modal.Header icon={<Icon.Delete />}>Data.Delete</Modal.Header>
-      <Modals.Cards className={CSS.BE(B, "body")}>
-        <div className={CSS.BE(B, "channels")}>
+      <SavedData.Cards
+        side={
           <Channel.Chooser
             choices={choices}
             sizes={diskSizes}
             value={channels}
             onChange={setPicked}
           />
-        </div>
-        <Flex.Box y empty className={CSS.BE(B, "time")}>
+        }
+        fields={
           <TimeFields
             value={time}
             onChange={setTime}
             disabled={empty}
             onLight={setLit}
           />
-          <div className={CSS.BE(B, "timeline")}>
+        }
+        timeline={
+          <>
             {root != null && channels.length === 0 && (
-              <Blank>Select channels to see their saved data</Blank>
+              <SavedData.Blank>Select channels to see their saved data</SavedData.Blank>
             )}
-            {source.error != null && (
-              <Flex.Box center full>
-                <Failure error={source.error} retry={source.retry} />
-              </Flex.Box>
+            {source.error != null && saved == null && (
+              <SavedData.Blank>
+                <SavedData.Failure error={source.error} retry={source.retry} />
+              </SavedData.Blank>
             )}
-            {empty && <Blank>These channels have no saved data</Blank>}
+            {empty && (
+              <SavedData.Blank>These channels have no saved data</SavedData.Blank>
+            )}
             {saved?.stored != null && (
               <Timeline
                 channels={saved.channels}
                 stored={saved.stored}
                 ranges={drawn}
+                revision={String(saved.size.valueOf())}
+                failure={source.error != null || loss.value == null ? source : loss}
                 sizes={new Map(held.map((r) => [r.key, r.size]))}
-                timeRange={valid ? timeRange : null}
+                timeRanges={valid ? [timeRange] : []}
+                marks={MARKS}
                 keepRanges={keepRanges}
                 setsEnd={time.kind === "before"}
                 focus={inRange ? range?.timeRange : undefined}
@@ -198,21 +213,23 @@ const DeleteData = ({
                 onChange={(next, edge) => setTime(withTimeRange(time, next, edge))}
               />
             )}
-          </div>
-        </Flex.Box>
-        <Outcome
-          source={saved}
-          loss={loss}
-          timeRange={timeRange}
-          range={inRange ? time.range : undefined}
-          video={video}
-          drawn={drawn}
-          keepRanges={keepRanges}
-          onKeepRangesChange={setKeepOthers}
-          hovered={hovered}
-          onHover={setHovered}
-        />
-      </Modals.Cards>
+          </>
+        }
+        outcome={
+          <Outcome
+            source={saved}
+            loss={loss}
+            timeRange={timeRange}
+            range={inRange ? time.range : undefined}
+            video={video}
+            drawn={drawn}
+            keepRanges={keepRanges}
+            onKeepRangesChange={setKeepOthers}
+            hovered={hovered}
+            onHover={setHovered}
+          />
+        }
+      />
       <Modal.Footer>
         <Nav.Bar.Start>
           <Text.Text level="small" color={9} className={CSS.BE(B, "permanent")}>
@@ -236,14 +253,8 @@ const DeleteData = ({
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
-    </Modal.Frame>
+    </SavedData.Frame>
   );
 };
-
-const Blank = ({ children }: PropsWithChildren): ReactElement => (
-  <Flex.Box center full>
-    <Text.Text color={9}>{children}</Text.Text>
-  </Flex.Box>
-);
 
 export const useDeleteDataModal = Modals.create<DeleteDataModalParams>(DeleteData);

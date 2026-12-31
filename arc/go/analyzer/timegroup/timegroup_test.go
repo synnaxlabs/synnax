@@ -148,6 +148,20 @@ func f() {
 }
 x -> f()
 `, []ir.TimeGroup{group(1, 8)}),
+		Entry("a number with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 7
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
+		Entry("a product with no unit in a channel with one", `
+func f() {
+    a = 1
+    p = 2 * 3
+}
+x -> f()
+`, []ir.TimeGroup{group(1, 8)}),
 		Entry("one function under two flows", `
 func f() {
     a = 1

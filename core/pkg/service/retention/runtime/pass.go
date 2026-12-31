@@ -312,10 +312,8 @@ type recent struct {
 	// each pass.
 	deletes []telem.TimeRange
 	done    set.Set[channel.Key]
-	// last is the last delete that took samples.
-	last deletion
-	// status is the last status.
-	status status.Status[any]
+	last    deletion
+	status  status.Status[any]
 }
 
 // deletion is a delete that took samples.

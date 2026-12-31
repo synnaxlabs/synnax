@@ -307,7 +307,7 @@ type BodyExporter interface {
 // Encode reduces data to its top-level fields and stamps them onto e as the body, after
 // the Version, Type, and Name headers. data wins for `type` and `name`; both must end
 // up non-empty, unless omit holds "name", for a record with no name. A top-level `key`
-// is always dropped, since importers mint a fresh one. On any error e is left
+// or `handle` is always dropped: an import makes new ones. On any error e is left
 // untouched.
 //
 // data may be a map[string]any, whose fields sort by name; any other value must be a
@@ -332,7 +332,7 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	var left []member
 	for _, f := range fields {
 		switch f.name {
-		case "key", "version":
+		case "key", "handle", "version":
 			continue
 		case "type":
 			if typ, err = headerFrom(f); err != nil {
@@ -358,7 +358,8 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	if name == "" && !nameless {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	// The headers come first, and an importer mints a fresh key.
+	// The headers come first. An import makes a new key, and a new handle, as the
+	// record that the file came from can still hold its own.
 	headers := []member{
 		{name: "version", value: e.Version}, {name: "type", value: typ},
 	}

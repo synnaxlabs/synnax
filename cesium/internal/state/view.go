@@ -58,11 +58,16 @@ func (s *segEntry) atDurable() bool {
 	return s.dur.created && s.vis.Length == s.dur.length
 }
 
+// sealRecord returns the Seal of s at its visible length.
+func (s *segEntry) sealRecord() log.Seal {
+	return log.Seal{Segment: s.vis.ID, Length: s.vis.Length, TailCRC: s.vis.TailCRC}
+}
+
 // logSeal notes that the state gave the Seal of s to the log, and returns that Seal, at
 // the visible length of s, for the caller to log.
 func (s *segEntry) logSeal() log.Seal {
 	s.seal = sealLogged
-	return log.Seal{Segment: s.vis.ID, Length: s.vis.Length, TailCRC: s.vis.TailCRC}
+	return s.sealRecord()
 }
 
 // unused reports whether no writer holds s and no visible pointer uses it, after a
@@ -505,9 +510,9 @@ func sameSegment(a, b Segment) bool {
 // each names.
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
-		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
-		a.Checked == b.Checked && a.Length == b.Length && a.TailCRC == b.TailCRC &&
-		a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
+		a.File == b.File && a.DataType == b.DataType && a.Unit == b.Unit &&
+		a.Sealed == b.Sealed && a.Checked == b.Checked && a.Length == b.Length &&
+		a.TailCRC == b.TailCRC && a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
 }
 
 // channelOne is a Channel with room for one open segment, so that a publish of a key

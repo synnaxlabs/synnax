@@ -41,8 +41,8 @@ func arrivalParam(i int) string { return "arrival_" + strconv.Itoa(i) }
 // Symbol returns the symbol of a join of inputs of the given types. Its node takes
 // input i at in_<i> and gives the joined samples of input i at out_<i>, in input order.
 // arrival holds a flag for each input, true for an input with no clock, which holds its
-// newest sample in a live join. primary is the index of the input whose stamps time the
-// outputs, or join.Automatic.
+// newest sample. primary is the index of the input whose stamps time the outputs, or
+// join.Automatic.
 func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 	props := types.FunctionProperties{
 		Inputs:  make(types.Params, 0, 2*len(inputs)+1),

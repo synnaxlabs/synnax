@@ -16,14 +16,17 @@ import { Body, type BodyProps } from "@/select/Body";
 import { Dialog, type DialogProps } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
-import { plural, usePlaceholder } from "@/select/placeholder";
+import { dialogLabel, plural, usePlaceholder } from "@/select/placeholder";
 
 export interface MultipleProps<
   K extends record.Key,
   E extends record.Keyed<K> | undefined,
 >
   extends
-    Omit<MultipleFrameProps<K, E>, "multiple" | "children" | "selectedFirst">,
+    Omit<
+      MultipleFrameProps<K, E>,
+      "multiple" | "children" | "selectedFirst" | "searchText"
+    >,
     Pick<
       BodyProps<K>,
       "emptyContent" | "status" | "onSearch" | "actions" | "footer" | "fixedItems"
@@ -84,6 +87,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   closeDialogOnSelect,
   autoSelectOnNone,
   initialHover,
+  searchVariant,
   keysActive,
   cursor,
   moveX,
@@ -92,6 +96,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
   ...rest
 }: MultipleProps<K, E>): ReactElement => {
   const placeholder = usePlaceholder(plural(resourceName));
+  const label = strings.capitalize(plural(resourceName));
   return (
     <BaseDialog.Frame variant={variant} {...rest}>
       <Frame<K, E>
@@ -109,6 +114,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         closeDialogOnSelect={closeDialogOnSelect}
         autoSelectOnNone={autoSelectOnNone}
         initialHover={initialHover}
+        searchVariant={searchVariant}
         keysActive={keysActive}
         cursor={cursor}
         moveX={moveX}
@@ -121,7 +127,7 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
           createHaulItem={createHaulItem}
           icon={icon}
           placeholder={placeholder}
-          aria-label={strings.capitalize(plural(resourceName))}
+          aria-label={label}
           resourceName={resourceName}
           disabled={disabled}
           preview={preview}
@@ -129,7 +135,12 @@ export const Multiple = <K extends record.Key, E extends record.Keyed<K> | undef
         >
           {renderTag}
         </MultipleTrigger>
-        <Dialog {...dialogProps} menu={menu} hasMenu={hasMenu}>
+        <Dialog
+          aria-label={dialogLabel(triggerProps?.["aria-label"] ?? label)}
+          {...dialogProps}
+          menu={menu}
+          hasMenu={hasMenu}
+        >
           <Body<K>
             onSearch={onSearch}
             emptyContent={emptyContent}

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -143,8 +144,7 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the entry binds a field, and that each scale takes the unit of
-// its field.
+// that each message of the entry binds a field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -154,6 +154,16 @@ func (r readResolver) checkReferences(
 		return err
 	}
 	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the plain entries of cfg each binding of a field that
@@ -248,8 +258,14 @@ func tagsOf(cfg *ReadConfig) []read.Tag {
 
 // tagOf returns the tag of e, the Sparkplug B entry at i of a config.
 func tagOf(i int, e SparkplugReadEntry) read.Tag {
+	id := tagID{
+		node:   sparkplug.NodeID{Group: e.Group, EdgeNode: e.EdgeNode},
+		device: e.Device,
+		name:   e.Tag,
+	}
 	return read.Tag{
 		Path:    []string{"entries", strconv.Itoa(i)},
+		Name:    id.String(),
 		Channel: e.Channel,
 		Scale:   e.Scale,
 		Raw:     e.Raw,

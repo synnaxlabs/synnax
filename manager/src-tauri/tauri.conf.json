@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Synnax Core",
+  "productName": "Synnax Core Manager",
   "identifier": "com.synnaxlabs.core.manager",
   "build": {
     "beforeBuildCommand": "pnpm build-vite",

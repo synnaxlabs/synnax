@@ -10,7 +10,7 @@
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -311,7 +311,7 @@ describe("Core List", () => {
     expect(
       within(tooltip).getByText(
         `Cannot reach Core at ${BRAVO.host}:${BRAVO.port}. The server may be down, ` +
-          "or it may use TLS",
+          "or it may use TLS.",
       ),
     ).toBeTruthy();
   });
@@ -377,7 +377,11 @@ describe("Core List with a CNSA 2.0 Core", () => {
     beforeEach(() => {
       mockIPC((cmd) => (cmd === "core_certificate" ? { state: "changed" } : undefined));
     });
-    afterEach(() => clearMocks());
+    // Unmount first, so that a late effect does not call the cleared mock.
+    afterEach(() => {
+      cleanup();
+      clearMocks();
+    });
 
     it("should label the Core and explain it in the status tooltip", async () => {
       await renderList([core], core);

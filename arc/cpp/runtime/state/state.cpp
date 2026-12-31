@@ -161,10 +161,14 @@ bool State::has_edge(const std::string &source, const std::string &target) const
     });
 }
 
+bool State::is_variable(const std::string &key) const {
+    const auto *n = ir::find_node(this->prog, key);
+    return n != nullptr && (n->type == "variable" || n->type == "stateful_variable");
+}
+
 Node::Rearm State::rearm_rule(const std::string &key, const std::string &source) const {
+    if (!this->is_variable(source)) return Node::Rearm::Always;
     const auto *src = ir::find_node(this->prog, source);
-    if (src == nullptr || (src->type != "variable" && src->type != "stateful_variable"))
-        return Node::Rearm::Always;
     if (this->has_edge(key, src->key)) return Node::Rearm::OnReset;
     if (!src->inputs.empty() && src->inputs[0].value.is_null())
         return Node::Rearm::OnArrival;
@@ -179,6 +183,8 @@ Node::Input State::bind_input(const std::string &key, const types::Param &param)
         // output slot directly: no edge, never gates or wakes.
         in.reference = true;
         in.source = this->source_of({param.type.name, ir::default_output_param});
+        in.computed = in.source != Node::NO_SOURCE &&
+                      !this->is_variable(param.type.name);
         in.rearm = this->rearm_rule(key, param.type.name);
         return in;
     }
@@ -213,13 +219,13 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     const auto &ir_node = this->prog.node(key);
     std::vector<Node::Input> inputs;
     inputs.reserve(ir_node.inputs.size());
-    bool edge_fed = false;
+    bool data_fed = false;
     // A node that feeds a register it reads by var ref is an entry one-shot: its
     // trigger entries latch on Reset, matching the edge-fed read latch.
     bool one_shot = false;
     for (const auto &param: ir_node.inputs) {
         const auto &in = inputs.emplace_back(this->bind_input(key, param));
-        edge_fed = edge_fed || (!in.reference && !in.literal);
+        data_fed = data_fed || (!in.reference && !in.literal);
         one_shot = one_shot || (param.type.kind == types::Kind::VarRef &&
                                 this->has_edge(key, param.type.name));
     }
@@ -228,7 +234,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     // edges register as gating-only entries so each fire re-runs it exactly once.
     // SY-4495: registering unconditionally would make multi-trigger nodes await
     // fresh values on every trigger before running.
-    if (!edge_fed)
+    if (!data_fed)
         for (const auto &e: this->prog.edges) {
             if (e.target.node != key) continue;
             if (!ir_node.resolve_input(e.target.param).second) continue;
@@ -350,6 +356,19 @@ bool Node::refresh_inputs() {
     return true;
 }
 
+Arguments Node::computed_arguments() const {
+    std::vector<size_t> sources;
+    for (const auto &in: this->inputs)
+        if (in.computed) sources.push_back(in.source);
+    return {this->state, std::move(sources)};
+}
+
+bool Arguments::ready() const {
+    return std::ranges::all_of(this->sources, [&](const size_t source) {
+        return !this->state.values[source].data->empty();
+    });
+}
+
 bool Node::ref_sourced(const size_t param_index) const {
     return param_index < this->inputs.size() && this->inputs[param_index].reference &&
            this->inputs[param_index].source != NO_SOURCE;
@@ -407,16 +426,12 @@ bool Node::input_fresh(const size_t i) const {
 
 std::pair<Series, bool> Node::last_changed() {
     Input *best = nullptr;
-    uint64_t best_rev = 0;
     for (auto &in: this->inputs) {
         if (!this->pending(in)) continue;
-        const auto rev = this->state.values[in.source].rev;
-        if (best != nullptr && rev <= best_rev) continue;
-        best = &in;
-        best_rev = rev;
+        this->consume(in);
+        if (best == nullptr || in.taken.rev > best->taken.rev) best = &in;
     }
     if (best == nullptr) return {Series(), false};
-    this->consume(*best);
     return {best->taken.data, true};
 }
 

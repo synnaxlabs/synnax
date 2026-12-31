@@ -182,7 +182,7 @@ describe("Embedded diagnostics", () => {
     expect(await screen.findByText("Running")).toBeTruthy();
     expect(await screen.findByText("2 in this session")).toBeTruthy();
     expect(screen.getByText("exited with 3")).toBeTruthy();
-    expect(screen.getByText("3.0 MB in /data/synnax")).toBeTruthy();
+    expect(screen.getByText("3 MB in /data/synnax")).toBeTruthy();
     const [info, , , panic] = await findLines();
     expect(info.textContent).toMatch(/INFO storage opened the store$/);
     expect(panic.textContent).toBe("panic: not a structured line");

@@ -85,7 +85,9 @@ import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
+import { text } from "@/text";
 import { Transport } from "@/transport";
 import { tree } from "@/tree";
 import { udp } from "@/udp";
@@ -392,6 +394,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
+  text_style: changes(text.ACTION_CHANNEL_NAME, text.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
@@ -436,6 +439,7 @@ export default class Synnax extends framer.Client {
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly scales: scale.Client;
+  readonly textStyles: text.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
   readonly statuses: status.Client;
@@ -584,11 +588,11 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, options) =>
       (
         await this.channels.lookUp(lookups, {
+          ...options,
           includePath: lookups.some((l) => typeof l === "string"),
-          project,
         })
       ).map((ch) => ({
         ...ch.payload,
@@ -690,6 +694,7 @@ export default class Synnax extends framer.Client {
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.scales = new scale.Client({ unary, cache });
+    this.textStyles = new text.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
       framer: this,
@@ -778,7 +783,15 @@ export default class Synnax extends framer.Client {
       unary,
       framer: this,
       cache,
+      channels: this.channels.store,
       statuses: this.statuses,
+      closing: this.closing.signal,
+      findMismatch: createMismatchFinder({
+        connection: this.conn,
+        cache,
+        // The arrow reads this.racks only when called, after construction completes.
+        racks: () => this.racks.store,
+      }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({

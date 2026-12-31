@@ -809,6 +809,18 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should remove the whitespace at the ends of the name",
+			func(ctx SpecContext, name, file, expected string) {
+				env := sampleEnvelope(name, resource.TypeChannel)
+				write := MustSucceed(svc.Decode(ctx, env, file))
+				id := MustSucceed(write(ctx, db, imex.ImportOptions{}))
+				Expect(MustSucceed(ts.Retrieve(ctx, expected)).Key).To(Equal(id.Key))
+			},
+			Entry("of the envelope", " Trimmed\u00A0", "", "Trimmed"),
+			Entry("of the filename", "\t ", "dir/ From file .json", "From file"),
+		)
+
 		It(
 			"Should reject an envelope with neither a name nor a filename",
 			func(ctx SpecContext) {

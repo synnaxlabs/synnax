@@ -18,6 +18,7 @@ import { LinePlot as PlatformLinePlot } from "@/platform/lineplot";
 const CreateCommand = Command.create({
   key: "lineplot_create",
   name: "Create line plot",
+  aliases: ["new", "chart", "graph"],
   icon: <LinePlot.CreateIcon />,
   useOnSelect: PlatformLinePlot.useCreate,
   useVisible: () => Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID),
@@ -27,22 +28,28 @@ const CreateCommand = Command.create({
 const HoldCommand = Command.create({
   key: Hold.COMMAND,
   name: "Pause or resume live plotting",
+  aliases: ["hold", "freeze", "stop"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
 });
 
 const FirstPointCommand = Command.create({
   key: LinePlot.Measure.FIRST_POINT_COMMAND,
   name: "Select first measure point",
+  aliases: ["ruler", "delta"],
   icon: <Icon.Rule />,
   keys: ["1"],
+  job: "View",
 });
 
 const SecondPointCommand = Command.create({
   key: LinePlot.Measure.SECOND_POINT_COMMAND,
   name: "Select second measure point",
+  aliases: ["ruler", "delta"],
   icon: <Icon.Rule />,
   keys: ["2"],
+  job: "View",
 });
 
 export const COMMANDS = [

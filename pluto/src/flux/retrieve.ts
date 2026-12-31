@@ -506,7 +506,7 @@ const useSuspended = <Query extends query.Params, Data extends query.Data>(
   const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
-    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
+    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected`);
 
   const params = { client, query: memoQuery };
   const fetchParams = fetchParamsFor({
@@ -548,7 +548,7 @@ const useEnsure = <Query extends query.Params, Data extends query.Data>(
   const pending = Suspend.usePendingFetch<Query>(memoQuery);
 
   if (client == null)
-    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected.`);
+    throw new DisconnectedError(`Cannot retrieve ${name}: no Core connected`);
 
   const local = Suspend.localFor(locals, client);
   const params = { client, query: memoQuery };
@@ -691,7 +691,7 @@ const createSelector = <
     };
     const selector = (raw: query.Cached<Data> | undefined): Selected => {
       if (client == null)
-        throw new DisconnectedError(`Cannot select ${name}: no Core connected.`);
+        throw new DisconnectedError(`Cannot select ${name}: no Core connected`);
       if (raw === undefined) {
         const gone = missing.current;
         if (isHeld(gone, memoQuery, client)) throw gone.value;

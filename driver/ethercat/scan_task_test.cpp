@@ -184,7 +184,7 @@ protected:
                 .vendor_id = 0x1,
                 .product_code = 0x2,
                 .serial = 12345,
-                .name = "Test Module",
+                .name = " Test Module ",
                 .input_pdos = {
                     {.pdo_index = 0x1A00,
                      .index = 0x6000,
@@ -711,11 +711,11 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     const auto network = make_unique_name("Ethernet");
-    this->master->set_name(network);
+    this->master->set_name(network + " ");
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
     EXPECT_EQ(m.name, network);
-    EXPECT_EQ(m.network_name, network);
+    EXPECT_EQ(m.network_name, network + " ");
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
@@ -968,6 +968,65 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     EXPECT_EQ(s.key, stored.key);
     EXPECT_EQ(s.serial, 777U);
     EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should give the stored slave only to the slave that reads its serial
+/// number, when a slave of its model with an unread serial number takes its position.
+TEST_F(EtherCATScanStatusTest, GivesTheStoredSlaveToTheSlaveThatReadsItsSerial) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_NE(order.at(0), stored.key);
+    EXPECT_EQ(order.at(1), stored.key);
+    EXPECT_EQ(this->slave_at(2).serial, 777U);
+}
+
+/// @brief it should keep the stored slaves at their positions when a slave with an
+/// unread serial number and a slave that reads the serial number share a fixed serial
+/// number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAFixedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+}
+
+/// @brief it should keep the stored slaves at their positions when the master cleared
+/// the repeated serial number of the second slave, and the first slave has an unread
+/// serial number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAClearedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 0));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
+    this->master->replace_slave(1, identity(1, 0x2, 777));
+    this->master->replace_slave(2, identity(2, 0x2, 0));
+    this->master->set_starting(1, false);
+    this->master->deactivate();
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
+    const auto read = this->master_on().slaves;
+    ASSERT_EQ(read.size(), 2);
+    EXPECT_EQ(read.at(0), first.key);
+    EXPECT_EQ(read.at(1), second.key);
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
 }
 
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
@@ -1250,6 +1309,20 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
         status.description,
         "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
         "in the object dictionary. The Driver tries again while no task uses the port."
+    );
+}
+
+/// @brief it should not add a second period to a failed settings read whose error ends
+/// with one.
+TEST_F(EtherCATScanStatusTest, FailedSettingsReadKeepsOnePeriod) {
+    this->master->fail_settings_read(
+        1,
+        "0x8050:00 counts 0 options. The count must be from 1 to 255."
+    );
+    EXPECT_EQ(
+        this->scan_status().description,
+        "Failed to read the settings: 0x8050:00 counts 0 options. The count must be "
+        "from 1 to 255. The Driver tries again while no task uses the port."
     );
 }
 
@@ -2435,7 +2508,8 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        this->stored().name + " is not on Ethernet 2. Check its power and cabling."
+        "Module " + this->stored().name +
+            " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

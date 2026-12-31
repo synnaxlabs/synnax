@@ -17,6 +17,7 @@ import { Log as PlatformLog } from "@/platform/log";
 const CreateCommand = Command.create({
   key: "log_create",
   name: "Create log",
+  aliases: ["new"],
   icon: <Log.CreateIcon />,
   useOnSelect: PlatformLog.useCreate,
   useVisible: () => Access.useCreateGranted(log.TYPE_RESOURCE_ID),
@@ -28,20 +29,25 @@ const SelectAllCommand = Command.create({
   name: "Select all log lines",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
 });
 
 const ClearSelectionCommand = Command.create({
   key: Log.CLEAR_SELECTION_COMMAND,
   name: "Clear log selection",
-  icon: <Icon.Close />,
+  aliases: ["deselect", "unselect"],
+  icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
 });
 
 const PauseCommand = Command.create({
   key: Log.HOLD_COMMAND,
   name: "Pause or resume log scrolling",
+  aliases: ["hold", "freeze", "stop"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
 });
 
 export const COMMANDS = [

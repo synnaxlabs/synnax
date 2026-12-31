@@ -531,10 +531,12 @@ var _ = Describe("Writer", func() {
 				Entry(
 					"sets a value that fails the config's schema",
 					schematic.NewSetAction(schematic.SetPayload{
-						Path:  []string{"nodes", "v0", "config", "level"},
-						Value: "h9",
+						Path: []string{"nodes", "v0", "config", "text_style"},
+						Value: map[string]any{
+							"type": "fixed", "size": 7, "weight": 400,
+						},
 					}),
-					"nodes.0.config.level: invalid level: h9",
+					"nodes.0.config.text_style.size: must be greater than or equal to 8",
 				),
 			)
 		})

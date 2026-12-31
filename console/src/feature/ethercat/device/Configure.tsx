@@ -134,27 +134,25 @@ const ModeSelect = ({
       variant="floating"
       triggerProps={{ status: stale ? "error" : undefined }}
       footer={
-        <Flex.Box className={CSS.BE("ethercat-sync", "auto")} full="x">
-          <Select.Item<number>
-            itemKey={AUTO}
-            textValue={autoName}
-            label={
-              <>
-                {autoName}
-                <Input.AutoBadge className={BADGE_CLASS} />
-              </>
-            }
-          >
-            <Icon.Auto />
-            <Text.Text>
+        <Select.Item<number>
+          itemKey={AUTO}
+          textValue={autoName}
+          label={
+            <>
               {autoName}
               <Input.AutoBadge className={BADGE_CLASS} />
-            </Text.Text>
-            <Select.ItemDescription>
-              {autoDescription(modes, catalog)}
-            </Select.ItemDescription>
-          </Select.Item>
-        </Flex.Box>
+            </>
+          }
+        >
+          <Icon.Auto />
+          <Text.Text>
+            {autoName}
+            <Input.AutoBadge className={BADGE_CLASS} />
+          </Text.Text>
+          <Select.ItemDescription>
+            {autoDescription(modes, catalog)}
+          </Select.ItemDescription>
+        </Select.Item>
       }
     >
       {modes.map((mode, i) => (

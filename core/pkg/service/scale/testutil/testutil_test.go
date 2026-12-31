@@ -32,7 +32,7 @@ var _ = Describe("Testutil", func() {
 			Where(scale.MatchKeys(key)).
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
-		Expect(s.InputUnit).To(Equal("V"))
+		Expect(s.RawUnit).To(Equal("V"))
 		Expect(s.Curve.Variant).To(Equal(curve.LinearCurve{Slope: 250}))
 	})
 })

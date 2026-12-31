@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, panel, type Synnax as Client } from "@synnaxlabs/client";
+import { log, panel, type Synnax } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { Panel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -80,7 +80,7 @@ const isWindowOpen = (store: TestStore): boolean =>
   Drift.selectWindow(store.getState()) != null;
 
 const ProbeContent: PlatformPanel.Content = () => {
-  const tabKey = PPanel.useTabKey();
+  const tabKey = Panel.useTabKey();
   const overlaid = Session.Panel.useSelectIsTabOverlaid();
   return <Text.Text>{`${tabKey} ${overlaid ? "focused" : "in panel"}`}</Text.Text>;
 };
@@ -88,7 +88,7 @@ const ProbeContent: PlatformPanel.Content = () => {
 const tabName = (tabKey: panel.TabKey): string => `name ${tabKey}`;
 
 const ProbeName: PlatformPanel.TabName = () => {
-  const tabKey = PPanel.useTabKey();
+  const tabKey = Panel.useTabKey();
   return (
     <Text.Editable
       id={PlatformPanel.tabNameID(tabKey)}
@@ -152,7 +152,7 @@ const Handlers = (): ReactElement => (
 // focused tab provides the tab keys.
 const renderWindow = async (
   pan: panel.Panel,
-  as: Client = client,
+  as: Synnax = client,
   skipPermissionLoad?: boolean,
 ): Promise<TestStore> => {
   const { wrapper: Panels, store } = await createPanelWrapper({

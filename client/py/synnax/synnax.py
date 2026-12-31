@@ -73,6 +73,7 @@ from synnax import (
     table,
     task,
     tcp as tcp_,
+    text,
     tree as tree_,
     udp as udp_,
     user,
@@ -206,7 +207,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 
@@ -275,14 +276,14 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-            The methods of ``tree`` wait for the files of a tree with no limit.
+            An export, a plan, and an apply of a tree have no limit.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
@@ -511,6 +512,7 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            status_client=self.statuses,
         )
 
     @_Lazy
@@ -556,6 +558,10 @@ class Synnax(framer.Client):
     @_Lazy
     def scales(self) -> scale.Client:
         return scale.Client(self._transport.unary)
+
+    @_Lazy
+    def text_styles(self) -> text.Client:
+        return text.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:

@@ -22,20 +22,20 @@ message ResourceIdList {
   repeated .service.resource.pb.ID values = 1;
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 message Scale {
   reserved 10;
   // key is the key of the scale.
   string key = 1;
   // name is the name of the scale.
   string name = 2;
-  // input_unit is the unit of the readings that the scale takes, such as V.
-  string input_unit = 3;
-  // output_unit is the unit of the values that the scale gives, such as psi.
-  string output_unit = 4;
-  // curve turns a reading into a value.
+  // raw_unit is the unit of the raw readings that the scale takes, such as V.
+  string raw_unit = 3;
+  // scaled_unit is the unit of the scaled values that the scale gives, such as psi.
+  string scaled_unit = 4;
+  // curve turns a raw reading into a scaled value.
   .x.curve.pb.Curve curve = 5;
   // serial_number is the serial number of the sensor. Empty when it has none.
   string serial_number = 6;
@@ -78,9 +78,9 @@ message Where {
   optional .x.filter.pb.String name = 5;
 }
 
-// RawReadings says where a task saves the readings of an input, before the scale and
-// the tare.
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
 message RawReadings {
-  // channel is the channel that the readings are written to. Zero until it exists.
+  // channel is the channel that the raw readings are written to. Zero until it exists.
   uint32 channel = 1;
 }

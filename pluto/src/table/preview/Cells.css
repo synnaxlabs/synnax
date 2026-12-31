@@ -13,7 +13,14 @@
 .pluto-table-preview {
     position: absolute;
     z-index: 3;
+    display: grid;
     pointer-events: none;
+}
+
+.pluto-table-preview__part {
+    position: sticky;
+    grid-area: 1 / 1;
+    place-self: start;
 }
 
 .pluto-table-preview__cell {

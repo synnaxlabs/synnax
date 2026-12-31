@@ -34,18 +34,22 @@
     & :has(.console-controls--pinned) > *:not(.lyra-btn) {
         transition: opacity 0.1s ease-in-out;
     }
-}
 
-.lyra-tabs__content:not(:hover)
-    .console-controls:has(.console-controls--pinned):not(:has(:focus-visible)) {
     & > *,
     & :has(.console-controls--pinned) > * {
-        opacity: 0;
+        opacity: var(--console-controls-unpinned-opacity, 1);
     }
 
-    /* After the zeroing rules on purpose: the specificity tie resolves here. */
+    /* After the unpinned rule on purpose: the specificity tie resolves here. */
     & :has(.console-controls--pinned),
     & .console-controls--pinned {
         opacity: 1;
     }
+}
+
+/* The variable goes on the controls, because a browser restyles the whole tab for a
+   hover rule that ends in any element. */
+.lyra-tabs__content:not(:hover)
+    .console-controls:has(.console-controls--pinned):not(:has(:focus-visible)) {
+    --console-controls-unpinned-opacity: 0;
 }

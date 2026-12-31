@@ -28,7 +28,11 @@ export interface Held extends cacheTile.Result {
   block?: cacheBlock.Block;
   // True once a history change named the tile. It draws until it reads again.
   stale: boolean;
+  // True once late samples landed in the tile. It draws until it reads again.
+  late: boolean;
 }
+
+type ReadState = "reading" | "refreshing" | "waiting" | "rejected";
 
 export interface TilesProps extends ReadHooks {
   reader: cacheTile.Reader;
@@ -45,8 +49,9 @@ const positionsOf = (targets: cacheTile.Spec[]): Map<string, string> =>
 export class Tiles {
   private readonly held = new Map<string, Held>();
   // reads holds the tiles that do not read again for now: those being read, failed ones
-  // that wait out the breaker, and those that a definitive failure stopped.
-  private readonly reads = new Map<string, "reading" | "waiting" | "rejected">();
+  // that wait out the breaker, and those that a definitive failure stopped. A tile that
+  // reads again for late samples is refreshing.
+  private readonly reads = new Map<string, ReadState>();
   private closed = false;
   private readonly notifier = new sync.Notifier();
   private readonly breaker: breaker.Breaker;
@@ -55,7 +60,7 @@ export class Tiles {
     this.breaker = createBreaker(this.notifier, props.breaker);
   }
 
-  /** True while a tile is being read. */
+  /** True while a tile is being read, other than for late samples. */
   get pending(): boolean {
     return this.some("reading");
   }
@@ -77,6 +82,18 @@ export class Tiles {
     });
   }
 
+  /**
+   * Lets the held tiles that miss late samples in tr read again.
+   * @returns true while a tile is being read, since the read can miss them too.
+   */
+  outdate(tr: TimeRange): boolean {
+    this.held.forEach((h) => {
+      const range = grid.tileRange(h.spec);
+      if (range.overlapsWith(tr) && !cacheTile.isSealed(h, range)) h.late = true;
+    });
+    return this.some("reading") || this.some("refreshing");
+  }
+
   /** Lets the tiles that a definitive failure stopped read again. */
   reset(): void {
     this.release("rejected");
@@ -91,14 +108,13 @@ export class Tiles {
   /**
    * Reads each tile, except a fresh held one, one being read, and one whose reads are
    * held off.
-   * @param settling - True to read nothing.
    */
-  request(specs: cacheTile.Spec[], settling: boolean): void {
-    if (settling) return;
+  request(specs: cacheTile.Spec[]): void {
     for (const spec of specs) {
       const key = cacheTile.requestKey(spec);
-      if (this.held.get(key)?.stale !== false && !this.reads.has(key))
-        void this.read(key, spec);
+      const held = this.held.get(key);
+      if (this.reads.has(key) || (held != null && !held.stale && !held.late)) continue;
+      void this.read(key, spec, held?.stale === false ? "refreshing" : "reading");
     }
   }
 
@@ -159,9 +175,13 @@ export class Tiles {
 
   // Reads the tile. A failed one waits out the breaker before it reads again, and a
   // definitive failure stops it until a reset.
-  private async read(key: string, spec: cacheTile.Spec): Promise<void> {
+  private async read(
+    key: string,
+    spec: cacheTile.Spec,
+    state: "reading" | "refreshing",
+  ): Promise<void> {
     const { reader, store, landed, failed, retry } = this.props;
-    this.reads.set(key, "reading");
+    this.reads.set(key, state);
     try {
       const result = await reader.read(spec);
       if (this.closed) return;
@@ -169,7 +189,7 @@ export class Tiles {
       const block = cacheTile.isCut(spec)
         ? undefined
         : store.get(cacheTile.storeKey(spec));
-      this.held.set(key, { spec, ...result, block, stale: false });
+      this.held.set(key, { spec, ...result, block, stale: false, late: false });
       this.breaker.reset();
       landed();
     } catch (e) {
@@ -185,7 +205,7 @@ export class Tiles {
     }
   }
 
-  private some(state: "reading" | "waiting"): boolean {
+  private some(state: ReadState): boolean {
     for (const s of this.reads.values()) if (s === state) return true;
     return false;
   }

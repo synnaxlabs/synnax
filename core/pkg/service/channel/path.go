@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
@@ -282,6 +283,28 @@ func (s *Service) VacantPlace(
 	return p, true, nil
 }
 
+// FreeName returns the name that a new channel can take in place p of project, or of
+// the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
+// so on when a channel, folder, or tombstone holds it. It steps over the names of
+// promised, which are in the form that FreeName returns.
+func (s *Service) FreeName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	project *uuid.UUID,
+	p Place,
+	promised set.Set[string],
+) (string, error) {
+	p.Name = normalizeName(p.Name)
+	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
+	if !promised.Contains(p.Name) {
+		held, err := s.placeHeld(ctx, snap, at)
+		if err != nil || !held {
+			return p.Name, err
+		}
+	}
+	return s.freeName(ctx, snap, at, promised)
+}
+
 // Path is where a channel sits: the folders from the top down to its folder, then its
 // name.
 type Path struct {
@@ -367,15 +390,7 @@ func PathRename(
 			folded = append(folded, c)
 		}
 	}
-	paths, err := Paths(ctx, snap, folded)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[Key]string, len(folded))
-	for i, path := range PathTexts(paths) {
-		byKey[folded[i].Key()] = path
-	}
-	return channelv1.PathRename(texts, byKey), nil
+	return pathRename(ctx, snap, texts, folded)
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
@@ -406,6 +421,17 @@ func ImportRename(
 			folded = append(folded, c)
 		}
 	}
+	return pathRename(ctx, snap, texts, folded)
+}
+
+// pathRename returns the renames of texts in which each channel of folded reads its
+// path.
+func pathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts map[Key]channelv1.TextChannel,
+	folded []Channel,
+) (*channelv1.Renames, error) {
 	paths, err := Paths(ctx, snap, folded)
 	if err != nil {
 		return nil, err

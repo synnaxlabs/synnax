@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { useOptionsStore } from "@xyflow/react";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -15,8 +16,25 @@ import { Node } from "@/schematic/node";
 import { useElementConfig } from "@/schematic/queries";
 import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
+
+type ConfigTooltipProps = Pick<Tooltip.PanelProps, "anchor" | "config" | "header">;
+
+const ConfigTooltip = ({
+  anchor,
+  config,
+  header,
+}: ConfigTooltipProps): ReactElement => (
+  <Tooltip.Panel
+    anchor={anchor}
+    config={config}
+    header={header}
+    stateChannels={Node.channelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
+  />
+);
 
 interface SymbolTooltipProps {
   anchor: HTMLElement;
@@ -28,8 +46,20 @@ const SymbolTooltip = ({
   nodeKey,
 }: SymbolTooltipProps): ReactElement | null => {
   const config = useElementConfig({ elKey: nodeKey });
+  const causes = Problem.useCauses().filter(({ parts }) =>
+    parts.some(({ key }) => key === nodeKey),
+  );
   if (config == null || !Node.isConfig(config)) return null;
-  return <Tooltip.Panel anchor={anchor} config={config} />;
+  const reasons = causes.map((cause) => (
+    <Problem.Reason key={cause.key} cause={cause} part={nodeKey} />
+  ));
+  return (
+    <ConfigTooltip
+      anchor={anchor}
+      config={config}
+      header={reasons.length > 0 ? <Flex.Box y>{reasons}</Flex.Box> : null}
+    />
+  );
 };
 
 /**

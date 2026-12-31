@@ -27,6 +27,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
@@ -39,6 +40,7 @@ class RetrieveResponse;
 }
 
 namespace service::task::pb {
+class ChannelSlot;
 class Command;
 class StatusDetails;
 class Tare;
@@ -49,6 +51,7 @@ class Where;
 namespace synnax::task {
 
 struct Tare;
+struct ChannelSlot;
 struct KeyedConfig;
 struct Where;
 struct Command;
@@ -113,6 +116,34 @@ struct Tare {
     to_proto() const;
     static std::pair<Tare, x::errors::Error>
     from_proto(const ::service::task::pb::Tare &pb);
+};
+
+/// @brief ChannelSlot is a place in the config of a task that holds the key of a
+/// channel.
+struct ChannelSlot {
+    /// @brief path is the path of the slot in the task, in the form of the path of a
+    /// set action: a segment into a list names the key of the entry, or its position
+    /// when the entry has no key, such as a message of an ICD. The path of a validation
+    /// error always names the position.
+    std::vector<std::string> path;
+    /// @brief name is the name of the channel that a deploy creates for the slot. A
+    /// slot that the task skips has the name that it gets once it is enabled. Empty
+    /// when the slot holds a channel, or when the name is not known yet.
+    std::string name = "";
+    /// @brief data_type is the data type of the channel of the slot after the next
+    /// deploy. Absent when the slot then has no channel.
+    std::optional<::x::telem::DataType> data_type;
+    /// @brief accepts holds the data types that a channel of the slot may have.
+    std::vector<::x::telem::DataType> accepts;
+
+    static ChannelSlot parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::ChannelSlot;
+    [[nodiscard]] std::pair<::service::task::pb::ChannelSlot, x::errors::Error>
+    to_proto() const;
+    static std::pair<ChannelSlot, x::errors::Error>
+    from_proto(const ::service::task::pb::ChannelSlot &pb);
 };
 
 /// @brief KeyedConfig is the base for every stored task configuration record.
@@ -287,8 +318,8 @@ struct Task {
     /// detect drift.
     std::string config_hash = "";
     /// @brief tares are the tares of the channels that the task writes, at most one for
-    /// each. The Core changes them only through the tare commands of the task, and
-    /// ignores them on every other write.
+    /// each. Only the tare commands of the task change them: a create stores none, and
+    /// the Core refuses an action that sets them.
     std::vector<Tare> tares = {};
     /// @brief internal is true if this is an internal system task.
     bool internal = false;
@@ -391,11 +422,15 @@ struct ReadConfig : public PersistConfig {
     /// @brief sample_rate is the per-channel hardware sample rate, in Hertz.
     ::x::telem::Rate sample_rate = ::x::telem::Rate(10);
     /// @brief stream_rate is the rate at which samples are streamed to Synnax, in
-    /// Hertz.
+    /// Hertz. It must be at most the sample rate. When only one of the two rates is
+    /// set, the default of the other one moves to fit it.
     ::x::telem::Rate stream_rate = ::x::telem::Rate(5);
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+    /// @brief adds a field error to parser for each field above the field that
+    /// bounds it. parse does not, since a stored value can break the rule.
+    void validate_save(x::json::Parser &parser) const;
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("task", "");

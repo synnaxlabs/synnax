@@ -37,7 +37,7 @@ void apply_channel(
     const std::string &device = "cDAQ1Mod2"
 ) {
     ASSERT_NE(chan, nullptr);
-    chan->bind_remote_info(synnax::channel::Channel(), device);
+    chan->dev_loc = device;
     const auto dmx = mock_dmx(mock);
     ASSERT_NIL(chan->apply(dmx, nullptr));
     const auto calls = mock->calls_to(fn);
@@ -1047,7 +1047,7 @@ TEST_P(InputScaleTest, ReadsInItsOwnUnits) {
     nlohmann::json call;
     std::shared_ptr<daqmx::MockAPI> mock;
     ASSERT_NO_FATAL_FAILURE(apply_channel(chan, fn, call, mock));
-    EXPECT_EQ(chan->scale, scale);
+    EXPECT_EQ(chan->input.scale, scale);
     EXPECT_EQ(call["args"]["units"], units);
     EXPECT_FALSE(call["args"].contains("customScaleName"));
     EXPECT_EQ(mock->calls.size(), 1);

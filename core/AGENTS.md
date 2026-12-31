@@ -39,7 +39,8 @@ Supporting packages outside the stack:
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
 - `installation/` — the Core service on this computer: the files in which it reports its
-  state, a hold, and the last update, its log, and the support file.
+  state, a hold, the last update, and the last move of its data, its log, and the
+  support file.
 - `manager/` — embeds the Core management tool (`/manager/`), and installs, updates, and
   removes it with the service on Windows and macOS.
 

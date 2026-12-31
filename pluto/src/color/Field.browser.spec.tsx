@@ -11,6 +11,7 @@ import { access, color, group, type resource, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
+  holdRequests,
   type TestPolicy,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -492,10 +493,14 @@ describe("Color.Field", () => {
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
         const name = `palette-${id.create()}`;
+        const { release } = holdRequests(client, "/group/create");
         enterPaletteName(name);
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        await waitFor(() => expect(cancel.getAttribute("aria-disabled")).toBe("true"));
         escape("Palette name");
-        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        fireEvent.click(cancel);
         expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
+        release();
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
 
@@ -546,6 +551,24 @@ describe("Color.Field", () => {
           expect(searchValue()).toBe(named.name);
           expect(document.activeElement).toBe(plusOf(palette.name));
         });
+      });
+
+      it("should show a taken palette name under the name field", async () => {
+        const { palette } = await createInPalette();
+        const { result } = await renderField();
+        openPicker(result);
+        fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
+        const field = screen.getByPlaceholderText("Palette name");
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        const offset = (): number =>
+          cancel.getBoundingClientRect().top - field.getBoundingClientRect().top;
+        const before = offset();
+        enterPaletteName(palette.name);
+        expect(
+          await screen.findByText(`A palette named ${palette.name} already exists`),
+        ).toBeTruthy();
+        expect(field.isConnected).toBe(true);
+        expect(offset()).toBe(before);
       });
 
       it("should keep the picker open and focus Create palette on Escape", async () => {

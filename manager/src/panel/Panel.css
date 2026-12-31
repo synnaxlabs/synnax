@@ -31,6 +31,13 @@
     flex-shrink: 0;
 }
 
+.manager-panel__line {
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .manager-panel__address {
     min-width: 0;
 }

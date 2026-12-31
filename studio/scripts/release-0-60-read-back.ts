@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, schematic, type Synnax, TimeStamp } from "@synnaxlabs/client";
+import {
+  type channel,
+  schematic,
+  type Synnax,
+  type text,
+  TimeStamp,
+} from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import type { Page } from "playwright";
 
@@ -64,7 +70,10 @@ const createChannels = async (client: Synnax): Promise<Channels> => {
 
 type Config = NonNullable<schematic.New["nodes"]>[number]["config"];
 
-const label = (text: string) => ({ label: text, level: "h4" as const });
+const label = (text: string): { text: string; textStyle: text.Ref } => ({
+  text,
+  textStyle: { type: "fixed", size: 16, weight: 500 },
+});
 
 const value = (text: string, ch: channel.Key): Config => ({
   variant: "readout",
@@ -73,7 +82,7 @@ const value = (text: string, ch: channel.Key): Config => ({
   units: "psi",
   precision: 1,
   inlineSize: 100,
-  level: "h3",
+  textStyle: { type: "fixed", size: 21, weight: 400 },
 });
 
 /**

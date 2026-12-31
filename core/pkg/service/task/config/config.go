@@ -42,25 +42,18 @@ import (
 // Store persists the configuration records of one task type. A record's key is the key
 // of its task, and deleting the task deletes the record.
 type Store interface {
+	preparer
+	channelReader
+	fitChecker
 	// Type returns the task type whose records the store owns.
 	Type() string
-	// Prepare decodes data into the store's record type under key and validates it
-	// against snap, writing nothing. name is the name of the task that owns the record.
-	// It returns the record to write, or an error wrapping validate.ErrValidation when
-	// data does not decode or fails validation.
-	Prepare(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key uuid.UUID,
-		name string,
-		data msgpack.EncodedJSON,
-	) (Record, error)
 	// Edit applies the path actions at cursors to the record stored under key, removes
 	// each part that references a part of a record that no longer exists, as Detach
 	// does, then prepares the result as Prepare does. An error of a check against other
-	// records passes when the stored record had one at the same path, with the same
-	// value there, so an edit keeps a break that the record already had and refuses a
-	// new one. Each cursor is past the segment that names the config. Edit returns the
+	// records or of ServiceConfig.ValidateSave passes when the stored record had one at
+	// the same path, with the same value there and in each field that the rule links to
+	// it. So an edit keeps a break that the record already had and refuses a new one.
+	// Each cursor is past the segment that names the config. Edit returns the
 	// record to write, and whether it differs from the result of the actions alone,
 	// such as by a filled default or a removed part. It returns an error wrapping
 	// query.ErrNotFound when no record exists, or validate.ErrValidation when an action
@@ -94,10 +87,6 @@ type Store interface {
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
 	Hash(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (string, error)
-	// Check returns the error of ServiceConfig.CheckReferences for the record stored
-	// under key, read through snap, or nil when the store sets none. It returns an
-	// error wrapping query.ErrNotFound when no record exists.
-	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
 	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
 	// through tx, and stores the result when it changed. It reports whether it did. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
@@ -115,14 +104,58 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	// Points returns where the record stored under key reads and writes each of its
-	// channels, or an error wrapping query.ErrNotFound when no record exists. It
-	// returns none for a type that sets no ServiceConfig.Points.
-	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
 	// Format returns the form of the files that Export writes.
 	Format() imex.Format
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
+}
+
+// preparer is the part of Store that builds the record of a whole config.
+type preparer interface {
+	// Prepare decodes data into the store's record type under key and validates it
+	// against snap, writing nothing. name is the name of the task that owns the record.
+	// It returns the record to write, or an error wrapping validate.ErrValidation when
+	// data does not decode or fails validation.
+	Prepare(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
+	// Convert is Prepare for a config that an older Core stored. It accepts one that
+	// breaks a rule of ServiceConfig.ValidateSave, so the user can open it and fix it.
+	Convert(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (Record, error)
+}
+
+// channelReader is the part of Store that reads the channels of a stored record.
+type channelReader interface {
+	// Points returns where the record stored under key reads and writes each of its
+	// channels, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Points.
+	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
+	// Slots returns the slots of the record stored under key that hold a channel, in
+	// deploy order, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Slots.
+	Slots(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Slot, error)
+}
+
+// fitChecker is the part of Store that checks a stored record against the records that
+// it references.
+type fitChecker interface {
+	// CheckStart returns the error of ServiceConfig.CheckReferences for the record
+	// stored under key, read through snap, or nil when the store sets none. It returns
+	// an error wrapping query.ErrNotFound when no record exists.
+	CheckStart(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
+	// Check returns the error of CheckStart, and with none, the error of
+	// ServiceConfig.CheckUnits.
+	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
@@ -247,6 +280,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e E) error
+	// CheckUnits returns an error wrapping validate.ErrValidation when a scale that e
+	// references, read through snap, takes another unit than e gives it. A task starts
+	// with such a scale all the same, but its values are wrong. It writes nothing, and
+	// its error names what it is about, as that of CheckReferences does.
+	//
+	// [OPTIONAL] - nil when e gives no scale a unit.
+	CheckUnits func(ctx context.Context, snap gorp.Snapshot, e E) error
 	// DetachReferences removes from e each part that references a part of a record of
 	// HashedTables that no longer exists, read through snap. It reports whether it
 	// changed e. Edit runs it before ResolveEntry, so it must keep a reference to a
@@ -341,6 +381,14 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// ValidateSave checks an entry that a create, an edit, or an import saves, after
+	// ValidateEntry, for the rules that a config from an older Core can break. Convert
+	// does not run it, and Edit keeps a break that the stored entry already had. An
+	// error of a rule on several fields must name the others, as
+	// validate.Validator.TernaryLinked does, or an edit of one of them passes too.
+	//
+	// [OPTIONAL] - nil when the entry type has no such rules.
+	ValidateSave func(E) error
 	// InlineReads returns the fields of an entry that hold a channel whose samples the
 	// task reads, and that no reference covers, since ResolveEntry moves them to a
 	// field that has one. An import moves them as it moves a reference.
@@ -357,6 +405,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Slots returns the slots of an entry that hold a channel, so that a deploy can
+	// make the channels that the entry leaves out.
+	//
+	// [OPTIONAL] - nil when a deploy makes no channel for the entry.
+	Slots SlotsFunc[E]
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -373,6 +426,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.HashReferences = override.Nil(c.HashReferences, other.HashReferences)
 	c.HashedTables = override.Slice(c.HashedTables, other.HashedTables)
 	c.CheckReferences = override.Nil(c.CheckReferences, other.CheckReferences)
+	c.CheckUnits = override.Nil(c.CheckUnits, other.CheckUnits)
 	c.DetachReferences = override.Nil(c.DetachReferences, other.DetachReferences)
 	c.Migrations = override.Slice(c.Migrations, other.Migrations)
 	c.References = override.Slice(c.References, other.References)
@@ -385,9 +439,11 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.ValidateSave = override.Nil(c.ValidateSave, other.ValidateSave)
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -408,6 +464,11 @@ func (c ServiceConfig[T, E]) Validate() error {
 	v.Ternary(
 		"check_references",
 		c.CheckReferences != nil && len(c.HashedTables) == 0,
+		"requires hashed_tables",
+	)
+	v.Ternary(
+		"check_units",
+		c.CheckUnits != nil && len(c.HashedTables) == 0,
 		"requires hashed_tables",
 	)
 	v.Ternary(
@@ -534,19 +595,74 @@ func (s *Service[T, E]) Prepare(
 	name string,
 	data msgpack.EncodedJSON,
 ) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.save(ctx, snap, key, name, nil, e)
+}
+
+// Convert implements Store.
+func (s *Service[T, E]) Convert(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	data msgpack.EncodedJSON,
+) (Record, error) {
+	e, err := s.decode(data)
+	if err != nil {
+		return Record{}, err
+	}
+	return s.prepare(ctx, snap, key, name, nil, e)
+}
+
+func (s *Service[T, E]) decode(data msgpack.EncodedJSON) (E, error) {
 	b, err := json.Marshal(data)
 	if err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "encoding %s config: %s", s.cfg.Type, err,
 		)
 	}
 	e := E(new(T))
 	if err := json.Unmarshal(b, e); err != nil {
-		return Record{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	return s.prepare(ctx, snap, key, name, nil, e)
+	return e, nil
+}
+
+// save is prepare for an entry that a user saves, which must pass ValidateSave too,
+// except for a break that stored already had.
+func (s *Service[T, E]) save(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	name string,
+	stored, e E,
+) (Record, error) {
+	rec, err := s.prepare(ctx, snap, key, name, stored, e)
+	if err != nil || s.cfg.ValidateSave == nil {
+		return rec, err
+	}
+	refused := s.cfg.ValidateSave(e)
+	if refused == nil {
+		return rec, nil
+	}
+	keep, err := Ratchet((*T)(stored), (*T)(e), func(stored *T, keep Keep) error {
+		if err := s.cfg.ValidateSave(stored); err != nil && !keep(err) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	if keep == nil || !keep(refused) {
+		return Record{}, refused
+	}
+	return rec, nil
 }
 
 // Edit implements Store.
@@ -581,7 +697,7 @@ func (s *Service[T, E]) Edit(
 	if err != nil {
 		return Record{}, false, err
 	}
-	rec, err := s.prepare(ctx, snap, key, name, stored, redecoded)
+	rec, err := s.save(ctx, snap, key, name, stored, redecoded)
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -704,17 +820,44 @@ func (s *Service[T, E]) Hash(
 	return h.Sum(), nil
 }
 
+// CheckStart implements Store.
+func (s *Service[T, E]) CheckStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) error {
+	return s.check(ctx, snap, key, s.cfg.CheckReferences)
+}
+
 // Check implements Store.
 func (s *Service[T, E]) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
 ) error {
+	return s.check(ctx, snap, key, s.cfg.CheckReferences, s.cfg.CheckUnits)
+}
+
+// check returns the first error of checks for the record stored under key.
+func (s *Service[T, E]) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+	checks ...func(context.Context, gorp.Snapshot, E) error,
+) error {
 	e, err := s.retrieve(ctx, snap, key)
-	if err != nil || s.cfg.CheckReferences == nil {
+	if err != nil {
 		return err
 	}
-	return s.cfg.CheckReferences(ctx, snap, e)
+	for _, check := range checks {
+		if check == nil {
+			continue
+		}
+		if err = check(ctx, snap, e); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Detach implements Store.

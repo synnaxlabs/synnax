@@ -25,6 +25,7 @@ export * from "@/testutil/panels";
 export * from "@/testutil/project";
 export * from "@/testutil/proxy";
 export * from "@/testutil/query";
+export * from "@/testutil/rack";
 export * from "@/testutil/recorder";
 export * from "@/testutil/serial";
 export * from "@/testutil/streamer";

@@ -23,8 +23,9 @@ import (
 // Preview returns what r would delete of the samples that storage holds now, at the
 // time r starts, or now when r has started. r need not be saved: it takes the place of
 // the rule that its target has, if any. It reads no sample, so the sizes are estimates.
-// It deletes nothing and never makes a write wait. Preview returns the errors of
-// retention.Service.Draft.
+// For a rule that has started, they count what a pass still holds back, such as data
+// that lost its range less than retention.Grace ago. Preview deletes nothing and never
+// makes a write wait. It returns the errors of retention.Service.Draft.
 func (s *Service) Preview(
 	ctx context.Context,
 	r retention.Rule,

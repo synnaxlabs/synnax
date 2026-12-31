@@ -92,9 +92,9 @@ func (Type) EnumDescriptor() ([]byte, []int) {
 // Breakpoint is one point of a table curve.
 type Breakpoint struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// pre_scaled is the reading at the breakpoint.
-	PreScaled float64 `protobuf:"fixed64,1,opt,name=pre_scaled,json=preScaled,proto3" json:"pre_scaled,omitempty"`
-	// scaled is the value at the breakpoint.
+	// raw is the raw reading at the breakpoint.
+	Raw float64 `protobuf:"fixed64,1,opt,name=raw,proto3" json:"raw,omitempty"`
+	// scaled is the scaled value at the breakpoint.
 	Scaled        float64 `protobuf:"fixed64,2,opt,name=scaled,proto3" json:"scaled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -130,9 +130,9 @@ func (*Breakpoint) Descriptor() ([]byte, []int) {
 	return file_x_go_curve_pb_curve_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *Breakpoint) GetPreScaled() float64 {
+func (x *Breakpoint) GetRaw() float64 {
 	if x != nil {
-		return x.PreScaled
+		return x.Raw
 	}
 	return 0
 }
@@ -146,7 +146,7 @@ func (x *Breakpoint) GetScaled() float64 {
 
 type CurveLinearPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// slope is the multiplier of the reading.
+	// slope is the multiplier of the raw reading.
 	Slope float64 `protobuf:"fixed64,1,opt,name=slope,proto3" json:"slope,omitempty"`
 	// offset is the offset added to the product.
 	Offset        float64 `protobuf:"fixed64,2,opt,name=offset,proto3" json:"offset,omitempty"`
@@ -200,10 +200,10 @@ func (x *CurveLinearPayload) GetOffset() float64 {
 
 type CurveMapPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// pre_scaled is the pair of readings, which must differ.
-	PreScaled *pb.ClosedBounds `protobuf:"bytes,1,opt,name=pre_scaled,json=preScaled,proto3" json:"pre_scaled,omitempty"`
-	// scaled is the pair of values, one for each reading. Its lower may be above its
-	// upper, for a sensor whose value falls as its reading rises.
+	// raw is the pair of raw readings, which must differ.
+	Raw *pb.ClosedBounds `protobuf:"bytes,1,opt,name=raw,proto3" json:"raw,omitempty"`
+	// scaled is the pair of scaled values, one for each raw reading. Its lower may be
+	// above its upper, for a sensor whose value falls as its reading rises.
 	Scaled        *pb.Endpoints `protobuf:"bytes,2,opt,name=scaled,proto3" json:"scaled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -239,9 +239,9 @@ func (*CurveMapPayload) Descriptor() ([]byte, []int) {
 	return file_x_go_curve_pb_curve_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *CurveMapPayload) GetPreScaled() *pb.ClosedBounds {
+func (x *CurveMapPayload) GetRaw() *pb.ClosedBounds {
 	if x != nil {
-		return x.PreScaled
+		return x.Raw
 	}
 	return nil
 }
@@ -255,7 +255,7 @@ func (x *CurveMapPayload) GetScaled() *pb.Endpoints {
 
 type CurveTablePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// breakpoints are the breakpoints, in increasing order of reading.
+	// breakpoints are the breakpoints, in increasing order of raw reading.
 	Breakpoints   []*Breakpoint `protobuf:"bytes,1,rep,name=breakpoints,proto3" json:"breakpoints,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -344,7 +344,7 @@ func (x *CurvePolynomialPayload) GetCoeffs() []float64 {
 	return nil
 }
 
-// Curve turns the reading of an input into a value, such as volts into psi.
+// Curve turns a raw reading into a scaled value, such as volts into psi.
 type Curve struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Variant:
@@ -464,18 +464,16 @@ var File_x_go_curve_pb_curve_proto protoreflect.FileDescriptor
 const file_x_go_curve_pb_curve_proto_rawDesc = "" +
 	"\n" +
 	"\x19x/go/curve/pb/curve.proto\x12\n" +
-	"x.curve.pb\x1a\x1dx/go/spatial/pb/spatial.proto\"C\n" +
+	"x.curve.pb\x1a\x1dx/go/spatial/pb/spatial.proto\"6\n" +
 	"\n" +
-	"Breakpoint\x12\x1d\n" +
-	"\n" +
-	"pre_scaled\x18\x01 \x01(\x01R\tpreScaled\x12\x16\n" +
+	"Breakpoint\x12\x10\n" +
+	"\x03raw\x18\x01 \x01(\x01R\x03raw\x12\x16\n" +
 	"\x06scaled\x18\x02 \x01(\x01R\x06scaled\"B\n" +
 	"\x12CurveLinearPayload\x12\x14\n" +
 	"\x05slope\x18\x01 \x01(\x01R\x05slope\x12\x16\n" +
-	"\x06offset\x18\x02 \x01(\x01R\x06offset\"}\n" +
-	"\x0fCurveMapPayload\x129\n" +
-	"\n" +
-	"pre_scaled\x18\x01 \x01(\v2\x1a.x.spatial.pb.ClosedBoundsR\tpreScaled\x12/\n" +
+	"\x06offset\x18\x02 \x01(\x01R\x06offset\"p\n" +
+	"\x0fCurveMapPayload\x12,\n" +
+	"\x03raw\x18\x01 \x01(\v2\x1a.x.spatial.pb.ClosedBoundsR\x03raw\x12/\n" +
 	"\x06scaled\x18\x02 \x01(\v2\x17.x.spatial.pb.EndpointsR\x06scaled\"M\n" +
 	"\x11CurveTablePayload\x128\n" +
 	"\vbreakpoints\x18\x01 \x03(\v2\x16.x.curve.pb.BreakpointR\vbreakpoints\"0\n" +
@@ -527,7 +525,7 @@ var file_x_go_curve_pb_curve_proto_goTypes = []any{
 	(*pb.Endpoints)(nil),           // 8: x.spatial.pb.Endpoints
 }
 var file_x_go_curve_pb_curve_proto_depIdxs = []int32{
-	7, // 0: x.curve.pb.CurveMapPayload.pre_scaled:type_name -> x.spatial.pb.ClosedBounds
+	7, // 0: x.curve.pb.CurveMapPayload.raw:type_name -> x.spatial.pb.ClosedBounds
 	8, // 1: x.curve.pb.CurveMapPayload.scaled:type_name -> x.spatial.pb.Endpoints
 	1, // 2: x.curve.pb.CurveTablePayload.breakpoints:type_name -> x.curve.pb.Breakpoint
 	2, // 3: x.curve.pb.Curve.linear:type_name -> x.curve.pb.CurveLinearPayload

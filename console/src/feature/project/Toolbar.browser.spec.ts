@@ -111,7 +111,7 @@ describe("visualizations toolbar", () => {
     expect(tab.variant === "view" && tab.type).toBe(Selector.VISUALIZATION_TAB_TYPE);
   });
 
-  it("should move a visualization out of its group on a drop on empty space", async () => {
+  it("should move a visualization out of its folder on a drop on empty space", async () => {
     const p = await createProject();
     const g = await client.groups.create({
       parent: project.resourceID(p.key),
@@ -164,7 +164,7 @@ describe("visualizations toolbar", () => {
     expect(kept.group).toBe(g.key);
   });
 
-  it("should move a visualization out of its group on a drop on a row at the top", async () => {
+  it("should move a visualization out of its folder on a drop on a row at the top", async () => {
     const p = await createProject();
     const g = await client.groups.create({
       parent: project.resourceID(p.key),

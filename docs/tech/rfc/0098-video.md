@@ -119,7 +119,7 @@ moves to a package of its own when a second source needs it.
 ### 3.3 Slow and new viewers
 
 The relay already drops frames for a slow streamer without a wait
-(`core/pkg/distribution/framer/relay/delta.go:186`), and sends a missed marker with the
+(`core/pkg/distribution/framer/relay/buffer.go:56`), and sends a missed marker with the
 lost range of each channel (`relay/request.go:52-61`). It knows nothing about keyframes,
 and it counts frames, not bytes. A viewer behind 100 relay frames and a 200-response
 buffer is about 10 s late at 30 fps before it loses one.

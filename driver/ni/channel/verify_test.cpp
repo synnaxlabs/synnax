@@ -147,7 +147,7 @@ std::vector<std::unique_ptr<Input>> parse_channels(const x::json::json &configs)
     );
     EXPECT_NIL(parser.error());
     for (const auto &ch: channels)
-        ch->bind_remote_info(synnax::channel::Channel(), "Dev1");
+        ch->dev_loc = "Dev1";
     return channels;
 }
 

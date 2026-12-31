@@ -18,7 +18,7 @@ import (
 
 // HashContent writes the content of the value to h, without its keys.
 func (b *Breakpoint) HashContent(h *content.Hash) {
-	h.Float(b.PreScaled)
+	h.Float(b.Raw)
 	h.Float(b.Scaled)
 }
 
@@ -125,13 +125,13 @@ func (lc *LinearCurve) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (mc *MapCurve) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "pre_scaled":
+	case "raw":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&mc.PreScaled, c, func(def *MapCurve) {
-				mc.PreScaled = def.PreScaled
+			return patch.Defaulted(&mc.Raw, c, func(def *MapCurve) {
+				mc.Raw = def.Raw
 			})
 		}
-		return mc.PreScaled.Patch(c)
+		return mc.Raw.Patch(c)
 	case "scaled":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&mc.Scaled, c, func(def *MapCurve) {
@@ -146,7 +146,7 @@ func (mc *MapCurve) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (mc *MapCurve) HashContent(h *content.Hash) {
-	mc.PreScaled.HashContent(h)
+	mc.Raw.HashContent(h)
 	mc.Scaled.HashContent(h)
 }
 

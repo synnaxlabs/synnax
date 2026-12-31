@@ -274,6 +274,40 @@ var _ = Describe("Run", func() {
 		Expect(stored(ctx, ch)).To(Equal(slices.Concat(from(70, 61), from(35, 1))))
 	})
 
+	It("Should delete what the preview says", func(ctx SpecContext) {
+		ch, hot := f.createChannel(ctx, nil, 100), f.createLabel(ctx, "Hot fire")
+		f.createChannel(ctx, nil, 100)
+		f.createRange(ctx, f.ago(90).Range(f.ago(80)))
+		f.createRange(ctx, f.ago(70).Range(f.ago(60)), hot)
+		rng := f.createRange(ctx, f.ago(50).Range(f.ago(45)), hot)
+		r := retention.Rule{
+			Target:     new(ch.ResourceID()),
+			Keep:       new(30 * day),
+			KeepLonger: []retention.Protection{{Label: &hot}},
+		}
+		var (
+			svc    = MustSucceed(runtime.NewService(f.cfg))
+			first  = MustSucceed(svc.Preview(ctx, r))
+			before = f.sizeOf(ctx, upTo(f.now), ch)
+		)
+		f.createRules(ctx, r)
+		start()
+		advance(day)
+		after := f.sizeOf(ctx, upTo(f.now), ch)
+		Expect(before - after).To(BeNumerically("~", first.Size, 4))
+
+		By("counting the data that a pass holds for the last 24 hours")
+		lost := f.sizeOf(ctx, rng.TimeRange, ch)
+		f.write(ctx, func(tx gorp.Tx) error {
+			return f.cfg.Ranger.NewWriter(tx).Delete(ctx, rng.Key)
+		})
+		advance(telem.Hour)
+		Expect(f.sizeOf(ctx, upTo(f.now), ch)).To(Equal(after))
+		Expect(MustSucceed(svc.Preview(ctx, r)).Size).To(
+			BeNumerically("~", lost, 4),
+		)
+	})
+
 	// Each case takes protection from the data of a channel that a rule has long
 	// covered. A pass finds that an hour later, and the data goes 24 hours after that.
 	type loss struct {
@@ -843,7 +877,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("no answer")),
+				HaveField("Description", HaveSuffix("The error was: No answer.")),
 			))
 			broken = false
 			advance(telem.Hour)
@@ -888,7 +922,7 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, keys[0])).To(SatisfyAll(
 				HaveField("Variant", status.VariantError),
 				HaveField("Message", "Failed to delete old data"),
-				HaveField("Description", ContainSubstring("disk fault")),
+				HaveField("Description", MatchRegexp(`(?i)disk fault\.$`)),
 			))
 			f.broken, failing = 0, false
 			advance(telem.Hour)

@@ -16,28 +16,17 @@ import (
 	xhttp "github.com/synnaxlabs/x/http"
 )
 
-// request is the method, path, and query of an HTTP request.
-type request struct {
-	method xhttp.Method
-	path   string
-	query  []xhttp.QueryParam
-}
-
-// requestOf returns the request that message key of ic sends with bindings: each path
-// parameter put into the path as fillPath puts it, and each query parameter with its
-// bound value, or else its default. A parameter with neither stays out. It returns
-// false when ic has no such message with an HTTP request.
-func requestOf(
-	ic icd.ICD,
-	key icd.MessageKey,
-	bindings []icd.WriteBinding,
-) (request, bool) {
-	m, ok := ic.Message(key)
+// requestOf returns the method and the path of the request that message wm of ic sends,
+// with each path parameter put into the path as fillPath puts it. A parameter takes its
+// bound value, or else its default. It returns false when ic has no such message with
+// an HTTP request.
+func requestOf(ic icd.ICD, wm icd.WriteMessage) (xhttp.Method, string, bool) {
+	m, ok := ic.Message(wm.Message)
 	if !ok || m.HTTP == nil {
-		return request{}, false
+		return "", "", false
 	}
-	values := make(map[icd.FieldKey]string, len(bindings))
-	for _, b := range bindings {
+	values := make(map[icd.FieldKey]string, len(wm.Bindings))
+	for _, b := range wm.Bindings {
 		vb, ok := b.Variant.(icd.ValueWriteBinding)
 		if !ok {
 			continue
@@ -46,27 +35,18 @@ func requestOf(
 			values[vb.Field] = sv.Value
 		}
 	}
-	r := request{method: m.HTTP.Method, path: m.HTTP.Path}
 	segments := make(map[string]string)
 	for _, p := range m.HTTP.Parameters {
-		value, bound := values[p.Key]
-		if !bound {
-			if p.Default == nil {
-				continue
-			}
-			value = *p.Default
+		if p.Location != icd.HTTPParameterLocationPath {
+			continue
 		}
-		switch p.Location {
-		case icd.HTTPParameterLocationPath:
+		if value, ok := values[p.Key]; ok {
 			segments[p.Name] = value
-		case icd.HTTPParameterLocationQuery:
-			r.query = append(r.query, xhttp.QueryParam{Parameter: p.Name, Value: value})
-		case icd.HTTPParameterLocationHeader:
-		default:
+		} else if p.Default != nil {
+			segments[p.Name] = *p.Default
 		}
 	}
-	r.path = fillPath(r.path, segments)
-	return r, true
+	return m.HTTP.Method, fillPath(m.HTTP.Path, segments), true
 }
 
 // fillPath returns path with each {name} that names a value of segments replaced by

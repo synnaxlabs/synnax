@@ -55,6 +55,8 @@ export interface KeyParams {
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useTitle = Scope.bindHook(createSelector(({ title }) => title));
 
 export const useLegend = Scope.bindHook(createSelector(({ legend }) => legend));
@@ -136,8 +138,7 @@ const autoKeys = (
   return stored.map((ref) => {
     const own = ref?.type === "named" ? ref.key : undefined;
     if (own != null) add(own, -1);
-    let pick: color.Key | undefined;
-    for (const key of series) if (pick == null || count(key) < count(pick)) pick = key;
+    const pick = array.minBy(series, count);
     if (own != null) add(own, 1);
     else if (ref == null && pick != null) add(pick, 1);
     return pick;

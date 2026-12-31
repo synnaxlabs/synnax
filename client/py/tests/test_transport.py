@@ -696,6 +696,36 @@ class TestConnectRetry:
         assert checker.state.clock_skew_exceeded is False
 
 
+class TestSocketOptions:
+    def test_keep_alive(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should probe a connection with no traffic, so a wait with no read timeout
+        ends when the network is gone."""
+        names = ("TCP_KEEPIDLE", "TCP_KEEPALIVE")
+        idle = next(getattr(socket, name) for name in names if hasattr(socket, name))
+        found: list[tuple[bool, int]] = []
+        connect = HTTPConnection.connect
+
+        def record(conn: HTTPConnection) -> None:
+            connect(conn)
+            assert conn.sock is not None
+            on = conn.sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) != 0
+            found.append((on, conn.sock.getsockopt(socket.IPPROTO_TCP, idle)))
+
+        monkeypatch.setattr(HTTPConnection, "connect", record)
+        server = _serve(0, _EmptyHandler)
+        client = Transport(
+            url=URL(host=_HOST, port=server.server_address[1]),
+            instrumentation=NOOP,
+            registry=create_registry(),
+        )
+        try:
+            client.no_read_timeout.send("/label/create", Empty(), Empty)
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert found == [(True, 60)]
+
+
 class TestReplayingUnaryClient:
     """The retry of a request that the Core may have received."""
 

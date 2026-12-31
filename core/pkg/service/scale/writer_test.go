@@ -50,11 +50,11 @@ var _ = Describe("Writer", func() {
 	pt104 := func() scale.Scale {
 		return scale.Scale{
 			Name:       "PT-104",
-			InputUnit:  "V",
-			OutputUnit: "psi",
+			RawUnit:    "V",
+			ScaledUnit: "psi",
 			Curve: curve.Curve{Variant: curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-				Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+				Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
 			}},
 			SerialNumber: "88213",
 			Calibrated:   new(telem.TimeStamp(telem.Day)),
@@ -82,12 +82,12 @@ var _ = Describe("Writer", func() {
 		},
 			Entry("a line", curve.LinearCurve{Slope: 125, Offset: -62.5}),
 			Entry("two points", curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 4, Upper: 20},
-				Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+				Raw:    spatial.ClosedBounds{Lower: 4, Upper: 20},
+				Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 			}),
 			Entry("a table", curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{PreScaled: 0, Scaled: 1},
-				{PreScaled: 1, Scaled: 3},
+				{Raw: 0, Scaled: 1},
+				{Raw: 1, Scaled: 3},
 			}}),
 			Entry("a polynomial", curve.PolynomialCurve{Coeffs: []float64{1, 0, 2}}),
 		)
@@ -118,11 +118,11 @@ var _ = Describe("Writer", func() {
 				"a map with two equal readings",
 				func(s *scale.Scale) {
 					s.Curve.Variant = curve.MapCurve{
-						PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 1},
-						Scaled:    spatial.Endpoints{Upper: 1},
+						Raw:    spatial.ClosedBounds{Lower: 1, Upper: 1},
+						Scaled: spatial.Endpoints{Upper: 1},
 					}
 				},
-				"curve.pre_scaled",
+				"curve.raw",
 			),
 			Entry(
 				"a calibration with a time of day",
@@ -176,17 +176,17 @@ var _ = Describe("Writer", func() {
 			expected := s
 			expected.Name = "PT-104B"
 			expected.Curve.Variant = curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-				Scaled:    spatial.Endpoints{Lower: 0, Upper: 510},
+				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+				Scaled: spatial.Endpoints{Lower: 0, Upper: 510},
 			}
 			Expect(retrieve(ctx, s.Key)).To(Equal(expected))
 		})
 
 		It("Should refuse a result that is not valid", func(ctx SpecContext) {
-			Expect(w.Apply(ctx, s.Key, set(4.5, "curve", "pre_scaled", "lower"))).
+			Expect(w.Apply(ctx, s.Key, set(4.5, "curve", "raw", "lower"))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("curve.pre_scaled")),
+					MatchError(ContainSubstring("curve.raw")),
 				))
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 		})

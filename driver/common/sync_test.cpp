@@ -719,6 +719,34 @@ TEST(Sync, RecreatesResourceMissingFromCore) {
     ASSERT_TRUE(store->identity_updates.empty());
 }
 
+/// @brief it should keep one resource for hardware that the Core moves to another
+/// resource during a scan, as a replace of a broken device does, and create no other.
+TEST(Sync, KeepsOneResourceWhenReplacedDuringScan) {
+    auto old = found("01A");
+    old.key = "key-01A";
+    old.name = "DAQ left";
+    auto spare = found("01B");
+    spare.key = "key-01B";
+    auto [sync, store] = new_sync({old, spare});
+    ASSERT_NIL(sync->sync({found("01B")}));
+    auto *s = sync.get();
+    auto *st = store;
+    store->during_retrieve = [s, st, old] {
+        auto replaced = old;
+        replaced.serial = "01B";
+        st->stored = {replaced};
+        s->on_delete(std::string("key-01B"));
+        s->on_set(replaced);
+    };
+    ASSERT_NIL(sync->sync({found("01B")}));
+    ASSERT_NIL(sync->sync({found("01B")}));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_EQ(store->stored.size(), 1);
+    ASSERT_EQ(sync->get("01B").value().key, "key-01A");
+    ASSERT_EQ(sync->get("01B").value().name, "DAQ left");
+    ASSERT_FALSE(sync->get("01A").has_value());
+}
+
 /// @brief it should not track again a resource that a delete signal drops while a
 /// scan reads the rack.
 TEST(Sync, SkipsResourceDeletedDuringRetrieve) {

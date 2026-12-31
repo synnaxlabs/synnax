@@ -144,20 +144,35 @@ export const read = (
 export const stale = (readings: Custom.Readings): boolean =>
   Array.from(readings.values()).some((r) => r.stale === true);
 
-/** @returns whether a state reads a channel that has no data. */
-export const missing = (readings: Custom.Readings): boolean =>
-  Array.from(readings.values()).some(({ value }) => Number.isNaN(value));
+/**
+ * @returns the channel of each bound state whose key passes the test, once. A local
+ * value has the channel 0.
+ */
+export const channelsWhere = (
+  bindings: Sourced[],
+  test: (state: string) => boolean,
+): channel.Key[] =>
+  unique.unique(
+    bindings.flatMap(({ key, source }) => {
+      if (source == null || !test(key)) return [];
+      return [source.type === "channel" ? (source.key ?? 0) : 0];
+    }),
+  );
 
-/** @returns the newest value on the command channel of each bound state, by its key. */
+/**
+ * @returns the newest value on the command channel of each state, by the key of that
+ * channel. A channel with no value is not in it.
+ */
 export const commanded = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
-): Map<string, number> => {
-  const out = new Map<string, number>();
-  for (const { key, source } of bindings) {
-    if (source?.type !== "channel") continue;
-    const v = reading(readings, source.command)?.value;
-    if (v != null) out.set(key, v);
+): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const { source } of bindings) {
+    if (source?.type !== "channel" || source.command == null) continue;
+    const { command } = source;
+    const v = reading(readings, command)?.value;
+    if (v != null) out[command] = v;
   }
   return out;
 };

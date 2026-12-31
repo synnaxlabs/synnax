@@ -143,9 +143,7 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 		u = &Usage{}
 		c.channels[key] = u
 	}
-	if seg.Pointers.Len() > 0 {
-		u.Stored = unionOf(u.Stored, read.SpanOf(seg.Pointers))
-	}
+	u.Stored = unionOf(u.Stored, seg.Pointers.TimeRange())
 	file, live := read.DiskSizes(c.e, key, seg)
 	u.Size += c.split.Add(seg.Pointers, live)
 	if seg.File != 0 {

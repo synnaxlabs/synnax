@@ -133,7 +133,6 @@ var _ = Describe("Copier", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		on.write(ctx, func(tx gorp.Tx) error {
 			return on.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)

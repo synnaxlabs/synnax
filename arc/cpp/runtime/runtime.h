@@ -178,8 +178,8 @@ class Runtime {
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
-    /// @brief the channels of each stored output group with no index, in group order.
-    /// The writer of the outputs declares them as its time groups.
+    /// @brief the channels of each stored output group, in group order. The writer of
+    /// the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
     /// @brief the type of each output, as the program was compiled for it. The writer
     /// of the outputs names these types.
@@ -503,7 +503,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
-        std::make_shared<stl::series::Module>(series_st),
+        std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),
         std::make_shared<stl::math::Module>(cfg.sample_time),
         time_module,

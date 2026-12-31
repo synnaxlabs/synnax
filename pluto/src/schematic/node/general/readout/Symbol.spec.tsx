@@ -295,7 +295,7 @@ describe("Readout staleness", () => {
     ["a number", { channel: 1 }],
     ["a name", { channel: 1, enumeration: uuid.create() }],
   ])(
-    "should show the stale indicator on the corner of the box for %s",
+    "should show the stale indicator beside its box without a name for %s",
     async (_, config) => {
       const { findByRole } = render(
         <Wrapper>
@@ -304,7 +304,7 @@ describe("Readout staleness", () => {
       );
       const indicator = await findByRole("img", { name: "Stale" });
       expect(
-        indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+        indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
       ).not.toBeNull();
     },
   );

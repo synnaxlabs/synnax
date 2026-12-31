@@ -15,7 +15,6 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -32,6 +31,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/common.h"
 #include "driver/common/input.h"
 #include "driver/common/read_task.h"
@@ -77,7 +77,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         );
         if (!device.has_value()) parser.field_err("device", "this field is required");
         const auto device_key = device.has_value() ? device->to_string() : "";
-        std::set<synnax::channel::Key> claimed;
+        common::ChannelClaims claims;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto channel = synnax::logix::ReadChannel::parse(cp);
@@ -86,8 +86,14 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             if (err) cp.field_err("tag", err.data());
             if (channel.channel == 0)
                 cp.field_err("channel", "channel must be specified");
-            else if (!claimed.insert(channel.channel).second)
-                cp.field_err("channel", "another channel in the task reads into it");
+            else
+                claims.claim(
+                    client->channels,
+                    cp,
+                    "channel",
+                    channel.channel,
+                    channel.tag
+                );
             bindings.emplace_back(cp, channel.channel);
             this->channels.push_back({channel.tag, std::move(address)});
             this->inputs.push_back({

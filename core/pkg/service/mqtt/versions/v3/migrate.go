@@ -18,9 +18,21 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 )
 
-// MigrateReadEntry lifts a v2 read entry to v3, with no scale.
+// MigrateReadEntry lifts a v2 read entry to v3, with no scale. A tag keeps its data
+// type, which a person can have picked and the generated step drops. It has none when
+// the stored one is empty.
 func MigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, error) {
-	return autoMigrateReadEntry(ctx, old)
+	e, err := autoMigrateReadEntry(ctx, old)
+	if err != nil {
+		return ReadEntry{}, err
+	}
+	tag, isTag := e.Variant.(SparkplugReadEntry)
+	stored, wasTag := old.Variant.(v2.SparkplugReadEntry)
+	if isTag && wasTag && stored.DataType != "" {
+		tag.DataType = &stored.DataType
+		e.Variant = tag
+	}
+	return e, nil
 }
 
 // MigrateReadConfig lifts a v2 read config to v3. It keeps the inline entries, for

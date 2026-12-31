@@ -44,7 +44,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
   const self = item.key === selfKey;
   // Until the current user is known, any line could be theirs, so every line locks.
   const locked = self || selfKey == null;
-  const renamable = canUpdate && !locked;
+  const renameable = canUpdate && !locked;
   return (
     <Select.Item<user.Key>
       {...props}
@@ -60,7 +60,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             <Text.MaybeEditable
               id={List.itemNameID(item.key)}
               value={item.name}
-              onChange={renamable && ((name) => rename({ key: item.key, name }))}
+              onChange={renameable && ((name) => rename({ key: item.key, name }))}
               allowDoubleClick={false}
               overflow="fade"
             />

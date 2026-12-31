@@ -67,9 +67,7 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 			Entries(&chs).Exec(ctx, node.DB)).To(Succeed())
 		Expect(chs).To(BeEmpty())
 		for key, name := range want {
-			var ch channel.Channel
-			Expect(svc.NewRetrieve().Where(channel.MatchKeys(key)).
-				Entry(&ch).Exec(ctx, node.DB)).To(Succeed())
+			ch := retrieveChannel(ctx, svc, node.DB, key)
 			Expect(ch.Name).To(Equal(name))
 		}
 	})

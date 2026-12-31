@@ -26,7 +26,7 @@ x::curve::Curve table(const std::size_t points) {
     x::curve::TableCurve t;
     for (std::size_t i = 0; i < points; i++) {
         const auto x = static_cast<double>(i);
-        t.breakpoints.push_back({.pre_scaled = x, .scaled = x * x});
+        t.breakpoints.push_back({.raw = x, .scaled = x * x});
     }
     return t;
 }

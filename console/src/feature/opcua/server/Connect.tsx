@@ -7,10 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/opcua/device/Connect.css";
-
 import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -40,7 +37,6 @@ import {
 import { Security } from "@/feature/opcua/server/Security";
 import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
-import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
@@ -169,18 +165,26 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const { update: remove } = PCertificate.useDelete();
+  /** Saves the server with the certificate trusted, or restores its trust. */
+  const saveTrusted = async (certificate: certificate.Key): Promise<boolean> => {
+    const prev = form.get(TRUST).value;
+    form.set(TRUST, { type: "pinned", certificate, unconfirmed: false });
+    if (await saveAsync()) return true;
+    form.set(TRUST, prev);
+    // The failure stays shown on the connection with the restored trust.
+    const restored = form.get(path.connection).value;
+    setFailure((f) => (f == null ? null : { ...f, connection: restored }));
+    return false;
+  };
   const { update: trust } = useTrust({
     afterSuccess: async ({ data }) => {
-      const prev = form.get(TRUST).value;
-      form.set(TRUST, { type: "pinned", certificate: data.key });
-      if (await saveAsync()) return;
-      form.set(TRUST, prev);
-      // The failure stays shown on the connection with the restored trust.
-      const restored = form.get(path.connection).value;
-      setFailure((f) => (f == null ? null : { ...f, connection: restored }));
-      remove(data.key);
+      if (!(await saveTrusted(data.key))) remove(data.key);
     },
   });
+  const handleConfirm = () => {
+    const { value } = form.get(TRUST);
+    if (value.type === "pinned") void saveTrusted(value.certificate);
+  };
   const handleTrust = ({ pem }: CertificateInfo) => {
     // The offer goes away, so a second click cannot save a second certificate.
     setFailure(null);
@@ -214,14 +218,13 @@ const Connect = ({
                 padHelpText={false}
               />
               <Device.RackField integration={INTEGRATION_KEY} />
-              <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
-                {renderAuth}
-              </Form.Field>
+              <AuthFields />
             </Form.Section>
             <Form.Section title="Security">
               <Security
                 offer={shown?.offer ?? null}
                 onTrust={handleTrust}
+                onConfirm={handleConfirm}
                 rejection={shown?.rejection ?? null}
               />
             </Form.Section>
@@ -272,45 +275,34 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
   certificate: { type: "certificate", certificate: "" },
 };
 
-/** Picks how the Driver logs in, with the fields of that login beside it. */
-const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
+/** Picks how the Driver logs in, with the fields of that login under it. */
+const AuthFields = () => {
   const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
+  const type = Form.useFieldValue(path.connection.auth.type);
   return (
     <>
-      <Select.Buttons<AuthType>
-        value={value.type}
-        onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
-      >
-        <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
-        <Select.Item<AuthType> itemKey="username">User name</Select.Item>
-        <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
-      </Select.Buttons>
-      {value.type === "username" && (
-        <div className={CSS.BE("opc-connect", "login")}>
-          <Form.TextField
-            path={USERNAME.username}
-            label="User name"
-            padHelpText={false}
-          />
-          <Input.Item label="Password" padHelpText={false}>
-            <Secret.Select
-              value={value.password ?? ""}
-              onChange={(password) =>
-                onChange(
-                  password === ""
-                    ? { type: "username", username: value.username }
-                    : { ...value, password },
-                )
-              }
-              defaultName={`${name} password`}
-              rack={rack}
-              allowNone
-            />
-          </Input.Item>
-        </div>
+      <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
+        {({ value, onChange }) => (
+          <Select.Buttons<AuthType>
+            value={value.type}
+            onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
+          >
+            <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
+            <Select.Item<AuthType> itemKey="username">Username</Select.Item>
+            <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      {type === "username" && (
+        <Secret.OptionalPasswordLoginField
+          username={USERNAME.username}
+          password={USERNAME.password}
+          name={name}
+          rack={rack}
+        />
       )}
-      {value.type === "certificate" && (
+      {type === "certificate" && (
         <Certificate.Field
           path={CERTIFICATE_LOGIN.certificate}
           label="User certificate"
@@ -323,8 +315,6 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
     </>
   );
 };
-
-const renderAuth = Component.renderProp(AuthField);
 
 interface TimeoutFieldProps {
   path: deep.Target<number>;

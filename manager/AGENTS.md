@@ -8,8 +8,8 @@ Status text: @../docs/agents/status.md
 
 # Core management tool
 
-The program "Synnax Core": an icon in the Windows taskbar or the macOS menu bar, a
-panel, and a window that control the Core service of the computer. RFC 0137 holds the
+The program "Synnax Core Manager": an icon in the Windows taskbar or the macOS menu bar,
+a panel, and a window that control the Core service of the computer. RFC 0137 holds the
 design.
 
 - `src-tauri/` (Rust) reads the state folder of the Core, asks the service manager of
@@ -19,10 +19,11 @@ design.
   `@synnaxlabs/client/installation/internal`, never the client itself.
 - The pages draw with Lyra only, never Pluto.
 - A change needs the Core on the other side: the control job on macOS, a
-  `synnax service` command on Windows.
-- `core/testdata/manager` holds what both sides must agree on: samples of `core.json`
-  and `update.json`, which updates a person sees, and the requests. The specs of both
-  read it.
+  `synnax service` command on Windows. The log and the support file come from such a
+  command on both, with the rights of the user.
+- `core/testdata/manager` holds what both sides must agree on: samples of `core.json`,
+  `update.json`, and `move.json`, which updates a person sees, and the requests. The
+  specs of both read it.
 - `core/pkg/manager` embeds the tool in the Core and installs it. A development build of
   the Core holds no tool.
 

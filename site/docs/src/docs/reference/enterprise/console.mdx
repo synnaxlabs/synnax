@@ -66,11 +66,11 @@ When the desktop Console reaches a Core with a self-signed certificate for the f
 time, it shows a **Certificate code** in place of the login. The code proves that you
 reached your Core, and not another computer that answers in its place:
 
-1. Get the code on the computer of the Core. It is in the
-   [Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal)
-   window, or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in
-   a terminal. For a Core that runs as a service, run the command as an administrator,
-   or with `sudo` on Linux and macOS.
+1. Get the code on the computer of the Core. It is in
+   [Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+   or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in a
+   terminal. For a Core that runs as a service, run the command as an administrator, or
+   with `sudo` on Linux and macOS.
 2. When both codes are the same, click **The codes match**. The login shows.
 
 When the codes differ, do not click it, and find out what answers at the address.
@@ -99,9 +99,9 @@ credentials or an invite from the person who
 To use an invite, click **I have an invite code** and enter the code. An invite link
 opens the browser Console with the code filled in. Then click **Log in with** _provider_
 to log in through the provider. On a Core that accepts passwords, you can instead choose
-a username and password and click **Redeem invite**. An invite works one time and
-expires 24 hours after it is made. A new invite replaces the old one. To make an invite,
-see [invite a user](/reference/enterprise/users#invite-a-user).
+a username and a password of 15 to 256 characters and click **Redeem invite**. An invite
+works one time and expires 24 hours after it is made. A new invite replaces the old one.
+To make an invite, see [invite a user](/reference/enterprise/users#invite-a-user).
 
 The Console uses your password once to log in and does not store it. It keeps the
 session in the operating system keychain, so it connects again without the password

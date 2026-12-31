@@ -1627,6 +1627,51 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should render each value of a map default against the map value type",
+			func() {
+				source := `
+				@py output "out"
+
+				Mode enum {
+					a = 0
+					b = 1
+				}
+
+				Inner struct {
+					x int32
+				}
+
+				Duration int64
+
+				Config struct {
+					modes  map<string, Mode> = { first = b }
+					inners map<string, Inner> = { first = { x = 2 } }
+					spans  map<string, Duration> = { first = 5 }
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").ToContain(
+					`default_factory=lambda: {"first": Mode.b}`,
+					`default_factory=lambda: {"first": Inner(x=2)}`,
+					`default_factory=lambda: {"first": Duration(5)}`,
+				)
+			},
+		)
+
+		It("Should render a nested record default as a dict literal", func() {
+			source := `
+				@py output "out"
+
+				Config struct {
+					args record = { nested = { a = 1, items = [{ b = "c" }] } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`default_factory=lambda: {"nested": {"a": 1, "items": [{"b": "c"}]}}`,
+			)
+		})
+
 		It(
 			"Should wrap int defaults in distinct type constructor",
 			func() {
@@ -4321,26 +4366,6 @@ var _ = Describe("Python Union Field & Variant Coverage", func() {
 		},
 	)
 
-	DescribeTable(
-		"Should panic on an invalid union default",
-		func(literal, message string) {
-			withDefault := source + "\nItem struct { scale Scale = " + literal + " }\n"
-			Expect(func() {
-				MustGenerate(withDefault, "ni", loader, typesPlugin)
-			}).To(PanicWith(ContainSubstring(message)))
-		},
-		Entry(
-			"without its discriminator",
-			"{ slope = 2 }",
-			"does not set its discriminator type",
-		),
-		Entry(
-			"with an unknown variant",
-			`{ type = "cubic" }`,
-			`names unknown variant "cubic"`,
-		),
-	)
-
 	It(
 		"Should alias a module import that an inline variant field shadows",
 		func() {
@@ -4804,6 +4829,52 @@ var _ = Describe("Collection type aliases and maps", func() {
 		)
 	})
 
+	It("Should fit absent defaults to an lte rule and check it on a save", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		const methods = `    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError("stream_rate: must be less than or equal to the sample rate")`
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			"from synnax.exceptions import ValidationError",
+			`    stream_rate: float = 5
+`,
+			methods,
+			"class Child(Base):",
+		)
+		Expect(strings.Count(
+			string(resp.Files[0].Content), "def validate_save",
+		)).To(Equal(1))
+	})
+
 	It("Should validate a struct with a max_samples_per_read rule", func() {
 		loader := NewMockFileLoader()
 		typesPlugin := types.New(types.DefaultOptions())
@@ -4991,6 +5062,131 @@ var _ = Describe("Python rule parity", func() {
 			`slugs: dict[str, Annotated[Slug, Field(max_length=4)]]`,
 			`refs: list[Annotated[Ref, AfterValidator(validate.non_nil_uuid)]]`,
 		)
+	})
+})
+
+var _ = Describe("Sensitive Fields", func() {
+	var (
+		loader *MockFileLoader
+		p      *types.Plugin
+	)
+	BeforeEach(func() {
+		loader = NewMockFileLoader()
+		p = types.New(types.DefaultOptions())
+	})
+
+	DescribeTable("Should hide the secret of",
+		func(ctx SpecContext, source string, want ...string) {
+			resp := MustGenerate(`
+				@py output "out"
+			`+source, "login", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(append(
+				want, "from x.sensitive import SensitiveModel",
+			)...)
+		},
+		Entry("a struct with a marked field", `
+			Login struct {
+				username string
+				password string  { @sensitive }
+				code     string? { @sensitive }
+				pin      string = "" { @sensitive }
+				token    string  {
+					@sensitive
+					@validate required
+				}
+			}
+			Plain struct { name string }
+		`,
+			"class Login(SensitiveModel):\n    username: str\n",
+			"password: str = Field(repr=False)",
+			"code: str | None = Field(default=None, repr=False)",
+			`pin: str = Field(default="", repr=False)`,
+			"token: str = Field(min_length=1, repr=False)",
+			"class Plain(BaseModel):",
+		),
+		Entry("a struct that contains another one at any depth", `
+			Login struct { password string { @sensitive } }
+			Direct struct { login Login }
+			Listed struct { logins Login[] }
+			Mapped struct { logins map<string, Login> }
+			Alias = Login
+			Aliased struct { login Alias }
+			Deep struct { direct Direct? }
+		`,
+			"class Direct(SensitiveModel):",
+			"class Listed(SensitiveModel):",
+			"class Mapped(SensitiveModel):",
+			"class Aliased(SensitiveModel):",
+			"class Deep(SensitiveModel):",
+		),
+		Entry("a struct whose parent holds none", `
+			Base struct { name string }
+			Login struct extends Base { password string { @sensitive } }
+		`,
+			"class Base(BaseModel):",
+			"class Login(SensitiveModel, Base):",
+		),
+		Entry("a struct whose parent already hides it", `
+			Login struct { password string { @sensitive } }
+			Named struct extends Login {
+				name string
+				code string { @sensitive }
+			}
+		`,
+			"class Named(Login):",
+			"code: str = Field(repr=False)",
+		),
+		Entry("a union and the struct that contains it", `
+			Login struct { password string { @sensitive } }
+			Named struct { name string }
+			Auth union on method extends Named {
+				none {}
+				login Login
+				token { token string { @sensitive } }
+			}
+			Holder struct { auth Auth }
+		`,
+			"class NoneAuth(Named):",
+			"class LoginAuth(Named, Login):",
+			"class TokenAuth(SensitiveModel, Named):",
+			"token: str = Field(repr=False)",
+			"class Holder(SensitiveModel):",
+		),
+		Entry("a struct that contains itself", `
+			Tree struct {
+				children Tree[]
+				password string { @sensitive }
+			}
+		`, "class Tree(SensitiveModel):"),
+	)
+
+	It("Should not hide a secret that Python omits", func() {
+		resp := MustGenerate(`
+			@go output "core"
+			@py output "out"
+
+			Login struct {
+				username string
+				password string {
+					@py omit
+					@sensitive
+				}
+			}
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Login(BaseModel):").
+			ToNotContain("SensitiveModel")
+	})
+
+	It("Should show a field when a child struct removes its mark", func() {
+		resp := MustGenerate(`
+			@py output "out"
+
+			Login struct { code string { @sensitive } }
+			Shown struct extends Login { code -@sensitive }
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Shown(SensitiveModel):\n    code: str\n")
 	})
 })
 

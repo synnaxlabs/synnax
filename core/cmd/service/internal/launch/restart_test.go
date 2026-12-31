@@ -64,6 +64,42 @@ var _ = Describe("Restart", func() {
 		expectNoHold()
 	})
 
+	It("Should change nothing while the data moves", func(ctx SpecContext) {
+		move := installation.Move{To: "/new", Phase: installation.MovePhaseCopying}
+		Expect(installation.WriteMove(dir, move)).To(Succeed())
+		refusal := MatchError("a move of the data to /new is in progress")
+		Expect(launch.Restart(ctx, out, stop, cfg)).To(refusal)
+		Expect(calls).To(BeEmpty())
+		By("Starting a Core that is stopped while its data is copied")
+		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+		Expect(calls).To(Equal([]string{"start"}))
+		calls = nil
+		move.Phase = installation.MovePhaseSwitching
+		Expect(installation.WriteMove(dir, move)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).To(refusal)
+		Expect(launch.Launch(ctx, out, cfg)).To(refusal)
+		Expect(calls).To(BeEmpty())
+		By("Letting the move itself start the Core")
+		Expect(launch.Start(ctx, out, cfg)).To(Succeed())
+		Expect(calls).To(Equal([]string{"start"}))
+	})
+
+	It("Should change nothing while an update goes on", func(ctx SpecContext) {
+		update := installation.Update{
+			Phase: installation.UpdatePhaseRunning,
+			Step:  installation.UpdateStepStop,
+			To:    new("0.64.0"),
+		}
+		Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).
+			To(MatchError("an update or an undo of the Core is in progress"))
+		Expect(calls).To(BeEmpty())
+		update.Phase = installation.UpdatePhaseWaiting
+		Expect(installation.WriteUpdate(dir, update)).To(Succeed())
+		Expect(launch.Restart(ctx, out, stop, cfg)).To(Succeed())
+		Expect(calls).To(Equal([]string{"stop", "start"}))
+	})
+
 	It("Should not start a Core that did not stop", func(ctx SpecContext) {
 		Expect(launch.Restart(ctx, out, func() error {
 			return errors.New("no answer")

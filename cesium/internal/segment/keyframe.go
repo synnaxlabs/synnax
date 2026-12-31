@@ -76,12 +76,12 @@ func (s *Committed) walkKeyframes(
 ) (key int64, ok bool, err error) {
 	var lo, hi int64
 	for {
-		if x+lengthSize > s.Length {
+		if x+LengthSize > s.Length {
 			return 0, false, errors.Wrapf(place.ErrCorrupt,
 				"sample at stream offset %d starts past the length %d", x, s.Length)
 		}
 		// Hold the length of the sample and its first byte, if it has one.
-		if min(x+lengthSize+1, s.Length) > hi {
+		if min(x+LengthSize+1, s.Length) > hi {
 			size := min(int64(len(buf)), s.Length-x)
 			if err = s.read(rd, r, buf[:size], x); err != nil {
 				return 0, false, err
@@ -94,7 +94,7 @@ func (s *Committed) walkKeyframes(
 		if x == at {
 			return key, ok, nil
 		}
-		x += lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		x += LengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
 		if x > at {
 			return 0, false, errors.Wrapf(place.ErrCorrupt,
 				"no sample starts at stream offset %d", at)

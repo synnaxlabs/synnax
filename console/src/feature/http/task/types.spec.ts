@@ -15,7 +15,11 @@ import { HTTP } from "@/feature/http";
 const SERVER = "3b9d7c1e-2f4a-4e6b-8c0d-5a7f9e1b3c2d";
 
 const ICD = "8c1f2e6a-4b7d-4c3e-9f10-2a5b6c7d8e9f";
-const MESSAGE = { message: "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6", bindings: [] };
+const MESSAGE = {
+  message: "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6",
+  bindings: [],
+  disabledBindings: [],
+};
 
 /** The ICD and request message of a read endpoint that sends one. */
 const REQUESTS = { icd: ICD, request: MESSAGE };

@@ -61,6 +61,8 @@ export const useCurrent = Scope.bindHook(createSelector((t) => t));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
 export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
@@ -93,13 +95,18 @@ const cellIn = (
 ): table.Cell | undefined =>
   rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
 
-/** What a cell draws itself. The table draws its lines. */
-export interface CellContent extends Pick<table.Cell, "config" | "fillColor"> {}
+export interface RowParams extends KeyParams {
+  /** The key of the row. */
+  row: string;
+}
 
-export const useCell = Scope.bindHook(
-  createSelector<CellContent | undefined, RowCellParams>(
-    ({ rows }, query) => cellIn(rows, query),
-    (a, b) => a?.config === b?.config && a?.fillColor === b?.fillColor,
+/**
+ * @returns the cells of a row in order, or undefined when no row has the key. The
+ * caller renders again only on a change to one of them.
+ */
+export const useRowCells = Scope.bindHook(
+  createSelector<table.Cell[] | undefined, RowParams>(
+    ({ rows }, { row }) => rows.find(({ key }) => key === row)?.cells,
   ),
 );
 
@@ -250,6 +257,10 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
+  tooLarge: {
+    message: "Too many cells to change at once",
+    description: "Add or change fewer rows or columns at once.",
+  },
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);

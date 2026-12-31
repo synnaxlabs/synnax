@@ -60,6 +60,10 @@ var _ = Describe("Log", func() {
 			Expect(read(100)).To(Equal("one\ntwo\n"))
 		})
 
+		It("Should return no log for a Core that keeps none", func() {
+			Expect(installation.ReadLog("", 100)).To(BeEmpty())
+		})
+
 		It("Should return a log that is as long as the limit", func() {
 			put("synnax.log", "one\ntwo\n")
 			Expect(read(8)).To(Equal("one\ntwo\n"))

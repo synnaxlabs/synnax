@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -141,6 +142,56 @@ var _ = Describe("Paths", Ordered, func() {
 			at, ok := MustSucceed2(x.svc.VacantPlace(ctx, x.db, "no_folder.clock"))
 			Expect(ok).To(BeFalse())
 			Expect(at).To(BeZero())
+		})
+	})
+
+	Describe("FreeName", func() {
+		It("Should return a name that nothing holds", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			for _, g := range []*group.Key{nil, standKey} {
+				Expect(x.svc.FreeName(
+					ctx, x.db, nil, channel.Place{Group: g, Name: name}, nil,
+				)).To(Equal(name))
+			}
+		})
+
+		It("Should number a name that a channel or a folder holds", func(
+			ctx SpecContext,
+		) {
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Name}, nil,
+			)).To(Equal(top.Name + "_2"))
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: stand}, nil,
+			)).To(Equal(stand + "_2"))
+		})
+
+		It("Should return the form in which the Core stores the name", func(
+			ctx SpecContext,
+		) {
+			composed, decomposed := "caf\u00e9", "cafe\u0301"
+			Expect(x.svc.FreeName(
+				ctx,
+				x.db,
+				nil,
+				channel.Place{Name: decomposed},
+				set.New(composed),
+			)).To(Equal(composed + "_2"))
+		})
+
+		It("Should step over the promised names", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			promised := set.New(name, name+"_2", top.Name+"_2")
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: name}, promised,
+			)).To(Equal(name + "_3"))
+			Expect(x.svc.FreeName(
+				ctx,
+				x.db,
+				nil,
+				channel.Place{Group: standKey, Name: top.Name},
+				promised,
+			)).To(Equal(top.Name + "_3"))
 		})
 	})
 

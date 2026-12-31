@@ -355,12 +355,11 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 			Rename(ctx, oldFolder, folder+"_old"); err != nil {
 			return nil, err
 		}
-		if err := channelSvc.NewWriter(tx).RenameMany(
-			ctx,
-			[]channel.Key{oldFirst, oldSecond},
-			[]string{first + "_old", second + "_old"},
-			false,
-		); err != nil {
+		w := channelSvc.NewWriter(tx)
+		if err := w.Rename(ctx, oldFirst, first+"_old", false); err != nil {
+			return nil, err
+		}
+		if err := w.Rename(ctx, oldSecond, second+"_old", false); err != nil {
 			return nil, err
 		}
 		_, keys, err := createFolder(ctx, tx)

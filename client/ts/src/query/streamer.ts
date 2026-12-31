@@ -32,6 +32,13 @@ export interface Listener<Z extends z.ZodType = z.ZodType> {
   records: string;
   /** Zod schema for parsing and validating channel data */
   schema: Z;
+  /**
+   * Reads a JSON sample before the schema does, in the form that the Core sent. Returns
+   * the value for onChange when it needs only a part of the sample, so that nothing
+   * converts or parses the rest. Undefined leaves the sample to the schema. Must not
+   * change raw, which every listener of the channel reads.
+   */
+  skim?(this: void, raw: unknown): z.output<Z> | undefined;
   /** Receives the frame's parsed values for the channel as one batch. */
   onChange(this: void, changed: z.output<Z>[]): Promise<unknown> | unknown;
   /**
@@ -188,15 +195,24 @@ export const createStreamer = ({
           const json = series.dataType?.equals(DataType.JSON) === true;
           const samples: unknown[] = json ? series.toStrings() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
-          for (const { onChange, onInvalid, schema, records } of listeners) {
+          // Each listener of the channel reads the same decoded samples.
+          const decoded: unknown[] = [];
+          for (const { onChange, onInvalid, records, schema, skim } of listeners) {
             const parsed: z.output<typeof schema>[] = [];
             let reported = false;
-            for (const sample of samples) {
+            for (const [i, sample] of samples.entries()) {
               let raw = sample;
               try {
-                // Decoded here so onInvalid gets the value that the schema rejected.
-                if (json)
-                  raw = caseconv.snakeToCamel(JSON.parse(sample as string), { schema });
+                if (json) {
+                  raw = decoded[i] ??= JSON.parse(sample as string);
+                  const skimmed = skim?.(raw);
+                  if (skimmed !== undefined) {
+                    parsed.push(skimmed);
+                    continue;
+                  }
+                  // Decoded here so onInvalid gets the value that the schema rejected.
+                  raw = caseconv.snakeToCamel(raw, { schema });
+                }
                 parsed.push(zod.parse(schema, raw, parseOpts));
               } catch (exc) {
                 // One report per frame, so a frame of bad samples cannot flood onError.

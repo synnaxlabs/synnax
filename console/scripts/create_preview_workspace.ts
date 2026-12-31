@@ -27,12 +27,12 @@ import {
   status,
   Synnax,
   table,
-  user,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { dynamicWindow, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { KEYS as SAMPLE } from "../src/feature/project/sample.ts";
 import { parse } from "./coreURL.ts";
+import { createUsers } from "./previewUsers.ts";
 
 // Fixed keys let a second run replace the items of the first run.
 const KEYS = {
@@ -113,7 +113,8 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 
 const textCell = (key: string, value: string): table.Cell => ({
   key,
-  config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  config: table.textCellConfigZ.parse({ variant: "text", value }),
+  align: location.CENTER_LEFT,
   borders: {},
 });
 
@@ -469,31 +470,7 @@ const USERS = [
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = process.env.SYNNAX_PASSWORD ?? "seldon";
-
-const createUsers = async (client: Synnax): Promise<void> => {
-  const roles = await client.access.roles.retrieve({});
-  const roleKey = (name: string): string => {
-    const role = roles.find((r) => r.name === name);
-    if (role == null) throw new Error(`Role ${name} not found`);
-    return role.key;
-  };
-  const usernames = USERS.map((u) => u.username);
-  const found = await client.auth.passwords.retrieve({ usernames });
-  if (found.length > 0) await client.users.delete(found.map((p) => p.subject.key));
-  const created = await client.users.create(
-    USERS.map(({ name, role }) => ({ name, role: roleKey(role) })),
-  );
-  await Promise.all(
-    created.map((u, i) =>
-      client.auth.passwords.create({
-        subject: user.resourceID(u.key),
-        username: USERS[i].username,
-        password: PASSWORD,
-      }),
-    ),
-  );
-};
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "synnax-test-password";
 
 const deleteOld = async (client: Synnax): Promise<void> => {
   const { operations: o, review: r, valves: v } = KEYS;
@@ -520,5 +497,5 @@ await createLabels(client);
 await createRanges(client);
 await client.statuses.set(STATUSES);
 await createArcs(client);
-await createUsers(client);
+await createUsers(client, USERS, PASSWORD);
 await client.close();

@@ -161,18 +161,25 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.checkPicks(base, unit.files, core); err != nil {
+	if base, err = w.nameDefaults(base); err != nil {
 		return UnitResult{}, err
 	}
-	moves := moveFolders(base, unit.files, core)
-	m, err := newMatcher(w.cfg.ImEx, base.records, unit.files.records, core.records)
+	if w.unit.files, err = w.nameDefaults(unit.files); err != nil {
+		return UnitResult{}, err
+	}
+	files := w.unit.files
+	if err = w.checkPicks(base, files, core); err != nil {
+		return UnitResult{}, err
+	}
+	moves := moveFolders(base, files, core)
+	m, err := newMatcher(w.cfg.ImEx, base.records, files.records, core.records)
 	if err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}
-	rules := matchRules(m, base, unit.files, core)
+	rules := matchRules(m, base, files, core)
 	if err = w.plan(m, rules); err != nil {
 		return UnitResult{}, err
 	}
@@ -186,7 +193,7 @@ func (a *Applier) apply(
 	if err = w.writeAll(m, rules, moves); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.removeFolders(base.records, unit.files.records); err != nil {
+	if err = w.removeFolders(base.records, files.records); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.checkKeeps(keeps); err != nil {

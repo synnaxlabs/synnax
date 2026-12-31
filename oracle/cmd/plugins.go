@@ -12,10 +12,12 @@ package cmd
 import (
 	"github.com/synnaxlabs/oracle/plugin"
 	cppactions "github.com/synnaxlabs/oracle/plugin/cpp/actions"
+	cppconstants "github.com/synnaxlabs/oracle/plugin/cpp/constants"
 	cppjson "github.com/synnaxlabs/oracle/plugin/cpp/json"
 	cpppb "github.com/synnaxlabs/oracle/plugin/cpp/pb"
 	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
 	goactions "github.com/synnaxlabs/oracle/plugin/go/actions"
+	goconstants "github.com/synnaxlabs/oracle/plugin/go/constants"
 	goentry "github.com/synnaxlabs/oracle/plugin/go/entry"
 	gofilter "github.com/synnaxlabs/oracle/plugin/go/filter"
 	gogroup "github.com/synnaxlabs/oracle/plugin/go/group"
@@ -31,6 +33,7 @@ import (
 	pyactions "github.com/synnaxlabs/oracle/plugin/py/actions"
 	pytypes "github.com/synnaxlabs/oracle/plugin/py/types"
 	tsactions "github.com/synnaxlabs/oracle/plugin/ts/actions"
+	tsconstants "github.com/synnaxlabs/oracle/plugin/ts/constants"
 	tsfilter "github.com/synnaxlabs/oracle/plugin/ts/filter"
 	tsgroup "github.com/synnaxlabs/oracle/plugin/ts/group"
 	tstypes "github.com/synnaxlabs/oracle/plugin/ts/types"
@@ -54,12 +57,14 @@ func buildPluginRegistry() (*plugin.Registry, error) {
 		pbtypes.New(pbtypes.DefaultOptions()),
 		cpptypes.New(cpptypes.DefaultOptions()),
 		cppjson.New(cppjson.DefaultOptions()),
+		cppconstants.New(cppconstants.DefaultOptions()),
 		cpppb.New(cpppb.DefaultOptions()),
 		cppactions.New(cppactions.DefaultOptions()),
 		gopb.New(gopb.DefaultOptions()),
 		goquery.New(goquery.DefaultOptions()),
 		gofilter.New(gofilter.DefaultOptions()),
 		gogroup.New(gogroup.DefaultOptions()),
+		goconstants.New(goconstants.DefaultOptions()),
 		gomarshal.New(gomarshal.DefaultOptions()),
 		goactions.New(goactions.DefaultOptions()),
 		gopatch.New(gopatch.DefaultOptions()),
@@ -69,6 +74,7 @@ func buildPluginRegistry() (*plugin.Registry, error) {
 		tsactions.New(tsactions.DefaultOptions()),
 		tsfilter.New(tsfilter.DefaultOptions()),
 		tsgroup.New(tsgroup.DefaultOptions()),
+		tsconstants.New(tsconstants.DefaultOptions()),
 	} {
 		if err := registry.Register(p); err != nil {
 			return nil, err

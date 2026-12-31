@@ -356,7 +356,9 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should store a Sparkplug read entry", func(ctx SpecContext) {
+		It("Should store no data type for a Sparkplug read entry that names none", func(
+			ctx SpecContext,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"entries": []any{map[string]any{
 					"key":       "entry-1",
@@ -369,7 +371,7 @@ var _ = Describe("Service", func() {
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("edge_node", "line1"),
-				HaveKeyWithValue("data_type", "float64"),
+				Not(HaveKey("data_type")),
 			)))
 		})
 
@@ -783,8 +785,9 @@ var _ = Describe("Service", func() {
 						readMessage(f.m, binding(f.m, 1, f.value)),
 					),
 				}
-			}, "entries.1.messages.0.bindings.0.channel", "is also written by "+
-				"entries.0.messages.0.bindings.0.channel"),
+			}, "entries.1.messages.0.bindings.0.channel",
+				`field temp of message Status (topic "plant/a") and field temp of `+
+					`message Status (topic "plant/b") both use channel `),
 			Entry("a channel that a tag also writes", func(f format) []map[string]any {
 				return []map[string]any{
 					icdEntry(
@@ -794,8 +797,9 @@ var _ = Describe("Service", func() {
 					),
 					tagOf(f.value),
 				}
-			}, "entries.1.channel", "is also written by "+
-				"entries.0.messages.0.bindings.0.channel"),
+			}, "entries.1.channel",
+				`field temp of message Status (topic "plant/a") and tag `+
+					"plant/line1/temp both use channel "),
 			Entry("a channel that a later entry also writes",
 				func(f format) []map[string]any {
 					return []map[string]any{
@@ -806,8 +810,9 @@ var _ = Describe("Service", func() {
 							readMessage(f.m, binding(f.m, 1, f.value)),
 						),
 					}
-				}, "entries.1.messages.0.bindings.0.channel", "is also written by "+
-					"entries.0.channel"),
+				}, "entries.1.messages.0.bindings.0.channel",
+				"tag plant/line1/temp and field temp of message Status (topic "+
+					`"plant/a") both use channel `),
 		)
 
 		Describe("Import", func() {
@@ -850,6 +855,35 @@ var _ = Describe("Service", func() {
 					},
 				}}}
 			}
+
+			DescribeTable("Should take the float64 that v0.62 stored for a tag off an "+
+				"imported tag on another channel",
+				func(
+					ctx SpecContext,
+					version imex.Version,
+					held telem.DataType,
+					expected OmegaMatcher,
+				) {
+					ch := createChannel(ctx, held)
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx,
+						version,
+						msgpack.EncodedJSON{"entries": []any{map[string]any{
+							"key": "entry-1", "type": "sparkplug", "tag": "flow",
+							"channel": ch.Key(), "data_type": "float64",
+						}}},
+					)).Import(ctx, db, "Plant", imex.ImportOptions{}))
+					Expect(data["entries"]).To(HaveExactElements(expected))
+				},
+				Entry("an integer channel", imex.Version(2), telem.Int16T,
+					Not(HaveKey("data_type"))),
+				Entry("a text channel", imex.Version(2), telem.StringT,
+					Not(HaveKey("data_type"))),
+				Entry("but not on a float channel", imex.Version(2), telem.Float32T,
+					HaveKeyWithValue("data_type", "float64")),
+				Entry("but not out of a file of this version", imex.Version(3),
+					telem.Int16T, HaveKeyWithValue("data_type", "float64")),
+			)
 
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
@@ -898,6 +932,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -1192,6 +1227,7 @@ var _ = Describe("Service", func() {
 							Field:   fieldKey(m, 0),
 							Channel: cmd.Key(),
 						}}},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)

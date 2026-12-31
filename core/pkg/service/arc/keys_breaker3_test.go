@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -38,9 +39,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	newChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 	write := func(ctx context.Context, fn func(arc.Writer) error) error {
@@ -81,15 +80,6 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 		rec := MustBeOK(deployed(ctx, key))
 		return rec
 	}
-	uses := func(ctx context.Context, ch channel.Channel) []gorp.Target {
-		GinkgoHelper()
-		held := MustSucceed(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()}))
-		targets := make([]gorp.Target, len(held[0]))
-		for i, u := range held[0] {
-			targets[i] = u.Holder
-		}
-		return targets
-	}
 	newRack := func(ctx SpecContext, name string) rack.Rack {
 		GinkgoHelper()
 		r := rack.Rack{Name: name}
@@ -110,7 +100,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			"    return 1.0\n}")))
 		Expect(svc.DeployProgram(ctx, key, testRack.Key)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("modules cannot be deployed independently")),
+			MatchError(HaveSuffix("from an automation instead.")),
 		))
 	})
 

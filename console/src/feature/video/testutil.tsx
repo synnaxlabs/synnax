@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Synnax as Client, video } from "@synnaxlabs/client";
+import { type Synnax, video } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Panel as PlutoPanel, Video } from "@synnaxlabs/pluto";
+import { Panel, Video } from "@synnaxlabs/pluto";
 import { aether, video as pVideo } from "@synnaxlabs/pluto/ether";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -112,7 +112,7 @@ export const createCameraChannel = async () =>
 export interface RenderVideoOptions {
   video?: Partial<video.New>;
   /** The client the component renders against; defaults to the root client. */
-  as?: Client;
+  as?: Synnax;
   /** The keys of each command. Defaults to none. */
   bindings?: Record<string, string[]>;
   /** What the channel of the view gives it. Defaults to empty. */
@@ -158,13 +158,13 @@ export const renderVideo = async (
   // never commits, so the mount needs an async act.
   await act(async () => {
     render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <div style={{ width: width ?? "100%", height: "100%" }}>
             <Content />
           </div>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

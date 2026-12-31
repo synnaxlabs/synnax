@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Search } from "@/platform/search";
+import { renderWithStatus, UNREACHABLE_STATUS } from "@/testutil";
 
 const stateOf = (crude: status.Crude, running: boolean): string | null =>
   render(<Search.TaskState status={status.create(crude)} running={running} />).container
@@ -27,6 +28,18 @@ describe("Search.TaskState", () => {
     expect(stateOf({ ...FAILED, variant: "error" }, false)).toEqual(
       "Node failedThe divide node failed",
     );
+  });
+
+  it("should not call a task running while the Core is unreachable", async () => {
+    await renderWithStatus(
+      <Search.TaskState
+        status={status.create({ variant: "success", message: "Running" })}
+        running
+      />,
+      { client: null, status: UNREACHABLE_STATUS },
+    );
+    expect(screen.getByText("Status unknown")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
   });
 
   it("should show code in the cause as code", () => {

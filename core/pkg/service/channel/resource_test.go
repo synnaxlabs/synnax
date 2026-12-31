@@ -268,12 +268,8 @@ var _ = Describe("Resource", Ordered, func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &inlet)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &outlet)
-				})).To(Succeed())
+				Create(ctx, db, svc, &inlet)
+				Create(ctx, db, svc, &outlet)
 				q := search.Query[resource.ID]{Term: "turbopump inlet", Limit: 10}
 				Expect(
 					MustSucceed(svc.Resources().Search(ctx, db, q)).Keys,

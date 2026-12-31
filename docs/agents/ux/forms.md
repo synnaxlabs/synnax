@@ -12,9 +12,9 @@
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
-  that creates an item, a text button that imports the item instead (Import group in New
-  group, Import symbol in the editor of a new symbol). A dialog that deletes for good
-  says "This cannot be undone." there. Under a body, the footer lines up with the
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
+  good says "This cannot be undone." there. Under a body, the footer lines up with the
   content edge of the body: a leading summary starts on it, with its description under
   its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
@@ -30,8 +30,8 @@
 
 ## Dialogs of cards
 
-A large dialog whose parts work on each other, such as Delete data, Download data, and
-Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 
 - One card for each question or answer: the channels, the time, what the delete takes.
   The control of a value and the picture of it share a card, such as the time fields and
@@ -39,9 +39,15 @@ Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 - A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
   between the cards are equal, 12 px (2 rem), and the outer cards line up with the
   header and the footer.
-- The channels stand at the side, over the full height. The rest stacks beside them, and
-  the result comes last, above the button.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
 - Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range or a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
 
 ## Choosing many channels
 
@@ -82,13 +88,16 @@ keeps the select.
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
-  schema message.
+  schema message. One sentence has no period at its end. In a message of two or more
+  sentences, each one ends with a period, the last too.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
   localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
   their placeholders.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
@@ -120,10 +129,15 @@ keeps the select.
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+  error, and the message shows on hover. A control with a border gets a red border, and
+  the value typed in an input with a border keeps its normal color. A control with no
+  border, such as a text select or a button group, gets red text. Grid cells and field
+  rows in dialogs keep the hover. Two rows show the whole message under the field
+  instead, and grow by its lines: a row that creates a record, such as a secret, and the
+  header row of a task form, with its rates and other numbers. A message under one of
+  these numbers leaves out the name that the label shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it
@@ -181,7 +195,8 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves

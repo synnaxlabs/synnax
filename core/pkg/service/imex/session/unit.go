@@ -11,6 +11,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"maps"
 	"path"
 	"slices"
@@ -311,6 +312,53 @@ func (w *unitApply) readBase(
 	}
 	recs, err := recordsOf(w.unit.base, last.Path)
 	return recs, errors.Wrap(err, "the files that the unit applied last")
+}
+
+// nameDefaults returns recs, records of files, with the text of each link that holds
+// its default as an export writes it now. The env of the record keeps the default, so a
+// write needs no path for it.
+func (w *unitApply) nameDefaults(recs unitRecords) (unitRecords, error) {
+	out := recs
+	out.records = slices.Clone(recs.records)
+	for i, r := range recs.records {
+		if r.typ == resource.TypeProject || !holdsDefault(r.text) {
+			continue
+		}
+		format, err := w.cfg.ImEx.Format(r.env)
+		if err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		env, err := decodeText(File{Text: r.text})
+		if err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		if env, err = env.MapLinks(recordLinks(format), func(
+			l imex.Link,
+			_ []string,
+			name imex.Name,
+		) (imex.Name, bool, error) {
+			if !isDefault(l, name) {
+				return name, true, nil
+			}
+			name, err := w.stored.recs.nameOf(l, name.Text)
+			return name, name != imex.Name{}, err
+		}); err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		body, err := env.Decode[jsontext.Value]()
+		if err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		named := *r
+		if named.text, err = indent(string(body)); err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		if named.content, err = contentOf(named.text, named.beside); err != nil {
+			return unitRecords{}, r.at(err)
+		}
+		out.records[i] = &named
+	}
+	return out, nil
 }
 
 // readCore returns the records of the unit as the Core holds them, read from the files

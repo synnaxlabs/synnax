@@ -15,9 +15,12 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import type { text } from "@/text/aether";
 
 /** The props of each kind of content: a number, text, and the name of an entry. */
 export interface KindProps extends NodeProps<schematic.ReadoutNodeConfig> {
+  /** How the content draws. Its color is absent when the theme picks it. */
+  look: text.Look;
   /** Set while the data type of the channel loads, which leaves the box empty. */
   loading: boolean;
   /** Set when the data type of the channel cannot be read. */
@@ -30,9 +33,15 @@ export interface FrameProps
   extends
     Pick<
       KindProps,
-      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
+      | "nodeKey"
+      | "name"
+      | "onNameChange"
+      | "onConfigChange"
+      | "selected"
+      | "config"
+      | "look"
     >,
-    Pick<Shell.ShellProps, "stale" | "unknown" | "deleted">,
+    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -44,11 +53,20 @@ export interface FrameProps
       | "strip"
       | "contentRef"
     > {
+  /** Whether the channel stopped sending. */
+  stale: boolean;
+  /** Whether the channel has sent nothing yet. */
+  missing: boolean;
+  /** Whether the value of the channel names no entry. */
+  unmatched?: boolean;
+  /** Whether the client could not load the channel. */
+  unreadable?: boolean;
   children?: ReactNode;
 }
 
 /** Frame is what every kind of content shares: the label, the badges, and the box. */
 export const Frame = ({
+  look,
   width,
   minWidth,
   names,
@@ -58,13 +76,16 @@ export const Frame = ({
   strip,
   contentRef,
   children,
-  unknown = false,
+  stale,
+  missing,
+  unmatched = false,
+  unreadable = false,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { level, inlineSize, orientation },
+    config: { channel, inlineSize, orientation },
     deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
@@ -80,11 +101,14 @@ export const Frame = ({
     <Shell.Shell
       {...rest}
       grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [channel] : []}
       // A deleted channel has its own badge.
-      unknown={unknown && !deleted}
+      missing={missing && !deleted ? [channel] : []}
+      unmatched={unmatched && !deleted ? [channel] : []}
+      unreadable={unreadable && !deleted ? [channel] : []}
     >
       <Primitive.Readout
-        level={level}
+        look={look}
         orientation={orientation}
         width={width}
         minWidth={minWidth}

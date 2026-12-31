@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	symbolv5 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -158,8 +159,8 @@ var _ = Describe("Files of an older version", func() {
 		}
 	}
 
-	// Each folder is a tree that an export wrote. A change of a format must leave it as
-	// it is, and a release with a new format adds a folder.
+	// Each folder is a tree that an export wrote. Once a stable release wrote a format,
+	// its folder must stay as it is, and a release with a new format adds a folder.
 	DescribeTable("Should apply a tree that a release wrote", func(
 		ctx SpecContext, dir string,
 	) {
@@ -244,6 +245,76 @@ var _ = Describe("Files of an older version", func() {
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
 		}
+	})
+
+	It("Should find the built-in text style of a default that a person renamed", func(
+		ctx SpecContext,
+	) {
+		builtin := MustBeOK(lo.Find(text.Builtins(), func(s text.Style) bool {
+			return s.Name == "Label"
+		}))
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		rename := func(name string) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Text.NewWriter(tx).Apply(ctx, builtin.Key, text.NewSetAction(
+					text.SetPayload{Path: []string{"name"}, Value: name},
+				))
+			})
+		}
+		rename("Body")
+		apply(ctx, unit)
+		var l log.Log
+		Expect(c.Log.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		Expect(l.TextStyle.Variant).To(Equal(text.NamedRef{Key: builtin.Key}))
+		rename("Small print")
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
+	})
+
+	It("Should keep an edit in the Core of a file that leaves out a text style", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		const file = "lineplots/pressure.json"
+		unit := unitOf(p, map[string]string{
+			file: `{"version":11,"type":"lineplot","name":"Pressure"}`,
+		})
+		apply(ctx, unit)
+		var l lineplot.LinePlot
+		Expect(c.LinePlot.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		c.write(ctx, func(tx gorp.Tx) error {
+			_, err := c.LinePlot.NewWriter(tx).Apply(
+				ctx, l.Key, lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
+			)
+			return err
+		})
+		unit.Base, unit.BaseFiles = new(firstCommit), unit.Files
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+			To(ConsistOf(SatisfyAll(
+				HaveField("Path", file),
+				HaveField("Side", impact.UnitSideCore),
+				HaveField("Choice", HaveValue(Equal(impact.UnitChoiceKeep))),
+			)))
+	})
+
+	It("Should not take a text style that the subject cannot read for a change", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events"}`,
+		})
+		apply(ctx, unit)
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{
+			Retrievable: func(id resource.ID) bool {
+				return id.Type != resource.TypeTextStyle
+			},
+		})).Lines).To(BeEmpty())
 	})
 
 	It("Should keep a link that the file leaves out", func(ctx SpecContext) {

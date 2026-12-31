@@ -73,7 +73,8 @@ public:
         /// @brief reads the stored samples that a join holds at its first stamp.
         /// Optional: with none, a join holds no stored sample.
         ReadStored read;
-        /// @brief sends a warning once, for a failed read or a join that fails.
+        /// @brief sends a warning once for each input whose stored samples fail to
+        /// load, and a warning for a join that fails, within the limit of on_error.
         /// Optional.
         std::function<void(const common::Warning &)> warn;
         /// @brief sets the warning of what the inputs miss: a value, which leaves a
@@ -253,7 +254,8 @@ private:
     }
 
     /// @brief reads the stored samples of ch and their stamps with read. Any failure,
-    /// thrown ones included, becomes the error of the result.
+    /// thrown ones included, becomes the error of the result. A series that does not
+    /// convert to the data type of ch drops the samples before it, with no error.
     static ::arc::stl::join::Stored read_one(
         const ReadStored &read,
         const ::arc::stl::channels::Digest &ch,
@@ -437,7 +439,7 @@ private:
             }
             // The samples and the stamps of one channel are two inputs.
             if (!warn || !warned.insert(names[input]).second) return;
-            auto description = calculated + " holds no stored sample of " +
+            auto description = "Channel " + calculated + " holds no stored sample of " +
                                names[input] + " until its first live sample.";
             if (!err.data().empty()) description += " " + err.data();
             warn({"Failed to load calculation inputs", description});

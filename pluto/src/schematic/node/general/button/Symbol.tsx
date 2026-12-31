@@ -17,10 +17,13 @@ import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { control as aetherControl } from "@/telem/control/aether";
 import { Button } from "@/vis/button";
+import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 export const Symbol = ({
   nodeKey,
@@ -43,6 +46,19 @@ export const Symbol = ({
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
   const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);
+  const unset = primitive.isZero(commandChannel);
+  // A person styles a button before it has a channel, so its colors show meanwhile.
+  const { editable } = Diagram.useContext();
+  const text = label.text || name;
+  const report = Problem.useReport(nodeKey, {
+    name: text,
+    stale: [],
+    missing: [],
+    unmatched: [],
+    unreadable: [],
+    deleted,
+    unset,
+  });
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
     lost: taken || deleted,
@@ -64,15 +80,16 @@ export const Symbol = ({
         deleted={deleted}
       />
       {deleted && <Deleted.Item />}
+      {unset && <Indicator.Named {...report} beside="body" />}
       <Primitive.Button
         label={label}
-        text={label.text || name}
+        text={text}
         mode={mode}
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...handlers}
         {...rest}
-        disabled={deleted}
+        disabled={deleted || (unset && !editable)}
       />
     </Grid.Grid>
   );

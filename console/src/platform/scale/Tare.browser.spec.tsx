@@ -48,6 +48,7 @@ interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
   running?: boolean;
   drifted?: boolean;
   tareable?: boolean;
+  skipped?: boolean;
   mode?: Form.Mode;
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
@@ -61,6 +62,7 @@ const renderSection = async (
     running = true,
     drifted = false,
     tareable = true,
+    skipped,
     mode,
     raw,
     onStatuses = () => {},
@@ -71,11 +73,11 @@ const renderSection = async (
       <Scale.Section
         path={input0.scale}
         rawPath={input0.raw}
-        channel={channel}
-        defaultName="load"
+        channelPath={input0.channel}
         unit="kN"
         scales={[]}
         tareable={tareable}
+        skipped={skipped}
       />
       <CaptureStatuses onStatuses={onStatuses} />
     </>,
@@ -164,8 +166,11 @@ describe("Scale.Section tare", () => {
     ).toBeTruthy();
   });
 
-  it("should clear but not tare while the task is stopped", async () => {
-    await renderSection(await createChannel(), { running: false, tare: { offset: 1 } });
+  it.each<[string, RenderOptions]>([
+    ["while the task is stopped", { running: false }],
+    ["a channel that the task skips", { skipped: true }],
+  ])("should clear but not tare %s", async (_, options) => {
+    await renderSection(await createChannel(), { ...options, tare: { offset: 1 } });
     expect((await findButton("Tare")).getAttribute("aria-disabled")).toBe("true");
     expect((await findButton("Clear")).getAttribute("aria-disabled")).not.toBe("true");
   });
@@ -206,7 +211,7 @@ describe("Scale.Section tare", () => {
       // The stream of the form can open after a write, so the pair repeats.
       await waitFor(async () => {
         await writer.write({ [ch.key]: 240, [raw.key]: reading });
-        expect(screen.getByLabelText("Reading now")).toBeTruthy();
+        expect(screen.getByLabelText("Raw reading now")).toBeTruthy();
         expect(screen.queryByLabelText("Value after redeploy")?.textContent).toBe(next);
       });
     } finally {

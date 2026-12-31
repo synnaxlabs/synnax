@@ -194,7 +194,7 @@ class ProjectClient(ResourceClient):
         else:
             self._selector_trigger().click(timeout=5000)
             self.layout.page.locator("button.lyra-create-list-item").filter(
-                has_text="New project"
+                has_text="Create project"
             ).click(timeout=5000)
 
         self._submit_create_modal(name)
@@ -386,7 +386,7 @@ class ProjectClient(ResourceClient):
         self._active_project = name
 
     def _create_from_splash(self, name: str) -> None:
-        """Create ``name`` via the Splash New Project action."""
+        """Create ``name`` via the Create project button of the splash."""
         self.layout.page.locator(
             ".console-project-splash button.lyra-create-list-item"
         ).click(timeout=5000)

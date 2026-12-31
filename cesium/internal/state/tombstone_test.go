@@ -409,6 +409,57 @@ var _ = Describe("Tombstone", func() {
 				}, "left"),
 		)
 
+		It("Should apply Tombstones in ReplayEach, as Replay does, when the state "+
+			"refuses the first of them alone", func() {
+			// The stamps of the samples are 10, 20, 70, 80, 30, and 60. Without the
+			// sample at 30, the piece from 10 to 80 reaches the one at 60. The second
+			// Tombstone cuts that piece at 20.
+			entry := []log.Record{
+				&log.Tombstone{
+					Key: 6, Start: 25, End: 35, Left: cutOf(4, 80), Right: cutOf(5, 60),
+				},
+				&log.Tombstone{
+					Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 70),
+				},
+			}
+			open := func() *state.State {
+				GinkgoHelper()
+				snap := fallen(func(s *state.Segment) {
+					s.Pointers = state.NewPointers(pointer(1, 0, 10, 60, 0, 24, 6))
+				})
+				clock := segments(snap.Channels[0])
+				clock[0].Pointers = state.NewPointers(pointer(1, 0, 10, 60, 0, 48, 6))
+				snap.Channels[0] = state.NewChannel(5, clock...)
+				return MustSucceed(state.Open(oldConfig(&appended{}), snap))
+			}
+			each, whole := open(), open()
+			Expect(each.ReplayEach(10, entry)).To(BeEmpty())
+			Expect(whole.Replay(10, entry)).To(Succeed())
+			got := segments(each.EndReplay().Channels[1])
+			Expect(got).To(Equal(segments(whole.EndReplay().Channels[1])))
+			Expect(pointerList(got[0].Pointers)).To(HaveLen(3))
+			Expect(open().ReplayEach(10, entry[:1])).To(HaveLen(1))
+			next := &log.Tombstone{Key: 99, Start: 15, End: 25}
+			group := []log.Record{entry[0], entry[1], next}
+			skipped := MustSucceed(open().ReplayEach(10, group))
+			Expect(skipped).To(HaveLen(1))
+			Expect(skipped[0].Record).To(BeIdenticalTo(next))
+		})
+
+		It("Should return each Tombstone of a group that the state refuses", func() {
+			entry := []log.Record{
+				&log.Tombstone{Key: 99, Start: 25, End: 35},
+				&log.Tombstone{Key: 99, Start: 15, End: 25},
+			}
+			s := MustSucceed(state.Open(oldConfig(&appended{}), fallen()))
+			skipped := MustSucceed(s.ReplayEach(converted().Sequence+1, entry))
+			Expect(skipped).To(HaveLen(2))
+			for i, sk := range skipped {
+				Expect(sk.Record).To(BeIdenticalTo(entry[i]))
+				Expect(sk.Reason).To(MatchError(state.ErrRefused))
+			}
+		})
+
 		Describe("Beside a pointer of another segment in the time of a raise", func() {
 			// beside is fallen() with segment 4 of key 6, which holds the stamp 40.
 			// raise takes out only the sample at 30, and its left cut raises the first

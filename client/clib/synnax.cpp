@@ -171,6 +171,8 @@ int32_t synnax_client_open(
                 err,
                 "give either an API key or a username and password, not both"
             );
+        if (const auto cred_err = c.check_credentials())
+            return validation_err(err, cred_err.data());
         if (const auto tls_err = c.tls().second) {
             set_err(err, CODE_VALIDATION, tls_err.type(), tls_err.data());
             return CODE_VALIDATION;

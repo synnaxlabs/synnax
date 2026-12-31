@@ -27,7 +27,6 @@ import { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
 import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
@@ -602,7 +601,7 @@ describe("Latest", () => {
       const { key } = h.core.data[0];
       const end = h.core
         .now()
-        .sub(cacheReader.COMMIT_MARGIN)
+        .sub(h.store.commitMargin(key))
         .add(TimeSpan.milliseconds(1));
       h.open({ window: staticWindow(START.range(end)) });
       await streams(h.core, key);

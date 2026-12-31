@@ -213,6 +213,20 @@ export const sideOf = (
 };
 
 /**
+ * isLabelInside returns whether the label sits inside the body, which no turn of the
+ * body changes.
+ * @param start - The side that the label sits on until a person moves it.
+ */
+export const isLabelInside = (
+  { items }: schematic.Places,
+  start: location.Location,
+  allowCenter: boolean = false,
+): boolean => {
+  const side = items.find((i) => i.item === "label")?.side ?? start;
+  return side === "center" && (allowCenter || start === "center");
+};
+
+/**
  * move returns the places with an item last on a side of the screen, or the same places
  * when it is already there. An item back on its start side leaves the places.
  * @param start - The side that the item sits on until a person moves it.

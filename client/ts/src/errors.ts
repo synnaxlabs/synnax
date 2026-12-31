@@ -32,6 +32,32 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
+/**
+ * Thrown when an undo or a redo is too large to send. The change left its undo or redo
+ * stack, so the next undo or redo goes to another change.
+ */
+export class ReversalTooLargeError
+  extends /* @__PURE__ */ TooLargeError.sub("reversal")
+{
+  /**
+   * Whether other changes to the same parts left the stack too, because they needed
+   * this one reversed first.
+   */
+  readonly droppedOthers: boolean;
+  /** Whether the stack still holds a change to undo or redo. */
+  readonly othersLeft: boolean;
+
+  constructor(cause: Error, droppedOthers: boolean, othersLeft: boolean) {
+    super(cause.message, { cause });
+    this.droppedOthers = droppedOthers;
+    this.othersLeft = othersLeft;
+  }
+
+  static override matchExact(e: unknown): e is ReversalTooLargeError {
+    return e instanceof Error && "type" in e && e.type === ReversalTooLargeError.TYPE;
+  }
+}
+
 type Subject = "change" | "file" | "unit";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
@@ -51,6 +77,15 @@ const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string 
 };
 
 /**
+ * Turns the refusal of a request because of its size into a {@link TooLargeError}.
+ * @returns any other error as it is.
+ */
+export const asTooLarge = (e: unknown, subject: Subject): Error =>
+  e instanceof RequestTooLarge
+    ? new TooLargeError(tooLargeOf(subject, e), { cause: e })
+    : errors.fromUnknown(e);
+
+/**
  * Throws a {@link TooLargeError} if the client, the Core or a proxy refuses the
  * request because of its size.
  */
@@ -61,9 +96,7 @@ export const sizeChecked = async <T>(
   try {
     return await send();
   } catch (e) {
-    if (e instanceof RequestTooLarge)
-      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
-    throw errors.fromUnknown(e);
+    throw asTooLarge(e, subject);
   }
 };
 
@@ -107,6 +140,16 @@ export class ProviderLinkedError
 /** Raised when a provider account is linked to another user. */
 export class AccountLinkedError
   extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
+
+/**
+ * Raised by a write that leaves a link from one project to another, or from a global
+ * record to a record of a project. Its message names each link.
+ */
+export class CrossedLinkError
+  extends /* @__PURE__ */ ValidationError.sub("crossed_link") {}
+
+/** Raised by a write that leaves a link from a global record to one of a project. */
+export class GlobalLinkError extends /* @__PURE__ */ CrossedLinkError.sub("global") {}
 
 /**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
@@ -442,6 +485,9 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
+    if (payload.type === GlobalLinkError.TYPE) return new GlobalLinkError(payload.data);
+    if (payload.type === CrossedLinkError.TYPE)
+      return new CrossedLinkError(payload.data);
     return new ValidationError(payload.data);
   }
 

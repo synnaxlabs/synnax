@@ -68,7 +68,7 @@ func (s *Service) Cumulative(
 func Accumulates(op Operation) bool {
 	switch op.Variant.(type) {
 	case MinOperation, MaxOperation, AvgOperation:
-		w := windowOf(op)
+		w := WindowOf(op)
 		return w.Duration == nil || *w.Duration <= 0
 	}
 	return false

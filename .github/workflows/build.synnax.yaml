@@ -221,6 +221,12 @@ jobs:
     outputs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       PURE_VERSION: ${{ steps.version.outputs.PURE_VERSION }}
+      # The part of an artifact name between the product and the system. The builds of one
+      # release run have the same version, and its tests download the simple names, so a
+      # build for a release tag has its own names.
+      ARTIFACT_LABEL:
+        ${{ !inputs.use_simple_artifact_names && format('{0}v{1}-', inputs.release_tag
+        && 'tag-' || '', steps.version.outputs.VERSION) || '' }}
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       build_matrix: ${{ steps.set-matrix.outputs.build_matrix }}
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
@@ -448,10 +454,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-windows' ||
-            format('synnax-driver-debug-symbols-v{0}-windows',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}windows
           path: bazel-bin/driver/driver.pdb
           retention-days: 7
           if-no-files-found: error
@@ -483,9 +486,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-macos'
-            || format('synnax-driver-debug-symbols-v{0}-macos',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
           path: bazel-bin/driver/driver.dSYM
           retention-days: 7
           if-no-files-found: error
@@ -520,10 +521,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-nilinuxrt' ||
-            format('synnax-driver-debug-symbols-v{0}-nilinuxrt',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL
+            }}nilinuxrt
           path: bazel-bin/driver/driver-nilinuxrt.debug
           retention-days: 7
           if-no-files-found: error
@@ -532,9 +531,7 @@ jobs:
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-nilinuxrt' ||
-            format('synnax-driver-v{0}-nilinuxrt', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}nilinuxrt
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
           retention-days: 7
@@ -553,17 +550,10 @@ jobs:
         if:
           inputs.driver && inputs.nilinuxrt && inputs.release_tag != '' && matrix.os ==
           'ubuntu-build-bot'
-        env:
-          BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
         run: |
-          cat > install-driver-nilinuxrt.sh <<EOF
-          #!/bin/bash
-          curl -LO "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${BINARY}"
-          chmod +x ${BINARY}
-          ./${BINARY} stop
-          sudo ./${BINARY} install
-          ./${BINARY} start
-          EOF
+          .github/scripts/nilinuxrt_install_script.sh \
+            "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt" \
+            > install-driver-nilinuxrt.sh
           gh release upload --clobber "$RELEASE_TAG" install-driver-nilinuxrt.sh
 
       - name: Build Driver (Linux)
@@ -597,9 +587,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-linux'
-            || format('synnax-driver-debug-symbols-v{0}-linux',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: bazel-bin/driver/driver.debug
           retention-days: 7
           if-no-files-found: error
@@ -667,9 +655,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -838,9 +825,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console/dist/
           retention-days: 7
           if-no-files-found: error
@@ -976,9 +962,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path: core/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
           if-no-files-found: error
@@ -1033,9 +1018,7 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       RELEASE_ASSET: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS:
@@ -1128,13 +1111,10 @@ jobs:
       GODEBUG: http2client=0
       SIGNING_DEFERRED: true
       DRIVER_REF_RUN_ID: ${{ github.run_id }}
-      DRIVER_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      DRIVER_REF_ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       CONSOLE_REF_RUN_ID: ${{ github.run_id }}
       CONSOLE_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-macos' ||
-        format('synnax-console-assets-v{0}-macos', needs.setup.outputs.VERSION) }}
+        synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       VERSION: ${{ needs.setup.outputs.VERSION }}
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
@@ -1155,9 +1135,7 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-core-macos' ||
-        format('synnax-core-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-core-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-v${{ needs.setup.outputs.VERSION }}
       RELEASE_ASSET: synnax-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
@@ -1353,9 +1331,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -1392,9 +1369,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console-dist/
           retention-days: 7
           if-no-files-found: error
@@ -1418,9 +1394,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
@@ -1452,9 +1427,7 @@ jobs:
         if: inputs.driver
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-linux' ||
-            format('synnax-driver-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: ./driver-artifact/
 
       - name: Prepare Driver binary
@@ -1474,9 +1447,7 @@ jobs:
         if: inputs.console
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-linux' ||
-            format('synnax-console-assets-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: core/pkg/console/dist/
 
       - name: Download Driver release
@@ -1615,6 +1586,7 @@ jobs:
       sign_binaries: ${{ inputs.sign_binaries }}
       release_tag: ${{ inputs.release_tag }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: &tauri_secrets
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -1647,6 +1619,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets:
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
@@ -1680,6 +1653,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets
 
@@ -1702,5 +1676,6 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets

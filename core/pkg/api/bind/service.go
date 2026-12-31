@@ -44,6 +44,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Held []string
+	// Credentials names the tables of Held whose records let a caller log in as the
+	// holder, such as API keys. A new one needs update on its holder as well as create,
+	// or nothing when the holder makes it.
+	Credentials []string
 	// Owned names the tables of the records that a user or rack can own through a use
 	// link to it, such as draft panels and file certificates. A change to a record that
 	// the subject owns before and after it needs nothing on the record itself. Placing
@@ -77,6 +81,13 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Compound []string
+	// Shipped names the records that every Core holds at a fixed key and that new
+	// records use by default, such as the built-in text styles. Every subject can
+	// retrieve and use one, so a role from before a default still makes and shows the
+	// records that take it. A change to one needs its access as normal.
+	//
+	// [OPTIONAL]
+	Shipped []resource.ID
 	// Vouched reports whether only a user can make a record on a rack use target, such
 	// as a secret, because the user who saves a record vouches for what it uses. A
 	// rack's write cannot add a use of one, or move a record that uses one onto a rack.
@@ -109,11 +120,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Held = override.Slice(c.Held, other.Held)
+	c.Credentials = override.Slice(c.Credentials, other.Credentials)
 	c.Owned = override.Slice(c.Owned, other.Owned)
 	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
 	c.Carriers = override.Nil(c.Carriers, other.Carriers)
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
 	c.Compound = override.Slice(c.Compound, other.Compound)
+	c.Shipped = override.Slice(c.Shipped, other.Shipped)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)
 	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.IdempotencySecret = override.Slice(c.IdempotencySecret, other.IdempotencySecret)
