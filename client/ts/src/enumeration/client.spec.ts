@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color as xcolor, id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
@@ -242,7 +243,7 @@ describe("enumeration.Client", () => {
         enumeration.set({ path: ["entries", "open", "color"], value: ref }),
       );
       const stored = await createTestClient().enumerations.retrieve(created.key);
-      expect(stored.entries[1].color).toEqual(ref);
+      expect(mustAt(stored.entries, 1).color).toEqual(ref);
     });
   });
 
@@ -347,7 +348,7 @@ describe("enumeration.Client", () => {
     });
 
     it("should refuse to delete a built-in enumeration", async () => {
-      const [valve] = await client.enumerations.retrieveBuiltins();
+      const valve = mustAt(await client.enumerations.retrieveBuiltins(), 0);
       await expect(client.enumerations.delete(valve.key)).rejects.toThrow(
         "cannot delete built-in enumeration Valve",
       );
@@ -374,7 +375,7 @@ describe("enumeration.Client", () => {
     });
 
     it("should refuse to replace a built-in enumeration", async () => {
-      const [valve] = await client.enumerations.retrieveBuiltins();
+      const valve = mustAt(await client.enumerations.retrieveBuiltins(), 0);
       const to = await createEnumeration();
       await expect(client.enumerations.replace(valve.key, to.key)).rejects.toThrow(
         "cannot delete built-in enumeration Valve",
@@ -393,7 +394,7 @@ describe("enumeration.Client", () => {
         "Light",
         "Line contents",
       ]);
-      expect(builtins[0].entries.map((e) => [e.value, e.name])).toEqual([
+      expect(mustAt(builtins, 0).entries.map((e) => [e.value, e.name])).toEqual([
         [0, "Closed"],
         [1, "Open"],
       ]);
@@ -548,7 +549,7 @@ describe("enumeration.Client", () => {
       await expect
         .poll(() => {
           const cached = client.enumerations.watch(created.key).getCached();
-          return query.isLive(cached) ? cached.entries[1].name : undefined;
+          return query.isLive(cached) ? mustAt(cached.entries, 1).name : undefined;
         })
         .toBe("Opened");
     });
@@ -569,7 +570,7 @@ describe("enumeration.Client", () => {
       await expect
         .poll(() => {
           const cached = client.enumerations.watch(created.key).getCached();
-          return query.isLive(cached) ? cached.entries[0].color : undefined;
+          return query.isLive(cached) ? mustAt(cached.entries, 0).color : undefined;
         })
         .toEqual({ type: "fixed", value: xcolor.construct("#00ff00") });
     });

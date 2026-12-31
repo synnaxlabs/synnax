@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { readFileSync } from "node:fs";
 
 import { DataType, id } from "@synnaxlabs/x";
@@ -92,14 +93,17 @@ describe("channel paths shared with the Core", () => {
       const local = createTestClient();
       await waitForStreamLive(local.connection);
       const count = await countRequests(local);
-      const [first] = await local.channels.lookUp([path]);
+      const first = mustAt(await local.channels.lookUp([path]), 0);
       expect(first.key).toEqual(ch.key);
       expect(retrievesOf(count, [ch.key])).toHaveLength(1);
       // The client reads the folders on the path after the Core answers.
       if (parent != null)
         await expect.poll(() => local.groups.getCachedPath(parent.key)).toBeDefined();
       await count.clear();
-      const [again] = await local.channels.lookUp([path], { includePath: true });
+      const again = mustAt(
+        await local.channels.lookUp([path], { includePath: true }),
+        0,
+      );
       expect(again.key).toEqual(ch.key);
       expect(again.path).toEqual(path);
       expect(retrievesOf(count, [ch.key])).toEqual([]);
