@@ -2426,6 +2426,24 @@ describe("useResult", () => {
     expect(retrieve).toHaveBeenCalledTimes(1);
   });
 
+  it("fetches on each mount of a definition without getCached", async () => {
+    let value = 1;
+    const retrieve = vi.fn(async (): Promise<Data> => ({ name: "one", value }));
+    const { useResult } = Flux.createRetrieve<{ key: string }, Data>({
+      name: "Resource",
+      retrieve,
+    });
+    const mount = () => renderHook(() => useResult({ key: "a" }), { wrapper: Wrapper });
+    const first = mount();
+    await waitFor(() => expect(first.result.current.data?.value).toEqual(1));
+    first.unmount();
+    value = 2;
+    const second = mount();
+    expect(second.result.current.data?.value).toEqual(1);
+    await waitFor(() => expect(second.result.current.data?.value).toEqual(2));
+    expect(retrieve).toHaveBeenCalledTimes(2);
+  });
+
   it("serves a settled answer when the retrieve never reaches the cache", async () => {
     const harness = createHarness(undefined, async () => ({
       name: "off-cache",

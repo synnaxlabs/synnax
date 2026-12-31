@@ -27,7 +27,9 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/unix"
 )
 
@@ -78,6 +80,60 @@ var _ = Describe("macOS service", func() {
 		Entry("set", "set", "port", "9091"),
 		Entry("setup", "setup"),
 	)
+
+	It("Should take the paths of a Core that a person starts in a terminal", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can change the service of this computer")
+		}
+		viper.SetConfigType("yaml")
+		Expect(viper.ReadConfig(strings.NewReader(
+			"data: /old/data\nlog-file-path: ./synnax-logs/synnax.log\n",
+		))).To(Succeed())
+		Expect(execute("install", "--copy-data")).Error().
+			To(MatchError("run this command as an administrator, with sudo"))
+		Expect(viper.GetString("data")).To(Equal("/old/data"))
+		Expect(viper.GetString("certs-dir")).To(Equal("/usr/local/synnax/certs"))
+		Expect(viper.GetString("log-file-path")).
+			To(Equal(filepath.Join(service.ConfigDir(), "logs", "synnax.log")))
+	})
+
+	DescribeTable("Relative paths of a Core that a person starts in a terminal",
+		func(settings, key, path string) {
+			config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			Expect(os.WriteFile(config, []byte(settings), 0o600)).To(Succeed())
+			viper.SetConfigFile(config)
+			Expect(viper.ReadInConfig()).To(Succeed())
+			Expect(execute("install", "--copy-data")).Error().To(SatisfyAll(
+				MatchError(
+					func(err error) bool {
+						return errors.Is(err, validate.ErrValidation)
+					},
+					"validate.ErrValidation",
+				),
+				MatchError(fmt.Sprintf(
+					"write the full path of %s in %s. %q is not a full path",
+					key, config, path,
+				)),
+			))
+		},
+		Entry("data", "data: ./old", "data", "./old"),
+		Entry("no data folder", "insecure: true", "data", "synnax-data"),
+		Entry("certificates", "data: /old\ncerts-dir: certs", "certs-dir", "certs"),
+		Entry(
+			"key of the secrets",
+			"data: /old\nsecrets-key-file: old.key", "secrets-key-file", "old.key",
+		),
+		Entry("secrets", "data: /old\nsecrets-dir: keys", "secrets-dir", "keys"),
+		Entry("license", "data: /old\nlicense-file: key", "license-file", "key"),
+	)
+
+	It("Should take a relative path of a flag", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can change the service of this computer")
+		}
+		Expect(execute("install", "--copy-data", "--data=./old")).Error().
+			To(MatchError("run this command as an administrator, with sudo"))
+	})
 
 	It("Should save a support file for each user", func() {
 		dir := GinkgoT().TempDir()

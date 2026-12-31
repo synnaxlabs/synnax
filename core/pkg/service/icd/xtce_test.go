@@ -691,15 +691,19 @@ var _ = Describe("Import XTCE", func() {
 			"the root element is Container, not SpaceSystem"),
 		Entry("a container with no name", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name=" "><EntryList/></SequenceContainer></ContainerSet>`),
-			"/S has a SequenceContainer with no name"),
+			`"/S" has a SequenceContainer with no name`),
 		Entry("a parameter with no name", xtceDoc(xtceTypes+`<ParameterSet>
-<Parameter parameterTypeRef="U8"/></ParameterSet>`), "/S has a Parameter with no name"),
+<Parameter parameterTypeRef="U8"/></ParameterSet>`), `"/S" has a Parameter with no name`),
 		Entry("no container", xtceDoc(xtceTypes),
 			"the document has no telemetry container"),
 		Entry("a missing parameter", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="M">
 <EntryList><ParameterRefEntry parameterRef="Nope"/></EntryList>
-</SequenceContainer></ContainerSet>`), `/S/M: parameter "Nope" does not exist`),
+</SequenceContainer></ContainerSet>`), `"/S/M": parameter "Nope" does not exist`),
+		Entry("a missing included container", xtceDoc(xtceTypes+`<ContainerSet>
+<SequenceContainer name="M">
+<EntryList><ContainerRefEntry containerRef="Nope"/></EntryList>
+</SequenceContainer></ContainerSet>`), `"/S/M": container "Nope" does not exist`),
 		Entry("a missing type", xtceDoc(xtceTypes+`
 <ParameterSet><Parameter name="A" parameterTypeRef="Nope"/></ParameterSet>
 <ContainerSet><SequenceContainer name="M">
@@ -707,7 +711,7 @@ var _ = Describe("Import XTCE", func() {
 </SequenceContainer></ContainerSet>`), `parameter A: type "Nope" does not exist`),
 		Entry("a missing base container", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="M"><EntryList/><BaseContainer containerRef="Nope"/>
-</SequenceContainer></ContainerSet>`), `/S/M: base container "Nope" does not exist`),
+</SequenceContainer></ContainerSet>`), `"/S/M": base container "Nope" does not exist`),
 		Entry("a container that includes itself", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="A">
 <EntryList><ContainerRefEntry containerRef="B"/></EntryList>
@@ -725,7 +729,7 @@ var _ = Describe("Import XTCE", func() {
   <ParameterRefEntry parameterRef="A"/>
   <ParameterRefEntry parameterRef="A"/>
 </EntryList>
-</SequenceContainer></ContainerSet>`), "/S/M holds more than one parameter named A"),
+</SequenceContainer></ContainerSet>`), `"/S/M" holds more than one parameter named A`),
 		Entry("a string type", xtceOne(`<StringParameterType name="T">
 <StringDataEncoding/></StringParameterType>`),
 			"parameter P: StringParameterType is not supported"),
@@ -811,7 +815,7 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 <LocationInContainerInBits><FixedValue>-1</FixedValue></LocationInContainerInBits>
 </ParameterRefEntry>
 </EntryList></SequenceContainer></ContainerSet>`),
-			"/S/M: an entry starts before its container"),
+			`"/S/M": an entry starts before its container`),
 		Entry("an entry past the last bit", xtceDoc(xtceTypes+`
 <ParameterSet><Parameter name="A" parameterTypeRef="U8"/></ParameterSet>
 <ContainerSet><SequenceContainer name="M"><EntryList>
@@ -894,7 +898,7 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 		Entry("a comparison on a parameter that does not exist", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="Z" value="1"/>`,
-		), `/S/M: parameter "Z" does not exist`),
+		), `"/S/M": parameter "Z" does not exist`),
 		Entry(
 			"a comparison on a parameter the message does not hold",
 			xtceDoc(xtceTypes+`
@@ -926,17 +930,17 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		Entry("two types with one name", xtceDoc(`<ParameterTypeSet>
 <IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>
 <IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>
-</ParameterTypeSet>`), "/S has more than one type named T"),
+</ParameterTypeSet>`), `"/S" has more than one type named T`),
 		Entry("two parameters with one name", xtceDoc(xtceTypes+`<ParameterSet>
 <Parameter name="A" parameterTypeRef="U8"/><Parameter name="A" parameterTypeRef="U8"/>
-</ParameterSet>`), "/S has more than one parameter named A"),
+</ParameterSet>`), `"/S" has more than one parameter named A`),
 		Entry("two containers with one name", xtceDoc(xtceTypes+`<ContainerSet>
 <SequenceContainer name="M"><EntryList/></SequenceContainer>
 <SequenceContainer name="M"><EntryList/></SequenceContainer>
-</ContainerSet>`), "/S has more than one container named M"),
+</ContainerSet>`), `"/S" has more than one container named M`),
 		Entry("two SpaceSystems with one name", []byte(`<SpaceSystem name="S">
 <SpaceSystem name="X"/><SpaceSystem name="X"/></SpaceSystem>`),
-			"/S has more than one SpaceSystem named X"),
+			`"/S" has more than one SpaceSystem named X`),
 		Entry("a type with no data encoding",
 			xtceOne(`<IntegerParameterType name="T"/>`),
 			"parameter P: type T has no data encoding"),
@@ -975,7 +979,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 <LocationInContainerInBits><FixedValue>x</FixedValue></LocationInContainerInBits>
 </ParameterRefEntry>
 </EntryList></SequenceContainer></ContainerSet>`),
-			`/S/M: invalid LocationInContainerInBits "x"`),
+			`"/S/M": invalid LocationInContainerInBits "x"`),
 		Entry("a custom algorithm restriction", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<CustomAlgorithm/>`,
@@ -987,7 +991,11 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		Entry("an empty restriction", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			``,
-		), "/S/M: the restriction of /S/M is empty"),
+		), `"/S/M": the restriction of /S/M is empty`),
+		Entry("a value that does not fit the parameter", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="300"/>`,
+		), `"/S/M": the restriction on parameter K: `),
 		Entry("a comparison of a later instance", xtceRestricted(
 			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
 			`<Comparison parameterRef="K" value="1" instance="1"/>`,
@@ -1001,7 +1009,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		Entry(
 			"messages matched by different parameters that leave out a restriction",
 			xtceStacked(`<Comparison parameterRef="KIND" value="2"/>`, ""),
-			"/S/A and /S/B are matched by different bits (parameters KIND and APID)",
+			`"/S/A" and "/S/B" are matched by different bits (parameters KIND and APID)`,
 		),
 		Entry(
 			"messages that match one parameter at different bits",
@@ -1041,7 +1049,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
     </BaseContainer>
   </SequenceContainer>
 </ContainerSet>`),
-			"/S/A and /S/C are matched by different bits (parameters KIND and KIND)",
+			`"/S/A" and "/S/C" are matched by different bits (parameters KIND and KIND)`,
 		),
 		Entry(
 			"messages that only a left-out restriction tells apart",
@@ -1049,7 +1057,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 				`<Comparison parameterRef="KIND" value="2"/>`,
 				`<Comparison parameterRef="KIND" value="2"/>`,
 			),
-			"/S/A and /S/B both match KIND on the same value",
+			`"/S/A" and "/S/B" both match KIND on the same value`,
 		),
 		Entry(
 			"messages that match the same bits of a signed and an unsigned parameter",
@@ -1062,7 +1070,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 <ParameterSet>
   <Parameter name="APID" parameterTypeRef="U8"/>
   <Parameter name="KIND" parameterTypeRef="U8"/>
-  <Parameter name="SKIND" parameterTypeRef="I8"/>
+  <Parameter name="SELECTOR" parameterTypeRef="I8"/>
 </ParameterSet>
 <ContainerSet>
   <SequenceContainer name="H" abstract="true">
@@ -1075,7 +1083,7 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
     </BaseContainer>
   </SequenceContainer>
   <SequenceContainer name="G2" abstract="true">
-    <EntryList><ParameterRefEntry parameterRef="SKIND"/></EntryList>
+    <EntryList><ParameterRefEntry parameterRef="SELECTOR"/></EntryList>
     <BaseContainer containerRef="H">
       <RestrictionCriteria><Comparison parameterRef="APID" value="6"/></RestrictionCriteria>
     </BaseContainer>
@@ -1090,12 +1098,12 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
   <SequenceContainer name="C"><EntryList/>
     <BaseContainer containerRef="G2">
       <RestrictionCriteria>
-        <Comparison parameterRef="SKIND" value="-1"/>
+        <Comparison parameterRef="SELECTOR" value="-1"/>
       </RestrictionCriteria>
     </BaseContainer>
   </SequenceContainer>
 </ContainerSet>`),
-			"/S/A and /S/C both match SKIND on the same value",
+			`"/S/A" and "/S/C" both match SELECTOR on the same value`,
 		),
 	)
 

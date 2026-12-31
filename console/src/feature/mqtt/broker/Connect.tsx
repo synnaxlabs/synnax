@@ -250,6 +250,7 @@ const Connect = ({
   });
   return (
     <Device.ConnectForm
+      fullHeight={Device.CONNECT_FULL_HEIGHT}
       {...result}
       icon={<Icon.Logo.MQTT />}
       header={HEADER}

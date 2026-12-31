@@ -180,7 +180,7 @@ export class Client extends query.Retriever<
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       isUndoable,
       kindOf,
       compact,
