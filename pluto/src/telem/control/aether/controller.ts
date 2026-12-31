@@ -147,10 +147,10 @@ export class Controller
   /** Why the last writer ended with no release. Its status is already shown. */
   private lostErr?: Error;
   /**
-   * Changes with each release, and is undefined while a release closes the writer. A
-   * command sends again only while it is the same, so it never undoes a release.
+   * Changes with each release, and is null while a release closes the writer. A
+   * command opens a writer only while it is the same, so it never undoes a release.
    */
-  private tenure?: symbol = Symbol("tenure");
+  private tenure: symbol | null = Symbol("tenure");
   private acquirePromise?: Promise<void>;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
@@ -443,11 +443,14 @@ export class Controller
     values: CommandValue[],
     units: string = "",
   ): Promise<void> {
-    const command = this.claim(key).then(
+    const { tenure } = this;
+    const command = this.claim(key, tenure).then(
       async () =>
         await this.withRetry(
           async () =>
             await this.writer?.write(key, await this.convert(key, values, units)),
+          undefined,
+          tenure,
         ),
     );
     this.commands.add(command);
@@ -462,11 +465,12 @@ export class Controller
    * Takes back a channel this controller gave up, before a command to it, unless
    * another writer holds it now.
    */
-  private async claim(key: channel.Key): Promise<void> {
+  private async claim(key: channel.Key, tenure: symbol | null): Promise<void> {
     const { client } = this.internal;
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
+    this.checkTenure(tenure);
     this.wanted.set(key, this.state.authority);
     await this.setAuthority([key], this.state.authority);
   }
@@ -607,13 +611,14 @@ export class Controller
 
   private async doRelease(message?: string): Promise<void> {
     await Promise.allSettled(this.commands);
-    // A writer still opening would otherwise outlive the release.
-    if (this.acquirePromise != null) await this.acquirePromise;
+    // A writer still opening would otherwise outlive the release. A command can start to
+    // open another one during the wait.
+    while (this.acquirePromise != null) await this.acquirePromise;
     await this.closeAndRelease(message);
   }
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
-    this.tenure = undefined;
+    this.tenure = null;
     try {
       await this.writer?.close();
     } catch (err) {
@@ -643,20 +648,37 @@ export class Controller
     );
   }
 
-  private async closeWriter(): Promise<void> {
+  private async closeWriter(writer: framer.Writer): Promise<void> {
     try {
-      await this.writer?.close();
+      await writer.close();
     } catch (e) {
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
     } finally {
-      this.writer = undefined;
+      // Another command can have opened the next writer during the close.
+      if (this.writer === writer) this.writer = undefined;
     }
   }
 
-  private async withRetry(fn: () => Promise<void>, message?: string): Promise<void> {
+  /** @throws {WriterClosedError} if a release came since the tenure, or closes now. */
+  private checkTenure(tenure: symbol | null): void {
+    if (tenure == null || tenure !== this.tenure) throw new framer.WriterClosedError();
+  }
+
+  private async ensureWriter(tenure: symbol | null, message?: string): Promise<void> {
+    this.checkTenure(tenure);
+    if (this.writer != null) return;
+    await this.doAcquire(message);
+    // A disabled controller drops the request without an error.
+    if (!this.state.disabled) this.checkTenure(tenure);
+  }
+
+  private async withRetry(
+    fn: () => Promise<void>,
+    message?: string,
+    tenure: symbol | null = this.tenure,
+  ): Promise<void> {
     if (this.state.disabled) return;
-    const { tenure } = this;
-    if (this.writer == null) await this.doAcquire(message);
+    await this.ensureWriter(tenure, message);
     const { writer } = this;
     try {
       await fn();
@@ -665,9 +687,8 @@ export class Controller
       if (e === this.lostErr) return;
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
       // Another command can have opened the next writer already.
-      if (this.writer === writer) await this.closeWriter();
-      if (tenure == null || tenure !== this.tenure) throw errors.fromUnknown(e);
-      if (this.writer == null) await this.doAcquire(message);
+      if (writer != null && this.writer === writer) await this.closeWriter(writer);
+      await this.ensureWriter(tenure, message);
       await fn();
     }
   }
