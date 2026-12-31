@@ -155,6 +155,17 @@ const pickType = async (from: string, to: string): Promise<void> => {
   fireEvent.click(await screen.findByText(to));
 };
 
+/** @returns a function that lets the next change of the client get its answer. */
+const holdAnswer = (as: Synnax): (() => void) => {
+  const send = as.channels.dispatch.bind(as.channels);
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
+    await send(...args);
+    await held;
+  });
+  return answer;
+};
+
 const RUNNING_NOTE =
   "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
 
@@ -601,6 +612,29 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
     });
 
+    it("should keep a type picked while the last change saves", async () => {
+      const ch = await createChannel();
+      const as = createTestClient();
+      const answer = holdAnswer(as);
+      await renderOverview(ch.key, { as });
+      await findSection("Details");
+      await pickType("float32", "float64");
+      fireEvent.click(await screen.findByRole("button", { name: "Change data type" }));
+      await waitFor(() => expect(typeTrigger("float64")).toBeVisible());
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Change data type" })).toBeNull(),
+      );
+      await pickType("float64", "String");
+      const button = await screen.findByRole("button", { name: "Change data type" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(async () =>
+        expect((await read(ch.key)).dataType.equals(DataType.STRING)).toBe(true),
+      );
+    });
+
     it("should keep the picked type when the change fails", async () => {
       const ch = await createChannel();
       const as = createTestClient();
@@ -787,12 +821,7 @@ describe("Channel.Overview", () => {
     it("should ask nothing more once the channel has the unit", async () => {
       const ch = await createWithUnit();
       const as = createTestClient();
-      const send = as.channels.dispatch.bind(as.channels);
-      const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
-      vi.spyOn(as.channels, "dispatch").mockImplementationOnce(async (...args) => {
-        await send(...args);
-        await answered;
-      });
+      const answer = holdAnswer(as);
       await renderOverview(ch.key, { as });
       await fill(await findUnit(), "psi");
       await choose("Set unit");
@@ -801,6 +830,25 @@ describe("Channel.Overview", () => {
       );
       expect(await findUnit()).toHaveValue("psi");
       answer();
+    });
+
+    it("should keep a unit typed while the last change saves", async () => {
+      const ch = await createWithUnit();
+      const as = createTestClient();
+      const answer = holdAnswer(as);
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "psi");
+      await choose("Set unit");
+      await waitFor(() =>
+        expect(screen.queryByText(/numbers stay the same/)).toBeNull(),
+      );
+      await fill(await findUnit(), "bar");
+      const button = await screen.findByRole("button", { name: "Correct unit" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      answer();
+      await waitFor(() => expect(button).toBeEnabled());
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
     it("should keep the typed unit when the change fails", async () => {

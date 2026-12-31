@@ -2149,6 +2149,57 @@ var _ = Describe("WriteRights", func() {
 	})
 })
 
+// rehearsal is a request that rehearses when it is true.
+type rehearsal bool
+
+func (r rehearsal) Rehearses() bool { return bool(r) }
+
+var _ = Describe("Rehearsal", func() {
+	createLabelIn := func(l label.Label) func(
+		context.Context, gorp.Tx, rehearsal,
+	) (label.Label, error) {
+		return func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ rehearsal,
+		) (label.Label, error) {
+			err := svc.Label.NewWriter(tx).Create(ctx, &l)
+			return l, err
+		}
+	}
+	exists := func(ctx SpecContext, l label.Label) bool {
+		GinkgoHelper()
+		return MustSucceed(svc.Label.NewRetrieve().
+			Where(label.MatchKeys(l.Key)).
+			Exists(ctx, db))
+	}
+
+	DescribeTable("Should return the response, and store it unless it rehearses",
+		func(ctx SpecContext, rehearse rehearsal, stored bool) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
+			key := uuid.New()
+			l := label.Label{Key: key, Name: key.String(), Color: labelColor}
+			res := MustSucceed(bind.Write(binder, createLabelIn(l))(
+				AuthedCtx(ctx, u), rehearse,
+			))
+			Expect(res.Key).To(Equal(l.Key))
+			Expect(exists(ctx, l)).To(Equal(stored))
+		},
+		Entry("a write", rehearsal(false), true),
+		Entry("a rehearsal", rehearsal(true), false),
+	)
+
+	It("Should deny a rehearsal of a write that the user cannot make", func(
+		ctx SpecContext,
+	) {
+		l := label.Label{Key: uuid.New(), Name: "denied", Color: labelColor}
+		Expect(bind.Write(binder, createLabelIn(l))(
+			AuthedCtx(ctx, newUser(ctx)), rehearsal(true),
+		)).Error().To(MatchError(access.ErrDenied))
+	})
+})
+
 var _ = Describe("RehearseRetrievable", func() {
 	createLabelAs := func(
 		ctx context.Context,
