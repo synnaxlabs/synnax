@@ -1178,6 +1178,7 @@ describe("auth", () => {
               name: "rotated",
               created: 0,
               expires: 1,
+              rotated: 0,
             },
           });
         },
