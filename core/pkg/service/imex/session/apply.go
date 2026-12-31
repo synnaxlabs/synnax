@@ -308,7 +308,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord)
+		env, err := w.open(c.target.fileRecord, w.opts.leave)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {
