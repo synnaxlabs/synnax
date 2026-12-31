@@ -22,8 +22,9 @@ Job = dict[str, Any]
 # The jq filter that prints each job of a run as failed and passed read it.
 JOBS = """.jobs[] | {name, conclusion, runner_id, completed_at,
   steps: [.steps[]? | {name, conclusion}]} | tojson"""
-# The steps that run a check, by the workflow that holds them. A step that also installs
-# a tool or tests is not here, since a rerun can fix it.
+# The steps that run a check, by the workflow that holds them. A step that also tests is
+# not here, since a rerun can fix it. An earlier step installs the tools of a check, but
+# a build can still download Go modules, crates, or Bazel repositories.
 STEPS = {
     "bench.cpp.yaml": ("Build",),
     "build.core.cross.yaml": ("Build Core",),

@@ -39,11 +39,8 @@ place of a removal, up to attempt MAX_ATTEMPTS. It waits while the CI run is in
 progress, and for WAIT after it passed, since GitHub can mark the entry again a little
 later. After a removal it comments the reason on the pull request. A dequeue that
 fails can still land, so the script then reads the queue again. It prints to stdout
-only a line that a person must act on, and the other lines to stderr. Relay - Queue
-posts that line to Slack only on its schedule, so a run that Merge - Rerun started
-leaves a stacked entry that holds the queue to the next scheduled run. Environment:
-GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), GITHUB_EVENT_NAME, and
-GITHUB_REPOSITORY.
+only a line that a person must act on, and the other lines to stderr. Environment:
+GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), and GITHUB_REPOSITORY.
 """
 
 import json
@@ -393,14 +390,12 @@ def _remove_orphan(read: Api, write: Api, repo: str, entry: Entry) -> Line:
     return _remove(read, write, repo, entry, line, body)
 
 
-def sweep(
-    read: Api, write: Api, rerun: Api, repo: str, now: datetime, *, flag: bool = True
-) -> Line | None:
+def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line | None:
     """Removes the entry that choose picks and comments the reason, reruns its CI run
     when only jobs in INFRA failed, or removes or flags a stacked entry that holds the
-    queue. It flags no entry when flag is False. Returns a line that tells what it did,
-    or None. Raises CommentFailed, with the line, when only the comment failed. Read
-    calls may be retried; write calls and rerun calls must not be."""
+    queue. Returns a line that tells what it did, or None. Raises CommentFailed, with
+    the line, when only the comment failed. Read calls may be retried; write calls and
+    rerun calls must not be."""
     owner, name = repo.split("/")
     out = read(
         "graphql",
@@ -445,7 +440,7 @@ def sweep(
                     f"The dequeue of #{entry['pullRequest']['number']} failed.",
                     file=sys.stderr,
                 )
-        return _flag_stack(read, write, repo, entry) if flag else None
+        return _flag_stack(read, write, repo, entry)
     chosen = choose(entries, run_of, gates_of, jobs_of, now)
     if chosen is None:
         return None
@@ -498,7 +493,6 @@ def main() -> None:
             lambda *a: _gh(*a, retry=False, token=rerun_token),
             os.environ["GITHUB_REPOSITORY"],
             datetime.now(UTC),
-            flag=os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch",
         )
     except CommentFailed as e:
         print(f"{e.args[0]} The comment on the pull request failed.")

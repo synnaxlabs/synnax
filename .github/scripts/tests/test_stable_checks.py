@@ -61,6 +61,26 @@ class TestSteps:
             file: set(names) for file, names in STEPS.items()
         }
 
+    @pytest.mark.parametrize(
+        ("tool", "install"), [("uv run", "uv sync"), ("cargo clippy", "cargo fetch")]
+    )
+    def test_should_install_the_tools_of_a_check_in_an_earlier_step(
+        self, tool: str, install: str
+    ) -> None:
+        """A network fault in the install then keeps the rerun."""
+        checked = 0
+        for file, names in STEPS.items():
+            jobs = yaml.safe_load((WORKFLOWS / file).read_text())["jobs"]
+            for name, j in jobs.items():
+                installed = False
+                for step in j.get("steps", []):
+                    run = step.get("run", "")
+                    installed |= install in run
+                    if step.get("name") in names and tool in run:
+                        checked += 1
+                        assert installed, f"{file}: {name}: {step['name']}"
+        assert checked
+
 
 class TestFailed:
     """Tests which failures a rerun cannot fix."""

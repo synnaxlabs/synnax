@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from scripts_common import FakeGH, stub_env, write_stubs
 
 import pull_unmergeable
@@ -856,7 +857,6 @@ class TestMain:
     def env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setenv("RERUN_TOKEN", "rerun-token")
-        monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
 
     def serve(self, monkeypatch: pytest.MonkeyPatch, api: FakeAPI) -> list[Any]:
         """Serves the calls of main from api, and returns the retry and token of each
@@ -887,16 +887,6 @@ class TestMain:
         self.serve(monkeypatch, FakeAPI(held(), {}))
         pull_unmergeable.main()
         assert capsys.readouterr().out.startswith("#10002 holds the merge queue")
-
-    def test_should_leave_a_stacked_entry_to_the_schedule_when_dispatched(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
-        api = FakeAPI(held(), {})
-        self.serve(monkeypatch, api)
-        pull_unmergeable.main()
-        assert capsys.readouterr() == ("", "")
-        assert api.writes == []
 
     def test_should_rerun_with_the_rerun_token_and_print_nothing_for_slack(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -966,3 +956,12 @@ def test_queue_query_should_read_no_checks_of_each_entry() -> None:
     assert "checkSuites" not in QUERY
     assert "checkRuns" not in QUERY
     assert "status" not in QUERY
+
+
+def test_relay_queue_should_post_the_lines_of_every_run() -> None:
+    """Merge - Rerun dispatches the workflow, and no later run prints the lines of that
+    run again."""
+    path = Path(__file__).parents[2] / "workflows" / "relay.queue.yaml"
+    steps = yaml.safe_load(path.read_text())["jobs"]["requeue"]["steps"]
+    post = next(s for s in steps if s["name"] == "Post the lines to Slack")
+    assert post["if"] == "${{ always() }}"
