@@ -6027,6 +6027,53 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		Describe("Signed division", func() {
+			var (
+				i32     = func(v int32) uint64 { return uint64(uint32(v)) }
+				i64     = func(v int64) uint64 { return uint64(v) }
+				compute = func(ctx SpecContext, dt string) api.Function {
+					GinkgoHelper()
+					output := MustSucceed(compileWithHostImports(ctx, `
+					func compute(a `+dt+`, b `+dt+`) `+dt+` {
+						return a / b
+					}`, nil))
+					mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+					return mod.ExportedFunction("compute")
+				}
+			)
+
+			DescribeTable(
+				"Should truncate toward zero and wrap",
+				func(ctx SpecContext, dt string, a, b, expected uint64) {
+					Expect(
+						MustSucceed(compute(ctx, dt).Call(ctx, a, b)),
+					).To(Equal([]uint64{expected}))
+				},
+				Entry("i8 minimum by -1", "i8",
+					i32(math.MinInt8), i32(-1), i32(math.MinInt8)),
+				Entry("i16 minimum by -1", "i16",
+					i32(math.MinInt16), i32(-1), i32(math.MinInt16)),
+				Entry("i32 minimum by -1", "i32",
+					i32(math.MinInt32), i32(-1), i32(math.MinInt32)),
+				Entry("i64 minimum by -1", "i64",
+					i64(math.MinInt64), i64(-1), i64(math.MinInt64)),
+				Entry("i32 by -1", "i32", i32(7), i32(-1), i32(-7)),
+				Entry("i64 by -1", "i64", i64(7), i64(-1), i64(-7)),
+				Entry("i32 negative", "i32", i32(-7), i32(2), i32(-3)),
+				Entry("i64 negative", "i64", i64(-7), i64(2), i64(-3)),
+			)
+
+			DescribeTable(
+				"Should trap on a zero divisor",
+				func(ctx SpecContext, dt string) {
+					Expect(compute(ctx, dt).Call(ctx, 1, 0)).Error().
+						To(MatchError(ContainSubstring("integer divide by zero")))
+				},
+				Entry("i32", "i32"),
+				Entry("i64", "i64"),
+			)
+		})
+
 		Describe("math.abs", func() {
 			var (
 				i32    = func(v int32) uint64 { return uint64(uint32(v)) }

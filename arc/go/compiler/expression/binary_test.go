@@ -131,7 +131,7 @@ var _ = Describe("Binary Operations", func() {
 			int32(20),
 			OpI32Const,
 			int32(4),
-			OpI32DivS,
+			OpCall, uint32(0),
 		),
 		Entry(
 			"unsigned u32 division",
@@ -993,7 +993,7 @@ var _ = Describe("Binary Operations", func() {
 			int64(100),
 			OpI64Const,
 			int64(5),
-			OpI64DivS,
+			OpCall, uint32(0),
 		),
 		Entry(
 			"i64 modulo",
