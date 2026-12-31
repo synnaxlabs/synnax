@@ -39,8 +39,8 @@ export const openMemory = async (): Promise<Memory> => {
 
 /**
  * useMemory opens a store before the tests of the calling file or describe block, and
- * clears it before each test, ahead of the hooks added after the call. An open is slow, so
- * the describe blocks of a file share one store.
+ * clears it before each test, ahead of the hooks added after the call. An open is slow,
+ * so the describe blocks of a file share one store.
  */
 export const useMemory = (): Memory => {
   const store = {} as Memory;
