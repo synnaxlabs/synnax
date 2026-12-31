@@ -15,6 +15,16 @@
     flex-shrink: 0;
 }
 
+.console-panel-selector__tab {
+    container: panel-tab / inline-size;
+}
+
+/* The unselected border is too faint for its dashes to show. */
+.console-panel-selector__tab.console--draft {
+    border-style: dashed;
+    border-color: var(--pluto-gray-l9);
+}
+
 /* The Draft badge closes the pill as a close button would. */
 .console-panel-selector__name:has(+ .console-panel-selector__draft) {
     margin-right: 1rem;
@@ -22,4 +32,15 @@
 
 .console-panel-selector__draft {
     margin-left: auto;
+}
+
+/* A pill in a full strip has room for its name only. */
+@container panel-tab (width < 20rem) {
+    .console-panel-selector__name:has(+ .console-panel-selector__draft) {
+        margin-right: 0;
+    }
+
+    .console-panel-selector__draft {
+        display: none;
+    }
 }

@@ -317,13 +317,13 @@ describe("version Provider", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       ipc.mockImplementation(async (cmd) => {
         if (cmd === "plugin:app|version") return "1.5.0";
-        if (cmd === "plugin:updater|check") throw new Error("offline");
+        if (cmd === "updater_check_latest") throw new Error("offline");
         return null;
       });
       try {
         const { result } = await renderCheck({ client: await createGranted() });
         await waitFor(() =>
-          expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(1),
+          expect(callsOf(ipc, "updater_check_latest")).toHaveLength(1),
         );
         await waitFor(() => expect(result.current).toEqual(NONE));
       } finally {
@@ -338,7 +338,7 @@ describe("version Provider", () => {
       const { result } = await renderCheck({ client: granted, coreVersion: "0.0.0" });
       await waitFor(() => expect(callsOf(ipc, "updater_check")).toHaveLength(1));
       await waitFor(() => expect(result.current).toEqual(NONE));
-      expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(0);
+      expect(callsOf(ipc, "updater_check_latest")).toHaveLength(0);
     });
 
     it("should not check the newest release for a user without the grant", async () => {
@@ -347,7 +347,7 @@ describe("version Provider", () => {
       const { result } = await renderCheck({ client: denied });
       await waitFor(() => expect(callsOf(ipc, "updater_check")).toHaveLength(1));
       await waitFor(() => expect(result.current).toEqual(NONE));
-      expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(0);
+      expect(callsOf(ipc, "updater_check_latest")).toHaveLength(0);
     });
   });
 });

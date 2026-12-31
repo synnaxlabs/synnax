@@ -11,8 +11,9 @@ import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
 import { widen } from "@/table/sizing";
 
 /** The place of a cell, and the words for the content that it loses. */

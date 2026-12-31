@@ -30,11 +30,10 @@ Copy-Item -Force "$PSScriptRoot\EnVar.dll" "$nsis\Plugins\x86-unicode\EnVar.dll"
 
 $webview2 = "$PSScriptRoot\webview2.exe"
 if (-not (Test-Path $webview2)) {
-    # The progress bar makes this download many times slower.
-    $ProgressPreference = "SilentlyContinue"
     # The link of Microsoft to the newest "Evergreen Standalone Installer" for x64.
-    Invoke-WebRequest -UseBasicParsing -OutFile $webview2 `
+    curl.exe -fsSL --retry 5 --retry-all-errors -o $webview2 `
         "https://go.microsoft.com/fwlink/?linkid=2124701"
+    if ($LASTEXITCODE -ne 0) { throw "curl exited with code $LASTEXITCODE" }
 }
 $signature = Get-AuthenticodeSignature $webview2
 $signer = $signature.SignerCertificate.Subject

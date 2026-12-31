@@ -112,7 +112,7 @@ var _ = Describe("ImEx", func() {
 		ctx SpecContext,
 	) {
 		Expect(svc.Lift(ctx, imex.Envelope{Version: 99, Type: "policy"})).Error().
-			To(MatchError(ContainSubstring("newer than this Core supports")))
+			To(MatchError(ContainSubstring("and the file has version")))
 	})
 
 	It("Should return not found for the export of a policy that does not exist", func(

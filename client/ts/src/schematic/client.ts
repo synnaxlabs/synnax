@@ -119,7 +119,7 @@ export class Client extends actions.Retriever<
         dispatchReqZ,
         dispatchResZ,
       ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
       compact,
       createOf,

@@ -85,7 +85,7 @@ var _ = Describe("ImEx", func() {
 		ctx SpecContext,
 	) {
 		Expect(svc.Lift(ctx, imex.Envelope{Version: 7, Type: "panel"})).Error().
-			To(MatchError(ContainSubstring("newer than this Core supports")))
+			To(MatchError(ContainSubstring("and the file has version")))
 	})
 
 	It("Should return not found for the export of no panel", func(ctx SpecContext) {

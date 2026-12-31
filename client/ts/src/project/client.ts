@@ -53,8 +53,11 @@ const retrieveMultiParamsZ = z.union([
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
+// The key has no default, so a project with no key does not take a random one.
+const keyedProjectZ = projectZ.extend({ key: keyZ });
+
 /** Zod schema for {@link Lookup}. */
-export const lookupZ = z.union([z.string(), projectZ]);
+export const lookupZ = z.union([z.string(), keyedProjectZ]);
 
 /**
  * A project as a caller names it: its key, its name, or the project. A string in the
@@ -191,10 +194,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * @returns the key of the project that lookup names. A key returns as it is, with no
    * check that a project has it.
+   * @throws {ValidationError} if lookup is a project with no key.
    * @throws {NotFoundError} if no project has the name.
    */
   async lookUpKey(lookup: Lookup): Promise<Key> {
-    if (typeof lookup === "object") return zod.parse(projectZ, lookup).key;
+    if (typeof lookup === "object")
+      return zod.parse(keyZ, util.keyOf("project", lookup), { label: "project key" });
     if (keyZ.safeParse(lookup).success) return lookup;
     const found = await this.retrieve({ where: { name: { eq: lookup } } });
     if (found.length === 0) throw new NotFoundError(`project ${lookup} not found`);

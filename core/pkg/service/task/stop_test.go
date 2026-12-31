@@ -188,6 +188,15 @@ var _ = Describe("Stopper", func() {
 				To(Equal([]task.Key{on.Key}))
 			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
 		})
+		It("Should read the running tasks from a snapshot", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			keys := []task.Key{on.Key, off.Key, uuid.New()}
+			Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(task.Running(ctx, snap, svc.Status, keys)).
+					To(Equal([]task.Key{on.Key}))
+				return nil
+			})).To(Succeed())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {
@@ -261,18 +270,17 @@ var _ = Describe("Stopper", func() {
 		It("Should return the tasks that report running", func(ctx SpecContext) {
 			on, off := createTask(ctx, true), createTask(ctx, false)
 			other := createTask(ctx, true)
-			s := withClock(&timetestutil.Clock{})
-			Expect(s.RunningIn(ctx, node.DB, []task.Key{on.Key, off.Key})).
+			Expect(task.Running(ctx, node.DB, svc.Status, []task.Key{on.Key, off.Key})).
 				To(Equal([]task.Key{on.Key}))
-			Expect(s.RunningIn(ctx, node.DB, []task.Key{on.Key, other.Key})).
+			Expect(
+				task.Running(ctx, node.DB, svc.Status, []task.Key{on.Key, other.Key}),
+			).
 				To(ConsistOf(on.Key, other.Key))
-			Expect(s.RunningIn(ctx, node.DB, nil)).To(BeEmpty())
 		})
 		It("Should read the statuses as the snapshot holds them", func(
 			ctx SpecContext,
 		) {
 			t := createTask(ctx, true)
-			s := withClock(&timetestutil.Clock{})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(svc.Status.NewWriter(tx).Set(ctx, &task.Status{
 					Owner:   new(t.ResourceID()),
@@ -281,8 +289,10 @@ var _ = Describe("Stopper", func() {
 					Time:    telem.Now(),
 					Details: task.StatusDetails{Running: false},
 				})).To(Succeed())
-				Expect(s.RunningIn(ctx, tx, []task.Key{t.Key})).To(BeEmpty())
-				Expect(s.RunningIn(ctx, node.DB, []task.Key{t.Key})).
+				Expect(
+					task.Running(ctx, tx, svc.Status, []task.Key{t.Key}),
+				).To(BeEmpty())
+				Expect(task.Running(ctx, node.DB, svc.Status, []task.Key{t.Key})).
 					To(Equal([]task.Key{t.Key}))
 				return nil
 			})).To(Succeed())
