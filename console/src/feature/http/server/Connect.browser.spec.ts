@@ -457,6 +457,18 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await screen.findByLabelText(/^Request/)).toHaveProperty("value", "/ready");
   });
 
+  it("should stay custom while a person clears the only custom value", async () => {
+    const server = await createServer({ healthCheck: { path: "/ready" } });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    const request = await screen.findByDisplayValue("/ready");
+    fireEvent.change(request, { target: { value: "" } });
+    expect(screen.getByPlaceholderText("Base path")).toBe(request);
+    fireEvent.change(request, { target: { value: "/health" } });
+    expect(screen.getByDisplayValue("/health")).toBe(request);
+  });
+
   it("should store the default health check once it is no longer custom", async () => {
     const server = await createServer({ healthCheck: { path: "/ready" } });
     const { result } = await renderModalOpener(
