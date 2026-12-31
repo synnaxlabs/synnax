@@ -26,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Panel]
 	named      group.NamedTable[Key, *Panel]
+	handled    group.HandledTable[Key, *Panel]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -53,12 +54,16 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 		p.Key = uuid.New()
 	}
 	return w.write(ctx, nil, p, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, p, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, p)
 	})
 }
 
-// replace gives p the key of the stored panel id and writes p in its place, by the
-// rules of Apply. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives p the key and the handle of the stored panel id and writes p in its
+// place, by the rules of Apply. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, p *Panel) (err error) {
 	if p.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
@@ -73,7 +78,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, p *Panel) (err erro
 	}
 	return group.SiblingError(w.write(ctx, prev, p, w.table.NewUpdate().
 		Where(where).
-		Change(func(gorp.Context, *Panel) *Panel { return p }).
+		Change(func(_ gorp.Context, stored *Panel) *Panel {
+			p.Handle = stored.Handle
+			return p
+		}).
 		Exec))
 }
 
@@ -143,6 +151,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			if err := validateTree(next.Root); err != nil {

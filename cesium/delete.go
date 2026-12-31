@@ -70,15 +70,14 @@ func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 // parts, that no other key stores a segment on, for a Delete of keys and the clocks. A
 // key with a delete intent counts as gone. With a non-zero tr, it returns each clock of
 // a segment of keys that can reach tr, for a DeleteTimeRange of keys over tr with the
-// clocks. A record of keys in a part that is not packed can make it return each clock
-// of that part, also one that keys do not use in tr; DeleteTimeRange skips such a
-// clock. It never returns a clock with a channel, such as an index. The answer can be
-// old once it returns, and the delete checks it again. A part that it cannot read goes
-// to the error handler, and it leaves out each clock that it could find or prove
-// unused only through that part, so the delete of keys goes on and the clock stays for
-// a later delete. While the recovery entry of Open is pending, it returns the cause, as
-// the delete does. It returns ErrDBClosed after Close, and the error of ctx when ctx
-// ends first.
+// clocks. A part that reaches tr adds each clock that its records of keys name, also
+// one that keys do not use in tr; DeleteTimeRange skips such a clock. It never returns
+// a clock with a channel, such as an index. The answer can be old once it returns, and
+// the delete checks it again. A part that it cannot read goes to the error handler, and
+// it leaves out each clock that it could find or prove unused only through that part,
+// so the delete of keys goes on and the clock stays for a later delete. While the
+// recovery entry of Open is pending, it returns the cause, as the delete does. It
+// returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
 	keys []ChannelKey,

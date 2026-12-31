@@ -117,6 +117,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -132,6 +133,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> LinePlot: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -148,6 +166,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -170,9 +189,11 @@ class Client:
         """Retrieves line plots. With no arguments, retrieves every line plot.
 
         Each filter field takes a value, a list of values, or an operator, and a line
-        plot must match every field. A plain ``key`` returns one line plot.
+        plot must match every field. A plain ``key`` or ``handle`` returns one line
+        plot.
 
         :param key: Keeps line plots with this key.
+        :param handle: Keeps line plots with this handle.
         :param and_: Keeps line plots that match every filter in the list.
         :param or_: Keeps line plots that match any filter in the list.
         :param not_: Keeps line plots that do not match the filter.
@@ -183,8 +204,9 @@ class Client:
         :param grouped: Keeps only line plots in a group when True, and only line plots
             in no group when False.
         :param one: Returns one line plot for any filter.
-        :returns: One line plot for a plain ``key`` or when ``one`` is set, otherwise a
-            list of line plots. The list leaves out keys that do not exist.
+        :returns: One line plot for a plain ``key`` or ``handle`` or when ``one`` is
+            set, otherwise a list of line plots. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one line plot is wanted and none matches.
         :raises MultipleFoundError: If one line plot is wanted and more than one
             matches.

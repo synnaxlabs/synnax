@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -267,6 +268,17 @@ type partLayout struct {
 	keyTable
 	// clocks holds the clocks that the data segments of the part name, in rising order.
 	clocks []uint32
+	// users holds the keys, in rising order, whose segments name each of clocks. It is
+	// nil until a question needs it.
+	users [][]uint32
+}
+
+func (l *partLayout) size() int {
+	size := 256 + 4*len(l.sums) + 8*len(l.keys) + 4*len(l.clocks) + 24*len(l.users)
+	for _, keys := range l.users {
+		size += 4 * cap(keys)
+	}
+	return size
 }
 
 func newCache(fs xfs.FS, db uint64, budget int) *Cache {
@@ -631,10 +643,10 @@ func (c *Cache) reachingPart(
 // Users appends to out each record in parts of a key other than clock that names clock
 // as its clock and whose pointers reach the stamps from first to last, and returns out
 // and true. It leaves out the records that the dead marks of parts mark, but it knows
-// no kills. Each record names its part. It reads no records of a part that names no
-// data segment of clock or whose stamps miss the range. With cachedOnly, it reads no
-// part, and returns out unchanged and false when the cache lacks a part or records that
-// it needs.
+// no kills. Each record names its part. It reads no records of a part whose stamps miss
+// the range, and else only those of the keys that name clock. With cachedOnly, it reads
+// no part, and returns out unchanged and false when the cache lacks a part or records
+// that it needs.
 func (c *Cache) Users(
 	clock uint32,
 	parts []state.Part,
@@ -683,7 +695,7 @@ func (c *Cache) Users(
 // Used reports whether parts hold a live record of a key other than clock that names
 // clock as its clock. kills returns the kills of a key, and false for a key that no
 // record of parts belongs to. Used stops at the first such record, and reads no records
-// of a key that kills refuses or of a part that names no data segment of clock.
+// of a key that kills refuses or that names no clock of a part as clock.
 func (c *Cache) Used(
 	clock uint32,
 	parts []state.Part,
@@ -716,10 +728,9 @@ func (c *Cache) Used(
 	return false, nil
 }
 
-// usersOf returns the keys other than clock of hp that can hold a record on clock, in
-// rising order, and true. It returns none when the stamps of hp miss s or no data
-// segment of hp names clock. With cachedOnly, it reads no part, and returns false when
-// the cache lacks what it needs.
+// usersOf returns the keys other than clock of hp that hold a record on clock, live or
+// dead, in rising order, and true. It returns none when the stamps of hp miss s. With
+// cachedOnly, it reads no part, and returns false when the cache lacks what it needs.
 func (c *Cache) usersOf(
 	hp state.Part,
 	clock uint32,
@@ -750,10 +761,57 @@ func (c *Cache) usersOf(
 	if !ok {
 		return nil, false, nil
 	}
-	if _, used := slices.BinarySearch(l.clocks, clock); !used {
+	i, used := slices.BinarySearch(l.clocks, clock)
+	if !used {
 		return nil, true, nil
 	}
-	return lo.Without(l.keys, clock), true, nil
+	if l.users == nil && cachedOnly {
+		return nil, false, nil
+	}
+	if l, err = c.withUsers(p, l); err != nil {
+		return nil, false, err
+	}
+	return l.users[i], true, nil
+}
+
+// ClocksOf returns, in rising order, the clocks other than themselves that keys name in
+// the records of hp, live or dead. It returns none when the stamps of hp miss the range
+// from first to last. It returns the errors of Reaching.
+func (c *Cache) ClocksOf(
+	hp state.Part,
+	keys []uint32,
+	first, last telem.TimeStamp,
+) ([]uint32, error) {
+	p, ok := c.named(hp.ID)
+	if !ok {
+		return nil, errUnnamed(hp.ID)
+	}
+	if !(stamps{first: first, last: last}).reach(p) {
+		return nil, nil
+	}
+	asked := set.New(keys...)
+	if p.packed {
+		packed, _, err := c.packed(p, false)
+		if err != nil {
+			return nil, err
+		}
+		return clocksOf(lo.Filter(packed.channels, func(ch channel, _ int) bool {
+			return asked.Contains(ch.key)
+		})), nil
+	}
+	l, _, err := c.layout(p, false)
+	if err != nil {
+		return nil, partError(p.part, err)
+	}
+	if !slices.ContainsFunc(l.keys, asked.Contains) {
+		return nil, nil
+	}
+	if l, err = c.withUsers(p, l); err != nil {
+		return nil, err
+	}
+	return lo.Filter(l.clocks, func(_ uint32, i int) bool {
+		return slices.ContainsFunc(l.users[i], asked.Contains)
+	}), nil
 }
 
 // errUnnamed returns the error for a read of the part id, which the cache does not
@@ -997,6 +1055,10 @@ func (c *Cache) put(k cacheKey, e cacheEntry, size int) {
 	if k.part != 0 && s.mu.parts[k.part] == nil {
 		return
 	}
+	if e.layout != nil && e.layout.users != nil {
+		// Put keeps an entry that it finds, here the same layout without its users.
+		s.mu.entries.Delete(k)
+	}
 	if s.mu.entries.Put(k, e, size) && e.packed != nil {
 		c.slot(k.part).Store(e.packed)
 	}
@@ -1026,9 +1088,27 @@ func (c *Cache) layout(p *namedPart, cachedOnly bool) (*partLayout, bool, error)
 	if err != nil {
 		return nil, false, err
 	}
-	c.put(k, cacheEntry{layout: l}, 256+4*len(l.sums)+8*len(l.keys)+
-		4*len(l.clocks))
+	c.put(k, cacheEntry{layout: l}, l.size())
 	return l, true, nil
+}
+
+// withUsers returns l, the layout of p, with its users. It reads them when l has none,
+// and puts the layout that it returns in the cache in place of l.
+func (c *Cache) withUsers(p *namedPart, l *partLayout) (_ *partLayout, err error) {
+	if l.users != nil {
+		return l, nil
+	}
+	f, err := c.open(p.name, p.ID)
+	if err != nil {
+		return nil, partError(p.part, err)
+	}
+	full := *l
+	full.users, err = l.reader(f).loadUsers(l)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return nil, partError(p.part, err)
+	}
+	c.put(cacheKey{part: p.ID, layout: true}, cacheEntry{layout: &full}, full.size())
+	return &full, nil
 }
 
 // open opens the part id, whose file is name, for reads.
@@ -1163,6 +1243,40 @@ func (r *reader) loadClocks(l *partLayout) error {
 		}
 	}
 	return nil
+}
+
+// loadUsers reads the keys, in rising order, whose segments name each clock of l.
+func (r *reader) loadUsers(l *partLayout) ([][]uint32, error) {
+	var (
+		users     = make([][]uint32, len(l.clocks))
+		count, ch = l.secs[sectionSegs].count, 0
+	)
+	for first := uint64(0); first < count; first += scanSegments {
+		segs, _, err := r.loadSegments(l, first, min(first+scanSegments, count))
+		if err != nil {
+			return nil, err
+		}
+		for i, seg := range segs {
+			ch = l.next(ch, first+uint64(i))
+			key := l.keys[ch]
+			if seg.Clock == key {
+				continue
+			}
+			at, ok := slices.BinarySearch(l.clocks, seg.Clock)
+			if !ok {
+				return nil, partFormat.corrupt(
+					"segment %d of part %d names clock %d, which the part does not list",
+					seg.ID,
+					l.h.Generation,
+					seg.Clock,
+				)
+			}
+			if of := users[at]; len(of) == 0 || of[len(of)-1] != key {
+				users[at] = append(of, key)
+			}
+		}
+	}
+	return users, nil
 }
 
 func (r *reader) loadChannels(l *partLayout) error {
