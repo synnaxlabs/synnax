@@ -1531,6 +1531,22 @@ TEST(NumericInputTest, KeepsALargeIntegerExact) {
     EXPECT_EQ(c.numeric_input<int64_t>("span"), 9007199255000000000);
 }
 
+/// @brief numeric_input should wrap a value that does not fit in the smaller unit.
+TEST(NumericInputTest, WrapsAValueThatDoesNotFitInTheSmallerUnit) {
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), -1166744073709551616);
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{-200000});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), 1166744073709551616);
+}
+
 /// @brief numeric_input should convert to a larger unit.
 TEST(NumericInputTest, ConvertsToALargerUnit) {
     const auto s = new_unit_input_state(

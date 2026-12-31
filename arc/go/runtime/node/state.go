@@ -447,7 +447,7 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 }
 
 // scaleInput multiplies v by up, or divides it by down. A whole factor keeps an integer
-// exact.
+// exact, and a product that does not fit an integer type wraps.
 func scaleInput[T telem.NumericSample](v T, up, down float64) T {
 	if whole := T(up); float64(whole) == up {
 		return v * whole

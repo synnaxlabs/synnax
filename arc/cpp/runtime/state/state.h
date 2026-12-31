@@ -54,14 +54,23 @@ struct Value {
 class State;
 
 /// @brief multiplies v by up, or divides it by down. A whole factor keeps an integer
-/// exact.
+/// exact, and a product that does not fit an integer type wraps.
 template<typename T>
 T scale_input(const T v, const double up, const double down) {
     const auto whole = [](const double factor) {
         return std::trunc(factor) == factor &&
                factor <= static_cast<double>(std::numeric_limits<T>::max());
     };
-    if (whole(up)) return v * static_cast<T>(up);
+    if (whole(up)) {
+        const auto factor = static_cast<T>(up);
+        // Signed overflow is undefined, so an integer multiplies as unsigned.
+        if constexpr (std::is_integral_v<T>)
+            return static_cast<T>(
+                static_cast<uint64_t>(v) * static_cast<uint64_t>(factor)
+            );
+        else
+            return v * factor;
+    }
     if (whole(down)) return v / static_cast<T>(down);
     return static_cast<T>(static_cast<double>(v) * up);
 }

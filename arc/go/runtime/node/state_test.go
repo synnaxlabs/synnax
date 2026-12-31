@@ -2798,6 +2798,23 @@ var _ = Describe("ProgramState", func() {
 					To(Equal(int64(9_007_199_255_000_000_000)))
 			})
 
+			DescribeTable("Should wrap a value that does not fit in the smaller unit",
+				func(days, want int64) {
+					s := build(
+						types.I64(),
+						unit("day", 86400e9),
+						unit("ns", 1),
+						int64(0),
+					)
+					*s.Node("v").Output(0) = telem.NewSeriesV(days)
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+				},
+				Entry("a positive value",
+					int64(200_000), int64(-1_166_744_073_709_551_616)),
+				Entry("a negative value",
+					int64(-200_000), int64(1_166_744_073_709_551_616)),
+			)
+
 			It("Should convert to a larger unit", func() {
 				s := build(types.I64(), unit("ns", 1), unit("s", 1e9), int64(0))
 				*s.Node("v").Output(0) = telem.NewSeriesV[int64](3_000_000_000)
