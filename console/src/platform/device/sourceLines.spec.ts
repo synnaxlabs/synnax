@@ -177,6 +177,9 @@ describe("sourceLines", () => {
       moved: [],
       created: [],
       emptied: [],
+      allOff: [],
+      adjusted: [],
+      clearedTares: [],
       needs: [],
       stop: [],
       deploy: [],
@@ -184,7 +187,6 @@ describe("sourceLines", () => {
     const lines = Device.sourceLinesOf([ch(1, "pt", usedBy("a", "AIN0"))]);
     const describeChanges = (
       changes: Partial<task.SourceChanges>,
-      tared: number[] = [],
       pickedKeys: number[] = [1],
     ) =>
       Device.describeChanges({
@@ -193,9 +195,19 @@ describe("sourceLines", () => {
         picked: new Set(pickedKeys),
         nameAt: ({ address }) => (address === "AIN1" ? "tc" : undefined),
         labelAt: ({ address }) => address.replace("DIO", "FIO"),
-        tared: new Set(tared),
       });
     const picked = { channels: [1], from: at("a", "AIN0"), to: at("a", "AIN1") };
+
+    it("should name the channel that reads another way, and count several", () => {
+      const adjusted = [
+        { channels: [1], note: "up to 10 V, not 11 V" },
+        { channels: [1, 2], note: "coarser readings (12-bit)" },
+      ];
+      expect(describeChanges({ adjusted })).toEqual([
+        "pt: up to 10 V, not 11 V.",
+        "2 channels: coarser readings (12-bit).",
+      ]);
+    });
 
     it("should say nothing about the move that the person picked", () => {
       expect(describeChanges({ moved: [picked] })).toEqual([]);
@@ -209,7 +221,7 @@ describe("sourceLines", () => {
     it("should name a channel of the dialog that another one moves", () => {
       const swap = { channels: [1], from: at("a", "AIN1"), to: at("a", "AIN0") };
       const moved = [{ ...picked, channels: [2] }, swap];
-      expect(describeChanges({ moved }, [], [2])).toEqual(["tc goes to AIN0."]);
+      expect(describeChanges({ moved }, [2])).toEqual(["tc goes to AIN0."]);
     });
 
     it("should name the device when a swap crosses devices", () => {
@@ -277,11 +289,33 @@ describe("sourceLines", () => {
 
     it("should ask for a check of a channel that still uses a port, and say that a tare goes", () => {
       expect(
-        describeChanges(
-          { moved: [picked], needs: [{ channel: 1, address: "AIN14" }] },
-          [1],
-        ),
+        describeChanges({
+          moved: [picked],
+          needs: [{ channel: 1, address: "AIN14" }],
+          clearedTares: [1],
+        }),
       ).toEqual(["Check pt, which still uses AIN14.", "Clears the tare of pt."]);
+    });
+
+    it("should name a channel that a swap moves when it loses something", () => {
+      const swap = { channels: [2], from: at("a", "AIN1"), to: at("a", "AIN0") };
+      expect(
+        describeChanges({
+          moved: [picked, swap],
+          adjusted: [{ channels: [2], note: "0 to 2.5 V only" }],
+          clearedTares: [1, 2],
+        }),
+      ).toEqual([
+        "tc goes to AIN0.",
+        "tc: 0 to 2.5 V only.",
+        "Clears the tare of pt, tc.",
+      ]);
+    });
+
+    it("should count the channels when many lose their tare", () => {
+      expect(describeChanges({ clearedTares: [1, 2, 3, 4] })).toEqual([
+        "Clears the tare of 4 channels.",
+      ]);
     });
   });
 });
