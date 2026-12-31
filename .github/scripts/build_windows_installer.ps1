@@ -23,7 +23,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-choco install nsis -y --no-progress
+foreach ($wait in 10, 30, 0) {
+    choco install nsis -y --no-progress
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep $wait
+}
 if ($LASTEXITCODE -ne 0) { throw "choco exited with code $LASTEXITCODE" }
 $nsis = "${env:ProgramFiles(x86)}\NSIS"
 Copy-Item -Force "$PSScriptRoot\EnVar.dll" "$nsis\Plugins\x86-unicode\EnVar.dll"

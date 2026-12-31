@@ -474,9 +474,14 @@ jobs:
         run: |
           APP_VERSION="${VERSION/-rc./-}"
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
-          gh release download "$TAG" --dir files --pattern Synnax.app.tar.gz \
-            --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
-            --pattern "Synnax_${APP_VERSION}_x64_en-US.msi"
+          # This job has no checkout yet, so retry.sh is not here.
+          for wait in 10 30 0; do
+            gh release download "$TAG" --clobber --dir files --pattern Synnax.app.tar.gz \
+              --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
+              --pattern "Synnax_${APP_VERSION}_x64_en-US.msi" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
 
       - &sign_files
         name: Sign files
@@ -643,7 +648,14 @@ jobs:
       TAG: ${{ needs.resolve.outputs.driver_tag }}
     steps:
       - name: Download Driver binaries
-        run: gh release download "$TAG" --dir files --pattern 'synnax-driver-v*'
+        run: |
+          # This job has no checkout yet, so retry.sh is not here.
+          for wait in 10 30 0; do
+            gh release download "$TAG" --clobber --dir files \
+              --pattern 'synnax-driver-v*' && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
 
       - *sign_files
       - *upload_signatures
@@ -693,20 +705,19 @@ jobs:
           MINOR: ${{ needs.resolve.outputs.ts_minor }}
         run: |
           status() {
-            curl -s -o /dev/null -w '%{http_code}' \
+            curl -s --retry 5 --retry-all-errors -o /dev/null -w '%{http_code}' \
               "https://registry.npmjs.org/@synnaxlabs/$1/$2"
           }
           attested() {
-            local doc code
-            doc=$(curl -s -w '\n%{http_code}' \
+            local doc="$RUNNER_TEMP/attested.json" code
+            code=$(curl -s --retry 5 --retry-all-errors -o "$doc" -w '%{http_code}' \
               "https://registry.npmjs.org/@synnaxlabs/$1/$2")
-            code=${doc##*$'\n'}
             if [ "$code" != 200 ]; then
               echo "the registry answered $code for $1 $2. If it is 404," >&2
               echo "approve the other $2 packages." >&2
               exit 1
             fi
-            jq -e '.dist.attestations.provenance' <<< "${doc%$'\n'*}" > /dev/null
+            jq -e '.dist.attestations.provenance' "$doc" > /dev/null
           }
           # A maintainer staged these by hand, with no OIDC token to sign provenance.
           unattested=" 0.61.1 "
@@ -928,7 +939,8 @@ jobs:
           fi
           for name in alamos synnax synnax-freighter synnax-x; do
             url="https://pypi.org/pypi/$name/$VERSION/json"
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+            code=$(curl -s --retry 5 --retry-all-errors -o /dev/null \
+              -w '%{http_code}' "$url")
             case "$code" in
               404) ;;
               200)
@@ -1161,7 +1173,14 @@ jobs:
       TAG: ${{ needs.resolve.outputs.core_tag }}
     steps:
       - name: Download Core binaries
-        run: gh release download "$TAG" --dir files --pattern 'synnax-v*'
+        run: |
+          # This job has no checkout yet, so retry.sh is not here.
+          for wait in 10 30 0; do
+            gh release download "$TAG" --clobber --dir files \
+              --pattern 'synnax-v*' && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
 
       - *sign_files
       - *upload_signatures

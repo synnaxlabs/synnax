@@ -55,14 +55,16 @@ runs:
         # The pull writes a placeholder for each sensitive variable, which a build
         # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
         envs="https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/env"
-        curl --fail-with-body --silent --show-error \
+        list="$RUNNER_TEMP/vercel-envs.json"
+        curl --fail-with-body --silent --show-error --retry 5 --retry-all-errors \
           --header "Authorization: Bearer $VERCEL_TOKEN" \
-          "$envs?teamId=$VERCEL_ORG_ID" |
-          jq -r --arg target "$ENVIRONMENT" '.envs[] |
-            select(.type == "sensitive" and (.target | index($target))) | .key' |
+          --output "$list" "$envs?teamId=$VERCEL_ORG_ID"
+        jq -r --arg target "$ENVIRONMENT" '.envs[] |
+          select(.type == "sensitive" and (.target | index($target))) | .key' "$list" |
           while read -r key; do
             sed -i "/^$key=/d" "$GITHUB_WORKSPACE/.vercel/.env.$ENVIRONMENT.local"
           done
+        rm -f "$list"
 
     # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
     # vercel.json, and writes it to the repository's .vercel/output.

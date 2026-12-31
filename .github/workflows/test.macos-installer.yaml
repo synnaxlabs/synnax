@@ -148,8 +148,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release download "core/v$STABLE" --pattern "synnax-v$STABLE-macos" --output
-          "$RUNNER_TEMP/synnax-v$STABLE"
+          .github/scripts/retry.sh gh release download "core/v$STABLE" --clobber
+          --pattern "synnax-v$STABLE-macos" --output "$RUNNER_TEMP/synnax-v$STABLE"
 
       - name: Test the installers
         run: |

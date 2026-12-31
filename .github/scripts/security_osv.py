@@ -29,6 +29,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+import http_read
+
 OSV_URL = "https://api.osv.dev/v1/query"
 # Bazel module name to its upstream repository and its release tag for a version.
 BAZEL = {
@@ -158,8 +160,8 @@ def query_osv(query: dict[str, Any], url: str = OSV_URL) -> list[dict[str, Any]]
         data=json.dumps(query).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        vulns: list[dict[str, Any]] = json.load(response).get("vulns", [])
+    body = http_read.read(request, timeout=60)
+    vulns: list[dict[str, Any]] = json.loads(body).get("vulns", [])
     return vulns
 
 

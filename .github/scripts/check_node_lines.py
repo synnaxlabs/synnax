@@ -19,11 +19,12 @@ of life, or when an LTS line is in support and CI does not test it.
 import json
 import re
 import sys
-import urllib.request
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+
+import http_read
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLISHED = ("alamos/ts", "client/ts", "freighter/ts", "x/ts")
@@ -109,8 +110,7 @@ def check(
 
 
 def _fetch() -> Any:
-    with urllib.request.urlopen(SCHEDULE, timeout=30) as response:
-        return json.load(response)
+    return json.loads(http_read.read(SCHEDULE))
 
 
 def main(

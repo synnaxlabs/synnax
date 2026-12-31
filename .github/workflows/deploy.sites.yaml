@@ -69,10 +69,11 @@ jobs:
           set -o pipefail
           query="teamId=$VERCEL_ORG_ID&projectId=$VERCEL_PROJECT_ID"
           query="$query&target=production&state=READY&limit=1"
-          base=$(curl --fail-with-body --silent --show-error \
+          deployments="$RUNNER_TEMP/deployments.json"
+          curl --fail-with-body --silent --show-error --retry 5 --retry-all-errors \
             --header "Authorization: Bearer $VERCEL_TOKEN" \
-            "https://api.vercel.com/v6/deployments?$query" |
-            jq -r '.deployments[0].meta.githubCommitSha // empty')
+            --output "$deployments" "https://api.vercel.com/v6/deployments?$query"
+          base=$(jq -r '.deployments[0].meta.githubCommitSha // empty' "$deployments")
           echo "Production runs ${base:-no known commit}"
           if [ "$EVENT" != push ] || [ -z "$base" ]; then
             echo "affected=true" >> "$GITHUB_OUTPUT"

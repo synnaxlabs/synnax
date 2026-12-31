@@ -74,7 +74,8 @@ runs:
         NSIS="${NAME}_${APP_VERSION}_x64-setup.exe"
         MSI="${NAME}_${APP_VERSION}_x64_en-US.msi"
         for FILE in "$MAC" "$NSIS" "$MSI"; do
-          gh release download "$TAG" --pattern "$FILE" --pattern "$FILE.sig" \
+          "$GITHUB_WORKSPACE/.github/scripts/retry.sh" gh release download "$TAG" \
+            --clobber --pattern "$FILE" --pattern "$FILE.sig" \
             --pattern "$FILE.ed25519"
           "$RUNNER_TEMP/sign" -kid 1 -version "$APP_VERSION" "$FILE" \
             > "$FILE.mldsa"

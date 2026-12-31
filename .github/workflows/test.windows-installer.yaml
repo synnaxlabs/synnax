@@ -142,11 +142,12 @@ jobs:
           }
 
       - name: Download the installer of the last stable release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release download "core/v$env:STABLE" --pattern
-          "synnax-setup-v$env:STABLE.exe" --dir .github/scripts
+          .github/scripts/retry.sh gh release download "core/v$STABLE" --clobber
+          --pattern "synnax-setup-v$STABLE.exe" --dir .github/scripts
 
       - name: Test the installers
         run: >-

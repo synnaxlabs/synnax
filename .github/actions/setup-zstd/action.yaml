@@ -20,5 +20,8 @@ runs:
       shell: powershell
       run: |
         if (Get-Command zstd -ErrorAction SilentlyContinue) { exit 0 }
-        choco install zstandard --version=1.6.0.20261206 -y --no-progress
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        foreach ($wait in 10, 30, 0) {
+          choco install zstandard --version=1.6.0.20261206 -y --no-progress
+          if ($LASTEXITCODE -eq 0 -or $wait -eq 0) { exit $LASTEXITCODE }
+          Start-Sleep $wait
+        }

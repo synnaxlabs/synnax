@@ -12,8 +12,13 @@ COPY x/go/go.mod x/go/go.sum ./x/go/
 
 # Download dependencies with cache mount
 WORKDIR /workspace/freighter/integration
+ENV GOPROXY=https://proxy.golang.org|direct
 RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+    for attempt in 1 2 3; do \
+      go mod download && exit 0; \
+      [ "$attempt" -lt 3 ] && sleep $((attempt * 15)); \
+    done; \
+    exit 1
 WORKDIR /workspace
 
 # Copy source code (only what's actually needed)

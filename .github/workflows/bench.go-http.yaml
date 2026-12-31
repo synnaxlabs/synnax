@@ -118,13 +118,21 @@ jobs:
           for pair in "base=$BASE" "head=$HEAD"; do
             side=${pair%%=*}
             ref=${pair#*=}
-            if ! git ls-remote --exit-code --heads "$remote" "refs/heads/$ref" \
-              >/dev/null; then
-              echo "::error::$side must name a branch of this repository: $ref"
-              exit 1
-            fi
             rm -rf "$side"
-            git clone --quiet --depth 1 --no-tags --branch "$ref" "$remote" "$side"
+            for wait in 10 30 0; do
+              status=0
+              git ls-remote --exit-code --heads "$remote" "refs/heads/$ref" \
+                >/dev/null || status=$?
+              # Git gives 2 only when it reached GitHub and found no such branch.
+              if [ "$status" = 2 ]; then
+                echo "::error::$side must name a branch of this repository: $ref"
+                exit 1
+              fi
+              [ "$status" = 0 ] && git clone --quiet --depth 1 --no-tags \
+                --branch "$ref" "$remote" "$side" && break
+              [ "$wait" = 0 ] && exit 1
+              sleep "$wait"
+            done
           done
 
       - name: Set up Go
