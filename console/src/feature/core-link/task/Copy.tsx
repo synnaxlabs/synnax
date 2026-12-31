@@ -106,17 +106,13 @@ const Progress = ({
   there,
   progress,
 }: ProgressProps): ReactElement | null => {
-  const { task, positions, start, readBack } = progress.details;
+  const { task, newest, readBack } = progress.details;
   // Another task can have copied to that Core before this one.
   if (task !== PForm.useFieldValue(path.key)) return null;
-  const newest = positions.reduce(
-    (max, { sent }) => TimeStamp.max(max, sent),
-    TimeStamp.ZERO,
-  );
   return (
     <PForm.Section title="Progress">
       <Status.Summary status={progress} center={false} />
-      {newest.after(start) && <Newest>{newest}</Newest>}
+      {newest != null && <Newest>{newest}</Newest>}
       <Flex.Box x wrap>
         <OpenButton link={target} clusterKey={there} />
         <ReadBackButton there={target.name} asked={readBack} />

@@ -18,6 +18,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -41,26 +42,29 @@ import (
 	"go.uber.org/zap"
 )
 
-// keyPrefix starts the key of the progress status of every other Core.
-const keyPrefix = "link_copy_ranges:"
+// memoryTableName names the table that holds what this Core knows of its ranges on each
+// other Core. It has no reference to the task, as the store refuses to delete any task
+// while it cannot read a record with one.
+const memoryTableName = "link_copy_ranges_memory"
 
 // saveInterval is the shortest time between two saves. A crash loses the changes since
 // the last save.
 const saveInterval = time.Second
 
-// statusKey returns the key of the status that holds the progress of the ranges to the
-// Core with cluster key there. Deleting the status while the task is stopped makes the
-// task ask for each range again, also for those that a person deleted there.
-func statusKey(there uuid.UUID) status.Key { return keyPrefix + there.String() }
+// statusKey returns the key of the status that says how far the ranges to the Core with
+// cluster key there are.
+func statusKey(there uuid.UUID) status.Key {
+	return "link_copy_ranges:" + there.String()
+}
 
 // Config is the configuration of a Registry.
 type Config struct {
 	alamos.Instrumentation
-	// DB opens the transactions that status writes run in.
+	// DB stores the progress to each other Core.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status stores the progress to each other Core.
+	// Status shows the progress to each other Core.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -68,6 +72,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Link holds the names of the other Cores.
+	//
+	// [REQUIRED]
+	Link *link.Service
 	// Range holds the ranges to copy.
 	//
 	// [REQUIRED]
@@ -111,6 +119,7 @@ func (c Config) Override(other Config) Config {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Link = override.Nil(c.Link, other.Link)
 	c.Range = override.Nil(c.Range, other.Range)
 	c.Pair = override.Nil(c.Pair, other.Pair)
 	c.Label = override.Nil(c.Label, other.Label)
@@ -126,6 +135,7 @@ func (c Config) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("task", c.Task)
+	v.NotNil("link", c.Link)
 	v.NotNil("range", c.Range)
 	v.NotNil("pair", c.Pair)
 	v.NotNil("label", c.Label)
@@ -138,8 +148,11 @@ func (c Config) Validate() error {
 // Registry holds the progress of the ranges to each other Core, whether or not its task
 // works, and adds each change of a range to it. It is safe for concurrent use.
 type Registry struct {
-	cfg Config
-	mu  sync.RWMutex
+	cfg      Config
+	memories *gorp.Table[uuid.UUID, *Memory]
+	// unread is why Open could not read the saved progress.
+	unread error
+	mu     sync.RWMutex
 	// byCore holds the progress of each other Core by its cluster key.
 	byCore      map[uuid.UUID]*progress
 	disconnects []observe.Disconnect
@@ -149,33 +162,32 @@ type Registry struct {
 	stop    context.CancelFunc
 }
 
-// Open returns a Registry with each saved progress. It logs one that it cannot read, as
-// a client can write any status, and the copy then starts over. The caller must close
-// the Registry.
+// Open returns a Registry with each saved progress. When it cannot read them, Unread
+// returns why. The caller must close the Registry.
 func Open(ctx context.Context, cfgs ...Config) (*Registry, error) {
 	cfg, err := config.New(defaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	r := &Registry{
-		cfg:     cfg,
-		byCore:  make(map[uuid.UUID]*progress),
-		unsaved: make(chan struct{}, 1),
-	}
-	var saved []status.Status[any]
-	if err = cfg.Status.NewRetrieve[any]().
-		WherePrefix(keyPrefix).
-		Entries(&saved).
-		Exec(ctx, cfg.DB); err != nil {
+	memories, err := gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *Memory]{
+		DB:              cfg.DB,
+		Name:            memoryTableName,
+		Instrumentation: cfg.Instrumentation,
+	})
+	if err != nil {
 		return nil, err
 	}
-	for _, s := range saved {
-		if err = r.load(ctx, s.Key); err != nil {
-			cfg.L.Warn(
-				"failed to read the progress of the ranges of a copy",
-				zap.String("key", s.Key),
-				zap.Error(err),
-			)
+	r := &Registry{
+		cfg:      cfg,
+		memories: memories,
+		byCore:   make(map[uuid.UUID]*progress),
+		unsaved:  make(chan struct{}, 1),
+	}
+	var saved []*Memory
+	r.unread = memories.NewRetrieve().Entries(&saved).Exec(ctx, cfg.DB)
+	if r.unread == nil {
+		for _, m := range saved {
+			r.at(m.Core).load(*m)
 		}
 	}
 	r.disconnects = []observe.Disconnect{
@@ -189,23 +201,28 @@ func Open(ctx context.Context, cfgs ...Config) (*Registry, error) {
 	return r, nil
 }
 
-// load adds the progress that the status with key holds.
-func (r *Registry) load(ctx context.Context, key status.Key) error {
-	there, err := uuid.Parse(key[len(keyPrefix):])
-	if err != nil {
+// Unread returns why Open could not read the saved progress, or nil. Start nothing then
+// until an Erase of each of Cores, as each range would be sent again, also those that a
+// person deleted there.
+func (r *Registry) Unread() error { return r.unread }
+
+// Cores returns the cluster key of each Core with a saved progress, also of one that
+// cannot be read.
+func (r *Registry) Cores(snap gorp.Snapshot) ([]uuid.UUID, error) {
+	return r.memories.Keys(snap)
+}
+
+// Erase deletes the saved progress of the ranges to each of cores, and its status. It
+// does not read the progress, so it also deletes one that is damaged. No task may copy
+// to these Cores.
+func (r *Registry) Erase(ctx context.Context, tx gorp.Tx, cores ...uuid.UUID) error {
+	if err := gorp.WrapWriter[uuid.UUID, *Memory](tx).
+		Delete(ctx, cores...); err != nil {
 		return err
 	}
-	var s status.Status[Details]
-	if err = r.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](key)).
-		Entry(&s).
-		Exec(ctx, r.cfg.DB); err != nil {
-		return err
-	}
-	p := newProgress(r.cfg, there, r.unsaved)
-	p.load(s)
-	r.byCore[there] = p
-	return nil
+	return r.cfg.Status.NewWriter(tx).Delete(ctx, lo.Map(
+		cores, func(there uuid.UUID, _ int) status.Key { return statusKey(there) },
+	)...)
 }
 
 // Target is another Core that a task copies to.
@@ -214,8 +231,6 @@ type Target struct {
 	Core *remote.Core
 	// Identity is that of the other Core.
 	Identity remote.Identity
-	// Name is the name of the other Core.
-	Name string
 	// Task is the task that copies.
 	Task task.Task
 	// Link is the link to the other Core.
@@ -265,8 +280,8 @@ func (r *Registry) Refused(there uuid.UUID) int {
 	return len(p.refused)
 }
 
-// Message returns the message by which a person finds the status that holds the
-// progress of the ranges to the Core with the name there.
+// Message returns the message by which a person finds the status with the progress of
+// the ranges to the Core with the name there.
 func Message(there string) string { return messagePrefix + there }
 
 // at returns the progress of the ranges to the Core with cluster key there.
@@ -275,7 +290,7 @@ func (r *Registry) at(there uuid.UUID) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.byCore[there]
 	if !ok {
-		p = newProgress(r.cfg, there, r.unsaved)
+		p = newProgress(r.cfg, r.memories, there, r.unsaved)
 		r.byCore[there] = p
 	}
 	return p
@@ -386,5 +401,5 @@ func (r *Registry) Close() error {
 	r.stop()
 	err := r.saves.Wait()
 	r.save(context.Background())
-	return errors.Skip(err, context.Canceled)
+	return errors.Combine(errors.Skip(err, context.Canceled), r.memories.Close())
 }
