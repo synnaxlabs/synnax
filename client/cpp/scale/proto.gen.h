@@ -99,6 +99,7 @@ inline std::pair<::service::scale::pb::Scale, x::errors::Error>
 Scale::to_proto() const {
     ::service::scale::pb::Scale pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     pb.set_raw_unit(this->raw_unit);
     pb.set_scaled_unit(this->scaled_unit);
@@ -129,6 +130,7 @@ Scale::from_proto(const ::service::scale::pb::Scale &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
     cpp.raw_unit = pb.raw_unit();
     cpp.scaled_unit = pb.scaled_unit();
@@ -181,6 +183,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -211,6 +218,11 @@ Where::from_proto(const ::service::scale::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

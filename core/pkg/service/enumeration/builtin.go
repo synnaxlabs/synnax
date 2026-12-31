@@ -52,7 +52,8 @@ func twoState(key Key, name string, zero, one shippedEntry) Enumeration {
 }
 
 // Builtins returns the enumerations that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Enumeration {
 	var (
 		closed  = shippedEntry{"closed", "Closed"}

@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
@@ -124,66 +124,68 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v2.Device{
 				Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:         rack.Key(3),
-				Name:         "test_3",
-				Serial:       new(string("test_4")),
-				ResourceName: "test_5",
-				Alias:        "test_6",
-				Model:        "test_7",
-				Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Handle:       "test_2",
+				Rack:         rack.Key(4),
+				Name:         "test_4",
+				Serial:       new(string("test_5")),
+				ResourceName: "test_6",
+				Alias:        "test_7",
+				Model:        "test_8",
+				Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				Hardware: new(v2.Hardware{
 					AnalogInputs: []v2.AnalogInputPort{
 						{
-							Port:                  12,
+							Port:                  13,
 							TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 							DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 							Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-							Negative:              new(uint16(16)),
+							Negative:              new(uint16(17)),
 						},
 					},
 					AnalogOutputs: []v2.AnalogOutputPort{
 						{
-							Port:            18,
+							Port:            19,
 							TerminalConfigs: []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 							Types:           []v2.AOChannelType{v2.AOChannelType("ao_current")},
 						},
 					},
 					CounterInputs: []v2.CounterPort{
 						{
-							Port:  22,
+							Port:  23,
 							Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 						},
 					},
 					CounterOutputs: []v2.CounterPort{
 						{
-							Port:  25,
+							Port:  26,
 							Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 						},
 					},
 					DigitalPorts: []v2.DigitalPort{
 						{
-							Port:   28,
-							Lines:  29,
-							Input:  true,
-							Output: false,
+							Port:   29,
+							Lines:  30,
+							Input:  false,
+							Output: true,
 						},
 					},
-					Terminals:              []string{"test_31"},
-					AIMinRate:              new(telem.Rate(32.5)),
-					AIMaxSingleChannelRate: new(telem.Rate(33.5)),
-					AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
-					AOMaxRate:              new(telem.Rate(35.5)),
-					AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 37.5, Upper: 38.5}},
-					AICurrentRanges:        []spatial.ClosedBounds{{Lower: 40.5, Upper: 41.5}},
-					AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
-					AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
+					Terminals:              []string{"test_32"},
+					AIMinRate:              new(telem.Rate(33.5)),
+					AIMaxSingleChannelRate: new(telem.Rate(34.5)),
+					AIMaxMultiChannelRate:  new(telem.Rate(35.5)),
+					AOMaxRate:              new(telem.Rate(36.5)),
+					AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 38.5, Upper: 39.5}},
+					AICurrentRanges:        []spatial.ClosedBounds{{Lower: 41.5, Upper: 42.5}},
+					AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 44.5, Upper: 45.5}},
+					AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 47.5, Upper: 48.5}},
 				}),
-				Identifier: new(string("test_48")),
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831"))),
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+				Identifier: new(string("test_49")),
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567833"))),
 			}),
 			Entry("zero values", v2.Device{
 				Key:          uuid.Nil(),
+				Handle:       "",
 				Rack:         rack.Key(0),
 				Name:         "",
 				Serial:       nil,
@@ -388,63 +390,64 @@ func BenchmarkEncodeDecodeCounterPort(b *testing.B) {
 func BenchmarkEncodeDecodeDevice(b *testing.B) {
 	seed := v2.Device{
 		Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:         rack.Key(3),
-		Name:         "test_3",
-		Serial:       new(string("test_4")),
-		ResourceName: "test_5",
-		Alias:        "test_6",
-		Model:        "test_7",
-		Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Handle:       "test_2",
+		Rack:         rack.Key(4),
+		Name:         "test_4",
+		Serial:       new(string("test_5")),
+		ResourceName: "test_6",
+		Alias:        "test_7",
+		Model:        "test_8",
+		Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		Hardware: new(v2.Hardware{
 			AnalogInputs: []v2.AnalogInputPort{
 				{
-					Port:                  12,
+					Port:                  13,
 					TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 					DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 					Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-					Negative:              new(uint16(16)),
+					Negative:              new(uint16(17)),
 				},
 			},
 			AnalogOutputs: []v2.AnalogOutputPort{
 				{
-					Port:            18,
+					Port:            19,
 					TerminalConfigs: []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 					Types:           []v2.AOChannelType{v2.AOChannelType("ao_current")},
 				},
 			},
 			CounterInputs: []v2.CounterPort{
 				{
-					Port:  22,
+					Port:  23,
 					Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 				},
 			},
 			CounterOutputs: []v2.CounterPort{
 				{
-					Port:  25,
+					Port:  26,
 					Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 				},
 			},
 			DigitalPorts: []v2.DigitalPort{
 				{
-					Port:   28,
-					Lines:  29,
-					Input:  true,
-					Output: false,
+					Port:   29,
+					Lines:  30,
+					Input:  false,
+					Output: true,
 				},
 			},
-			Terminals:              []string{"test_31"},
-			AIMinRate:              new(telem.Rate(32.5)),
-			AIMaxSingleChannelRate: new(telem.Rate(33.5)),
-			AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
-			AOMaxRate:              new(telem.Rate(35.5)),
-			AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 37.5, Upper: 38.5}},
-			AICurrentRanges:        []spatial.ClosedBounds{{Lower: 40.5, Upper: 41.5}},
-			AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
-			AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
+			Terminals:              []string{"test_32"},
+			AIMinRate:              new(telem.Rate(33.5)),
+			AIMaxSingleChannelRate: new(telem.Rate(34.5)),
+			AIMaxMultiChannelRate:  new(telem.Rate(35.5)),
+			AOMaxRate:              new(telem.Rate(36.5)),
+			AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 38.5, Upper: 39.5}},
+			AICurrentRanges:        []spatial.ClosedBounds{{Lower: 41.5, Upper: 42.5}},
+			AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 44.5, Upper: 45.5}},
+			AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 47.5, Upper: 48.5}},
 		}),
-		Identifier: new(string("test_48")),
-		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831"))),
-		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+		Identifier: new(string("test_49")),
+		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567833"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -724,63 +727,64 @@ func FuzzDecodeDevice(f *testing.F) {
 	{
 		seed := v2.Device{
 			Key:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:         rack.Key(3),
-			Name:         "test_3",
-			Serial:       new(string("test_4")),
-			ResourceName: "test_5",
-			Alias:        "test_6",
-			Model:        "test_7",
-			Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Handle:       "test_2",
+			Rack:         rack.Key(4),
+			Name:         "test_4",
+			Serial:       new(string("test_5")),
+			ResourceName: "test_6",
+			Alias:        "test_7",
+			Model:        "test_8",
+			Chassis:      new(chassis.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			Hardware: new(v2.Hardware{
 				AnalogInputs: []v2.AnalogInputPort{
 					{
-						Port:                  12,
+						Port:                  13,
 						TerminalConfigs:       []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 						DefaultTerminalConfig: new(v2.TerminalConfig("Cfg_Default")),
 						Types:                 []v2.AIChannelType{v2.AIChannelType("ai_voltage")},
-						Negative:              new(uint16(16)),
+						Negative:              new(uint16(17)),
 					},
 				},
 				AnalogOutputs: []v2.AnalogOutputPort{
 					{
-						Port:            18,
+						Port:            19,
 						TerminalConfigs: []v2.TerminalConfig{v2.TerminalConfig("Cfg_Default")},
 						Types:           []v2.AOChannelType{v2.AOChannelType("ao_current")},
 					},
 				},
 				CounterInputs: []v2.CounterPort{
 					{
-						Port:  22,
+						Port:  23,
 						Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 					},
 				},
 				CounterOutputs: []v2.CounterPort{
 					{
-						Port:  25,
+						Port:  26,
 						Types: []v2.CIChannelType{v2.CIChannelType("ci_frequency")},
 					},
 				},
 				DigitalPorts: []v2.DigitalPort{
 					{
-						Port:   28,
-						Lines:  29,
-						Input:  true,
-						Output: false,
+						Port:   29,
+						Lines:  30,
+						Input:  false,
+						Output: true,
 					},
 				},
-				Terminals:              []string{"test_31"},
-				AIMinRate:              new(telem.Rate(32.5)),
-				AIMaxSingleChannelRate: new(telem.Rate(33.5)),
-				AIMaxMultiChannelRate:  new(telem.Rate(34.5)),
-				AOMaxRate:              new(telem.Rate(35.5)),
-				AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 37.5, Upper: 38.5}},
-				AICurrentRanges:        []spatial.ClosedBounds{{Lower: 40.5, Upper: 41.5}},
-				AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 43.5, Upper: 44.5}},
-				AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 46.5, Upper: 47.5}},
+				Terminals:              []string{"test_32"},
+				AIMinRate:              new(telem.Rate(33.5)),
+				AIMaxSingleChannelRate: new(telem.Rate(34.5)),
+				AIMaxMultiChannelRate:  new(telem.Rate(35.5)),
+				AOMaxRate:              new(telem.Rate(36.5)),
+				AIVoltageRanges:        []spatial.ClosedBounds{{Lower: 38.5, Upper: 39.5}},
+				AICurrentRanges:        []spatial.ClosedBounds{{Lower: 41.5, Upper: 42.5}},
+				AOVoltageRanges:        []spatial.ClosedBounds{{Lower: 44.5, Upper: 45.5}},
+				AOCurrentRanges:        []spatial.ClosedBounds{{Lower: 47.5, Upper: 48.5}},
 			}),
-			Identifier: new(string("test_48")),
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831"))),
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+			Identifier: new(string("test_49")),
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567832"))),
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567833"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -791,6 +795,7 @@ func FuzzDecodeDevice(f *testing.F) {
 	{
 		seed := v2.Device{
 			Key:          uuid.Nil(),
+			Handle:       "",
 			Rack:         rack.Key(0),
 			Name:         "",
 			Serial:       nil,

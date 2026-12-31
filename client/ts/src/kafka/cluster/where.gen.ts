@@ -31,10 +31,11 @@ export type Lines = filter.Lines<Cluster, Where, "groups" | "grouped" | "project
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Cluster,
   Where,
-  "key" | "name" | "rack",
+  "key" | "handle" | "name" | "rack",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   rack: filter.matchesSet,
 });
@@ -56,6 +57,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
@@ -101,12 +104,24 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "name", "rack", "groups", "grouped", "projects"],
+    [
+      "and",
+      "or",
+      "not",
+      "key",
+      "handle",
+      "name",
+      "rack",
+      "groups",
+      "grouped",
+      "projects",
+    ],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
   "key",
+  "handle",
   "rack",
   "name",
   "group",
