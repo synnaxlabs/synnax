@@ -183,6 +183,20 @@ describe("Scale.Settings", () => {
     );
   });
 
+  it("should show a hyphen for a detail that holds only spaces", async () => {
+    const blank = await createScale({
+      rawUnit: " ",
+      scaledUnit: " ",
+      serialNumber: " ",
+    });
+    await renderScales();
+    await search(blank.name);
+    const cells = within(line(blank.name));
+    ["No units", "No serial number"].forEach((title) =>
+      expect(cells.getByTitle(title).textContent).toBe("-"),
+    );
+  });
+
   it("should find a scale by its serial number", async () => {
     const s = await createScale({ serialNumber: uniqueName("sn") });
     await renderScales();
