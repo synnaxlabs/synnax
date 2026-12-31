@@ -1129,7 +1129,7 @@ Schematic struct extends v13.Schematic {
             folder.
         """
     }
-    name resource.Name {
+    name   resource.Name {
         @doc value           "is a human-readable name for the schematic."
         @validate min_length 1
     }
