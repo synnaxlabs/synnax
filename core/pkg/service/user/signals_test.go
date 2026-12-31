@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -175,7 +176,10 @@ var _ = Describe("Signals", func() {
 		)
 	})
 
-	It("Should publish nothing for a refused change", func(ctx SpecContext) {
+	DescribeTable("Should publish nothing for a refused change", func(
+		ctx SpecContext,
+		r refusal,
+	) {
 		type batch = actions.Scoped[user.Key, user.Action]
 		acts := env.OpenStreamer(ctx, "sy_user_action_set")
 		u := create(ctx, "ada")
@@ -187,14 +191,13 @@ var _ = Describe("Signals", func() {
 					Apply(ctx, u.Key, changes...)
 			})
 		}
-		for _, r := range refusals() {
-			Expect(dispatch("refused", set("name", "grace"), r.action)).
-				To(r.matcher, r.name)
-		}
+		Expect(dispatch("refused", set("name", "grace"), r.action)).To(r.matcher)
 		Expect(dispatch("allowed", set("name", "grace"))).To(Succeed())
 		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
 			HaveField("Key", u.Key),
 			HaveField("DispatchKey", "allowed"),
 		))
-	})
+	}, lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+		return Entry(r.name, r)
+	}))
 })

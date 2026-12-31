@@ -12,6 +12,7 @@ package policy_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
@@ -108,7 +109,10 @@ var _ = Describe("Signals", Ordered, func() {
 		))
 	})
 
-	It("Should publish nothing for a refused change", func(ctx SpecContext) {
+	DescribeTable("Should publish nothing for a refused change", func(
+		ctx SpecContext,
+		r refusal,
+	) {
 		type batch = actions.Scoped[policy.Key, policy.Action]
 		acts := env.OpenStreamer(ctx, "sy_policy_action_set")
 		p := policy.Policy{
@@ -128,14 +132,13 @@ var _ = Describe("Signals", Ordered, func() {
 					Apply(ctx, p.Key, changes...)
 			})
 		}
-		for _, r := range refusals() {
-			Expect(dispatch("refused", set("name", "edit ranges"), r.action)).
-				To(r.matcher, r.name)
-		}
+		Expect(dispatch("refused", set("name", "edit ranges"), r.action)).To(r.matcher)
 		Expect(dispatch("allowed", set("name", "edit ranges"))).To(Succeed())
 		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
 			HaveField("Key", p.Key),
 			HaveField("DispatchKey", "allowed"),
 		))
-	})
+	}, lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+		return Entry(r.name, r)
+	}))
 })
