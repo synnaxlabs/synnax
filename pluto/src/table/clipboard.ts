@@ -7,18 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type project,
-  type query,
-  type Synnax as Client,
-  table,
-} from "@synnaxlabs/client";
+import { type reference, table } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { csv, runtime, type xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
+import * as z from "zod";
 
 import { Clipboard } from "@/clipboard";
 import { Synnax } from "@/synnax";
@@ -40,24 +36,15 @@ const TEXT = "text/plain";
 
 interface CellPayload extends Omit<table.Cell, "key">, Paste.BlockCell {}
 
-interface Payload {
+const cellsZ: z.ZodType<CellPayload[]> = table.cellZ
+  .omit({ key: true })
+  .extend({ row: z.number(), col: z.number() })
+  .array();
+
+interface Payload extends reference.Carried {
   version: number;
   cells: CellPayload[];
-  /** What replaces a reference that a paste cannot use. */
-  inlines: query.Inlines;
 }
-
-// fit returns the cells as a table of the project can hold them. Throws a ZodError if
-// the config of a cell is not valid.
-const fit = async (
-  client: Client,
-  { cells, inlines }: Payload,
-  project?: project.Key,
-): Promise<CellPayload[]> =>
-  (await client.references.fit(cells, project, inlines)).map((c) => ({
-    ...c,
-    config: table.cellConfigZ.parse(c.config),
-  }));
 
 export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
@@ -128,6 +115,7 @@ const useClipboardBase = ({
   const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
+  const fit = Clipboard.useFit();
   const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
     mime: MIME,
     container,
@@ -179,8 +167,8 @@ const useClipboardBase = ({
       row: c.row - minRow,
       col: c.col - minCol,
     }));
-    const inlines = client.references.inlinesIn(cells);
-    const payload: Payload = { version: VERSION, cells, inlines };
+    const carried = client.references.copy(cellsZ, cells);
+    const payload: Payload = { version: VERSION, cells, ...carried };
     const json = JSON.stringify(payload);
     const texts = cells.map(
       ({ config }, i) => Cell.textOf(config) ?? (textOf == null ? "" : textOf(keys[i])),
@@ -282,13 +270,17 @@ const useClipboardBase = ({
     } catch {
       return;
     }
+    const { cells: value, ...carried } = payload;
     const selected = selectedRef.current;
-    if (payload.version !== VERSION || payload.cells.length === 0) return;
+    if (payload.version !== VERSION || value.length === 0 || selected.length === 0)
+      return;
     const t = getTable();
-    if (client == null || t == null || selected.length === 0) return;
+    if (t == null) return;
     e.preventDefault();
     handleError(async () => {
-      placeCells(await fit(client, payload, t.project), selected);
+      const { project } = t;
+      const cells = await fit({ schema: cellsZ, value, project, carried });
+      placeCells(cells, selected);
     }, "Failed to paste cells");
   };
 

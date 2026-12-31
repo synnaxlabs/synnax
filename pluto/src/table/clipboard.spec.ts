@@ -11,7 +11,7 @@ import { type project, table, text } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, DataType, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ClipboardEvent, createElement, type PropsWithChildren } from "react";
@@ -86,7 +86,7 @@ describe("table clipboard", () => {
       options.project ??
       (await client.projects.create({ name: `clipboard_ws_${uuid.create()}` })).key;
     return await client.tables.create({
-      name: "clipboard_test",
+      name: `clipboard_test_${uuid.create()}`,
       rows: [
         {
           size: 30,
@@ -630,6 +630,65 @@ describe("table clipboard", () => {
       expect(added?.borders.top).toEqual(THICK);
       expect(cellOf(result.current.retrieve, "i")?.borders.bottom).toEqual(SOLID);
     });
+  });
+
+  it.each([
+    { name: "project", otherCore: false },
+    // The key names a channel that the target can use, but not the same one.
+    { name: "Core", otherCore: true },
+  ])("pastes a cell without the channel of another $name", async ({ otherCore }) => {
+    const from = await client.projects.create({ name: `from_${uuid.create()}` });
+    const { key, name } = await client.channels.create({
+      name: `channel_${uuid.create().replaceAll("-", "_")}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+      project: from.key,
+    });
+    const button = table.cellConfigZ.parse({ variant: "button", commandChannel: key });
+    const columns = [{ size: 80 }];
+    const rowsOf = (config: table.CellConfig) => [
+      { size: 30, cells: [cell("s", config)] },
+    ];
+    const rows = rowsOf(button);
+    const source = await createTable({ project: from.key, rows, columns });
+    const copied = await renderClipboardOf(source.key, ["s"]);
+    const ev = makeClipboardEvent();
+    act(() => copied.current.clipboard.onCopy(ev));
+    const payload = JSON.parse(ev._data[MIME]);
+    const { clusterKey } = (await client.connect()).details;
+    expect(payload).toMatchObject({ version: 3, clusterKey, names: { [key]: name } });
+    if (otherCore) payload.clusterKey = uuid.create();
+
+    const project = otherCore ? from.key : undefined;
+    const into = await createTable({ project, rows: rowsOf(textCfg("T")), columns });
+    const result = await renderClipboardOf(into.key, ["s"]);
+    const pasted = makeClipboardEvent({ [MIME]: JSON.stringify(payload) });
+    await act(async () => result.current.clipboard.onPaste(pasted));
+    await waitFor(async () => {
+      const saved = await createTestClient().tables.retrieve(into.key);
+      expect(configOf(saved, "s")).toEqual({ ...button, commandChannel: 0 });
+    });
+    expect(result.current.notifications.statuses).toMatchObject([
+      { variant: "warning", message: "Pasted without 1 channel" },
+    ]);
+  });
+
+  it("pastes nothing before the table loads", async () => {
+    const { key } = await createTable();
+    // This client did not read the table.
+    const other = await createAsyncSynnaxWrapper({ client: createTestClient() });
+    const { result } = renderHook(
+      () => ({
+        clipboard: Table.useClipboard({ key, selected: ["a"] }),
+        notifications: Status.useNotifications(),
+      }),
+      { wrapper: other },
+    );
+    const config = table.cellConfigZ.parse({ variant: "readout", channel: 1 });
+    const event = pasteEvent([{ row: 0, col: 0, config }]);
+    await act(async () => result.current.clipboard.onPaste(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(result.current.notifications.statuses).toEqual([]);
   });
 
   describe("text styles", () => {

@@ -20,7 +20,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
+import { Access, Enumeration, Flux, Project } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
 
@@ -89,7 +89,11 @@ const Item = ({
           )}
         </>
       }
-      details={<Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />}
+      details={
+        <Project.DocumentProvider value={e.project}>
+          <Enumeration.Entries enumeration={e.key} autoFocus={autoFocus} />
+        </Project.DocumentProvider>
+      }
       detailsProps={{
         "aria-label": `${e.name} entries`,
         className: CSS.BE("enumeration-settings", "entries"),
