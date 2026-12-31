@@ -9,14 +9,16 @@
 
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { focusStart } from "@/util/focus";
 
+// jsdom keeps the focus on an element that loses its tabindex, unlike a browser.
 describe("focusStart", () => {
   beforeEach(() => {
     window.location.hash = "";
-    document.body.innerHTML = '<nav><a href="/reference/">Reference</a></nav>';
+    document.body.innerHTML =
+      '<nav><a href="/reference/">Reference</a></nav><h2 id="create">Create</h2>';
     document.querySelector("a")!.focus();
   });
 
@@ -26,9 +28,19 @@ describe("focusStart", () => {
     expect(document.body.hasAttribute("tabindex")).toBe(false);
   });
 
-  it("should leave the focus to the browser on a link to a heading", () => {
+  it("should start at the heading that the URL names", () => {
     window.location.hash = "#create";
+    const heading = document.querySelector("h2")!;
+    const focus = vi.spyOn(heading, "focus");
     focusStart();
-    expect(document.activeElement).toBe(document.querySelector("a"));
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(document.activeElement).not.toBe(document.querySelector("a"));
+    expect(heading.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("should start at the top when no element has the name", () => {
+    window.location.hash = "#gone";
+    focusStart();
+    expect(document.activeElement).toBe(document.body);
   });
 });
