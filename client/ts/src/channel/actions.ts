@@ -60,7 +60,8 @@ export type LabelUnitPayload = z.infer<typeof labelUnitPayloadZ>;
 
 /**
  * MirrorUnits gives a copy the units of its origin on another Core, with the same keys.
- * An entry that only the copy has stays.
+ * An entry that only the copy has stays. Sent by a linked Core; clients never dispatch
+ * it.
  */
 export const mirrorUnitsPayloadZ = z.object({
   unit: unitKeyZ,
@@ -112,10 +113,6 @@ export const setUnit: (payload: z.input<typeof setUnitPayloadZ>) => Action =
 /** Corrects the text of a unit that the channel has or had. Empty means no unit. */
 export const labelUnit: (payload: z.input<typeof labelUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("label_unit", "labelUnit");
-
-/** Gives a copy the units of its origin on another Core. A linked Core sends it. */
-export const mirrorUnits: (payload: z.input<typeof mirrorUnitsPayloadZ>) => Action =
-  /* @__PURE__ */ build("mirror_units", "mirrorUnits");
 
 export const scopedActionZ = actions.scopedZ(keyZ, actionZ);
 

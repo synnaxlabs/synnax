@@ -936,7 +936,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Origin:      ch.Origin,
 			Reduced:     ch.Reduced,
 		}
-		if ch.Origin != nil && len(ch.Units) > 0 {
+		if len(ch.Units) > 0 {
 			translated[i], err = channel.MirrorUnits(created, ch.UnitKey, ch.Units)
 		} else {
 			translated[i], err = channel.LabelUnit(

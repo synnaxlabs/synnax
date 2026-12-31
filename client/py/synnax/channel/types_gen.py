@@ -296,7 +296,8 @@ class Payload(BaseModel):
         unit: Is the unit of new samples and of reads, such as psi. Empty means no unit.
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit. Samples whose unit a repair lost
-            have key 65535, which never has an entry.
+            have key 65535, which never has an entry. A create takes it only with an
+            origin.
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
         origin: Is the channel on another Core that this channel is a copy of. Absent
@@ -346,7 +347,8 @@ class New(Payload):
             maximums of the samples of its origin. Nothing takes it back.
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit. Samples whose unit a repair lost
-            have key 65535, which never has an entry.
+            have key 65535, which never has an entry. A create takes it only with an
+            origin.
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
     """

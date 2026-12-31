@@ -14,7 +14,6 @@ import { actions } from "@/actions";
 import {
   type Action,
   labelUnit,
-  mirrorUnits,
   rename,
   setUnit,
   type Stored,
@@ -125,7 +124,7 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       state.units = { ...units, ...origin };
       state.unit = state.units[unit] ?? "";
       return {
-        inverse: [mirrorUnits({ unit: unitKey, units })],
+        inverse: [{ type: "mirror_units", mirrorUnits: { unit: unitKey, units } }],
         targets: ["unit"],
       };
     }
