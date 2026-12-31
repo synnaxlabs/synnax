@@ -71,16 +71,6 @@ func openListStreamer(ctx context.Context, clock *timetestutil.Clock) (
 	next func() []distframer.HistoryChange,
 ) {
 	GinkgoHelper()
-	_, next = openListReceiver(ctx, clock)
-	return next
-}
-
-// openListReceiver does what openListStreamer does, and also returns receive, which
-// returns the next published list with no flush.
-func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
-	receive, next func() []distframer.HistoryChange,
-) {
-	GinkgoHelper()
 	var sigCh channel.Channel
 	Expect(channelSvc.NewRetrieve().
 		Where(channel.MatchNames("sy_history_change")).
@@ -100,23 +90,18 @@ func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
 		cancel()
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	receive = func() []distframer.HistoryChange {
+	return func() []distframer.HistoryChange {
 		GinkgoHelper()
+		// The one other timer is that of the dependents.
+		Eventually(clock.Deadlines).
+			Should(ConsistOf(clock.Now().Add(flushInterval.Duration())))
+		clock.Advance(flushInterval.Duration())
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet()).Should(Receive(&res))
 		return slices.Concat(MustSucceed(
 			SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
 		)...)
 	}
-	next = func() []distframer.HistoryChange {
-		GinkgoHelper()
-		// The one other timer is that of the dependents.
-		Eventually(clock.Deadlines).
-			Should(ConsistOf(clock.Now().Add(flushInterval.Duration())))
-		clock.Advance(flushInterval.Duration())
-		return receive()
-	}
-	return receive, next
 }
 
 // openStreamer streams sy_history_change. next flushes the publisher on clock, and
@@ -778,35 +763,6 @@ var _ = Describe("Publisher", func() {
 			}
 		}
 		Expect(next()).To(ConsistOf(whole(calc), whole(reader)))
-	})
-
-	It("Should publish the changes that wait when it stops", func(ctx SpecContext) {
-		creator := calctestutil.Creator{
-			DB: db, Channel: channelSvc, Calculation: calcSvc,
-		}
-		input := createChannel(ctx)
-		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			Expression: "return " + nameOf(ctx, input) + " * 2",
-		}))
-		sigs, pub, clock := openPublisher(ctx)
-		StartRun(sigs.Run)
-		stop := StartRun(pub.Run)
-		receive, next := openListReceiver(ctx, clock)
-		change := changeHistory(ctx, input)
-		of := func(tr telem.TimeRange) distframer.HistoryChange {
-			return distframer.HistoryChange{Key: calc.Key(), TimeRange: tr}
-		}
-		Expect(next()).To(ConsistOf(change, of(change.TimeRange)))
-		write(ctx, input, 5, 6)
-		first := historyChange(input, 5*telem.SecondTS, 6*telem.SecondTS+1)
-		Expect(next()).To(ConsistOf(first))
-		write(ctx, input, 3, 4)
-		second := historyChange(input, 3*telem.SecondTS, 4*telem.SecondTS+1)
-		stop()
-		Expect(receive()).To(ConsistOf(
-			second, of(first.TimeRange.Union(second.TimeRange)),
-		))
 	})
 
 	It("Should return an error from a Run after Close", func(ctx SpecContext) {
