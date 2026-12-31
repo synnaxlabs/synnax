@@ -1,0 +1,285 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"fmt"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	opcuaserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
+	"github.com/synnaxlabs/synnax/pkg/service/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type validated interface{ Validate() error }
+
+// named returns, for each resource type whose schema holds the name rule, a record with
+// a name. The other fields are empty.
+var named = map[resource.Type]func(name string) validated{
+	resource.TypeCANBus: func(name string) validated {
+		return bus.Bus{Name: name}
+	},
+	resource.TypeColor: func(name string) validated {
+		return color.Named{Name: name}
+	},
+	resource.TypeEnumeration: func(name string) validated {
+		return enumeration.Enumeration{Name: name}
+	},
+	resource.TypeEtherCATMaster: func(name string) validated {
+		return master.Master{Name: name}
+	},
+	resource.TypeEtherCATSlave: func(name string) validated {
+		return slave.Slave{Name: name}
+	},
+	resource.TypeGroup: func(name string) validated {
+		return group.Group{Name: name}
+	},
+	resource.TypeHTTPServer: func(name string) validated {
+		return httpserver.Server{Name: name}
+	},
+	resource.TypeICD: func(name string) validated {
+		return icd.ICD{Name: name}
+	},
+	resource.TypeKafkaCluster: func(name string) validated {
+		return cluster.Cluster{Name: name}
+	},
+	resource.TypeLabel: func(name string) validated {
+		return label.Label{Name: name}
+	},
+	resource.TypeLabjackDevice: func(name string) validated {
+		return labjackdevice.Device{Name: name}
+	},
+	resource.TypeLineplot: func(name string) validated {
+		return lineplot.LinePlot{Name: name}
+	},
+	resource.TypeLog: func(name string) validated {
+		return log.Log{Name: name}
+	},
+	resource.TypeLogixController: func(name string) validated {
+		return controller.Controller{Name: name}
+	},
+	resource.TypeModbusServer: func(name string) validated {
+		return modbusserver.Server{Name: name}
+	},
+	resource.TypeMqttBroker: func(name string) validated {
+		return broker.Broker{Name: name}
+	},
+	resource.TypeNIChassis: func(name string) validated {
+		return chassis.Chassis{Name: name}
+	},
+	resource.TypeNIDevice: func(name string) validated {
+		return nidevice.Device{Name: name}
+	},
+	resource.TypeOPCUAServer: func(name string) validated {
+		return opcuaserver.Server{Name: name}
+	},
+	resource.TypePanel: func(name string) validated {
+		return panel.Panel{Name: name}
+	},
+	resource.TypePolicy: func(name string) validated {
+		return policy.Policy{Name: name}
+	},
+	resource.TypeProject: func(name string) validated {
+		return project.Project{Name: name}
+	},
+	resource.TypeRTSPCamera: func(name string) validated {
+		return camera.Camera{Name: name}
+	},
+	resource.TypeRack: func(name string) validated {
+		return rack.Rack{Name: name}
+	},
+	resource.TypeRange: func(name string) validated {
+		return ranger.Range{Name: name}
+	},
+	resource.TypeRole: func(name string) validated {
+		return role.Role{Name: name}
+	},
+	resource.TypeScale: func(name string) validated {
+		return scale.Scale{Name: name}
+	},
+	resource.TypeSchematic: func(name string) validated {
+		return schematic.Schematic{Name: name}
+	},
+	resource.TypeSchematicSymbol: func(name string) validated {
+		return symbol.Symbol{Name: name}
+	},
+	resource.TypeSerialPort: func(name string) validated {
+		return port.Port{Name: name}
+	},
+	resource.TypeSiftEnvironment: func(name string) validated {
+		return environment.Environment{Name: name}
+	},
+	resource.TypeTCPServer: func(name string) validated {
+		return tcpserver.Server{Name: name}
+	},
+	resource.TypeTable: func(name string) validated {
+		return table.Table{Name: name}
+	},
+	resource.TypeTextStyle: func(name string) validated {
+		return text.Style{Name: name}
+	},
+	resource.TypeUDPSocket: func(name string) validated {
+		return socket.Socket{Name: name}
+	},
+	resource.TypeUser: func(name string) validated {
+		return user.User{Name: name}
+	},
+	resource.TypeVideo: func(name string) validated {
+		return video.Video{Name: name}
+	},
+	resource.TypeWebsocketServer: func(name string) validated {
+		return websocketserver.Server{Name: name}
+	},
+	resource.TypeArc: func(name string) validated {
+		return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{Name: name}}}
+	},
+	resource.TypeCertificate: func(name string) validated {
+		return certificate.Certificate{Variant: certificate.FileCertificate{
+			Base: certificate.Base{Name: name},
+		}}
+	},
+	resource.TypeSecret: func(name string) validated {
+		return secret.Secret{Variant: secret.FileSecret{
+			Base: secret.Base{Name: name},
+		}}
+	},
+	resource.TypeView: func(name string) validated {
+		return view.View{Variant: view.StatusView{Base: view.Base{Name: name}}}
+	},
+}
+
+// written creates, for each resource type whose writer holds the name rule, a record
+// with a name.
+var written = map[resource.Type]func(
+	ctx context.Context,
+	l *service.Layer,
+	tx gorp.Tx,
+	name string,
+) error{
+	resource.TypeArcDirectory: func(
+		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
+	) error {
+		var root directory.Directory
+		if err := l.Arc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(false)).
+			Entry(&root).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return l.Arc.NewWriter(tx).
+			CreateDirectory(ctx, &directory.Directory{Name: name}, root.Key)
+	},
+	resource.TypeChannel: func(
+		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
+	) error {
+		return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+			Name: name, DataType: telem.Float32T, Virtual: true,
+		})
+	},
+	resource.TypeTask: func(
+		ctx context.Context, l *service.Layer, tx gorp.Tx, name string,
+	) error {
+		return l.Task.NewWriter(tx).Create(ctx, &task.Task{
+			Key: uuid.New(), Name: name, Type: "labjack_read",
+		})
+	},
+}
+
+// unruled holds the reason why each other resource type has no name rule.
+var unruled = map[resource.Type]string{
+	resource.TypeCalculation:   "it takes the name of its channel",
+	resource.TypeCommit:        "it has a message and no name",
+	resource.TypeGitRemote:     "it has a URL and no name",
+	resource.TypeNode:          "the Core names it",
+	resource.TypeRetentionRule: "it has no name",
+	resource.TypeStatus:        "programs name it, and a refusal would lose the status",
+}
+
+var _ = Describe("Name rule", func() {
+	It("Should hold for each resource type that a person can name", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		l := MustOpenContext(layer.Open(ctx, n))
+		tx := DeferClose(n.DB.OpenTx())
+		for _, t := range l.Resource.Types() {
+			if _, ok := unruled[t]; ok {
+				continue
+			}
+			create := func(name string) error { return written[t](ctx, l, tx, name) }
+			if record, ok := named[t]; ok {
+				create = func(name string) error { return record(name).Validate() }
+			} else {
+				Expect(written).To(HaveKey(t), "add %s to a map of this file", t)
+			}
+			for _, name := range []string{"", "  ", " Tank", "Tank ", "Tank\t"} {
+				Expect(create(name)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("name")),
+				), "%s %q", t, name)
+			}
+			// Other required fields can be empty, so only the text of the error counts.
+			Expect(fmt.Sprint(create("Tank"))).ToNot(ContainSubstring("name"), "%s", t)
+		}
+	})
+})

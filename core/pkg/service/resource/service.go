@@ -103,6 +103,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg, types: slices.Sorted(maps.Keys(cfg.Providers))}, nil
 }
 
+// Types returns the type of each Provider, in sorted order.
+func (s *Service) Types() []Type { return slices.Clone(s.types) }
+
 const (
 	// defaultSearchLimit is the number of resources that Search returns when a
 	// SearchQuery sets no Limit.
