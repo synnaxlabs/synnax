@@ -168,8 +168,9 @@ keeps the select.
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field shows its error as text under it, also in a row or beside another field. An
   error is never only in a tooltip. The other controls of the row stay on the line of
-  the input, and the text widens no input. Older rows, such as the password form, still
-  show the error on hover. Do not copy them. This rule does not cover grid cells.
+  the input, and the text widens no input. A long reason, such as why the TLS proxy did
+  not start, can go under the whole row. Some older rows still show the error on hover.
+  Do not copy them. This rule does not cover grid cells.
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
