@@ -117,8 +117,7 @@ type Text struct {
 	// str caches the materialized string; strValid reports whether it is current.
 	str      string
 	strValid bool
-	// live is the number of non-deleted characters, maintained incrementally so Len is
-	// constant time.
+	// live is the number of non-deleted characters.
 	live int
 }
 
@@ -411,7 +410,7 @@ func subtreeLive(e *element) bool {
 // Insert inserts text at the given live index and returns the operations that describe
 // the edit. The operations are applied to this document before they are returned, and
 // must be broadcast to other replicas for them to converge. index is measured in code
-// points and may equal Len to append.
+// points and may equal the number of live characters to append.
 func (t *Text) Insert(index int, text string) []Insert {
 	runes := []rune(text)
 	if len(runes) == 0 {
