@@ -231,6 +231,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -296,6 +297,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -387,6 +389,7 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
 lsappinfo
@@ -509,6 +512,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange
@@ -681,6 +685,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable

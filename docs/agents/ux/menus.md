@@ -79,6 +79,8 @@
   in relative time with the ranges, named "Compare A and B".
 - In a selection, an option that only some of the items have shows a minus mark. The
   first click adds it to all of them, and the next click removes it from all of them.
+- The search of a picker that changes a record names the change, such as "Set
+  parent...", not "Search ranges...", so a person knows what a pick does.
 - A picker leaves out a choice that the Core would reject. The Parent picker leaves out
   the edited ranges and every range nested in them.
 - A single select whose value can be empty has a "No <noun>" option with the none icon

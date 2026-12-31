@@ -13,7 +13,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
-import type { DragEvent, RefObject } from "react";
+import { type DragEvent, type RefObject, useRef } from "react";
 
 import type { CanDropProps, Drop, Dropped, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
@@ -64,6 +64,8 @@ export const useDragAndDrop = ({
   handleError,
 }: UseDragAndDropProps): DragAndDrop => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: Tree.HAUL_TYPE });
+  // A record can show under several parents, so its ID does not give the dragged node.
+  const nodesRef = useRef<ReadonlyMap<string, string>>(new Map());
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
@@ -72,13 +74,14 @@ export const useDragAndDrop = ({
   // An item inside another dragged item travels with it. Moving it explicitly would
   // re-parent it onto the destination as a sibling of its own parent.
   const resolveMoved = (keys: string[]): Dropped[] => {
-    const contained = store.getContained(keys);
+    const nodeOf = (key: string): string => nodesRef.current.get(key) ?? key;
+    const contained = store.getContained(keys.map(nodeOf));
     return keys
-      .filter((key) => !contained.has(key))
+      .filter((key) => !contained.has(nodeOf(key)))
       .map((key) => ({
         id: resource.parseID(key),
-        name: store.get(key)?.name ?? key,
-        ancestors: store.getAncestors(key),
+        name: store.get(nodeOf(key))?.name ?? key,
+        ancestors: store.getAncestors(nodeOf(key)),
       }));
   };
 
@@ -145,8 +148,12 @@ export const useDragAndDrop = ({
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = Store.parseKeys(
-      selectedRef.current.includes(key) ? selectedRef.current : [key],
+    const nodes = (
+      selectedRef.current.includes(key) ? selectedRef.current : [key]
+    ).filter((node) => !Store.isMoreKey(node));
+    const dragged = Store.parseKeys(nodes);
+    nodesRef.current = new Map(
+      nodes.map((node) => [resource.idToString(Store.parseKey(node)), node]),
     );
     const items = getResource(dragged).flatMap((res) => [
       Tree.createHaulItem(resource.idToString(res.id)),
@@ -164,5 +171,10 @@ export const useDragAndDrop = ({
     startDrag({ event, items, preview });
   };
 
-  return { canDrop, onDrop, onDragStart, onDragEnd };
+  const handleDragEnd = (event: DragEvent): void => {
+    nodesRef.current = new Map();
+    onDragEnd(event);
+  };
+
+  return { canDrop, onDrop, onDragStart, onDragEnd: handleDragEnd };
 };
