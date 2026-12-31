@@ -631,9 +631,10 @@ func (p *peer) explain(err error) error {
 }
 
 // report sets the status of the link of p: connected, limited to an update, or why it
-// is not connected. It leaves a status that says the same, so the time of a status says
-// since when it holds. A Core that said that it shuts down does not answer, so its link
-// stays shut down.
+// is not connected. It keeps the time of a status while the state stays the same, so
+// the
+// time says since when the state holds. A Core that said that it shuts down does not
+// answer, so its link stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
@@ -657,12 +658,12 @@ func (s *Service) report(p *peer, cause error) {
 	}
 	st := newStatus(*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), cause)
 	st.Details.Version, st.Details.Cluster = p.version, p.cluster
-	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
-		st.Description == p.reported.Description {
-		if reflect.DeepEqual(st.Details, p.reported.Details) {
+	if st.Details.State == p.reported.Details.State {
+		if st.Description == p.reported.Description &&
+			reflect.DeepEqual(st.Details, p.reported.Details) {
 			return
 		}
-		// Only the last contact is new, so the state holds since the same time.
+		// Only the reason or the last contact is new.
 		st.Time = p.reported.Time
 	}
 	if cause != nil {
