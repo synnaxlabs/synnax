@@ -335,8 +335,7 @@ func (f *Factory) wholePair(certPath, keyPath string) (bool, error) {
 // Factory made and that ends within RenewBefore, for the hosts of the old certificate
 // too. When it cannot, for example because the CA key is absent or the CA ends first,
 // it keeps the old pair and logs a warning. Any other certificate is left untouched.
-// Callers that do not own
-// the files on disk must not use it.
+// Callers that do not own the files on disk must not use it.
 func (f *Factory) CreateNodePairIfStale() error {
 	exists, err := f.pairExists(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
 	if err != nil {
