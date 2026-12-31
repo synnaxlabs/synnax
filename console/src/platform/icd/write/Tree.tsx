@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 
+import { problemOf, useRequiredIdentifier } from "@/platform/icd/Details";
 import { copyName, copyPointer } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
 import {
@@ -94,6 +95,8 @@ export interface UseTreeArgs<T extends Target> {
   path: deep.Target<T[]>;
   /** @returns the ICD message that a target sends, or null when it sends none. */
   messageOf: (target: T) => TargetMessage | null;
+  /** @returns what the tree item of a target shows as its name, or "" for none. */
+  nameOf: (target: T) => string;
   /** Puts the targets in groups. Omitted, the targets are the roots of the tree. */
   groups?: Groups<T>;
   TargetItem: FC<Tree.ItemRenderProps<string>>;
@@ -110,7 +113,7 @@ export interface UseTreeArgs<T extends Target> {
 }
 
 export interface UseTreeReturn {
-  tree: Tree.UseReturn<string>;
+  tree: Tree.UseReturn<string> & Pick<Task.Views.TreeListProps, "problems">;
   handleSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   contextMenu: (props: Menu.ContextMenuMenuProps) => ReactElement;
   renderItem: (props: Tree.ItemRenderProps<string>) => ReactElement;
@@ -209,6 +212,7 @@ const FieldItem = ({
 export const useTree = <T extends Target>({
   path,
   messageOf,
+  nameOf,
   groups,
   TargetItem,
   targetPane,
@@ -221,6 +225,7 @@ export const useTree = <T extends Target>({
   const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
+  const identifier = useRequiredIdentifier();
   const all = Form.useFieldValue(path);
   const [added, setAdded] = useState<icd.FieldKey>();
   const [created, setCreated] = useState<icd.FieldKey[]>([]);
@@ -239,6 +244,16 @@ export const useTree = <T extends Target>({
               ),
             ],
       ];
+    }),
+  );
+  const problems = ICDTree.useStructure(formats, () =>
+    ctx.get(path).value.flatMap((t, i): Task.Views.TreeProblem[] => {
+      const sent = messageOf(t);
+      if (sent == null) return [];
+      const message = heldMessage(formats, sent.icd, sent.message) ?? null;
+      const problem = problemOf({ message, written: true, identifier });
+      if (problem == null) return [];
+      return [{ key: t.key, name: nameOf(t) || `Row ${i + 1}`, message: problem.message }];
     }),
   );
   const byKey = new Map<string, Node>();
@@ -554,7 +569,7 @@ export const useTree = <T extends Target>({
   if (node != null && target == null)
     throw new Error(`The task has no target ${node.target}`);
   return {
-    tree,
+    tree: { ...tree, problems },
     handleSelect,
     contextMenu,
     renderItem,

@@ -360,7 +360,7 @@ interface ProblemArgs extends MessageErrorProps {
 }
 
 /** @returns what is wrong with the message, or null when nothing is. */
-const problemOf = ({
+export const problemOf = ({
   message,
   written = false,
   identifier,
@@ -400,8 +400,8 @@ export interface MessageMarkProps {
 }
 
 /**
- * Marks a tree item with an error for the problems that {@link MessageError} shows. Its
- * tooltip says which.
+ * Marks a tree item with an error for the problems that {@link MessageError} shows. The
+ * line under the tree says which.
  */
 export const MessageMark = ({
   icdKey,
@@ -423,7 +423,7 @@ export const MessageMark = ({
         }),
       )
       .find((p) => p != null) ?? null;
-  return problem == null ? null : <Task.Views.TreeError {...problem} />;
+  return problem == null ? null : <Task.Views.TreeError message={problem.message} />;
 };
 
 /** Shows the error of {@link MessageError} in a section of its own. */

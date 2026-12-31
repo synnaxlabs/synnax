@@ -24,7 +24,11 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import { MessageMark } from "@/platform/icd/Details";
+import {
+  MessageMark,
+  problemOf,
+  useRequiredIdentifier,
+} from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
 import {
@@ -170,6 +174,36 @@ const useIndex = <S extends Source>(
   return { nodes, byKey, groups };
 };
 
+/** @returns the bad messages of the sources, named for the line under the tree. */
+const useProblems = <S extends Source>(
+  lists: () => List<S>[],
+  { sourceOf, nameOf }: Pick<BaseArgs<S>, "sourceOf" | "nameOf">,
+  formats: Formats,
+): Task.Views.TreeProblem[] => {
+  const { get } = Form.useContext();
+  const identifier = useRequiredIdentifier();
+  return useStructure(formats, () =>
+    lists()
+      .flatMap(([, list]) => get(list).value)
+      .flatMap((s, i) => {
+        const source = sourceOf(s);
+        if (source == null) return [];
+        const sourceName = nameOf(s) || `Row ${i + 1}`;
+        const several = source.messages.length > 1;
+        return source.messages.flatMap(({ message: key }) => {
+          const message = heldMessage(formats, source.icd, key) ?? null;
+          const problem = problemOf({ message, identifier });
+          if (problem == null) return [];
+          return {
+            key: messageKey(s.key, key),
+            name: (several && message?.name) || sourceName,
+            message: problem.message,
+          };
+        });
+      }),
+  );
+};
+
 interface MessageItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   read: number;
@@ -246,6 +280,8 @@ interface BaseArgs<S extends Source> {
   sourceOf: (source: S) => ReadSource | null;
   /** @returns the path of a source that reads ICD messages. */
   pathOf: (key: string) => deep.Path<ReadSource>;
+  /** @returns what the tree item of a source shows as its name, or "" for none. */
+  nameOf: (source: S) => string;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
   /** The fields with float channels can tare while the task runs. */
@@ -276,7 +312,7 @@ export type UseArgs<
 > = BaseArgs<S> & Layout<G, S>;
 
 export interface UseReturn {
-  tree: Tree.UseReturn<string>;
+  tree: Tree.UseReturn<string> & Pick<Task.Views.TreeListProps, "problems">;
   handleSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   contextMenu: (props: Menu.ContextMenuMenuProps) => ReactElement;
   renderItem: (props: Tree.ItemRenderProps<string>) => ReactElement;
@@ -322,6 +358,7 @@ export const use = <
   G extends record.Keyed<string> = record.Keyed<string>,
 >({
   sourceOf,
+  nameOf,
   pathOf,
   SourceItem,
   tareable = false,
@@ -354,6 +391,7 @@ export const use = <
     return found[1];
   };
   const { nodes, byKey, groups } = useIndex(lists, sourceOf, formats);
+  const problems = useProblems(lists, { sourceOf, nameOf }, formats);
   const tree = Tree.use({
     nodes,
     selected,
@@ -752,7 +790,7 @@ export const use = <
   const current = first == null ? undefined : byKey.get(first);
   const currentGroup = first != null && groups.has(first) ? first : undefined;
   return {
-    tree,
+    tree: { ...tree, problems },
     handleSelect,
     contextMenu,
     renderItem,

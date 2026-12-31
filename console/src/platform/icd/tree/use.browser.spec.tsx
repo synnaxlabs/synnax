@@ -53,6 +53,7 @@ const Sources: FC = () => {
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
       sourceOf: (e) => (e.type === "plain" ? e : null),
+      nameOf: (e) => (e.type === "plain" ? e.topic : e.tag),
       pathOf: topicPath,
       SourceItem,
       tareable: true,
@@ -145,6 +146,72 @@ const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.I
 };
 
 describe("ICD.Tree.use", () => {
+  describe("line under the tree", () => {
+    const client = createTestClient();
+
+    interface Source {
+      topic: string;
+      fields: string[];
+    }
+
+    const renderSources = async (sources: Source[]) => {
+      const messages = sources.map(({ topic, fields }) => ({
+        key: uuid.create(),
+        name: topic,
+        payload: {
+          format: "json" as const,
+          fields: fields.map((name) =>
+            icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: "float" }),
+          ),
+        },
+      }));
+      const ic = await client.icds.create({ name: uniqueName("icd"), messages });
+      const entries = sources.map(({ topic }, i) =>
+        mqtt.plainReadEntryZ.parse({
+          type: "plain",
+          key: `s${i}`,
+          topic,
+          icd: ic.key,
+          messages: [
+            icd.readMessageZ.parse({
+              message: messages[i].key,
+              bindings: messages[i].payload.fields.map(({ key }) => ({
+                field: key,
+                channel: 0,
+              })),
+            }),
+          ],
+        }),
+      );
+      const tsk = await client.tasks.create(
+        {
+          name: uniqueName("tsk"),
+          type: "mqtt_read",
+          config: mqtt.readConfigZ.parse({ entries }),
+        },
+        schemas,
+      );
+      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
+      await screen.findByRole("treeitem", { name: "s0" });
+    };
+
+    it("should name the first problem of the tree and count the others", async () => {
+      await renderSources([
+        { topic: "oven", fields: ["temperature"] },
+        { topic: "pump", fields: [] },
+        { topic: "valve", fields: [] },
+      ]);
+      await screen.findByText("pump: Message has no fields");
+      screen.getByText("(1 more error)");
+    });
+
+    it("should show no line while each message has fields", async () => {
+      await renderSources([{ topic: "oven", fields: ["temperature"] }]);
+      await screen.findByRole("treeitem", { name: /^temperature/ });
+      expect(screen.queryByText(/^oven: /)).toBeNull();
+    });
+  });
+
   describe("tare", () => {
     const client = createTestClient();
 

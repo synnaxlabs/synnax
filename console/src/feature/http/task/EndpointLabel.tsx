@@ -32,6 +32,10 @@ const METHOD_COLORS: Partial<Record<http.Method, string>> = {
   PATCH: "var(--pluto-success-z)",
 };
 
+/** @returns the path of an endpoint, or a stand-in for an empty one. */
+export const endpointName = (path: string): string =>
+  path === "" ? "New endpoint" : path;
+
 /**
  * Names an endpoint by the address of its request: the method, and the path of its
  * request message, which an enclosing ICD.WithFormats opens, with each path parameter
@@ -47,7 +51,7 @@ export const EndpointLabel = ({ icdKey, request }: EndpointLabelProps) => {
       kindColor={METHOD_COLORS[method]}
       color={path === "" ? 8 : 10}
     >
-      {path === "" ? "New endpoint" : path}
+      {endpointName(path)}
     </Task.Views.ItemLabel>
   );
 };

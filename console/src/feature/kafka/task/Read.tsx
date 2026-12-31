@@ -446,6 +446,7 @@ const Records: FC<RecordsProps> = ({
       Item: TopicItem,
     },
     sourceOf: (r) => r,
+    nameOf: (r) => recordLabel(r),
     pathOf,
     SourceItem: RecordItem,
     messageName: (key, held) => {

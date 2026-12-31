@@ -258,6 +258,7 @@ const Panes = ({ device }: EntriesProps): ReactElement => {
   } = use({
     sources: ENTRIES,
     sourceOf: (entry) => entry,
+    nameOf: (entry) => formats.get(entry.icd)?.value().name ?? "",
     pathOf: entryPath,
     SourceItem: EntryItem,
     messageName: (_, held) => numberedName(held),

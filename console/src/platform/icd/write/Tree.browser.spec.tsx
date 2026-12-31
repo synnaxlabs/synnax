@@ -60,6 +60,7 @@ const Targets: FC = () => {
     ICD.Write.useTree<mqtt.WriteTarget>({
       path: path.config.targets,
       messageOf,
+      nameOf: (t) => (t.type === "plain" ? t.topic : t.tag),
       groups,
       TargetItem,
       targetPane: (target) => ({
@@ -195,6 +196,11 @@ describe("ICD.Write.useTree", () => {
     expect(levelOf("Target t2")).toBe("2");
     const fields = screen.getAllByRole("treeitem", { name: /^setpoint/ });
     expect(fields.map(({ ariaLevel }) => ariaLevel)).toEqual(["3", "3", "3"]);
+  });
+
+  it("should name a target whose message has no fields under the tree", async () => {
+    await renderTargets(["a"], []);
+    await screen.findByText("a: Message has no fields");
   });
 
   it("should name the source of a field that is on no channel", async () => {
