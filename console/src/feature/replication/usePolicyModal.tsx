@@ -42,6 +42,7 @@ import {
   nameTarget,
   pairOf,
   type Policy,
+  type Right,
   read,
   save,
   useStore,
@@ -59,6 +60,9 @@ const DETAILS: Detail[] = [
   { every: 10, aggregation: "decimate" },
 ];
 const keyOf = ({ every, aggregation }: Detail): string => `${every} ${aggregation}`;
+/** "Today" and "Yesterday" start a line elsewhere, and a month keeps its capital. */
+const inSentence = (day: string): string =>
+  /^(Today|Yesterday)\b/.test(day) ? day[0].toLowerCase() + day.slice(1) : day;
 const capital = (text: string): string => text[0].toUpperCase() + text.slice(1);
 
 const ICONS: Record<Item["kind"], ReactElement> = {
@@ -84,6 +88,12 @@ const itemsOf = (cores: CoreState[]): Item[] => [
   ).values(),
 ];
 
+/** Reads as words in both forms: names while there are few, then a count. */
+const summarize = (names: string[], one: string, none: string): string => {
+  if (names.length === 0) return none;
+  return names.length <= 2 ? nameList(names) : pluralize(one, names.length, true);
+};
+
 type Form = Pick<Policy, "target" | "except" | "detail"> & {
   from: string[];
   to: string;
@@ -107,7 +117,12 @@ const FromField = ({ form, onChange, cores }: FieldsProps): ReactElement => {
       value={form.from}
       onChange={(from: string[]) => onChange({ from })}
       variant="floating"
-      triggerProps={{ "aria-label": "From" }}
+      triggerProps={{
+        "aria-label": "From",
+        className: CSS.BE(B, "words"),
+        hideTags: true,
+        placeholder: summarize(form.from, "Core", "Pick Cores"),
+      }}
       footer={
         isAll || others.length < 2 ? undefined : (
           <Button.Button
@@ -191,7 +206,12 @@ const ExceptField = ({ form, onChange, cores }: FieldsProps): ReactElement => (
     value={form.except}
     onChange={(except: string[]) => onChange({ except })}
     variant="floating"
-    triggerProps={{ "aria-label": "Except" }}
+    triggerProps={{
+      "aria-label": "Except",
+      className: CSS.BE(B, "words"),
+      hideTags: true,
+      placeholder: summarize(form.except.map(nameTarget), "exception", "Nothing"),
+    }}
   >
     {itemsOf(cores.filter(({ name }) => form.from.includes(name)))
       .filter(({ path }) => form.target == null || path.startsWith(`${form.target}/`))
@@ -240,9 +260,9 @@ const SentenceForm = (props: FieldsProps): ReactElement => {
       <TargetField {...props} />
       <Text.Text level="h4">from{fixed && ` ${form.from[0]}`}</Text.Text>
       {!fixed && <FromField {...props} />}
-      <Text.Text level="h4">to {form.to}, as</Text.Text>
+      <Text.Text level="h4">to {form.to} as</Text.Text>
       <DetailField {...props} />
-      <Text.Text level="h4">, except</Text.Text>
+      <Text.Text level="h4">except</Text.Text>
       <ExceptField {...props} />
     </div>
   );
@@ -262,6 +282,56 @@ const missingOf = ({ core, form }: Pick<LineProps, "core" | "form">): string[] =
     (path): path is string => path != null && !has.has(path),
   );
 };
+
+/** Whether a Core gets the policy, has it already, or cannot get it. */
+type Outcome = "gets" | "same" | "cannot";
+
+const oldOf = (name: string, form: Form, policies: Policy[]): Policy | undefined =>
+  policies.find((p) => p.from === name && p.to === form.to && p.target === form.target);
+
+const isSame = (old: Policy, form: Form): boolean =>
+  keyOf(old.detail) === keyOf(form.detail) && old.except.join() === form.except.join();
+
+const outcomeOf = (
+  name: string,
+  form: Form,
+  { policies, rights }: Pick<ReturnType<typeof read>, "policies" | "rights">,
+  core?: CoreState,
+): Outcome => {
+  if (core?.content == null) return "cannot";
+  if (form.target != null && missingOf({ core, form }).includes(form.target))
+    return "cannot";
+  if ((rights[name] ?? "write") !== "write") return "cannot";
+  const old = oldOf(name, form, policies);
+  return old != null && isSame(old, form) ? "same" : "gets";
+};
+
+const ORDER: Outcome[] = ["gets", "same", "cannot"];
+
+interface RightProps {
+  name: string;
+  to: string;
+  right: Right;
+}
+
+const MissingRight = ({ name, to, right }: RightProps): ReactElement => (
+  <Flex.Box y gap="small" className={CSS.BE(B, "right")}>
+    <Text.Text level="small" status="warning">
+      {right === "view"
+        ? `${name} may only view ${to}. To send data, it needs the role Engineer here. People at ${name} can then also edit ${to}, as far as their own role allows.`
+        : `${name} cannot reach ${to}. Open the settings of its link and choose "Let ${name} reach this Core".`}
+    </Text.Text>
+    {right === "view" && (
+      <Button.Button
+        variant="outlined"
+        size="small"
+        onClick={() => change({ rights: { ...read().rights, [name]: "write" } })}
+      >
+        Give {name} the Engineer role
+      </Button.Button>
+    )}
+  </Flex.Box>
+);
 
 /** What the policy does on one Core that sends. */
 const CoreLine = ({ name, form, core, draftID }: LineProps): ReactElement => {
@@ -286,37 +356,40 @@ const CoreLine = ({ name, form, core, draftID }: LineProps): ReactElement => {
       );
     else {
       const mine = policies.filter((p) => p.from === name && p.to === form.to);
-      const old = mine.find((p) => p.target === form.target);
-      const { channels, added, size, oldest } = preview(core.content, mine, {
+      const old = oldOf(name, form, policies);
+      const { channels, added, size, oldest, nearer } = preview(core.content, mine, {
         ...form,
         id: draftID,
         from: name,
       });
       const { start } = destinations[pairOf(name, form.to)] ?? DEFAULT_DESTINATION;
-      const isSame =
-        old != null &&
-        keyOf(old.detail) === keyOf(form.detail) &&
-        old.except.join() === form.except.join();
       body = (
         <Flex.Box y gap="small">
           <Text.Text color={11}>
             {pluralize("channel", channels, true)}
             {added > 0 && added < channels && `, ${added} of them new`}
           </Text.Text>
+          {nearer.map(({ id, target, detail, except }) => (
+            <Text.Text key={id} level="small" color={10}>
+              {nameTarget(target)} keeps its own policy: {nameDetail(detail)}{" "}
+              {nameExcept(except)}
+            </Text.Text>
+          ))}
           {added > 0 && size > 0 && start === "all" && (
             <Text.Text level="small" color={9}>
               Also sends about {new Size(Math.round(size)).toString("semantic")} of
               saved data
-              {oldest != null && `, back to ${Telem.Text.describeDay(oldest, now)}`}
+              {oldest != null &&
+                `, back to ${inSentence(Telem.Text.describeDay(oldest, now))}`}
             </Text.Text>
           )}
-          {old != null && !isSame && (
+          {old != null && !isSame(old, form) && (
             <Text.Text level="small" status="warning">
               Changes its policy: {nameDetail(old.detail)} {nameExcept(old.except)}{" "}
               becomes {nameDetail(form.detail)} {nameExcept(form.except)}
             </Text.Text>
           )}
-          {old != null && isSame && (
+          {old != null && isSame(old, form) && (
             <Text.Text level="small" color={9}>
               Has this policy already
             </Text.Text>
@@ -327,30 +400,13 @@ const CoreLine = ({ name, form, core, draftID }: LineProps): ReactElement => {
               there
             </Text.Text>
           ))}
-          {right !== "write" && (
-            <Flex.Box y gap="small" className={CSS.BE(B, "right")}>
-              <Text.Text level="small" status="warning">
-                {right === "view"
-                  ? `${name} may only view ${form.to}. To receive its data, make ${name} an Engineer here. People at ${name} can then also edit ${form.to}, as far as their own role allows.`
-                  : `${name} has no way back to ${form.to}. This makes one, and makes ${name} an Engineer here. People at ${name} can then also edit ${form.to}, as far as their own role allows.`}
-              </Text.Text>
-              <Button.Button
-                variant="outlined"
-                size="small"
-                onClick={() =>
-                  change({ rights: { ...read().rights, [name]: "write" } })
-                }
-              >
-                Make {name} an Engineer
-              </Button.Button>
-            </Flex.Box>
-          )}
+          {right !== "write" && <MissingRight name={name} to={form.to} right={right} />}
         </Flex.Box>
       );
     }
   }
   return (
-    <Flex.Box x className={CSS.BE(B, "core")}>
+    <Flex.Box x align="start" className={CSS.BE(B, "core")}>
       <Text.Text weight={500} className={CSS.BE(B, "core-name")}>
         {name}
       </Text.Text>
@@ -359,14 +415,14 @@ const CoreLine = ({ name, form, core, draftID }: LineProps): ReactElement => {
   );
 };
 
-/** Why a Core cannot get the policy now, or undefined when it can. */
-const refusalOf = (name: string, form: Form, core?: CoreState): string | undefined => {
-  if (core?.content == null) return `${name} is away`;
-  if (form.target != null && missingOf({ core, form }).includes(form.target))
-    return `${name} has no "${nameTarget(form.target)}"`;
-  if ((read().rights[name] ?? "write") !== "write")
-    return `${name} may only view ${form.to}`;
-  return undefined;
+/** Why no Core gets the policy, for the button that is off. */
+const reasonOf = (outcomes: Outcome[], isNew: boolean): string => {
+  if (outcomes.length === 0) return "Pick a Core first";
+  if (!outcomes.includes("same")) return "No picked Core can get this policy now";
+  if (!isNew) return "Nothing changed";
+  return outcomes.includes("cannot")
+    ? "Each Core that can get this policy has it already"
+    : "Each Core has this policy already";
 };
 
 const Content = ({
@@ -377,7 +433,7 @@ const Content = ({
   to = seenAt,
 }: Modals.ContentProps<PolicyParams, void>): ReactElement => {
   const { data: cores } = useCores();
-  const { form: direction } = useStore();
+  const { form: direction, policies, rights } = useStore();
   const add = Status.useAdder();
   const [draft, setDraft] = useState<Form>({
     from: policy == null ? from : [policy.from],
@@ -386,7 +442,8 @@ const Content = ({
     except: policy?.except ?? [],
     detail: policy?.detail ?? EVERY_SAMPLE,
   });
-  const [result, setResult] = useState<{ done: string[]; left: string[] }>();
+  // The Cores that got the policy since this dialog is open.
+  const [done, setDone] = useState<string[]>([]);
   const isOut = draft.to !== seenAt;
   const fixed = policy != null || isOut;
   const all = cores ?? [];
@@ -394,43 +451,39 @@ const Content = ({
   const props: FieldsProps = {
     form: draft,
     onChange: (next) => {
-      setResult(undefined);
+      setDone([]);
       setDraft((prev) => ({ ...prev, ...next }));
     },
     cores: all,
     fixed,
   };
+  const state = { policies, rights };
+  const outcomes = draft.from.map((n) => outcomeOf(n, draft, state, coreOf(n)));
+  const of = (outcome: Outcome): string[] =>
+    draft.from.filter((_, i) => outcomes[i] === outcome);
+  const gets = of("gets");
+  const cannot = of("cannot");
+  const sorted = ORDER.flatMap(of);
   const handleSave = (): void => {
-    const done: string[] = [];
-    const left: string[] = [];
-    draft.from
-      .filter((name) => result == null || !result.done.includes(name))
-      .forEach((name) => {
-        const refusal = refusalOf(name, draft, coreOf(name));
-        if (refusal != null) {
-          left.push(refusal);
-          return;
-        }
-        done.push(name);
-        const { from: _, ...rest } = draft;
-        if (policy != null && policy.target !== draft.target)
-          change({ policies: read().policies.filter((p) => p.id !== policy.id) });
-        save({ ...rest, from: name });
-      });
-    const before = result?.done ?? [];
-    if (left.length === 0) {
-      add({ variant: "success", message: "Saved replication policy" });
-      close();
-    } else setResult({ done: [...before, ...done], left });
+    const { from: _, ...rest } = draft;
+    if (policy != null && policy.target !== draft.target)
+      change({ policies: read().policies.filter((p) => p.id !== policy.id) });
+    gets.forEach((name) => save({ ...rest, from: name }));
+    if (cannot.length > 0) {
+      setDone((prev) => [...prev, ...gets]);
+      return;
+    }
+    add({ variant: "success", message: "Saved replication policy" });
+    close();
   };
   const Fields = direction === "labels" ? LabelsForm : SentenceForm;
   const outcome = (
-    <Flex.Box y className={CSS.BE(B, "cores")}>
+    <Flex.Box y empty className={CSS.BE(B, "cores")}>
       {draft.from.length === 0 && (
         <SavedData.Blank>Pick the Cores that send their data here</SavedData.Blank>
       )}
       {cores != null &&
-        draft.from.map((name) => (
+        sorted.map((name) => (
           <CoreLine
             key={name}
             name={name}
@@ -456,17 +509,16 @@ const Content = ({
       </Modals.Cards>
       <Modal.Footer>
         <Flex.Box y gap="tiny" className={CSS.BE(B, "foot")}>
-          {result != null ? (
-            <Text.Text status="warning">
-              {result.done.length === 0
-                ? "Nothing is saved"
-                : `Done for ${nameList(result.done)}`}
-              . {result.left.join(". ")}.
+          {done.length > 0 && gets.length === 0 ? (
+            <Text.Text status={cannot.length > 0 ? "warning" : "success"}>
+              Saved for {nameList(done)}.
+              {cannot.length > 0 &&
+                ` ${nameList(cannot)} ${cannot.length === 1 ? "gets" : "get"} no policy.`}
             </Text.Text>
           ) : (
             direction === "labels" &&
-            draft.from.length > 0 && (
-              <Text.Text color={11}>{describe(draft, draft.from, draft.to)}</Text.Text>
+            gets.length > 0 && (
+              <Text.Text color={11}>{describe(draft, gets, draft.to)}</Text.Text>
             )
           )}
           <Text.Text level="small" color={9}>
@@ -475,16 +527,25 @@ const Content = ({
         </Flex.Box>
         <Nav.Bar.End x gap="medium">
           <Button.Button variant="outlined" onClick={() => close()}>
-            {result != null && result.done.length > 0 ? "Close" : "Cancel"}
+            {done.length > 0 ? "Close" : "Cancel"}
           </Button.Button>
           <Button.Button
             variant="filled"
-            disabled={draft.from.length === 0 || cores == null}
+            disabled={gets.length === 0}
+            tooltip={
+              gets.length > 0 || cores == null
+                ? undefined
+                : reasonOf(outcomes, policy == null)
+            }
             onClick={handleSave}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >
-            {result != null ? "Try again" : policy == null ? "Create policy" : "Save"}
+            {policy != null
+              ? "Save"
+              : gets.length > 1
+                ? `Create ${gets.length} policies`
+                : "Create policy"}
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>

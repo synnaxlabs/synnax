@@ -43,12 +43,20 @@ export interface CoreState {
   lateSince?: TimeStamp;
 }
 
+// The Core's own measures of its memory, processor, and disk. No policy copies them.
+const METRIC = /^sy_node_\d+_metrics_/;
+
 const readContent = async (client: Synnax): Promise<Content> => {
-  const [channels, folders, projects] = await Promise.all([
+  const [stored, allFolders, projects] = await Promise.all([
     client.channels.retrieve({ where: { virtual: false, builtin: { eq: false } } }),
     client.groups.retrieve({ where: { scope: { eq: "channel" } } }),
     client.projects.retrieve({}),
   ]);
+  const channels = stored.filter(({ name }) => !METRIC.test(name));
+  const own = new Set(
+    stored.filter(({ name }) => METRIC.test(name)).map(({ group }) => group),
+  );
+  const folders = allFolders.filter(({ key }) => !own.has(key));
   const paths = new Map<string, string[]>();
   projects.forEach((p) => paths.set(p.key, [p.name]));
   const byKey = new Map(folders.map((f) => [f.key, f]));
@@ -124,7 +132,8 @@ const readLinked = async (
       isHere: false,
       away: {
         message: other ? "Needs an update" : (status?.message ?? "Unknown"),
-        since: status?.time,
+        // The time of this status starts again at each connect.
+        since: other ? undefined : status?.time,
       },
     };
   }
@@ -196,6 +205,8 @@ export interface Preview {
   /** About how many bytes of saved data the new ones have. */
   size: number;
   oldest?: TimeStamp;
+  /** The policies of items inside the target, which keep their own answer. */
+  nearer: Policy[];
 }
 
 /** What a policy sends, beside the others of its Core. */
@@ -205,8 +216,14 @@ export const preview = (
   draft: Policy,
 ): Preview => {
   const others = policies.filter((p) => p.id !== draft.id && p.target !== draft.target);
-  const result: Preview = { channels: 0, added: 0, size: 0 };
+  const result: Preview = { channels: 0, added: 0, size: 0, nearer: [] };
+  const inside = new Set<Policy>();
   channels.forEach(({ chain, size, start }) => {
+    if (!holds(draft.target, chain)) return;
+    const depth = draft.target == null ? chain.length : chain.indexOf(draft.target);
+    others
+      .filter(({ target }) => target != null && chain.slice(0, depth).includes(target))
+      .forEach((p) => inside.add(p));
     if (answerOf([...others, draft], chain) !== draft) return;
     result.channels++;
     const before = answerOf(policies, chain);
@@ -216,5 +233,6 @@ export const preview = (
     if (start != null && (result.oldest == null || start.before(result.oldest)))
       result.oldest = start;
   });
+  result.nearer = [...inside];
   return result;
 };

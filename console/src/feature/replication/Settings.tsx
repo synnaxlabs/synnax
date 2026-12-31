@@ -249,9 +249,8 @@ const Incoming = ({ seenAt, cores }: SideProps): ReactElement => {
           value={term}
           onChange={setTerm}
           placeholder="Search Cores and what they send"
-        >
-          <Icon.Search />
-        </Input.Text>
+          startContent={<Icon.Search color={9} />}
+        />
       )}
       {[...away, ...sending]
         .filter((c) => matches(term, c, away.includes(c) ? [] : of(c.name)))

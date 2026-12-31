@@ -15,7 +15,7 @@
 }
 
 .console-replication__note {
-    padding: 0 3rem 2rem;
+    padding: 0 3.5rem 2rem;
 }
 
 .console-replication__policy {
@@ -43,20 +43,18 @@
 }
 
 .console-replication {
-    width: 145rem;
-    max-width: 92vw;
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(176rem, calc(100vw - 6rem));
+    height: min(112rem, calc(100vh - 8rem));
 }
 
 .console-replication__cards {
-    display: grid;
-    grid-template-columns: 52rem 1fr;
-    height: 66rem;
-    max-height: 66vh;
+    grid-template: minmax(0, 1fr) / 60rem minmax(0, 1fr);
 }
 
 .console-replication--sentence .console-replication__cards {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template: max-content minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .console-replication__side {
@@ -74,6 +72,10 @@
     align-items: center;
     gap: 1rem 1.25rem;
     padding: 3rem 2.5rem;
+}
+
+.console-replication__form .console-replication__words {
+    width: 100%;
 }
 
 .console-replication__cores {

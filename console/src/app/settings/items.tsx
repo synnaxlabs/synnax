@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Installation, Link } from "@synnaxlabs/pluto";
+import { useEffect } from "react";
 
 import {
   DISK_SPACE_SECTION,
@@ -70,7 +71,14 @@ export const DISK_SPACE: Item = {
 };
 
 // Only a Core with a link has something to copy to or from.
-const useReplicationVisible = (): boolean => Link.useList().data.length > 0;
+const useReplicationVisible = (): boolean => {
+  const { data, more } = Link.useList();
+  // A list reads its first page only once something shows it.
+  useEffect(() => {
+    more();
+  }, [more]);
+  return data.length > 0;
+};
 
 export const REPLICATION: Item = {
   key: "replication",
