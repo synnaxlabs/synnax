@@ -62,8 +62,11 @@ void set_tls(CURL *handle, const TLSConfig &tls) {
         curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
     }
-    if (!tls.certificate_authority.empty())
+    if (!tls.certificate_authority.empty()) {
         set_blob(handle, CURLOPT_CAINFO_BLOB, tls.certificate_authority);
+        // The blob replaces the default CA file of curl, but not its default CA folder.
+        curl_easy_setopt(handle, CURLOPT_CAPATH, nullptr);
+    }
     if (!tls.certificate.empty()) {
         set_blob(handle, CURLOPT_SSLCERT_BLOB, tls.certificate);
         curl_easy_setopt(handle, CURLOPT_SSLCERTTYPE, "PEM");
