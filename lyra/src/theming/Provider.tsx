@@ -111,8 +111,8 @@ export const useProvider = ({
   const handleToggle = (): void => {
     const keys = Object.keys(themes);
     const index = keys.indexOf(selected);
-    const nextIndex = (index + 1) % keys.length;
-    setSelected(keys[nextIndex]);
+    const next = keys[(index + 1) % keys.length];
+    if (next != null) setSelected(next);
   };
 
   const parsedTheme = parsedThemes[selected];

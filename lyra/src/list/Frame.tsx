@@ -271,7 +271,7 @@ const useIntersectionFetchMore = (
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isFetchingRef.current) {
+        if (entries[0]?.isIntersecting === true && !isFetchingRef.current) {
           isFetchingRef.current = true;
           onFetchMoreRef.current?.();
         }
@@ -503,7 +503,7 @@ const VirtualFrame = <
       data,
       totalSize,
       items: virtualItems.map(({ index, start }) => ({
-        key: data[index],
+        key: data[index]!,
         index,
         translate: start - scrollMargin,
       })),

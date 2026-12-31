@@ -425,7 +425,7 @@ export class Steps {
     const fits = fitted.map((el) => this.fits.get(el) as Fit);
     const widths = fitted.map((el) => (this.widths.get(el) ?? 0) + 0.5);
     // The narrowest group with tags sets the room every group shares.
-    const room = Math.min(...widths.filter((_, i) => fits[i].measures.length > 0));
+    const room = Math.min(...widths.filter((_, i) => fits[i]!.measures.length > 0));
     const most = Math.max(...fits.map((f) => f.measures.length));
     let shown = most;
     while (

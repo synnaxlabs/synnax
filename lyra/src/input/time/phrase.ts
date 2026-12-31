@@ -117,7 +117,7 @@ const readZone = (cursor: Cursor, { text }: Context, afterTime: boolean): Zone |
   });
 
 const textOf = (text: string, tokens: Token[]): string =>
-  tokens.length === 0 ? "" : text.slice(tokens[0].from, tokens[tokens.length - 1].to);
+  text.slice(tokens[0]?.from ?? 0, tokens.at(-1)?.to ?? 0);
 
 const fixed = (start: TimeStamp, end: TimeStamp = start): FixedSide => ({
   kind: "fixed",
