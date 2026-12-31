@@ -143,6 +143,31 @@ describe("LinePlot legend", () => {
       ).toBe(color.hex(green)),
     );
   });
+
+  it("should list no color of another project", async () => {
+    const data = await createDataChannel();
+    const range = await client.ranges.create({
+      name: uniqueName("lp_legend_range"),
+      timeRange: TIME_RANGE,
+    });
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const [shared, foreign] = await client.colors.create([
+      { name: uniqueName("lp_legend_color"), light: "#00ff00" },
+      { name: uniqueName("lp_legend_color"), light: "#0000ff", project: other.key },
+    ]);
+    await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [{ variant: "key", key: range.key }],
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findAllByText(data.name);
+    fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+  });
 });
 
 describe("LinePlot context menu", () => {

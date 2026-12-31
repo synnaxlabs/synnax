@@ -49,12 +49,12 @@ interface Payload {
 
 // fit returns the cells as a table of the project can hold them. Throws a ZodError if
 // the config of a cell is not valid.
-const fit = (
+const fit = async (
   client: Client,
   { cells, inlines }: Payload,
   project?: project.Key,
-): CellPayload[] =>
-  client.references.fit(cells, project, inlines).map((c) => ({
+): Promise<CellPayload[]> =>
+  (await client.references.fit(cells, project, inlines)).map((c) => ({
     ...c,
     config: table.cellConfigZ.parse(c.config),
   }));
@@ -211,40 +211,12 @@ const useClipboardBase = ({
     if (written.length > 0) onCut?.(written);
   };
 
-  const handlePaste: ClipboardEventHandler = (e) => {
-    if (isInputOrContentEditable(e)) return;
-    const raw = e.clipboardData.getData(MIME);
-    if (raw === "") {
-      // The text of a copied schematic only describes it.
-      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
-        return;
-      const text = e.clipboardData.getData(TEXT);
-      if (text === "") return;
-      e.preventDefault();
-      pasteText(text, selectedRef.current);
-      return;
-    }
-    let payload: Payload;
-    try {
-      payload = JSON.parse(raw) as Payload;
-    } catch {
-      return;
-    }
-    if (payload.version !== VERSION || payload.cells.length === 0) return;
+  // Places the cells of a copy in the table, from the selection on.
+  const placeCells = (cells: CellPayload[], selected: string[]): void => {
     const t = getTable();
-    if (client == null || t == null) return;
-    let cells: CellPayload[];
-    try {
-      cells = fit(client, payload, t.project);
-    } catch (error) {
-      e.preventDefault();
-      handleError(error, "Failed to paste cells");
-      return;
-    }
-    const at = Paste.targetsOf(t, cells, selectedRef.current);
+    if (t == null) return;
+    const at = Paste.targetsOf(t, cells, selected);
     if (at.length === 0) return;
-    e.preventDefault();
-
     const { actions: added, grown } = growTo(
       t,
       Math.max(...at.map(({ y }) => y)) + 1,
@@ -288,6 +260,35 @@ const useClipboardBase = ({
     });
     dispatch([...added, ...place(grown, copies)]);
     onPaste?.(targets.map(({ key }) => key));
+  };
+
+  const handlePaste: ClipboardEventHandler = (e) => {
+    if (isInputOrContentEditable(e)) return;
+    const raw = e.clipboardData.getData(MIME);
+    if (raw === "") {
+      // The text of a copied schematic only describes it.
+      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
+        return;
+      const text = e.clipboardData.getData(TEXT);
+      if (text === "") return;
+      e.preventDefault();
+      pasteText(text, selectedRef.current);
+      return;
+    }
+    let payload: Payload;
+    try {
+      payload = JSON.parse(raw) as Payload;
+    } catch {
+      return;
+    }
+    const selected = selectedRef.current;
+    if (payload.version !== VERSION || payload.cells.length === 0) return;
+    const t = getTable();
+    if (client == null || t == null || selected.length === 0) return;
+    e.preventDefault();
+    handleError(async () => {
+      placeCells(await fit(client, payload, t.project), selected);
+    }, "Failed to paste cells");
   };
 
   return {

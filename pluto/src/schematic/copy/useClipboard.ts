@@ -72,12 +72,12 @@ const parsePayload = (raw: string): Payload | null => {
  * {@link query.References.fit}.
  * @throws {ZodError} if the config of an item is not valid.
  */
-const fit = (
+const fit = async (
   client: Client,
   { nodes, edges, inlines }: Payload,
   project?: project.Key,
-): Items => {
-  const fitted = client.references.fit({ nodes, edges }, project, inlines);
+): Promise<Items> => {
+  const fitted = await client.references.fit({ nodes, edges }, project, inlines);
   return {
     nodes: fitted.nodes.map((n) => ({
       ...n,
@@ -162,10 +162,10 @@ export const useClipboard = ({
     const payload = parsePayload(e.clipboardData.getData(MIME));
     if (payload == null) return;
     e.preventDefault();
-    handleError(() => {
+    handleError(async () => {
       if (client == null)
         throw new DisconnectedError("Cannot paste: no Core connected.");
-      const items = fit(client, payload, read()?.project);
+      const items = await fit(client, payload, read()?.project);
       const { actions, keys } = place({
         items,
         offset: xy.sub(cursor, payload.anchor),

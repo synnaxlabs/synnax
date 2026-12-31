@@ -437,22 +437,80 @@ describe("Cache", () => {
           project: "a",
           expected: undefined,
         },
-      ])("should $name", ({ key, project, expected }) => {
+      ])("should $name", async ({ key, project, expected }) => {
         const value = [{ look: named(`${kind}-${key}`), width: 2 }];
-        const fitted = setup().fit(value, project, carried);
+        const fitted = await setup().fit(value, project, carried);
         expect(fitted).toEqual([{ look: expected, width: 2 }]);
       });
 
-      it("should prefer the last value it held over what the copy carries", () => {
+      it("should prefer the last value it held over what the copy carries", async () => {
         const key = `${kind}-deleted`;
         const inlines = { [key]: fixed("Older") };
-        expect(setup().fit(named(key), "a", inlines)).toEqual(fixed("Deleted"));
+        expect(await setup().fit(named(key), "a", inlines)).toEqual(fixed("Deleted"));
       });
     });
 
-    it("should return the value itself when the document can hold all of it", () => {
+    it("should return the value itself when the document can hold all of it", async () => {
       const value = [{ fill: named("color-global"), style: named("style-of-a") }];
-      expect(setup().fit(value, "a")).toBe(value);
+      expect(await setup().fit(value, "a")).toBe(value);
+    });
+
+    describe("to a record that the client does not hold", () => {
+      const fixed = (value: string) => ({ type: "fixed", value });
+      const inlines = { global: fixed("Carried"), "of-b": fixed("Carried") };
+
+      const setupFetch = (fetch: (keys: string[]) => Promise<Shared[]>) => {
+        const cache = makeEngine();
+        cache.createTable<string, Shared>({
+          name: "colors",
+          fetch,
+          inline: ({ name, project }) => ({ value: fixed(name), project }),
+        });
+        return cache;
+      };
+
+      it("should ask the Core for it", async () => {
+        const cache = setupFetch(async () => [
+          { key: "global", name: "Global" },
+          { key: "of-b", name: "Of B", project: "b" },
+        ]);
+        const value = [named("global"), named("of-b"), named("unknown")];
+        expect(await cache.fit(value, "a", inlines)).toEqual([
+          named("global"),
+          fixed("Of B"),
+          undefined,
+        ]);
+      });
+
+      it("should ask only once for a record that the Core gives", async () => {
+        const fetch = vi.fn(async () => [{ key: "global", name: "Global" }]);
+        const cache = setupFetch(fetch);
+        const value = [named("global"), named("global")];
+        expect(await cache.fit(value)).toBe(value);
+        expect(await cache.fit(value)).toBe(value);
+        expect(fetch).toHaveBeenCalledOnce();
+      });
+
+      it("should inline what the copy carries when the caller cannot read it", async () => {
+        const cache = setupFetch(async (keys) => {
+          if (keys.includes("of-b")) throw new AccessDeniedError("denied");
+          return [{ key: "global", name: "Global" }];
+        });
+        const value = [named("global"), named("of-b")];
+        expect(await cache.fit(value, "a", inlines)).toEqual([
+          named("global"),
+          fixed("Carried"),
+        ]);
+      });
+
+      it("should fail when the request fails", async () => {
+        const cache = setupFetch(async () => {
+          throw new Unreachable();
+        });
+        await expect(cache.fit(named("global"), "a", inlines)).rejects.toThrow(
+          Unreachable,
+        );
+      });
     });
 
     it("should collect what replaces each reference that it knows", () => {
