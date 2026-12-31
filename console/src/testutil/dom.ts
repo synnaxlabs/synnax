@@ -124,6 +124,10 @@ export const textLeftOf = (el: Element): number => {
   return range.getBoundingClientRect().left;
 };
 
+/** Expects two positions to be less than one pixel apart. */
+export const expectNear = (a: number, b: number): void =>
+  expect(Math.abs(a - b)).toBeLessThan(1);
+
 /** @returns the caret that opens the item, or the group of the heading, in place. */
 export const getCaret = (el: Element): Element => {
   const caret = (el.closest(".lyra-header-group") ?? el).querySelector(

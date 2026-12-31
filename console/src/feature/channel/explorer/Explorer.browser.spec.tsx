@@ -57,6 +57,7 @@ import {
   centerOf,
   commitTextEdit,
   createTestClientWithGrants,
+  expectNear,
   getBySelector,
   getCaret,
   openSubmenu,
@@ -293,14 +294,12 @@ describe("channel explorer", () => {
       const name = `${outer.name}.${inner.name}`;
       const heading = await findHeading(name, 2);
       const line = await findLine(alpha);
-      const near = (a: number, b: number): void =>
-        expect(Math.abs(a - b)).toBeLessThan(1);
-      near(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
-      near(
+      expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
+      expectNear(
         centerOf(getBySelector(heading, "svg")),
         centerOf(getBySelector(line, "svg.lyra-icon")),
       );
-      near(
+      expectNear(
         textLeftOf(within(heading).getByText(name)),
         textLeftOf(within(line).getByText(alpha.name)),
       );

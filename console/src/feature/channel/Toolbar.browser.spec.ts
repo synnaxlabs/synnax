@@ -35,6 +35,8 @@ import {
   commitTextEdit,
   createTestClientWithGrants,
   dragOnto,
+  expectNear,
+  getBySelector,
   getCaret,
   getIconButton,
   getIconButtons,
@@ -292,21 +294,16 @@ describe("channel/Toolbar parts", () => {
 
   it("should line up the heading of Global with the folders under it", async () => {
     const folder = await createFolder();
-    await createChannelIn(folder);
     await renderChannelToolbar(GLOBAL_OPEN);
     const global = await findGlobal();
     const row = await findTreeRow(folder.name, global);
     const header = within(global).getByRole("button", { name: "Global" });
-    const iconOf = (el: ParentNode, icon: string): Element => {
-      const found = queryIcon(el, icon);
-      assertDefined(found, `no ${icon} icon`);
-      return found;
-    };
-    const near = (a: number, b: number): void =>
-      expect(Math.abs(a - b)).toBeLessThan(1);
-    near(centerOf(getCaret(header)), centerOf(getCaret(row)));
-    near(centerOf(iconOf(global, "core")), centerOf(iconOf(row, "group")));
-    near(textLeftOf(header), textLeftOf(within(row).getByText(folder.name)));
+    expectNear(centerOf(getCaret(header)), centerOf(getCaret(row)));
+    expectNear(
+      centerOf(getBySelector(global, ".lyra-icon--core")),
+      centerOf(getBySelector(row, ".lyra-icon--group")),
+    );
+    expectNear(textLeftOf(header), textLeftOf(within(row).getByText(folder.name)));
   });
 
   it("should show the channels of the project that opens next", async () => {
