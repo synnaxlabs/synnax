@@ -88,8 +88,9 @@ type Passes = {
   over: ReactElement[];
 };
 
-/** STROKES are the passes that build a tube, from the lowest up. */
-const STROKES = ["jackets", "linings", "walls", "cores"] as const;
+/** COVERED are the strokes of a tube that another covers the middle of, from the lowest
+ * up. The cores cover the walls. */
+const COVERED = ["jackets", "linings", "walls"] as const;
 
 const newPasses = (): Passes => ({
   wet: [],
@@ -528,29 +529,29 @@ export const Paths = ({
     };
     if (top == null) return drawn;
     drawn.cuts = ln.bridges.map((b) => joints.bridge(ln, b));
+    const covered = COVERED.filter((name) => top[name].length > 0);
+    const rest = { ...top };
+    for (const name of covered) rest[name] = [];
+    const layers = [...covered.map((name) => top[name]), render(rest)];
     // Each stroke of a tube covers the middle of the one below it, so its patch reaches
-    // 1 px further. An edge of equal patches would show the stroke below.
-    const strokes = STROKES.filter((name) => top[name].length > 0);
+    // 1 px further. An edge of equal patches would show the stroke below. The lowest
+    // fits the cut, as its soft edges would darken where it draws twice.
     const clipID = (i: number): string => `${id}-clip-${ln.key}-${i}`;
-    drawn.clips = Array.from({ length: Math.max(strokes.length, 1) }, (_, i) => (
+    drawn.clips = layers.map((_, i) => (
       <clipPath key={clipID(i)} id={clipID(i)} clipPathUnits="userSpaceOnUse">
         <path
-          d={joints.cover(ln.bridges.map((b) => joints.bridge(ln, b, i + 1)))}
+          d={joints.cover(ln.bridges.map((b) => joints.bridge(ln, b, i)))}
           shapeRendering="crispEdges"
         />
       </clipPath>
     ));
-    const below = strokes.slice(0, -1);
-    const rest = { ...top };
-    for (const name of below) rest[name] = [];
     drawn.bridge = (
       <Fragment key={ln.key}>
-        {below.map((name, i) => (
-          <g key={name} clipPath={`url(#${clipID(i)})`}>
-            {top[name]}
+        {layers.map((layer, i) => (
+          <g key={i} clipPath={`url(#${clipID(i)})`}>
+            {layer}
           </g>
         ))}
-        <g clipPath={`url(#${clipID(below.length)})`}>{render(rest)}</g>
       </Fragment>
     );
     return drawn;

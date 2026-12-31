@@ -20,25 +20,39 @@ const Wrapper = createSynnaxWrapper({ client: null });
 
 const SIZE = { width: 120, height: 40 };
 
-/** The crossing sits off the pixel grid, so its cuts end inside a pixel. */
-const AT = { x: 60.5, y: 20 };
+/** Y is the center of the line. */
+const Y = 20;
 
-const line = (draw: "tube" | "jacketed"): Lines.Line => ({
-  key: "over",
-  draw,
-  points: [
-    { x: 0, y: AT.y },
-    { x: SIZE.width, y: AT.y },
-  ],
-  bridges: [{ at: AT, direction: { x: 0, y: 1 }, under: 10 }],
-  gaps: [],
-  strokeWidth: 2,
-  width: draw === "jacketed" ? Lines.jacketWidth(2) : Lines.tubeWidth(2),
-  labels: [],
-});
-
-/** @returns how much the red of the pixels at y varies along the drawing. */
-const variation = async (svg: SVGElement, y: number): Promise<number> => {
+/**
+ * Draws a line that passes over another at x.
+ * @returns how much the red of the pixels at y varies along the line.
+ */
+const variation = async (
+  draw: Lines.Line["draw"],
+  x: number,
+  y: number,
+): Promise<number> => {
+  const line: Lines.Line = {
+    key: "over",
+    draw,
+    points: [
+      { x: 0, y: Y },
+      { x: SIZE.width, y: Y },
+    ],
+    bridges: [{ at: { x, y: Y }, direction: { x: 0, y: 1 }, under: 10 }],
+    gaps: [],
+    strokeWidth: 2,
+    width: Lines.widthOf(draw, 2),
+    labels: [],
+  };
+  const { container } = await renderThemed(
+    <Wrapper>
+      <svg {...SIZE} style={{ display: "block" }}>
+        <Lines.Drawing lines={[line]} />
+      </svg>
+    </Wrapper>,
+  );
+  const svg = container.querySelector("svg")!;
   const shot = await page.screenshot({ element: svg, save: false });
   const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
   const image = await createImageBitmap(blob);
@@ -54,20 +68,17 @@ const variation = async (svg: SVGElement, y: number): Promise<number> => {
 
 describe("Drawing", () => {
   it.each([
-    { draw: "tube", part: "bore", y: 20 },
-    { draw: "jacketed", part: "bore", y: 20 },
+    { draw: "tube", part: "bore", y: Y },
+    { draw: "jacketed", part: "bore", y: Y },
     { draw: "jacketed", part: "jacket", y: 13 },
   ] as const)(
     "should show no wall across the $part of a $draw line that passes over another",
-    async ({ draw, y }) => {
-      const { container } = await renderThemed(
-        <Wrapper>
-          <svg {...SIZE} style={{ display: "block" }}>
-            <Lines.Drawing lines={[line(draw)]} />
-          </svg>
-        </Wrapper>,
-      );
-      expect(await variation(container.querySelector("svg")!, y)).toBeLessThan(8);
-    },
+    // Off the pixel grid, the cuts end inside a pixel.
+    async ({ draw, y }) => expect(await variation(draw, 60.5, y)).toBeLessThan(8),
   );
+
+  it("should not darken a signal line that passes over another", async () => {
+    // On the pixel grid, the cut is sharp, so only ink that draws twice shows.
+    expect(await variation({}, 60, Y)).toBeLessThan(8);
+  });
 });
