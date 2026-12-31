@@ -613,7 +613,7 @@ describe("queries", () => {
       await setUnit(source.key, "psi");
       await setUnit(source.key, "bar");
       await waitFor(() => expect(result.current.form.value().units).toHaveLength(1));
-      act(() => result.current.form.set("units", []));
+      act(() => result.current.form.set(cpath.units, []));
       expect((await storedOf(calc.key)).units).toHaveLength(1);
       expect(await save(result)).toBe(true);
       const stored = await storedOf(calc.key);
