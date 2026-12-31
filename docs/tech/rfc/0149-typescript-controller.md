@@ -158,7 +158,8 @@ exactly this today. The report covers every write since the last commit, so the
 controller runs one `set` at a time, in call order.
 
 The Core refuses each channel alone: in a `set` of two valves, the one that the sequence
-controls still moves. The error names the refused channels and who holds them.
+controls still moves. The commit does not say which channel was refused, so the
+controller reads the control state and names the holders that it finds.
 
 A resolved `set` means that the Core took the command, not that hardware moved. For
 that, wait on the state channel.
@@ -221,12 +222,19 @@ another writer sends one.
 | The process dies                   | No               | When the socket closes      | Last command stays  |
 | The network drops                  | Yes, `set` fails | When the Core sees the loss | Last command stays  |
 
-Four cases need care:
+Six cases need care:
 
 - **Ctrl+C skips `finally` in Node**: Python raises `KeyboardInterrupt`, so `finally`
   runs. Node ends the process, and runs neither `finally` nor `await using`. Each
   example therefore connects `SIGINT` to `signal`. The client does not install a
   listener itself, because a library that changes how a process ends surprises its host.
+- **A computer that vanishes can keep control**: The Core sets no read deadline on an
+  open stream (`freighter/go/http/stream.go`). With no close from the network, it learns
+  of the loss only when a send to that computer fails. Until then a writer needs a
+  higher authority to take the channels, so a sequence at 255 blocks them.
+- **A refused cleanup hides the first error**: In JavaScript, an error in `finally`
+  replaces the one that led there. After lost control, the final `set` is refused too.
+  The docs show a `catch` that logs the first error.
 - **Cleanup runs after the abort**: `signal` ends waits, not commands, so `set` still
   works in `finally`. A wait in `finally` passes `signal: null`, as `fetch` allows, or
   it rejects at once.
@@ -245,7 +253,19 @@ keep-alive limit, 15 s by default, which `streamKeepAlive` of the client changes
 
 ## 5 Prototype
 
-The prototype has not run yet.
+A throwaway script tested the claim that decides how a sequence stops. It sent `SIGINT`
+to a waiting process on Node 26 and on Python 3:
+
+| Process                          | `finally` | Disposal of `await using` |
+| -------------------------------- | --------- | ------------------------- |
+| Node, no listener                | Skipped   | Skipped                   |
+| Node, `SIGINT` aborts the signal | Ran       | Ran                       |
+| Python                           | Ran       | Not applicable            |
+
+**Not tested yet, because no Core was available**: the refusal report of `set` and its
+cost, the time from lost control to the end of a wait, and the time until the Core frees
+the channels of a dead process. The Core source supports each one
+(`core/pkg/distribution/framer/writer/session.go` and `free.go`).
 
 ## 6 Alternatives
 
@@ -262,8 +282,8 @@ The prototype has not run yet.
 - **RxJS observables**: Strong for joining streams, but a sequence reads best as steps
   in order. An observable also adds a dependency to a public type.
 - **A run engine that takes a list of steps**, as in Bluesky: It can pause, resume, and
-  always runs cleanup. It owns the control flow, which principle 3 advises against. An
-  Arc is the Synnax answer for a sequence that must outlive its script.
+  run cleanup on an abort. It owns the control flow, which principle 3 advises against.
+  An Arc is the Synnax answer for a sequence that must outlive its script.
 - **Reconnect with the hardened streamer**: See §4.3.
 
 ## 7 Open questions
