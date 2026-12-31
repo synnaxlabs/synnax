@@ -15,8 +15,8 @@ import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { type ReactElement, Suspense, use } from "react";
+import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Device } from "@/platform/device";
@@ -183,6 +183,28 @@ describe("Device.Select menu", () => {
     await within(menu).findByText("Copy");
     expect(within(menu).queryByText("Edit connection")).toBeNull();
     expect(within(menu).queryByText("Delete")).toBeNull();
+  });
+
+  it("should keep the form on screen while the menu loads", async () => {
+    const dev = await createTestDevice(client);
+    const pending = new Promise<never>(() => {});
+    const onLoad = vi.fn();
+    const LoadingMenu: Tree.Menu = () => {
+      onLoad();
+      return use(pending);
+    };
+    await renderWithDeviceForm(
+      <Tree.Provider items={{ ni_device: Tree.createItem({ Menu: LoadingMenu }) }}>
+        <Suspense fallback="Loading form">
+          <SpecSelect />
+        </Suspense>
+      </Tree.Provider>,
+      { deviceKey: dev.key, client },
+    );
+    const menu = await openMenu(await findDialogTriggerByText(dev.name));
+    await waitFor(() => expect(onLoad).toHaveBeenCalled());
+    await expectAlways(() => expect(screen.queryByText("Loading form")).toBeNull());
+    within(menu).getByRole("menuitem", { name: /Reload Console/ });
   });
 
   it("should open no menu in a modal", async () => {

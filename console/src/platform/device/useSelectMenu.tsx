@@ -13,22 +13,24 @@ import { Resource } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
+import { Errors } from "@/platform/errors";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+
+const FALLBACK = (
+  <ContextMenu.Menu>
+    <ContextMenu.ReloadConsoleItem />
+  </ContextMenu.Menu>
+);
 
 interface DeviceMenuProps {
   id: resource.ID;
 }
 
 const DeviceMenu = ({ id }: DeviceMenuProps): ReactElement => {
-  const Base = Tree.useRecordMenu(id.type);
+  const Base = Tree.useItems()[id.type]?.Menu;
   const { data: resources = [] } = Resource.useResultMultiple({ ids: [id] });
-  if (Base == null || resources.length === 0)
-    return (
-      <ContextMenu.Menu>
-        <ContextMenu.ReloadConsoleItem />
-      </ContextMenu.Menu>
-    );
+  if (Base == null || resources.length === 0) return FALLBACK;
   return <Base resources={resources} />;
 };
 
@@ -42,6 +44,11 @@ export const useSelectMenu = (
 ): Menu.ContextMenuProps["menu"] | undefined => {
   const inModal = Modals.useInside();
   if (inModal) return undefined;
+  // The menu can suspend, which would hide the form around the select.
   return ({ keys }) =>
-    keys.length === 0 ? null : <DeviceMenu id={resourceID(keys[0])} />;
+    keys.length === 0 ? null : (
+      <Errors.SuspenseBoundary loading={FALLBACK}>
+        <DeviceMenu id={resourceID(keys[0])} />
+      </Errors.SuspenseBoundary>
+    );
 };

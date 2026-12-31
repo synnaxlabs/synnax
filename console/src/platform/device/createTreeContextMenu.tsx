@@ -16,30 +16,26 @@ export interface CreateTreeContextMenuParams {
   Menu: Tree.Menu;
   /** Renames a device in place. Without it, the menu has no Rename. */
   useRename?: () => (device: Tree.Resource) => void;
-  /** An item that only a tree has, such as Move to new folder. */
-  TreeItem?: FC<Tree.ContextMenuProps>;
+  /** The items that only a tree has, such as Move to new folder. */
+  EditMenuItems?: FC<Tree.ContextMenuProps>;
 }
 
 /** Returns the menu of the devices in a tree, with the items that need the tree. */
 export const createTreeContextMenu = ({
   Menu,
   useRename,
-  TreeItem,
+  EditMenuItems,
 }: CreateTreeContextMenuParams): Tree.ContextMenu => {
   const useOnRename = useRename ?? (() => undefined);
   const TreeContextMenu: Tree.ContextMenu = (props) => {
-    const {
-      selection: { ids },
-      state,
-    } = props;
-    const resources = Tree.useResources(state, ids);
+    const resources = Tree.useResources(props.state, props.selection.ids);
     const rename = useOnRename();
-    if (ids.length === 0) return null;
+    if (resources.length === 0) return null;
     return (
       <Menu
         resources={resources}
         onRename={rename}
-        editMenuItems={TreeItem != null && <TreeItem {...props} />}
+        editMenuItems={EditMenuItems != null && <EditMenuItems {...props} />}
       />
     );
   };

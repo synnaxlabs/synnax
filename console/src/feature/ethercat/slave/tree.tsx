@@ -10,7 +10,6 @@
 import { ethercat } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Access } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems } from "@/feature/ethercat/ContextMenuItems";
@@ -44,7 +43,6 @@ const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
 });
 
 const SlaveMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
-  const handleError = Status.useErrorHandler();
   const ids = resources.map(({ id }) => id);
   const selection = { ids };
   const hasUpdatePermission = Access.useUpdateGranted(ids);
@@ -59,7 +57,7 @@ const SlaveMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
       />
       {ids.length === 1 && (
         <>
-          <ChangeIdentifierMenuItem selection={selection} handleError={handleError} />
+          <ChangeIdentifierMenuItem selection={selection} />
           <ReplaceMenuItem selection={selection} />
           <Menu.Divider />
         </>

@@ -182,7 +182,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     ContextMenu: createTreeContextMenu({
       Menu: DeviceMenu,
       useRename: useRenameResource,
-      TreeItem: Group.CreateFromSelectionItem,
+      EditMenuItems: Group.CreateFromSelectionItem,
     }),
     Menu: DeviceMenu,
     canDrop,

@@ -132,7 +132,6 @@ const TASK_ITEMS = [
 
 const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
   const client = Synnax.use();
-  const handleError = Status.useErrorHandler();
   const ids = resources.map(({ id }) => id);
   const selection = { ids };
   const hasUpdatePermission = Access.useUpdateGranted(ids);
@@ -164,7 +163,7 @@ const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
               configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
-          <ChangeIdentifierMenuItem selection={selection} handleError={handleError} />
+          <ChangeIdentifierMenuItem selection={selection} />
           <ReplaceMenuItem selection={selection} />
           <Menu.Divider />
         </>
@@ -241,7 +240,7 @@ const TreeItem = Tree.createItem({
   ContextMenu: PlatformDevice.createTreeContextMenu({
     Menu: DeviceMenu,
     useRename: useRenameDevice,
-    TreeItem: FolderItem,
+    EditMenuItems: FolderItem,
   }),
   Menu: DeviceMenu,
 });
