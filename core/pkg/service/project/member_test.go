@@ -62,6 +62,28 @@ var _ = Describe("CheckMember", func() {
 	})
 })
 
+var _ = Describe("SharedOwner", func() {
+	p := project.Project{Key: uuid.New()}
+
+	It("Should return the project of a file of a tree", func() {
+		Expect(project.SharedOwner(p.ResourceID(), true)).To(Equal(&p.Key))
+	})
+
+	DescribeTable("Should return nil for a global item",
+		func(parent resource.ID, tree bool) {
+			Expect(project.SharedOwner(parent, tree)).To(BeNil())
+		},
+		Entry("of a tree with no parent", resource.ID{}, true),
+		Entry("of a file of no tree", p.ResourceID(), false),
+	)
+
+	It("Should refuse a parent that is not a project", func() {
+		label := resource.ID{Type: resource.TypeLabel, Key: "a"}
+		Expect(project.SharedOwner(label, true)).Error().
+			To(MatchError(ContainSubstring("parent")))
+	})
+})
+
 var _ = Describe("Follow", func() {
 	// A schematic is a holder in a project, and a group with no parent is Core-wide.
 	hold := func(ctx SpecContext) (resource.ID, project.Key) {

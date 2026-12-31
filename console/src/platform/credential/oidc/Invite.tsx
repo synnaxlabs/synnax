@@ -36,6 +36,7 @@ interface LiveProps {
   createStatus: status.Variant;
   changing: boolean;
   onCreate: () => void;
+  onReplace: () => void;
   onRevoke: (key: string) => void;
 }
 
@@ -45,6 +46,7 @@ const Live = ({
   createStatus,
   changing,
   onCreate,
+  onReplace,
   onRevoke,
 }: LiveProps): ReactElement => {
   const invites = Credential.OIDC.Invite.useResult({ subject });
@@ -80,7 +82,7 @@ const Live = ({
           justify="center"
           status={status.keepVariants(createStatus, "loading")}
           disabled={changing}
-          onClick={onCreate}
+          onClick={live == null ? onCreate : onReplace}
         >
           {live == null ? "Create invite" : "Replace invite"}
         </Button.Button>
@@ -164,6 +166,8 @@ export interface InviteProps {
   subject: resource.ID;
   /** Receives the result of a change, or null when a new one starts. */
   onMessage: (message: string | null) => void;
+  /** Receives whether a new code shows. The modal stays open while one does. */
+  onIssuedChange: (issued: boolean) => void;
   /** Whether to create an invite at once, for a user registered to be invited. */
   createOnMount?: boolean;
 }
@@ -196,6 +200,7 @@ const Codes = ({
   subject,
   grants,
   onMessage,
+  onIssuedChange,
   createOnMount = false,
 }: CodesProps): ReactElement => {
   const query = { subject };
@@ -221,8 +226,14 @@ const Codes = ({
       handleChange("Successfully revoked invite");
     },
   });
-  // Closing during a create would lose the only copy of the code.
-  Modals.useBusy(create.variant === "loading");
+  // Closing by accident would lose the only copy of the code.
+  const issued = token != null;
+  Modals.useBusy(create.variant === "loading" || issued);
+  useEffect(() => {
+    if (!issued) return;
+    onIssuedChange(true);
+    return () => onIssuedChange(false);
+  }, [issued]);
   const handleCreate = () => {
     onMessage(null);
     create.update(subject.key);
@@ -233,7 +244,26 @@ const Codes = ({
     createdRef.current = true;
     handleCreate();
   }, []);
-  const handleRevoke = (key: string) => {
+  const confirm = Modals.useConfirm();
+  const handleReplace = async (): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to replace this invite?",
+      description:
+        "The link and the code of the current invite stop working. Send the person the new one.",
+      confirm: { variant: "error", label: "Replace" },
+      title: "Invite.Replace",
+    });
+    if (confirmed === true) handleCreate();
+  };
+  const handleRevoke = async (key: string): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to revoke this invite?",
+      description:
+        "Its link and its code stop working, so the person cannot log in with them.",
+      confirm: { variant: "error", label: "Revoke" },
+      title: "Invite.Revoke",
+    });
+    if (confirmed !== true) return;
     onMessage(null);
     revoke.update(key);
   };
@@ -247,7 +277,8 @@ const Codes = ({
         createStatus={create.variant}
         changing={create.variant === "loading" || revoke.variant === "loading"}
         onCreate={handleCreate}
-        onRevoke={handleRevoke}
+        onReplace={() => void handleReplace()}
+        onRevoke={(key) => void handleRevoke(key)}
       />
       {token != null && (
         <Issued core={core} token={token} passwordAccepted={passwordAccepted} />

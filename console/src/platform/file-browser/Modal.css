@@ -28,10 +28,10 @@
 .console-file-browser__places {
     flex: none;
     width: 30rem;
-    padding: 2rem 1rem;
+    padding: 2rem calc(1rem - var(--pluto-scrollbar-width)) 2rem 1rem;
     background: var(--pluto-gray-l2);
     border-right: var(--console-file-browser-line);
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-file-browser__heading {

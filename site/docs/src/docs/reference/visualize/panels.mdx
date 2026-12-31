@@ -6,9 +6,9 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import Image from "@/components/media/Image.astro";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A panel is one arrangement of tabs in a [project](/reference/visualize/projects). Each
@@ -37,8 +37,8 @@ Python or TypeScript script, see
 
 To rename a panel, double-click its name in the panel selector. Type the new name, then
 press **Enter**. Two panels in a project cannot have the same name. When the name is
-taken, the panel keeps its old name, and the reason shows below it. Only a panel with a
-**Draft** badge can share its name.
+taken, the panel keeps its old name, and the reason shows below it. Only a draft panel,
+whose name has a dashed border, can share its name.
 
 To delete a panel:
 

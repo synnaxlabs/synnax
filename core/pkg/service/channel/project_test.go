@@ -199,7 +199,7 @@ var _ = Describe("Channels in projects", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(query.ErrNotFound),
 				MatchError(
-					missing+" does not exist. Did you mean "+
+					"channel "+missing+" does not exist. Did you mean "+
 						strings.Join(shown, ", ")+"?",
 				),
 			))

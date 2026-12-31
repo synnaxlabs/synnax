@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import { TaskControls } from "@/feature/arc/editor/controls";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { createArcBeforeUnits } from "@/platform/arc/testutil";
 import {
   awaitCommand,
   clickRedeploy,
@@ -183,6 +184,13 @@ describe("TaskControls", () => {
     );
     await renderControls(a.key);
     await expectRedeployTooltip("Automation edited. Redeploy to apply.");
+  });
+
+  it("should say that the channels got units in the redeploy tooltip", async () => {
+    const { arc: a, task: tsk } = await createArcBeforeUnits();
+    await reportTaskRunning(client, tsk);
+    await renderControls(a.key);
+    await expectRedeployTooltip("Channel units added. Redeploy to apply.");
   });
 
   it("should name the module that changed in the redeploy tooltip", async () => {

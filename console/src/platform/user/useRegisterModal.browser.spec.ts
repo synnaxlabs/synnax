@@ -104,11 +104,14 @@ describe("User.useRegisterModal", () => {
   });
 
   it("should open the role list without submitting the form", async () => {
-    await openModal(User.useRegisterModal, { client: createTestClient() });
+    const client = createTestClient();
+    // The list shows one page, and other specs create roles.
+    const [role] = await client.access.roles.retrieve({ limit: 1 });
+    await openModal(User.useRegisterModal, { client });
     await pickPassword();
     await screen.findByText("Username");
     fireEvent.click(await screen.findByText("Select role"));
-    await screen.findByText("Owner");
+    await screen.findAllByText(role.name);
     expect(screen.queryByText("Name is required")).toBeNull();
   });
 

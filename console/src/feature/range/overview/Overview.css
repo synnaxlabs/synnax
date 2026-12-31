@@ -19,8 +19,21 @@
     opacity: 0.8;
 }
 
-.console-range-overview__more {
-    display: none;
+/* The nearest parent gives up its room last. */
+.console-range-overview__parent {
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+/* The caret that changes the parent keeps its space while hidden, so nothing moves. */
+.console-range-overview__parent-select {
+    opacity: 0;
+
+    .console-record-page__crumbs:hover &,
+    &:focus-visible,
+    &[aria-expanded="true"] {
+        opacity: 1;
+    }
 }
 
 /* Only the stage button reaches past the content edge, so a wrapped line starts on it. */
@@ -55,16 +68,5 @@
 @container record-page (width < 72rem) {
     .console-range-overview__children .console-range-timeline {
         --console-range-timeline-label: 18rem;
-    }
-}
-
-/* The exports no longer fit beside Plot and the star, so they fold into a menu. */
-@container record-page (width < 56rem) {
-    .console-range-overview__exports {
-        display: none;
-    }
-
-    .console-range-overview__more {
-        display: flex;
     }
 }

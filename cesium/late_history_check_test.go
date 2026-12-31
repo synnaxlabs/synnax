@@ -166,6 +166,7 @@ var _ = Describe("Check: the history change of a commit before newer samples", f
 			if laterFirst {
 				want = append(want, cesium.HistoryChange{
 					Key: lateData, TimeRange: lateSpan(100),
+					Kind: cesium.HistoryAdded,
 				})
 			}
 			mu.Lock()

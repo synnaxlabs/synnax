@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, sideGaps } from "@synnaxlabs/lyra/styletest";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -55,6 +55,23 @@ const withNetworks = (networks: string): Core.Snapshot => {
 };
 
 describe("Settings", () => {
+  it("should keep the place of its fields when the window gets too short", async () => {
+    await openSettings(idle);
+    const box = document.querySelector(".manager-settings__page");
+    const field = document.querySelector(".manager-settings__field");
+    if (box == null || field == null) throw new Error("the settings show no fields");
+    const measure = () => ({
+      ...sideGaps(field, box),
+      scrolls: box.scrollHeight > box.clientHeight,
+      overflows: box.scrollWidth > box.clientWidth,
+    });
+    await page.viewport(420, 1600);
+    const tall = measure();
+    expect(tall).toMatchObject({ scrolls: false, overflows: false });
+    await page.viewport(420, 400);
+    expect(measure()).toEqual({ ...tall, scrolls: true });
+  });
+
   describe("networks", () => {
     it("should offer this computer, all networks, and each network by name", async () => {
       const change = vi.fn();

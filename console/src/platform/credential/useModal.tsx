@@ -10,6 +10,7 @@
 import "@/platform/credential/useModal.css";
 
 import type { resource } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -51,13 +52,17 @@ const Credentials = ({
   subject,
   title,
   invited,
+  close,
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const client = Synnax.use();
   const { password, oidc } = Core.useAcceptedMethods(client?.params);
   const [message, setMessage] = useState<string | null>(null);
+  const [inviteIssued, setInviteIssued] = useState(false);
   return (
     <Modal.Frame className={CSS.B("credential")}>
-      <Modal.Header icon={<Icon.Lock />}>{title ?? "Sign-in"}</Modal.Header>
+      <Modal.Header icon={<Icon.Lock />} closeHidden={inviteIssued}>
+        {title ?? "Sign-in"}
+      </Modal.Header>
       <Modal.Body>
         <Flex.Box y gap="large">
           {subject.type === "user" && password && (
@@ -71,6 +76,7 @@ const Credentials = ({
               subject={subject}
               oidc={oidc}
               onMessage={setMessage}
+              onIssuedChange={setInviteIssued}
               createOnMount={invited}
             />
           )}
@@ -87,6 +93,13 @@ const Credentials = ({
         <Nav.Bar.Start>
           {message != null && <Status.Summary variant="success" message={message} />}
         </Nav.Bar.Start>
+        {inviteIssued && (
+          <Nav.Bar.End>
+            <Button.Button variant="outlined" onClick={() => close()}>
+              Done
+            </Button.Button>
+          </Nav.Bar.End>
+        )}
       </Modal.Footer>
     </Modal.Frame>
   );
