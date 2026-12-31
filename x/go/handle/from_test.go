@@ -151,7 +151,7 @@ var _ = Describe("CheckChange", func() {
 			))
 		},
 		Entry("to no handle", handle.Handle(""), "it cannot be empty"),
-		Entry("to a reserved word", handle.Handle("Con"), "Con is a reserved word"),
+		Entry("to a reserved word", handle.Handle("Con"), `"Con" is a reserved word`),
 	)
 })
 
