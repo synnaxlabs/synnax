@@ -460,7 +460,7 @@ const Swap = (): ReactElement => {
   return (
     <Shortcut.Provider>
       {step === "page" && <input aria-label="Page field" autoFocus />}
-      <Dialog.Frame variant="modal">
+      <Dialog.Frame id="swap" variant="modal">
         <Dialog.Trigger>Start</Dialog.Trigger>
         {step === "first" && (
           <Dialog.Dialog>
@@ -1180,6 +1180,21 @@ describe("Dialog", () => {
           await userEvent.click(button("Edit in page"));
           await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
           expect(document.activeElement).toBe(field("Page field"));
+        });
+
+        it("should give the focus back to an SVG element after the last modal", async () => {
+          await renderThemed(<Swap />);
+          const pipe = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          pipe.tabIndex = 0;
+          document.body.append(pipe);
+          onTestFinished(() => pipe.remove());
+          pipe.focus();
+          act(() => Dialog.open("swap"));
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(pipe);
         });
       });
     });

@@ -106,7 +106,8 @@ const Modal = ({
     replacedRef.current = null;
     const opener = before?.opener ?? document.activeElement;
     const focusOpener = (): void => {
-      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      if (opener instanceof HTMLElement || opener instanceof SVGElement)
+        opener.focus({ preventScroll: true });
     };
     dialog.showModal();
     notifyModalChange();
