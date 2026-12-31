@@ -101,7 +101,9 @@ type ReadConfig struct {
 	PersistConfig
 	// SampleRate is the per-channel hardware sample rate, in Hertz.
 	SampleRate telem.Rate `json:"sample_rate" msgpack:"sample_rate"`
-	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz.
+	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz. It must
+	// be at most the sample rate. When only one of the two rates is set, the default of
+	// the other one moves to fit it.
 	StreamRate telem.Rate `json:"stream_rate" msgpack:"stream_rate"`
 }
 
@@ -109,6 +111,19 @@ type ReadConfig struct {
 func (r *ReadConfig) SetDefaults() {
 	r.SampleRate = 10
 	r.StreamRate = 5
+}
+
+// ValidateSave returns an error wrapping validate.ErrValidation if a field is above the
+// field that bounds it. Validate does not check it, since a stored value can break it.
+func (r ReadConfig) ValidateSave() error {
+	v := validate.New()
+	v.TernaryLinked(
+		"stream_rate",
+		r.StreamRate > r.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
+	return v.Error()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

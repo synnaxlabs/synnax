@@ -47,12 +47,11 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
-// Decode decodes env into a Table that its Write creates in the project of its import
-// (project.ViewOwner). A group must be in the same project. The key on the wire is
-// discarded: a new record gets a new key, and opts.Record keeps its own. The table
-// clears each channel key the Core never issued, and drops each named color and
-// enumeration the Core does not hold. An unknown envelope version is a path-scoped
-// validation error.
+// Decode decodes env into a Table that its Write creates in project.ViewOwner. A group
+// must be in the same project. Without opts.Record, the key of env is discarded
+// so every import mints a new resource. The table clears each channel key the Core
+// never issued, and drops each named color and enumeration the Core does not hold. An
+// unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

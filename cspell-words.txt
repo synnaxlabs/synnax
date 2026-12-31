@@ -660,6 +660,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -733,6 +734,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil

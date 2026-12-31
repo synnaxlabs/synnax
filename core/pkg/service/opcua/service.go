@@ -295,6 +295,7 @@ func readServiceConfig(
 			)
 		},
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  validateSavedRead,
 	}
 }
 
@@ -316,6 +317,15 @@ func validateReadConfig(c *ReadConfig) error {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	}
 	return v.Error()
+}
+
+// validateSavedRead checks no rate pair under array sampling, where the stream rate has
+// no use and the Console hides it.
+func validateSavedRead(c *ReadConfig) error {
+	if _, array := c.Sampling.Variant.(ArraySampling); array {
+		return nil
+	}
+	return c.ValidateSave()
 }
 
 // scalesOf returns the scale of each enabled channel of c that uses one.
