@@ -86,8 +86,6 @@ describe("Layout", () => {
     expect(meta(doc, "description")).toBe("Telemetry for hardware teams.");
     expect(meta(doc, "og:description")).toBe("Telemetry for hardware teams.");
     expect(meta(doc, "twitter:card")).toBe("summary_large_image");
-    expect(meta(doc, "og:image")).toBe(
-      "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/og-default.png",
-    );
+    expect(meta(doc, "og:image")).toBe("https://www.synnaxlabs.com/og.jpg");
   });
 });
