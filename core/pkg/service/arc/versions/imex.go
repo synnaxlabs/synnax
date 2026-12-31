@@ -72,6 +72,10 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before Arc reserved the word struct can use it as a name.
+	if env.Version < v5.Version {
+		a = v5.HoldStructs(a)
+	}
 	b := RewriteText(a).Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
