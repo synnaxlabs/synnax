@@ -240,12 +240,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return " + base[0].Name + " * 2",
 			})
 			mod := c.Module()
-			// A series has no density, so the creation of the node panics.
+			// A channel type has no density, so the creation of the node panics.
 			mod.Functions = slices.Clone(mod.Functions)
 			for i, f := range mod.Functions {
 				f.Outputs = slices.Clone(f.Outputs)
 				for j := range f.Outputs {
-					f.Outputs[j].Type = arctypes.Series(arctypes.I64())
+					f.Outputs[j].Type = arctypes.Chan(arctypes.I64())
 				}
 				mod.Functions[i] = f
 			}

@@ -50,7 +50,7 @@ describe("useCheckConnection", () => {
       Synnax.useCheckConnection({ ...LIVE_PARAMS, ...tls }),
     );
     await waitFor(() => expect(result.current?.variant).toEqual("error"));
-    expect(result.current?.description).toContain("insecure and secure disagree");
+    expect(result.current?.description).toContain("Insecure and secure disagree");
   });
 
   it("should keep checking on the interval while mounted", async () => {

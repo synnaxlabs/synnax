@@ -228,6 +228,11 @@ class TestRunnerImage:
         python = (ROOT / ".python-version").read_text().strip()
         assert versions["Python"].startswith(f"{python}.")
 
+    def test_should_keep_bazelisk_out_of_its_wrapper_folder(self) -> None:
+        folder = re.search(r"^\$Tools = '(.*)'$", IMAGE.read_text(), re.MULTILINE)
+        assert folder is not None
+        assert folder[1].rpartition("\\")[2].lower() != "tools"
+
     @pytest.mark.parametrize("script", [IMAGE, IMAGE_TEST])
     def test_should_have_no_image_builder_variable(self, script: Path) -> None:
         assert not re.search(r"\{\{|\}\}", script.read_text())

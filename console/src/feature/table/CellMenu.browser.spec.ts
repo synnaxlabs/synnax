@@ -581,12 +581,17 @@ describe("Table cell menu", () => {
       });
     });
 
-    it("should paste the alignment with the style, but none from a control", async () => {
-      const align = { x: "right", y: "top" } as const;
+    it("should paste the whole look with the style, but no alignment from a control", async () => {
+      // The type asks for each field, so a field that a cell gains is in this spec.
+      const look: Required<ReturnType<typeof PTable.lookOf>> = {
+        fillColor: RED,
+        align: { x: "right", y: "top" },
+      };
+      const { align } = look;
       const button = { config: PTable.Cell.defaultConfig("button") };
       const menu = await renderMenu(
         ["a"],
-        createGrid({ a: { align, fillColor: RED }, b: button, e: { align } }),
+        createGrid({ a: look, b: button, e: { align } }),
       );
       const pasteStyle = async (from: string, onto: string[]) => {
         await copyFrom(menu, from, onto);
@@ -596,7 +601,7 @@ describe("Table cell menu", () => {
       };
       await pasteStyle("a", ["d", "f"]);
       await waitFor(async () =>
-        expect(await menu.cells("d", "f")).toMatchObject([{ align }, { align }]),
+        expect(await menu.cells("d", "f")).toMatchObject([look, look]),
       );
       menu.select(["b"]);
       await pasteStyle("b", ["d", "e"]);
@@ -720,7 +725,12 @@ describe("Table cell menu", () => {
       });
       const textStyle: text.Ref = { type: "named", key };
       const config = table.cellConfigZ.parse({ variant: "text", textStyle });
-      const menu = await renderMenu(["d"], createGrid(), { as: createTestClient() });
+      const other = createTestClient();
+      const menu = await renderMenu(["d"], createGrid(), { as: other });
+      // The window loads the styles after it draws, and pastes the look until then.
+      await waitFor(() =>
+        expect(other.textStyles.watch(key).getCached()).toBeDefined(),
+      );
       act(() => {
         menu.store.dispatch(
           Session.Table.copyProperties({

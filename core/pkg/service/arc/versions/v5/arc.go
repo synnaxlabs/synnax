@@ -45,7 +45,7 @@ type unitsBody struct {
 // of this Core, so no file carries them.
 func (a Arc) ExportBody() any {
 	b := a.Base()
-	base := v4.Base{Key: b.Key, Name: b.Name, Source: b.Source, Directory: b.Directory}
+	base := v4.Base{Key: b.Key, Name: b.Name, Source: b.Source, Directory: b.Folder}
 	old := v4.Arc{Variant: v4.AutomationArc{Base: base}}
 	if _, ok := a.Variant.(ModuleArc); ok {
 		old.Variant = v4.ModuleArc{Base: base}

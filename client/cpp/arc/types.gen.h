@@ -118,8 +118,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<Key>> key;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
-    /// @brief directories matches the Arcs in any of the given directories.
-    ::x::filter::List<x::uuid::UUID> directories;
+    /// @brief folders matches the Arcs in any of the given folders.
+    ::x::filter::List<x::uuid::UUID> folders;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -260,8 +260,8 @@ struct Base {
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
-    /// @brief directory is the key of the directory that holds the Arc.
-    std::optional<x::uuid::UUID> directory;
+    /// @brief folder is the key of the folder that holds the Arc.
+    std::optional<x::uuid::UUID> folder;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.

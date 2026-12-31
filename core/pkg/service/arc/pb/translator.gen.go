@@ -48,9 +48,9 @@ func BaseToPB(r arc.Base) (*Base, error) {
 		Source: sourceVal,
 		Units:  unitsVal,
 	}
-	if r.Directory != nil {
-		v := r.Directory.String()
-		pb.Directory = &v
+	if r.Folder != nil {
+		v := r.Folder.String()
+		pb.Folder = &v
 	}
 	return pb, nil
 }
@@ -83,12 +83,12 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 	r.Name = pb.Name
 	r.Reads = lo.Map(pb.Reads, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	r.Writes = lo.Map(pb.Writes, func(v uint32, _ int) channel.Key { return channel.Key(v) })
-	if pb.Directory != nil {
-		v, err := uuid.Parse(*pb.Directory)
+	if pb.Folder != nil {
+		v, err := uuid.Parse(*pb.Folder)
 		if err != nil {
 			return arc.Base{}, err
 		}
-		r.Directory = &v
+		r.Folder = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -298,8 +298,8 @@ func WhereToPB(r arc.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.Directories != nil {
-		pb.Directories = &UuidList{Values: lo.Map(r.Directories, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
+	if r.Folders != nil {
+		pb.Folders = &UuidList{Values: lo.Map(r.Folders, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
 	}
 	return pb, nil
 }
@@ -345,10 +345,10 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 		}
 		r.Name = &val
 	}
-	if pb.Directories != nil {
+	if pb.Folders != nil {
 		vals, err := func() ([]uuid.UUID, error) {
-			result := make([]uuid.UUID, len(pb.Directories.Values))
-			for i, s := range pb.Directories.Values {
+			result := make([]uuid.UUID, len(pb.Folders.Values))
+			for i, s := range pb.Folders.Values {
 				parsed, err := uuid.Parse(s)
 				if err != nil {
 					return nil, err
@@ -360,7 +360,7 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 		if err != nil {
 			return arc.Where{}, err
 		}
-		r.Directories = xpb.ListValues(vals)
+		r.Folders = xpb.ListValues(vals)
 	}
 	return r, nil
 }

@@ -68,7 +68,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		)
 		Expect(*diagnostics).To(ContainElement(And(
 			HaveField("Code", codes.ChannelUndefined.Code),
-			HaveField("Message", "stand.pt_02 does not exist"),
+			HaveField("Message", "channel stand.pt_02 does not exist"),
 		)), diagnostics.String())
 	})
 
@@ -107,7 +107,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		_, diagnostics := analyze(ctx, "stand.pt_02 -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"stand.pt_02 does not exist",
+			"channel stand.pt_02 does not exist",
 		)), diagnostics.String())
 	})
 
@@ -117,7 +117,7 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		_, diagnostics := analyze(ctx, "stand.for -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(And(
 			HaveField("Code", codes.ChannelUndefined.Code),
-			HaveField("Message", "stand.for does not exist"),
+			HaveField("Message", "channel stand.for does not exist"),
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(ContainSubstring(
 			"to name a channel, write 'stand.for'",

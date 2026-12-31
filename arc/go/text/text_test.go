@@ -223,6 +223,49 @@ func applyFix(source string, fix xdiagnostics.Fix) string {
 }
 
 var _ = Describe("Text", func() {
+	DescribeTable("Should reject a number where the text needs a channel",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: `
+					struct rig { pt chan f64 }
+					func set(c chan f64) { c = 5.0 }
+					func fill(r rig) { r.pt = 5.0 }
+					` + source})),
+				NewRoot(nil, channel("in", 100), channel("out", 200)),
+			)
+			Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+			d := (*diagnostics)[0]
+			Expect(d.Message).To(ContainSubstring(message))
+			Expect(d.Notes).To(ContainElement(
+				HaveField("Message", codes.ChannelNameNote),
+			))
+			Expect(d.Range.Start.Line).To(BeNumerically(">=", 4))
+		},
+		Entry("a flow argument", `in -> set(100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a named flow argument", `in -> set(c=100)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a float flow argument", `in -> set(1.0)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a flow argument that names a variable of a number", `x := 100
+			in -> set(x)`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("an argument in a function", `func f() { set(100) }
+			in -> f()`,
+			"argument for parameter 'c' of func 'set' must be a channel"),
+		Entry("a struct field", `in -> fill(rig{pt=100})`,
+			"field 'pt' of struct 'rig' must be a channel"),
+	)
+
 	Describe("Variables", func() {
 		varResolver := []symbol.Symbol{
 			{
@@ -2873,7 +2916,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -2894,7 +2937,7 @@ var _ = Describe("Text", func() {
 			    main()
 			}`
 				diagnostics := mustFailAnalyze(ctx, source, varResolver...)
-				Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
+				Expect(diagnostics.String()).To(ContainSubstring("channel expected"))
 			},
 		)
 
@@ -3629,7 +3672,9 @@ var _ = Describe("Text", func() {
 				return a.b
 			}`
 				diagnostics := mustFailAnalyze(ctx, source)
-				Expect(diagnostics.String()).To(ContainSubstring("a.b does not exist"))
+				Expect(
+					diagnostics.String(),
+				).To(ContainSubstring("channel a.b does not exist"))
 			},
 		)
 
@@ -8757,13 +8802,8 @@ time.wait(duration=500ms) -> output`
 		})
 
 		DescribeTable(
-			"Should reject a node that gives a series",
-			func(
-				ctx SpecContext,
-				node string,
-				source string,
-				series string,
-			) {
+			"Should take a node that gives a series",
+			func(ctx SpecContext, source string) {
 				source = `
 			func gen() series f64 {
 				return [1.0, 2.0]
@@ -8791,47 +8831,20 @@ time.wait(duration=500ms) -> output`
 					Type: types.Chan(types.F64()),
 					ID:   10081,
 				}))
-				errs := diagnostics.Errors()
-				Expect(errs).To(HaveLen(1), diagnostics.String())
-				Expect(errs[0].Message).To(Equal(
-					"invalid flow connection: a flow cannot carry a series " + series,
-				))
-				lines := strings.Split(source, "\n")
-				line := lines[errs[0].Range.Start.Line]
-				Expect(line[errs[0].Range.Start.Character:]).To(HavePrefix(node))
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
 			},
-			Entry(
-				"in the middle of a flow",
-				"pair()",
-				"input -> pair() -> size()",
-				"f64",
-			),
-			Entry("at the end of a flow", "pair()", "input -> pair()", "f64"),
-			Entry("at the start of a flow", "gen()", "gen() -> size()", "f64"),
-			Entry("with a str element", "names()", "input -> names()", "str"),
-			Entry("with a named output", "named()", "input -> named()", "f64"),
-			Entry(
-				"as an expression",
-				"input * [",
-				"input * [1.0, 2.0] -> size()",
-				"f64",
-			),
-			Entry("as an argument", "gen()", "input -> pick(gen())", "f64"),
-			Entry(
-				"as an argument that an expression computes",
-				"[1.0, 2.0] * 2.0",
-				"input -> pick(s=[1.0, 2.0] * 2.0)",
-				"f64",
-			),
-			Entry("in a routing table", "gen()",
-				"input > 1.0 -> select() -> {true: gen()}", "f64"),
-			Entry(
-				"as a step of a sequence",
-				"gen()",
-				"sequence main() {\n gen()\n}",
-				"f64",
-			),
-			Entry("in a stage", "pair()", "stage main() {\n input -> pair()\n}", "f64"),
+			Entry("in the middle of a flow", "input -> pair() -> size()"),
+			Entry("at the end of a flow", "input -> pair()"),
+			Entry("at the start of a flow", "gen() -> size()"),
+			Entry("with a str element", "input -> names()"),
+			Entry("with a named output", "input -> named()"),
+			Entry("as an expression", "input * [1.0, 2.0] -> size()"),
+			Entry("as an argument", "input -> pick(gen())"),
+			Entry("as an argument that an expression computes",
+				"input -> pick(s=[1.0, 2.0] * 2.0)"),
+			Entry("in a routing table",
+				"input > 1.0 -> select() -> {true: gen()}"),
+			Entry("in a stage", "stage main() {\n input -> pair()\n}"),
 		)
 
 		Context("Implicit Call Triggers", func() {
@@ -13032,7 +13045,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				x := hotfire()
 				abort_cmd => bad(x)
-			`, "E4011", "x.nope does not exist", "x)"),
+			`, "E4011", "channel x.nope does not exist", "x)"),
 			Entry("a member inside a stage of the body of a variable", `
 				sequence deep() {
 					stage hold {
@@ -13100,7 +13113,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					}
 				}
 				abort_cmd => main()
-			`, "E4011", "vent.m does not exist", "vent)"),
+			`, "E4011", "channel vent.m does not exist", "vent)"),
 			Entry("a stage that goes to the variable that names it", `
 				x := c()
 				stage wrap(p stage) {
@@ -13114,4 +13127,55 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				"cannot go to 'x'", "x)"),
 		)
 	})
+})
+
+var _ = Describe("Series conditions", func() {
+	DescribeTable("Should refuse a series as a condition",
+		func(ctx SpecContext, source, message string) {
+			channel := func(name string, id int) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   id,
+				}
+			}
+			Expect(mustFailAnalyze(ctx, `
+func pair() {v f64} series f64 { return [v, v] }
+func show() {s series f64} i64 { return len(s) }
+`+source, channel("x", 1), channel("out", 2)).String()).
+				To(ContainSubstring(message))
+		},
+		Entry("before a function", `x -> pair() => show()`,
+			"a series f64 cannot be a condition"),
+		Entry("before a stage", `
+stage main() { x -> out }
+x -> pair() => main()`, "a series f64 cannot be a condition"),
+		Entry("before next", `
+sequence main() {
+	stage a { x * [1.0] => next }
+	x -> out
+}
+x > 0.0 => main()`, "a series f64 cannot be a condition"),
+		Entry("before a stage in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+stage main() { x -> out }
+x -> routed() -> {o: main()}`, "a series f64 cannot be a condition"),
+		Entry("before a function in a routing table", `
+func routed() {v f64} (o f64) { o = v }
+x -> routed() -> {o: pair() => show()}`, "a series f64 cannot be a condition"),
+		Entry("at the end of a step", `
+sequence main() {
+	x -> pair()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+		Entry("in a step that is only a call", `
+func gen() series f64 { return [1.0] }
+sequence main() {
+	gen()
+	x -> out
+}
+x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
 })
