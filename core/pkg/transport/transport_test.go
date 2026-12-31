@@ -59,7 +59,7 @@ var _ = Describe("Transport", func() {
 			router.ServeHTTP(rec, httptest.NewRequest(
 				http.MethodPost,
 				"/api/v1/auth/session/create",
-				nil,
+				http.NoBody,
 			))
 			Expect(rec.Code).ToNot(Equal(http.StatusNotFound))
 		})
