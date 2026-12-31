@@ -26,14 +26,16 @@ const renderFacts = async (width: number): Promise<void> => {
   await page.viewport(width, 844);
   render(
     <Root>
-      <Facts>
-        <Fact label="Edition" value="Enterprise" />
-        <Fact label="Name" value={NAME} />
-        <Fact label="Email" value={EMAIL} long />
-        <Fact label="Channels" value="Unlimited" />
-        <Fact label="Key" value={KEY} long copyLabel="Copy license key" />
-        <Fact label="Machines" value="2 of 4" />
-      </Facts>
+      <section className="portal">
+        <Facts>
+          <Fact label="Edition" value="Enterprise" />
+          <Fact label="Name" value={NAME} />
+          <Fact label="Email" value={EMAIL} long />
+          <Fact label="Channels" value="Unlimited" />
+          <Fact label="Key" value={KEY} long copyLabel="Copy license key" />
+          <Fact label="Machines" value="2 of 4" />
+        </Facts>
+      </section>
     </Root>,
   );
 };
