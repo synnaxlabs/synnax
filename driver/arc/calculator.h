@@ -116,7 +116,7 @@ private:
         /// channel.
         std::uint16_t unit = 0;
         /// @brief the calculated channel in the unit that the Arc takes it in, or none
-        /// when the Arc does not name it.
+        /// when the results are in that unit.
         std::optional<::arc::stl::channels::Digest> read_in;
         /// @brief the primary input of the calculation, whose clock times its results,
         /// or 0 for a calculation that has a clock of its own or none.
@@ -494,13 +494,15 @@ private:
             );
             auto [calculated, calc_err] = retrieve({c.channel});
             if (calc_err) return calc_err;
+            const auto unit = calculated.empty() ? std::uint16_t{0}
+                                                 : calculated[0].unit;
             std::optional<::arc::stl::channels::Digest> read_in;
             if (std::ranges::any_of(this->arc_units, [&c](const auto &use) {
                     return use.channel == c.channel;
                 })) {
                 auto [read, read_err] = in_arc({c.channel});
                 if (read_err) return read_err;
-                if (!read.empty()) read_in = std::move(read[0]);
+                if (!read.empty() && read[0].unit != unit) read_in = std::move(read[0]);
             }
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
@@ -551,7 +553,7 @@ private:
                 {.runtime = std::move(rt),
                  .reads = std::move(reads),
                  .channel = c.channel,
-                 .unit = calculated.empty() ? std::uint16_t{0} : calculated[0].unit,
+                 .unit = unit,
                  .read_in = std::move(read_in),
                  .primary = clock == 0 ? c.primary : 0,
                  .clock = clock,
@@ -747,10 +749,6 @@ private:
             if (key != m.channel) continue;
             series.clock = m.clock;
             series.unit_key = m.unit;
-            // The Arc loaded before a later unit of the channel, so it cannot convert
-            // from one. A result that does not convert keeps its unit, and the Arc
-            // then warns.
-            if (m.read_in.has_value()) (void) m.read_in->convert_unit(series);
             output = output || !series.empty();
             frame.emplace(key, std::move(series));
         }
@@ -776,6 +774,19 @@ private:
                 this->add_time(frame, std::move(t.series));
         }
         return output;
+    }
+
+    /// @brief converts each result in frame to the unit that the Arc takes it in, once
+    /// every calculation has read it. The Arc loaded before a later unit of the
+    /// channel, so it cannot convert from one. A result that does not convert keeps
+    /// its unit, and the Arc then warns.
+    void convert_results(x::telem::Frame &frame) const {
+        for (const auto &m: this->modules) {
+            if (!m.read_in.has_value()) continue;
+            for (size_t i = 0; i < frame.size(); i++)
+                if (frame.channels->at(i) == m.channel)
+                    (void) m.read_in->convert_unit(frame.series->at(i));
+        }
     }
 
 public:
@@ -997,6 +1008,7 @@ public:
             m.shown = missing;
             changed = true;
         }
+        this->convert_results(frame);
         const auto clock_at = [&](const size_t i) {
             return (*frame.times)[this->on_clocks[i]].series.clock;
         };

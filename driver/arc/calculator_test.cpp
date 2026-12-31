@@ -1842,6 +1842,34 @@ TEST(CalculatorJoinTest, LoadsStoredSamplesInTheUnitOfTheCalculation) {
     EXPECT_EQ(heard->reads.front().unit, 0);
 }
 
+/// @brief it should give a calculation the whole numbers of another one as they are,
+/// and not in the unit that the Arc takes them in. 21 bar in psi and back is less than
+/// 21, and a whole number would drop the fraction.
+TEST(CalculatorJoinTest, ReadsAResultInTheUnitOfItsChannel) {
+    auto negated = in_kpa(NEGATED, "negated", true);
+    negated.data_type = x::telem::INT64_T;
+    negated.units = {{0, "psi"}, {1, "bar"}};
+    auto again = calculation(NEGATED, JOINED, "neg");
+    for (auto &node: again.program.nodes)
+        for (auto *params: {&node.inputs, &node.outputs})
+            for (auto &p: *params)
+                if (p.type.kind == ::arc::types::Kind::F64)
+                    p.type.kind = ::arc::types::Kind::I64;
+    auto calculator = load_joined(
+        {calculation(B, NEGATED, "neg"), again},
+        std::make_shared<Heard>(),
+        nullptr,
+        {negated},
+        {{.channel = NEGATED, .unit = 0}}
+    );
+    auto frame = a_frame({1}, {1}, 1);
+    add(frame, B, B_CLOCK, {21}, {1}, 1);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{21});
+    ASSERT_TRUE(frame.contains(NEGATED));
+    EXPECT_NEAR(frame.at<double>(NEGATED, 0), -304.579, 0.001);
+}
+
 /// @brief it should give a result in the unit that the Arc takes the channel in, since
 /// an Arc that loaded before the channel got its unit cannot convert from it.
 TEST(CalculatorJoinTest, GivesResultsInTheUnitOfTheArc) {
