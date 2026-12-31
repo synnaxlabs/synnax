@@ -10,6 +10,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"runtime/pprof"
@@ -537,20 +538,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}); err != nil {
 		return Session{}, err
 	}
-	if errors.Is(currentErr, errPasswordChanged) {
-		if err := s.revoke(ctx, EndReasonPasswordChanged, key); err != nil {
-			return Session{}, err
-		}
-		return Session{}, currentErr
-	}
-	if errors.Is(currentErr, ErrInvalidToken) {
-		if err := s.logOut(ctx, key); err != nil {
-			return Session{}, err
-		}
-		return Session{}, currentErr
-	}
 	if currentErr != nil {
-		return Session{}, currentErr
+		return Session{}, s.refuse(ctx, key, currentErr)
 	}
 	now := s.now()
 	if !s.see(key, session.LastActive, now) {
@@ -571,6 +560,21 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		session.LastActive = now
 	}
 	return session, nil
+}
+
+// refuse returns cause, the error of assertCurrent for the session with the given key.
+// It ends the session first when cause says that the session is not current, and
+// returns
+// the error of that write if it fails.
+func (s *Service) refuse(ctx context.Context, key SessionKey, cause error) error {
+	var err error
+	switch {
+	case errors.Is(cause, errPasswordChanged):
+		err = s.revoke(ctx, EndReasonPasswordChanged, key)
+	case errors.Is(cause, ErrInvalidToken):
+		err = s.logOut(ctx, key)
+	}
+	return cmp.Or(err, cause)
 }
 
 func (s *Service) lastSeen(key SessionKey) telem.TimeStamp {
