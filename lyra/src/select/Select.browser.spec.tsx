@@ -1036,6 +1036,37 @@ describe("Select", () => {
         resolve("color-mix(in srgb, var(--pluto-gray-l0) 94%, transparent)"),
       );
     });
+
+    it("should cap a modal at the height of a dropdown", async () => {
+      const keys = Array.from({ length: 30 }, (_, i) => String(i));
+      const heightOf = async (variant: Dialog.Variant): Promise<number> => {
+        const { unmount } = await renderThemed(
+          <Select.Simple<string>
+            resourceName="level"
+            value="0"
+            onChange={vi.fn()}
+            variant={variant}
+          >
+            {keys.map((key) => (
+              <Select.Item key={key} itemKey={key}>
+                Level {key}
+              </Select.Item>
+            ))}
+          </Select.Simple>,
+        );
+        await userEvent.click(page.getByRole("button", { name: /^Level/ }));
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        const surface = document.querySelector<HTMLElement>(
+          `.${CSS.BE("dialog", "dialog")}`,
+        );
+        assert(surface != null);
+        await placed(surface);
+        const { offsetHeight } = surface;
+        await unmount();
+        return offsetHeight;
+      };
+      expect(await heightOf("modal")).toBe(await heightOf("floating"));
+    });
   });
 
   describe("in a modal", () => {

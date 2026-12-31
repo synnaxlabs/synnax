@@ -34,6 +34,7 @@ import {
   centerOf,
   createConsoleWrapper,
   createTestClientWithGrants,
+  expectNear,
   getCaret,
   type Grants,
   guideLineOf,
@@ -154,7 +155,7 @@ const findLine = async (title: string, name: string): Promise<HTMLElement> =>
   );
 
 const draftInput = async (): Promise<HTMLInputElement> =>
-  await screen.findByPlaceholderText<HTMLInputElement>("Range name");
+  await screen.findByLabelText<HTMLInputElement>("Range name");
 
 const typeDraft = async (name: string): Promise<void> => {
   const input = await draftInput();
@@ -376,13 +377,11 @@ describe("range/Toolbar", () => {
       const line = await findLine("Recent", parent.name);
       const title = within(groupOf("Recent")).getByText("Recent");
       const caret = centerOf(getCaret(line));
-      const near = (a: number, b: number): void =>
-        expect(Math.abs(a - b)).toBeLessThan(1);
-      near(centerOf(getCaret(title)), caret);
-      near(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
+      expectNear(centerOf(getCaret(title)), caret);
+      expectNear(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
       fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
       const childLine = await findLine("Recent", child.name);
-      near(guideLineOf(childLine), caret);
+      expectNear(guideLineOf(childLine), caret);
       expect(guideLinesShown(childLine)).toBe(false);
       await userEvent.hover(childLine);
       expect(guideLinesShown(childLine)).toBe(true);
@@ -433,9 +432,7 @@ describe("range/Toolbar", () => {
       const input = await draftInput();
       fireEvent.change(input, { target: { value: name } });
       fireEvent.keyDown(input, { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(await reader.ranges.retrieve([name])).toEqual([]);
     });
 
@@ -570,9 +567,7 @@ describe("range/Toolbar", () => {
         await within(line).findByRole("button", { name: "Stop and start next" }),
       );
       fireEvent.keyDown(await draftInput(), { key: "Escape" });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull());
       expect(isRunning(await readRange(run.name))).toBe(true);
     });
 
@@ -583,10 +578,9 @@ describe("range/Toolbar", () => {
       );
       await draftInput();
       fireEvent.click(within(line).getByRole("button", { name: "Stop" }));
-      await waitFor(
-        () => expect(screen.queryByPlaceholderText("Range name")).toBeNull(),
-        { timeout: 5_000 },
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Range name")).toBeNull(), {
+        timeout: 5_000,
+      });
     });
 
     it("should leave the range running when the next one fails to start", async () => {
@@ -635,7 +629,7 @@ describe("range/Toolbar", () => {
       // Long enough for the suggestion of the first draft to answer.
       await sleep.sleep(TimeSpan.milliseconds(500));
       expect(input.value).toBe("");
-      expect(screen.getByPlaceholderText<HTMLInputElement>("Range name")).toBe(input);
+      expect(screen.getByLabelText<HTMLInputElement>("Range name")).toBe(input);
     });
   });
 

@@ -352,7 +352,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     [
       "an error when the writer does not close",
       () => new Error("close failed"),
-      [text("Failed to release control", "close failed")],
+      [text("Failed to release control", "Close failed")],
     ],
   ])("should release with %s", async (_, createError, expected) => {
     const { controller, status, statuses } = await setupHeld(failClose(createError));

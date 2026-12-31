@@ -478,12 +478,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -770,6 +773,10 @@ sensor -> window() -> peak() -> highest
   series for a cycle that brings many samples.
 - Each reader has its own series. A write to an element does not change what another
   reader gets.
+- A channel takes a series of its value type and gets each element, 1 ns apart. The
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
 - A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
   end with it.
 - The series that a func gives in one cycle can pass those that it takes by at most 64

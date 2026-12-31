@@ -43,6 +43,7 @@ from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
+from synnax.task.source import SourceChange, SourceChanges, to_request
 from synnax.task.types_gen import (
     Command,
     Cursor,
@@ -639,6 +640,7 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
+    _channels: channel.Retriever
     _statuses: status_.Client
     instrumentation: Instrumentation = NOOP
 
@@ -648,12 +650,14 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
+        channel_retriever: channel.Retriever,
         status_client: status_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
+        self._channels = channel_retriever
         self._statuses = status_client
         self.instrumentation = instrumentation
 
@@ -789,6 +793,126 @@ class Client:
         res = self._client.send("/task/provision", req, _ProvisionResponse)
         task.set_internal(self.sugar([res.task])[0])
         return task
+
+    @overload
+    def change_source(
+        self,
+        channel: channel.Key | str | channel.Payload,
+        address: int | str,
+        *,
+        device: UUID | str | None = None,
+        from_address: str | None = None,
+        from_device: UUID | str | None = None,
+        task: Key | None = None,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges: ...
+
+    @overload
+    def change_source(
+        self,
+        channel: Sequence[SourceChange],
+        *,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges: ...
+
+    def change_source(
+        self,
+        channel: channel.Key | str | channel.Payload | Sequence[SourceChange],
+        address: int | str | None = None,
+        *,
+        device: UUID | str | None = None,
+        from_address: str | None = None,
+        from_device: UUID | str | None = None,
+        task: Key | None = None,
+        project: project_.Lookup | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> SourceChanges:
+        """Changes where a channel gets its values, or where an output sends them: to
+        another place on the same device, or on another device of the same type. The
+        channel keeps its name, its data, and every plot and schematic that shows it.
+        The Core makes all the changes or none.
+
+        On another device, the channel joins the task that uses the device. When no task
+        does, it gets a new task with the same settings, or its task changes its device
+        if all the channels of the task go there.
+
+        :param channel: The channel, by its path, key, or payload. For several channels
+            at once, a list of changes. They can take the places of each other.
+        :param address: The place on the device to go to: a port such as "AIN9" on a
+            LabJack or "ai9" on an NI device, an entry of an EtherCAT device, a
+            register, a tag, or a node ID. For a port with a number, the number alone is
+            enough.
+        :param device: The name or the key of the device to go to. Defaults to the
+            device that the channel is on now.
+        :param from_address: The address that the channel leaves. Only a channel that
+            tasks use at several addresses needs it.
+        :param from_device: The name or the key of the device that the channel leaves.
+            Only a channel that tasks use on several devices needs it.
+        :param task: The key of the task that takes the channel, when several tasks use
+            the device.
+        :param project: The project to read each path in: its key, its name, or the
+            project. Without it, a path that several projects hold fails with a
+            MultipleFoundError.
+        :param swap: Whether a channel that is at the address goes to the one that this
+            channel leaves. Without it, an address in use is an error.
+        :param dry_run: Whether to return what would change, and change nothing.
+        :param deploy: Whether to restart the running tasks that changed, so that the
+            change takes effect. Without it, they use the old source until their next
+            start.
+        :returns: The entries that moved, and the tasks that the Core made or emptied.
+        :raises NotFoundError: If no channel has the key or the path.
+        :raises MultipleFoundError: If several projects hold a channel at a path, and no
+            project is given.
+        :raises ValidationError: If an address is in use or does not fit the channel, or
+            if no device has the name.
+        :raises RuntimeError: If the Driver fails to start a task. The sources stay
+            changed.
+        """
+        if isinstance(channel, Sequence) and not isinstance(channel, str):
+            changes = list(channel)
+        elif address is None:
+            raise TypeError("change_source needs the new address of the channel")
+        else:
+            changes = [
+                SourceChange(
+                    channel=channel,
+                    address=address,
+                    device=device,
+                    from_address=from_address,
+                    from_device=from_device,
+                    task=task,
+                )
+            ]
+        res = self._client.send(
+            "/task/change-source",
+            to_request(
+                self._channels.in_project(project),
+                changes,
+                swap=swap,
+                dry_run=dry_run,
+            ),
+            SourceChanges,
+        )
+        if deploy and not dry_run:
+            self._deploy(res)
+        return res
+
+    def _deploy(self, changes: SourceChanges) -> None:
+        """Stops and starts the tasks one after the other, so a task lets go of a
+        channel before the next one takes it.
+        """
+        commands = [NewCommand(task=k, type="stop") for k in changes.stop]
+        commands += [NewCommand(task=k, type="start") for k in changes.deploy]
+        for command in commands:
+            _raise_if_failed(self.execute_commands_sync([command])[0])
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
         """Sends commands to tasks and does not wait for the Driver to answer.
