@@ -173,6 +173,13 @@ rotation replaces both data keys.
   the transaction commits, only the old key opens the data, and after it, only the new
   one. When both files exist, the next start or the next rotation keeps the one that
   opens the data and deletes the other. So no crash leaves a Core without its key.
+- **Rename that fails after the commit**: Another program can hold the key file open,
+  such as a virus scanner on Windows. The command then fails with an error that says
+  that the rotation committed, that only `secrets.key.new` opens the data, and that the
+  next start finishes the rename. When the rename fails again, the start opens the data
+  with `secrets.key.new`, logs a warning, and keeps both files. Each later start tries
+  again. A new rotation first finishes the rename, and changes nothing when it cannot,
+  so it never writes over the only key that opens the data.
 - **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
   file beside it.
 - **Key file that cannot be replaced**: Before it writes anything else, the command
@@ -203,8 +210,12 @@ rotation replaces both data keys.
   Cores do not form a cluster, and linked Cores each have their own key.
 - **Old values on disk**: The key-value store keeps a replaced value in its files until
   it compacts them, so a later copy of the folder could still open with the old key. As
-  its last step, the command compacts the store. When that fails, it says that the
-  rotation is done and that old values can remain. The operator then rotates again.
+  its last step, the command compacts the store. The transaction also stores a mark that
+  old values can remain, and only a complete compaction removes it. When the compaction
+  fails, or the command stops before it, the command does not rotate again. Each start
+  that finds the mark compacts the store in the background, and logs a warning when that
+  fails. When the command sees the failure, its error says that the rotation is done,
+  and that the operator frees disk space if necessary and starts the Core.
 - **Retiring the old key**: The old key then opens only the backups from before the
   rotation. The rename removes the old key file. The operator removes an old key that a
   setting gave.
