@@ -74,13 +74,6 @@ describe("ContactForm", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it("should focus the first field with an error", async () => {
-      setup();
-      fill({ name: FIELDS.name, phone: FIELDS.phone });
-      await send();
-      expect(document.activeElement).toBe(screen.getByLabelText("Email"));
-    });
-
     it("should reject an email without a domain", async () => {
       const { fetch } = setup();
       fill({ ...FIELDS, email: "gaal" });

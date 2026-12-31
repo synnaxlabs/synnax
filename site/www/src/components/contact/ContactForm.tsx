@@ -43,31 +43,19 @@ export const ContactForm = (): ReactElement => {
     values: { name: "", email: "", phone: "", message: "" },
   });
 
-  // Renders the change, then moves focus to the first element that matches.
-  const focusAfter = (
-    change: () => void,
-    selector: string,
-    options?: FocusOptions,
-  ): void => {
-    flushSync(change);
-    ref.current?.querySelector<HTMLElement>(selector)?.focus(options);
+  // Shows the form or the thanks, and moves focus there. The two slide past each other,
+  // and a scroll to the one that is still out of view would shift both.
+  const show = (thanks: boolean): void => {
+    flushSync(() => setSuccess(thanks));
+    ref.current
+      ?.querySelector<HTMLElement>(thanks ? ".contact-success-title" : "form button")
+      ?.focus({ preventScroll: true });
   };
-
-  // The form and the thanks slide past each other, and a scroll to the one that is
-  // still out of view would shift both.
-  const show = (thanks: boolean): void =>
-    focusAfter(
-      () => setSuccess(thanks),
-      thanks ? ".contact-success-title" : "form button",
-      { preventScroll: true },
-    );
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
     const post = async (): Promise<void> => {
-      let valid = true;
-      focusAfter(() => (valid = methods.validate()), '[aria-invalid="true"]');
-      if (!valid) return;
+      if (!methods.validate()) return;
       const value = methods.value();
       const data = new FormData();
       data.append("name", value.name);
