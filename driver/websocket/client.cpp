@@ -271,7 +271,8 @@ void Client::receive() {
             this->fail(
                 x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->cfg.address + " did not answer a ping within " +
+                    "the server at " + this->cfg.address +
+                        " did not answer a ping within " +
                         this->cfg.pong_timeout.to_string()
                 )
             );
@@ -299,7 +300,7 @@ void Client::receive() {
             } else if (code == CURLE_GOT_NOTHING)
                 err = x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->cfg.address + " closed the connection"
+                    "the server at " + this->cfg.address + " closed the connection"
                 );
             else if (code != CURLE_AGAIN)
                 err = this->translate(code, "failed to read from " + this->cfg.address);
@@ -328,7 +329,7 @@ void Client::receive() {
             this->fail(
                 x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->cfg.address + " closed the connection"
+                    "the server at " + this->cfg.address + " closed the connection"
                 )
             );
             return;

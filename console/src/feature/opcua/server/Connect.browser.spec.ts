@@ -45,6 +45,7 @@ import {
   getInputItem,
   isPlutoDisabled,
   openSection,
+  pickOption,
   setViewport,
 } from "@/testutil";
 
@@ -1133,13 +1134,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await listed.answered;
     await findEndpointTrigger();
     fireEvent.click(await findDialogTriggerByText(first.name));
-    const search = await waitFor(() => {
-      const dialog = screen.getAllByRole("dialog").at(-1);
-      if (dialog == null) throw new Error("the rack list did not open");
-      return within(dialog).getByRole("textbox");
-    });
-    fireEvent.change(search, { target: { value: second.name } });
-    fireEvent.click(await screen.findByText(second.name));
+    await pickOption(second.name, "Search Drivers...");
     await findDialogTriggerByText(second.name);
     expect(getInputItem("Mode").querySelector('[aria-haspopup="dialog"]')).toBeNull();
   });

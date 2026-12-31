@@ -27,9 +27,7 @@
     }
 
     /* In the margin, so the title starts where the titles with no caret do. */
-    & > .lyra-caret-animated {
-        width: 2.5rem;
-        height: 2.5rem;
+    & > .lyra-caret-disclosure {
         margin-right: -0.5rem;
         margin-left: -3.5rem;
     }

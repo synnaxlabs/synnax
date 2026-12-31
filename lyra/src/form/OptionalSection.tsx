@@ -86,7 +86,7 @@ export const OptionalSection = ({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Caret.Animated enabled={open} enabledLoc="bottom" disabledLoc="right" />
+        <Caret.Disclosure open={open} />
         <Text.Text level="h5" weight={500} color={11}>
           {title}
         </Text.Text>

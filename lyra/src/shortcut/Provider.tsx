@@ -151,12 +151,6 @@ export interface ContextValue {
    */
   commandOf: (binding: Binding) => string | undefined;
   /**
-   * @returns the name of the nearest named area around the handler that a key runs for
-   * the command now, or undefined when no named area holds it or no key runs it. It
-   * looks behind an open overlay as {@link ContextValue.commandOf} does.
-   */
-  areaOf: (command: string) => string | undefined;
-  /**
    * Calls handler when an area starts or stops providing a command, which can change
    * what `available` and `commandOf` return. A change of focus or of an area's
    * condition calls nothing.
@@ -176,7 +170,6 @@ const INERT: ContextValue = {
   bindings: () => [],
   allBindings: () => NO_COMMAND_BINDINGS,
   commandOf: () => undefined,
-  areaOf: () => undefined,
   onChange: () => () => {},
   os: undefined,
 };
@@ -317,7 +310,6 @@ export const Provider = ({
       overlay: false,
       focus: null,
       mounted: { current: 0 },
-      name: { current: undefined },
     },
     next: () => ++order.current,
     show: (overlay) => {
@@ -485,11 +477,6 @@ export const Provider = ({
     allBindings: () => parsed.byCommand,
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
-    areaOf: (command) => {
-      for (let n = winner([command], true)?.node ?? null; n != null; n = n.parent)
-        if (n.name.current != null) return n.name.current;
-      return undefined;
-    },
     onChange: (handler) => {
       listeners.current.add(handler);
       return () => {

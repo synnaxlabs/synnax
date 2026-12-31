@@ -219,8 +219,8 @@
         flex: none;
         display: flex;
         flex-direction: column;
-        padding: 1.5rem 2rem;
-        overflow-y: auto;
+        padding: 1.5rem calc(2rem - var(--pluto-scrollbar-width, 0px)) 1.5rem 2rem;
+        overflow-y: var(--pluto-scrollbar-overflow, auto);
     }
 
     /* Dividers sit between sections only, never against the strip's own edge. */

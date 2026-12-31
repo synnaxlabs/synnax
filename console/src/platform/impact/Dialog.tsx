@@ -1384,7 +1384,6 @@ const Group = ({
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
-  const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => isPickable(e.entry));
   const toggled = entries.filter((e) => toggles(toggle, e.entry));
   const checkedCount =
@@ -1408,7 +1407,12 @@ const Group = ({
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
       aria-label={title}
     >
-      <Header.Group size="large" open={open} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={open}
+        onOpenChange={setOpen}
+        className={CSS.BE("impact", "heading")}
+      >
         {title}
         <Text.Text level="tiny" color={9}>
           {entries.length}
@@ -1420,7 +1424,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label="Delete all too"
@@ -1442,7 +1446,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label={`${toggle.label} all`}

@@ -11,7 +11,8 @@ import { tcp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page } from "vitest/browser";
 
 import { TCP } from "@/feature/tcp";
 import { expectNarrowPort } from "@/platform/address/testutil";
@@ -181,10 +182,40 @@ describe("TCP.Server.useConnectModal", () => {
       target: { value: "10.0.0.7" },
     });
     pressSubmit();
-    expect(await screen.findByText("Port must be between 1 and 65535")).toBeTruthy();
+    expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 
-  it("should be only as wide as the top port", async () => {
+  it("should show a port error on one line under its input and move nothing", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
+    await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const host = await screen.findByLabelText(/^Host/);
+    const boxes = (): number[][] =>
+      [host, portInput()].map((input) => {
+        const { left, width } = input.getBoundingClientRect();
+        return [left, width];
+      });
+    const before = boxes();
+    pressSubmit();
+    const message = await screen.findByText("Port is required");
+    expect(boxes()).toEqual(before);
+    const hostError = screen.getByText("Host is required").getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(message);
+    const { left, right, height } = text.getBoundingClientRect();
+    const frame = portInput().closest(".lyra-input")?.getBoundingClientRect();
+    if (frame == null) throw new Error("the port input has no frame");
+    expect(message.getBoundingClientRect().height).toBe(hostError.height);
+    expect(height).toBeLessThanOrEqual(hostError.height);
+    expect(left).toBeGreaterThanOrEqual(frame.left);
+    expect(right).toBeLessThanOrEqual(frame.right);
+  });
+
+  it("should be narrow and fit the top port", async () => {
     const server = await createServer();
     await renderModalOpener(TCP.Server.useConnectModal, [{ deviceKey: server.key }], {
       client,
