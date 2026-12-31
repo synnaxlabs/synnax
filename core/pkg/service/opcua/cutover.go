@@ -115,17 +115,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, deviceMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, deviceMake)
+			if err != nil {
 				return err
 			}
 			if err := disableReplaced(ctx, tx, ins); err != nil {
@@ -177,6 +168,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 	}
 	if err != nil {

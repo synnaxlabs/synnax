@@ -189,6 +189,15 @@ class SetAxisLabelColorPayload(BaseModel):
     label_color: color_.Ref | None = None
 
 
+class SetAxisUnitsPayload(BaseModel):
+    """Sets the unit that the axis identified by key draws in. It changes no bound and
+    no rule, so send their values in the new unit in the same write.
+    """
+
+    key: AxisKey
+    units: str
+
+
 class SetAxisBoundsPayload(BaseModel):
     """Sets the axis value-space window together with its per-edge manual override
     flags. The two travel together: fixing a bound enables the manual override for that
@@ -432,6 +441,11 @@ class SetAxisLabelColorAction(BaseModel):
     set_axis_label_color: SetAxisLabelColorPayload
 
 
+class SetAxisUnitsAction(BaseModel):
+    type: Literal["set_axis_units"] = "set_axis_units"
+    set_axis_units: SetAxisUnitsPayload
+
+
 class SetAxisBoundsAction(BaseModel):
     type: Literal["set_axis_bounds"] = "set_axis_bounds"
     set_axis_bounds: SetAxisBoundsPayload
@@ -558,6 +572,7 @@ Action = Annotated[
     | SetAxisLabelDirectionAction
     | SetAxisLabelStyleAction
     | SetAxisLabelColorAction
+    | SetAxisUnitsAction
     | SetAxisBoundsAction
     | SetAxisTickSpacingAction
     | SetLineLabelAction
@@ -659,6 +674,10 @@ def set_axis_label_style(payload: SetAxisLabelStylePayload) -> SetAxisLabelStyle
 
 def set_axis_label_color(payload: SetAxisLabelColorPayload) -> SetAxisLabelColorAction:
     return SetAxisLabelColorAction(set_axis_label_color=payload)
+
+
+def set_axis_units(payload: SetAxisUnitsPayload) -> SetAxisUnitsAction:
+    return SetAxisUnitsAction(set_axis_units=payload)
 
 
 def set_axis_bounds(payload: SetAxisBoundsPayload) -> SetAxisBoundsAction:

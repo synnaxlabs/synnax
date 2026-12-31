@@ -32,9 +32,11 @@ export interface EntryProblemProps {
 
 /** Shows in a legend entry that its line lost data. */
 export const EntryProblem = ({ entryKey }: EntryProblemProps): ReactElement | null => {
-  const report = Problem.useReported(entryKey);
+  const reported = Problem.useReported(entryKey);
+  if (reported == null) return null;
   // The label of a line already says that its channel is deleted.
-  if (report == null || !Problem.isShown(report)) return null;
+  const report = { ...reported, deleted: [] };
+  if (!Problem.isShown(report)) return null;
   return (
     <div className={CSS.B("legend-problem")}>
       <Problem.Badges {...Problem.badgesOf(report)} />

@@ -44,6 +44,16 @@ func (*Service) Match(body map[string]any) bool {
 // import keeps an input that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer. An import makes a new Arc only: a text is a document
+// that open editors share, so a write of a whole new text would cut them off.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeArc,
+		Version: versions.Latest,
+		Links:   versions.Links,
+	}
+}
+
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. It returns
@@ -91,7 +101,7 @@ type RetiredIndexes struct {
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
-// directory, and an import is Core-wide.
+// folder, and an import is Core-wide.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -169,7 +179,7 @@ func (s *Service) writePaths(
 		return c.Project == nil
 	})
 	channels := slices.Concat(live, retired)
-	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
+	if err = s.upgradeText(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err
 	}
 	renames, err := channel.ImportRename(ctx, tx, channels)
@@ -211,10 +221,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// quoteDashes rewrites each name with a '-' in the texts of a, which channels resolve
-// (channelv1.Dashes), and writes a warning status for each that it kept or that has a
-// second reading.
-func (s *Service) quoteDashes(
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
+// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
+// status for each name that it kept or that has a second reading.
+func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
@@ -229,17 +239,12 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	b := a.Base()
-	ambient := standardSymbols()
-	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
-	if err != nil {
-		return err
-	}
+	name, ambient := a.Base().Name, standardSymbols()
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
-			message, description := site.Report(b.Name)
+			message, description := site.Report(name)
 			st := status.Status[any]{
-				Name:        b.Name,
+				Name:        name,
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
@@ -249,6 +254,21 @@ func (s *Service) quoteDashes(
 			}
 		}
 		return nil
+	}
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
+	)
+	if _, err = NameStructs(ctx, structs, a, report); err != nil {
+		return err
+	}
+	b := a.Base()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
 	}
 	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
 		return err

@@ -47,6 +47,5 @@ func (u User) Validate() error {
 	if u.Name != "" {
 		v.Ternary("name", !validatePattern0.MatchString(string(u.Name)), "Name must contain text and must not start or end with a space")
 	}
-	v.NonZero("role", u.Role)
 	return v.Error()
 }

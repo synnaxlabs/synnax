@@ -12,6 +12,7 @@
 package v1
 
 import (
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
@@ -27,6 +28,21 @@ func (apik APIKey) EncodeOrc(w *orc.Writer) error {
 		w.WriteWithLen(apik.Hash)
 	}
 	w.String(apik.Name)
+	w.Int64(int64(apik.Rotated))
+	if apik.LastUsed != nil {
+		w.Bool(true)
+		w.Int64(int64(*apik.LastUsed))
+	} else {
+		w.Bool(false)
+	}
+	if apik.CreatedBy != nil {
+		w.Bool(true)
+		if err := apik.CreatedBy.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.Int64(int64(apik.Created))
 	w.Int64(int64(apik.Expires))
 	w.Bool(apik.PreviousHash != nil)
@@ -59,6 +75,43 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 	}
 	if apik.Name, err = r.String(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		apik.Rotated = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeStamp
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeStamp(rawV)
+			}
+			apik.LastUsed = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv resource.ID
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			apik.CreatedBy = &hv
+		}
 	}
 	{
 		rawV, err := r.Int64()

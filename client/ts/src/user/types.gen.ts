@@ -44,6 +44,11 @@ const userZSchema = z.object({
   role: role.keyZ
     .min(1, "Role is required")
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Role is required"),
+  /**
+   * disabled is true if the user cannot log in with any method. A root user is never
+   * disabled.
+   */
+  disabled: z.boolean().default(false),
 });
 type UserZSchema = typeof userZSchema;
 export interface UserZ extends UserZSchema {}

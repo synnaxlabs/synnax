@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v1 holds the version 1 format of a user, which is the current format. Its
-// migration joins the first and last name of each version 0 user into one name.
+// Package v1 holds the version 1 format of a user. Its migration joins the first and
+// last name of each version 0 user into one name.
 package v1
 
 import (
@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 )
 
@@ -39,12 +38,4 @@ var Migration = migrate.NewEntry(
 		}
 		return u, nil
 	},
-)
-
-// NameMigration corrects the name of each stored user that breaks the rule of
-// resource.Name.
-var NameMigration = resource.NewNameMigration[Key](
-	"User",
-	func(u *User) string { return u.Name },
-	func(u *User, name string) { u.Name = name },
 )

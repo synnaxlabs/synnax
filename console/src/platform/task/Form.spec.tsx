@@ -1546,7 +1546,8 @@ describe("deploy with the form closed", () => {
   // Renders the form beside a button that deploys its task as a list does.
   const renderBesideList = async (deploy: () => Promise<void>) => {
     const client = createTestClient();
-    const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+    const { values } = await createHTTPServer(client);
+    const draft = await client.tasks.create(values, undefined, {
       renameIfTaken: true,
     });
     const Form = createRenderer({ Form: DeviceStatusProbe });
@@ -1585,7 +1586,8 @@ describe("deploy with the form closed", () => {
     await screen.findByText("Failed to start task");
     await screen.findByText("device-status:Device is required");
     await clickDeploy(container);
-    await waitFor(() => expect(screen.queryByText("Failed to start task")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Configuring task")).toBeNull());
+    expect(screen.queryByText("Failed to start task")).toBeNull();
     expect(screen.queryByText("device-status:Device is required")).toBeNull();
   });
 });

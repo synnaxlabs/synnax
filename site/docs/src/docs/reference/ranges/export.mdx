@@ -10,7 +10,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Console exports channel data as a CSV file or an NI TDMS file. You can export the
@@ -24,7 +24,8 @@ see [Send data to Sift](/reference/ranges/sift).
 ## Export a range
 
 1. Open the [range overview](/reference/ranges/find#range-overview).
-2. Click <Icon.DownloadData /> (**Download data**) at the top of the overview.
+2. Right-click the overview, or click <Icon.KebabMenu /> at its top, and select
+   **Download data**.
 3. In the dialog, [select the channels](/reference/channels/find#select-many-channels)
    to export and the format.
 4. Click **Download**, then choose where to save the file.

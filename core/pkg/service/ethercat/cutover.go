@@ -125,17 +125,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var devices []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "ethercat"), nil
-					})),
-				&devices,
-			).Exec(ctx, tx); err != nil {
+			devices, err := cfg.Legacy.RetrieveMake(ctx, tx, "ethercat")
+			if err != nil {
 				return err
 			}
 			var renames device.Renames
@@ -208,6 +199,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	name := mst.Name
 	if err = m.svc.Masters.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
@@ -347,6 +339,7 @@ func (m move) slave(
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err

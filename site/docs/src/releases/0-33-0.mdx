@@ -4,10 +4,10 @@ version: "0.33.0"
 date: "Nov 5, 2024"
 ---
 
-import { Hero } from "@/components/hero";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import LabJack from "@/components/releases/LabJack.astro";
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -23,8 +23,8 @@ export const components = mdxOverrides;
 We've added a new [log component](/reference/visualize/logs) to the Synnax
 [Console](/reference/enterprise/console) that allows you to view channel data in a log
 format. This component can be connected to any channel, and is particularly useful for
-tracking the progress of [control sequences](/reference/control/get-started) and other
-automated hardware control processes.
+tracking the progress of [control sequences](/reference/control) and other automated
+hardware control processes.
 
 <Divider.Divider x />
 

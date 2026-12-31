@@ -356,7 +356,9 @@ describe("queries", () => {
       const set = await edit(ch, { unit: "psi" });
       expect(set.variant).toEqual("success");
       expect(set.stored.unit).toEqual("psi");
-      const { stored } = await edit(ch, { unitLabels: [{ key: 1, unit: "bar" }] });
+      const { stored } = await edit(ch, {
+        unitLabels: [{ key: set.stored.unitKey, unit: "bar" }],
+      });
       expect(stored.unit).toEqual("bar");
       expect(stored.description).toEqual("Old text");
     });
@@ -379,6 +381,40 @@ describe("queries", () => {
       expect(variant).toEqual("error");
       expect(stored.dataType.equals(before.dataType)).toBe(true);
       expect(stored.description).toEqual(before.description);
+    });
+  });
+
+  describe("unit", () => {
+    const createIn = (dataType: DataType, unit: string) =>
+      client.channels.create({ name: id.create(), dataType, virtual: true, unit });
+
+    const unitOf = async (key: number) => {
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      return result.current.data;
+    };
+
+    it("should follow a change of the unit", async () => {
+      const { key } = await createIn(DataType.FLOAT32, "");
+      const { result } = renderHook(() => Channel.useResultUnit({ key }), { wrapper });
+      await waitFor(() => expect(result.current.data).toBe(""));
+      await act(async () => {
+        await client.channels.dispatch(key, channel.setUnit({ unit: "psi" }));
+      });
+      await waitFor(() => expect(result.current.data).toBe("psi"));
+      expect(Channel.cachedUnit(client, key)).toBe("psi");
+    });
+
+    it("should be empty for a channel that holds no numbers", async () => {
+      const { key } = await createIn(DataType.STRING, "psi");
+      expect(await unitOf(key)).toBe("");
+      expect(Channel.cachedUnit(client, key)).toBe("");
+    });
+
+    it("should be empty for a channel that the client does not hold", async () => {
+      const other = createTestClient();
+      const { key } = await createIn(DataType.FLOAT32, "psi");
+      expect(Channel.cachedUnit(other, key)).toBe("");
     });
   });
 

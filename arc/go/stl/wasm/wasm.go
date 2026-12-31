@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	stlseries "github.com/synnaxlabs/arc/stl/series"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -32,6 +33,10 @@ type Module struct {
 	Module  api.Module
 	Memory  api.Memory
 	Strings *stlstrings.ProgramState
+	// Series is the series state that the host functions use.
+	//
+	// [REQUIRED]
+	Series *stlseries.ProgramState
 	// Channels is the channel state that the host functions write to.
 	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
@@ -57,14 +62,10 @@ type Module struct {
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
-// error when Strings or Channels is nil or one sample of the node does not fit
+// error when Strings, Series, or Channels is nil or one sample of the node does not fit
 // BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
-	v := validate.New()
-	v.NotNil("strings", w.Strings)
-	v.NotNil("channels", w.Channels)
-	v.Positive("batch_capacity", w.BatchCapacity)
-	if err := v.Error(); err != nil {
+	if err := w.validate(); err != nil {
 		return nil, err
 	}
 	irFn, fn, err := w.function(cfg)
@@ -105,13 +106,16 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		offsets:       make([]int, len(irFn.Outputs)),
 		selIdx:        selIdx,
 		nodeKeySetter: w.NodeKeySetter,
-		handleInputs:  kindFlags(irFn.Inputs, types.KindString),
+		handleInputs:  handleFlags(irFn.Inputs),
+		elements:      elementTypes(irFn.Inputs),
 		samples:       make([][][]byte, len(irFn.Inputs)),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,
-		handleOutputs: kindFlags(irFn.Outputs, types.KindString),
+		handleOutputs: handleFlags(irFn.Outputs),
+		seriesOutputs: kindFlags(irFn.Outputs, types.KindSeries),
 		packed:        make([][]byte, len(irFn.Outputs)),
 		strings:       w.Strings,
+		series:        w.Series,
 		channels:      w.Channels,
 		inputsJoined:  w.InputsJoined,
 		faultGuard:    w.FaultGuard,
@@ -120,6 +124,16 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	return n, nil
+}
+
+// validate returns a validation error when w lacks a value that each node needs.
+func (w *Module) validate() error {
+	v := validate.New()
+	v.NotNil("strings", w.Strings)
+	v.NotNil("series", w.Series)
+	v.NotNil("channels", w.Channels)
+	v.Positive("batch_capacity", w.BatchCapacity)
+	return v.Error()
 }
 
 // function returns the function that cfg names, in the program and in the module. It
@@ -190,8 +204,8 @@ func outputMemOffsets(
 			)
 		}
 		memOffsets[i] = offset
-		if t.Type.Kind == types.KindString {
-			offset += 4 // strings are i32 handles in WASM
+		if t.Type.IsHandle() {
+			offset += 4
 		} else {
 			offset += uint32(t.Type.Density())
 		}
@@ -205,6 +219,26 @@ func kindFlags(params types.Params, kind types.Kind) []bool {
 		flags[i] = p.Type.Kind == kind
 	}
 	return flags
+}
+
+func handleFlags(params types.Params) []bool {
+	flags := make([]bool, len(params))
+	for i, p := range params {
+		flags[i] = p.Type.IsHandle()
+	}
+	return flags
+}
+
+// elementTypes returns the data type of the elements of each param that is a series,
+// and an empty data type for each other param.
+func elementTypes(params types.Params) []telem.DataType {
+	elements := make([]telem.DataType, len(params))
+	for i, p := range params {
+		if p.Type.Kind == types.KindSeries && p.Type.Elem != nil {
+			elements[i], _ = p.Type.Elem.ToTelem()
+		}
+	}
+	return elements
 }
 
 // ConvertLiteralValue converts a literal value to uint64 for WASM function calls.

@@ -5,11 +5,11 @@ date: "Apr 18, 2026"
 ---
 
 import { Fragment } from "react";
-import Image from "@/components/media/Image.astro";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 import { Client } from "@/components/client";
-import Diagram from "@/components/diagram/Diagram.astro";
+import Diagram from "@synnaxlabs/site-common/diagram/Diagram.astro";
 import ArcSequence from "@/components/releases/ArcSequence.astro";
 
 export const components = mdxOverrides;
@@ -32,8 +32,8 @@ A **stage** is one kind of item, and it runs all of its flow statements concurre
 until a transition fires and control moves on. Items inside a sequence can be writes
 (`expr -> channel`), `wait{...}` calls, bare condition gates, stages, or nested
 sequences. See the
-[sequences and stages concepts guide](/reference/control/arc/concepts/sequences-and-stages)
-for the full model.
+[sequences and stages concepts guide](/reference/control/arc/execution-model) for the
+full model.
 
 This separation makes common control patterns easier to express. Pressurize, hold, and
 vent routines that previously required manual state tracking can now be written as a
@@ -85,8 +85,8 @@ multi-line programs.
 
 ### Other Arc language improvements
 
-Arc now supports [`for` loops](/reference/control/arc/reference/loops) inside function
-bodies, with range, series, and conditional forms:
+Arc now supports [`for` loops](/reference/control/arc/reference/statements#for-loops)
+inside function bodies, with range, series, and conditional forms:
 
 ```arc
 for x := data {

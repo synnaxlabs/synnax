@@ -886,7 +886,7 @@ describe("Schematic tab content", () => {
         });
         await copyFromA(key, store, ["b"]);
         const { copied } = store.getState()[Session.Schematic.SLICE_NAME];
-        expect(copied?.looks).toMatchObject({
+        expect(copied?.inlines).toMatchObject({
           [style.key]: { type: "fixed", size: 31, weight: 650 },
         });
         await client.textStyles.delete(style.key);
@@ -913,11 +913,11 @@ describe("Schematic tab content", () => {
         const { config } = tank("a", 0, {
           label: { textStyle: { type: "named", key: styleKey } },
         });
-        const looks = {
+        const inlines = {
           [styleKey]: { type: "fixed" as const, size: 31, weight: 650 },
         };
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config, looks }));
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines }));
         });
         await open(getElement("b"));
         clickItem("Paste properties");
@@ -926,7 +926,35 @@ describe("Schematic tab content", () => {
         );
         await waitFor(async () => {
           const { b } = await retrieveConfigs(key);
-          expect(b).toMatchObject({ label: { textStyle: looks[styleKey] } });
+          expect(b).toMatchObject({ label: { textStyle: inlines[styleKey] } });
+        });
+      });
+
+      it("should paste the value of a copied color of another project", async () => {
+        const project = await client.projects.create({ name: uniqueName("project") });
+        const owned = await client.colors.create({
+          name: uniqueName("color"),
+          light: "#00FF00",
+          project: project.key,
+        });
+        const { key, store } = await renderMenu(["b"], {
+          nodes: [tank("b", 200)],
+          edges: [],
+        });
+        const { config } = tank("a", 0, {
+          fillColor: { type: "named", key: owned.key },
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
+        });
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Style", hidden: true }),
+        );
+        await waitFor(async () => {
+          const { b } = await retrieveConfigs(key);
+          expect(b).toMatchObject({ fillColor: { type: "fixed", value: owned.light } });
         });
       });
 
@@ -1069,7 +1097,7 @@ describe("Schematic tab content", () => {
           states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
         });
         act(() => {
-          store.dispatch(Session.Schematic.copyProperties({ config, looks: {} }));
+          store.dispatch(Session.Schematic.copyProperties({ config, inlines: {} }));
         });
         getCanvas().focus();
         await act(async () => {
