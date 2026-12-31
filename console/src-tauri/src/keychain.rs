@@ -13,6 +13,7 @@
 
 use std::sync::Mutex;
 
+use desktop::failure;
 use keyring::{Entry, Error};
 use tauri::State;
 
@@ -24,8 +25,14 @@ const SERVICE: &str = "com.synnaxlabs.console";
 #[derive(Default)]
 pub struct Lock(Mutex<()>);
 
+/// Returns a function that logs an error of the keychain and returns its text for the
+/// page.
+fn report(action: &'static str) -> impl FnOnce(Error) -> String {
+    move |error| failure::report_io(action)(failure::on_keychain(error))
+}
+
 fn entry(account: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, account).map_err(|e| e.to_string())
+    Entry::new(SERVICE, account).map_err(report("open the keychain"))
 }
 
 fn delete(entry: &Entry, expected: Option<&str>) -> Result<(), String> {
@@ -33,12 +40,12 @@ fn delete(entry: &Entry, expected: Option<&str>) -> Result<(), String> {
         match entry.get_password() {
             Ok(token) if token == expected => {}
             Ok(_) | Err(Error::NoEntry) => return Ok(()),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(report("read the keychain")(e)),
         }
     }
     match entry.delete_credential() {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(report("delete from the keychain")(e)),
     }
 }
 
@@ -48,7 +55,7 @@ pub fn keychain_get(account: String) -> Result<Option<String>, String> {
     match entry(&account)?.get_password() {
         Ok(token) => Ok(Some(token)),
         Err(Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(report("read the keychain")(e)),
     }
 }
 
@@ -58,7 +65,7 @@ pub fn keychain_set(lock: State<'_, Lock>, account: String, secret: String) -> R
     let _held = lock.0.lock().map_err(|e| e.to_string())?;
     entry(&account)?
         .set_password(&secret)
-        .map_err(|e| e.to_string())
+        .map_err(report("write to the keychain"))
 }
 
 /// Removes the account's token. Given `expected`, removes it only while the keychain

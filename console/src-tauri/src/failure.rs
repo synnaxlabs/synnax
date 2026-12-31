@@ -51,6 +51,23 @@ pub fn on_file(step: &'static str, path: &Path) -> impl FnOnce(io::Error) -> io:
     }
 }
 
+/// A failure of the keychain of the operating system.
+#[derive(Debug)]
+pub struct KeychainError(String);
+
+impl fmt::Display for KeychainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Error for KeychainError {}
+
+/// Puts an error of the keychain in a [`KeychainError`].
+pub fn on_keychain(source: impl fmt::Display) -> io::Error {
+    io::Error::other(KeychainError(source.to_string()))
+}
+
 /// Returns the T in the error, also when the error is a shared one, as from
 /// [`Background`](crate::background::Background).
 pub fn find<T: Error + 'static>(error: &io::Error) -> Option<&T> {
@@ -93,6 +110,69 @@ pub fn report<E: fmt::Display>(action: &'static str) -> impl FnOnce(E) -> String
     move |error| {
         eprintln!("failed to {action}: {error}");
         text(&error)
+    }
+}
+
+/// The name of this program in a message.
+const PROGRAM: &str = if cfg!(feature = "desktop") {
+    "Synnax"
+} else {
+    "The Console"
+};
+
+/// Returns what failed and what to do, as the description of a status. A path is in
+/// backticks, which the page shows as code.
+pub fn explain(error: &io::Error) -> String {
+    let (failed, fix) = if let Some(file) = find::<FileError>(error) {
+        let FileError { step, path, source } = file;
+        (
+            format!(
+                "{PROGRAM} cannot {step} `{}` because of this error: {}",
+                path.display(),
+                text(source)
+            ),
+            file_fix(step, source.kind()),
+        )
+    } else if let Some(keychain) = find::<KeychainError>(error) {
+        (
+            format!(
+                "{PROGRAM} cannot use the keychain of this computer because of this error: {}",
+                text(keychain)
+            ),
+            "Unlock the keychain, then try again.",
+        )
+    } else {
+        (
+            format!("{PROGRAM} got this error: {}", text(error)),
+            TRY_AGAIN,
+        )
+    };
+    format!("{}. {fix}", failed.trim_end_matches('.'))
+}
+
+const TRY_AGAIN: &str = "Try again. If it fails again, send the log to Synnax support.";
+
+/// The step of a [`FileError`] for a program that Synnax installs.
+pub const START: &str = "start";
+
+fn file_fix(step: &str, kind: io::ErrorKind) -> &'static str {
+    use io::ErrorKind::{NotFound, PermissionDenied, QuotaExceeded, ResourceBusy, StorageFull};
+    match kind {
+        NotFound if step == START => "Install Synnax again.",
+        NotFound => "Make sure that it exists, then try again.",
+        PermissionDenied => "Give your user account access to it, then try again.",
+        StorageFull | QuotaExceeded => "Free some disk space, then try again.",
+        ResourceBusy => "Close the programs that use it, then try again.",
+        _ => TRY_AGAIN,
+    }
+}
+
+/// Returns a function that logs an error in full, with the action that failed, and
+/// returns what [`explain`] says about it.
+pub fn report_io(action: &'static str) -> impl FnOnce(io::Error) -> String {
+    move |error| {
+        eprintln!("failed to {action}: {error}");
+        explain(&error)
     }
 }
 
@@ -166,5 +246,58 @@ mod tests {
     fn returns_the_text_of_an_error_that_it_logs() {
         let error = io::Error::other("Access is denied. (os error 5)");
         assert_eq!(report("check for an update")(error), "Access is denied.");
+    }
+
+    #[test]
+    fn explains_a_file_that_the_program_cannot_use() {
+        use io::ErrorKind::{NotFound, Other, PermissionDenied, ResourceBusy, StorageFull};
+        for (step, kind, fix) in [
+            (START, NotFound, "Install Synnax again."),
+            (
+                "read",
+                NotFound,
+                "Make sure that it exists, then try again.",
+            ),
+            (
+                "read",
+                PermissionDenied,
+                "Give your user account access to it, then try again.",
+            ),
+            ("read", StorageFull, "Free some disk space, then try again."),
+            (
+                "read",
+                ResourceBusy,
+                "Close the programs that use it, then try again.",
+            ),
+            ("read", Other, TRY_AGAIN),
+        ] {
+            let source = io::Error::new(kind, "It failed. (os error 5)");
+            let error = on_file(step, Path::new("/data/core"))(source);
+            assert_eq!(
+                report_io("start the Core")(error),
+                format!(
+                    "{PROGRAM} cannot {step} `/data/core` because of this error: It failed. {fix}"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn explains_a_failure_of_the_keychain() {
+        assert_eq!(
+            explain(&on_keychain("Platform failure: no bus (os error 2)")),
+            format!(
+                "{PROGRAM} cannot use the keychain of this computer because of this error: \
+                 Platform failure: no bus. Unlock the keychain, then try again."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_any_other_error() {
+        assert_eq!(
+            explain(&io::Error::other("the supervisor has stopped")),
+            format!("{PROGRAM} got this error: the supervisor has stopped. {TRY_AGAIN}")
+        );
     }
 }

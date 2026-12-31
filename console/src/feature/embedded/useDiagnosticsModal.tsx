@@ -170,11 +170,15 @@ const DiagnosticsModal = () => {
               <Field label="Starts">{diagnostics.history.starts} in this session</Field>
               {diagnostics.history.lastExit != null && (
                 <Field label="Last problem">
-                  {diagnostics.history.lastExit.message}
+                  <Status.Description>
+                    {diagnostics.history.lastExit.message}
+                  </Status.Description>
                 </Field>
               )}
               {status.state === "failed" && (
-                <Field label="Reason">{status.message}</Field>
+                <Field label="Reason">
+                  <Status.Description>{status.message}</Status.Description>
+                </Field>
               )}
               <Field label="Data">
                 {new Size(diagnostics.dataSize).toString("semantic")} in{" "}

@@ -77,6 +77,7 @@ pub fn write_config(path: &Path, port: u16, data_dir: &Path, log_dir: &Path) -> 
         "stop-on-stdin-close": true,
     });
     std::fs::write(path, serde_json::to_vec_pretty(&config)?)
+        .map_err(desktop::failure::on_file("write to", path))
 }
 
 #[cfg(test)]

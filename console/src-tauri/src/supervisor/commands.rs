@@ -272,10 +272,15 @@ pub async fn supervisor_reset<R: Runtime>(
     if let Err(err) = blocking(move || record_reset(&local?, &data_dir)).await {
         eprintln!("failed to record the reset: {err}");
     }
-    supervisor.reset().await.map_err(|err| err.to_string())?;
+    supervisor
+        .reset()
+        .await
+        .map_err(desktop::failure::report_io("erase the data"))?;
     // The erased Core took the saved API key with it.
     let paths = [discovery.path.clone(), discovery.legacy_path.clone()];
-    blocking(move || discovery::remove_files(&paths)).await?;
+    blocking(move || discovery::remove_files(&paths))
+        .await
+        .map_err(desktop::failure::report_io("remove the discovery files"))?;
     // The data is gone, so a keychain that fails must not stop the restart. Without a
     // keychain there is no key to delete.
     if let Err(err) =
@@ -296,6 +301,7 @@ pub async fn supervisor_api_key(discovery: State<'_, Discovery>) -> Result<Optio
         Err(_) => Ok(None),
     })
     .await
+    .map_err(desktop::failure::report_io("read the API key"))
 }
 
 /// Returns the API key that Synnax Desktop 1.1 saved in plaintext in the discovery
@@ -307,7 +313,11 @@ pub async fn supervisor_legacy_api_key(
 ) -> Result<Option<String>, String> {
     let path = discovery.legacy_path.clone();
     let _guard = discovery.lock.lock().await;
-    blocking(move || discovery::legacy_key(&path)).await
+    blocking(move || discovery::legacy_key(&path))
+        .await
+        .map_err(desktop::failure::report_io(
+            "read the API key of Synnax Desktop 1.1",
+        ))
 }
 
 /// Removes `api_key`, a key from `supervisor_legacy_api_key`, from the discovery file.
@@ -319,7 +329,11 @@ pub async fn supervisor_forget_legacy_api_key(
 ) -> Result<(), String> {
     let path = discovery.legacy_path.clone();
     let _guard = discovery.lock.lock().await;
-    blocking(move || discovery::forget_legacy_key(&path, &api_key)).await
+    blocking(move || discovery::forget_legacy_key(&path, &api_key))
+        .await
+        .map_err(desktop::failure::report_io(
+            "remove the API key of Synnax Desktop 1.1",
+        ))
 }
 
 /// Saves `api_key` in the keychain and the address of the running Core in the discovery
@@ -356,6 +370,7 @@ pub async fn supervisor_save_api_key(
         )
     })
     .await
+    .map_err(desktop::failure::report_io("save the API key"))
 }
 
 /// Returns the log directory on Linux: `synnax` in `state_home`, the value of
@@ -379,7 +394,9 @@ pub async fn supervisor_diagnostics(
     paths: State<'_, Paths>,
 ) -> Result<Diagnostics, String> {
     let data_dir = paths.data_dir.clone();
-    let data_size = blocking(move || diagnostics::dir_size(&data_dir)).await?;
+    let data_size = blocking(move || diagnostics::dir_size(&data_dir))
+        .await
+        .map_err(desktop::failure::report_io("measure the data folder"))?;
     Ok(Diagnostics {
         version: paths.version.clone(),
         history: supervisor.history(),
@@ -393,7 +410,9 @@ pub async fn supervisor_diagnostics(
 #[tauri::command]
 pub async fn supervisor_log_tail(paths: State<'_, Paths>) -> Result<String, String> {
     let log_dir = paths.log_dir.clone();
-    blocking(move || diagnostics::log_tail(&log_dir)).await
+    blocking(move || diagnostics::log_tail(&log_dir))
+        .await
+        .map_err(desktop::failure::report_io("read the log"))
 }
 
 /// Writes a diagnostics archive for support to `path`.
@@ -423,6 +442,7 @@ pub async fn supervisor_export_diagnostics(
         )
     })
     .await
+    .map_err(desktop::failure::report_io("export the diagnostics"))
 }
 
 /// Opens the log directory in the platform file manager.
@@ -437,14 +457,13 @@ pub fn supervisor_show_data(paths: State<'_, Paths>) -> Result<(), String> {
     reveal(&paths.data_dir)
 }
 
-/// Runs file work off the async runtime and flattens its errors to a message.
+/// Runs file work off the async runtime.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
-) -> Result<T, String> {
+) -> std::io::Result<T> {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|err| err.to_string())?
-        .map_err(|err| err.to_string())
+        .map_err(std::io::Error::other)?
 }
 
 fn reveal(dir: &Path) -> Result<(), String> {
@@ -459,7 +478,8 @@ fn reveal(dir: &Path) -> Result<(), String> {
         .arg(dir)
         .spawn()
         .map(|_| ())
-        .map_err(|err| format!("failed to open {}: {err}", dir.display()))
+        .map_err(desktop::failure::on_file("run", Path::new(opener)))
+        .map_err(desktop::failure::report_io("open a folder"))
 }
 
 #[cfg(test)]

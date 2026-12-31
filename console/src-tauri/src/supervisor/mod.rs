@@ -565,7 +565,7 @@ impl Task {
                 return exited(
                     None,
                     Reason::FailedToStart,
-                    format!("failed to start: {err}"),
+                    desktop::failure::report_io("start the Core")(err),
                     None,
                 );
             }
@@ -612,7 +612,7 @@ impl Task {
                         Err(err) => exited(
                             ready_at,
                             Reason::Crashed,
-                            format!("failed to wait for exit: {err}"),
+                            desktop::failure::report_io("wait for the exit of the Core")(err),
                             None,
                         ),
                     };
@@ -728,7 +728,8 @@ impl Task {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
         }
-        Ok((cmd.spawn()?, port))
+        let start = desktop::failure::on_file(desktop::failure::START, &self.cfg.program);
+        Ok((cmd.spawn().map_err(start)?, port))
     }
 
     /// Opens the file that receives the Core's stderr, where a Go panic lands. The file
@@ -736,9 +737,13 @@ impl Task {
     fn stderr(&self) -> io::Result<Stdio> {
         let path = self.cfg.log_dir.join(STDERR_FILE);
         if path.exists() {
-            std::fs::rename(&path, self.cfg.log_dir.join("core-stderr.previous.log"))?;
+            let previous = self.cfg.log_dir.join("core-stderr.previous.log");
+            std::fs::rename(&path, &previous)
+                .map_err(desktop::failure::on_file("write to", &previous))?;
         }
-        Ok(std::fs::File::create(path)?.into())
+        let file =
+            std::fs::File::create(&path).map_err(desktop::failure::on_file("write to", &path))?;
+        Ok(file.into())
     }
 
     /// Reads what ended the Core from its stderr. It returns None for an empty stderr.
@@ -1184,7 +1189,16 @@ while true; do sleep 1; done
         let first = sup.history();
         assert_eq!(first.starts, 0);
         assert_eq!(first.failures, 1);
-        assert_eq!(first.last_exit.unwrap().reason, Reason::FailedToStart);
+        let exit = first.last_exit.unwrap();
+        assert_eq!(exit.reason, Reason::FailedToStart);
+        assert_eq!(
+            exit.message,
+            format!(
+                "Synnax cannot start `{}` because of this error: No such file or directory. \
+                 Install Synnax again.",
+                f.cfg.program.display()
+            )
+        );
         // Starting can pass before a status read, so wait on the count instead.
         let mut history = sup.history.clone();
         sup.restart().await;

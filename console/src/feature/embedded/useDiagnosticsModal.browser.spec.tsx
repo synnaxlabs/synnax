@@ -177,6 +177,27 @@ describe("Embedded diagnostics", () => {
   });
   afterEach(clearSupervisor);
 
+  it("should show a path in the reason of a failure as code", async () => {
+    const message =
+      "Synnax cannot start `/opt/synnax` because of this error: No such file or " +
+      "directory. Install Synnax again.";
+    await openDiagnostics(
+      { state: "failed", reason: "failed_to_start", message },
+      {
+        supervisor_diagnostics: () => ({
+          ...DIAGNOSTICS,
+          history: {
+            ...DIAGNOSTICS.history,
+            lastExit: { ...DIAGNOSTICS.history.lastExit, message },
+          },
+        }),
+      },
+    );
+    // The last problem and the reason
+    const paths = await screen.findAllByText("/opt/synnax");
+    expect(paths.map(({ tagName }) => tagName)).toEqual(["CODE", "CODE"]);
+  });
+
   it("should show the health, the data, and a readable log", async () => {
     await openDiagnostics(RUNNING);
     expect(await screen.findByText("Running")).toBeTruthy();

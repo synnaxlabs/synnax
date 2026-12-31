@@ -20,6 +20,8 @@ use keyring_core::{Entry, Error};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::{Map, Value};
 
+use crate::failure::{on_file, on_keychain};
+
 /// The keychain service and account of the API key.
 pub const KEY_SERVICE: &str = "com.synnaxlabs.desktop";
 pub const KEY_ACCOUNT: &str = "api_key";
@@ -84,14 +86,14 @@ pub fn legacy_path(home: &Path) -> PathBuf {
 pub fn key_entry() -> io::Result<Entry> {
     keyring::Entry::store_status()
         .as_ref()
-        .map_err(|err| io::Error::other(err.to_string()))?;
+        .map_err(on_keychain)?;
     let mut modifiers = HashMap::new();
     // The uninstall docs name the Windows credential by this target name.
     let target = format!("{KEY_ACCOUNT}@{KEY_SERVICE}");
     if cfg!(windows) {
         modifiers.insert("target", target.as_str());
     }
-    Entry::new_with_modifiers(KEY_SERVICE, KEY_ACCOUNT, &modifiers).map_err(io::Error::other)
+    Entry::new_with_modifiers(KEY_SERVICE, KEY_ACCOUNT, &modifiers).map_err(on_keychain)
 }
 
 /// Returns the API key that Synnax Desktop 1.1 saved in plaintext in the discovery file
@@ -118,9 +120,11 @@ pub fn forget_legacy_key(path: &Path, api_key: &str) -> io::Result<()> {
 
 fn read_file(path: &Path) -> io::Result<Option<Map<String, Value>>> {
     match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|err| on_file("read", path)(err.into())),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
+        Err(err) => Err(on_file("read", path)(err)),
     }
 }
 
@@ -129,7 +133,7 @@ pub fn read_key(key: &Entry) -> io::Result<Option<String>> {
     match key.get_password() {
         Ok(secret) => Ok(Some(secret)),
         Err(Error::NoEntry) => Ok(None),
-        Err(err) => Err(io::Error::other(err)),
+        Err(err) => Err(on_keychain(err)),
     }
 }
 
@@ -174,7 +178,7 @@ pub fn swap(
     for path in paths {
         write(path, file)?;
     }
-    key.set_password(api_key).map_err(io::Error::other)?;
+    key.set_password(api_key).map_err(on_keychain)?;
     Ok(true)
 }
 
@@ -184,12 +188,16 @@ fn write(path: &Path, file: &impl Serialize) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::other("the discovery file has no parent directory"))?;
-    std::fs::create_dir_all(dir)?;
+    std::fs::create_dir_all(dir).map_err(on_file("create the folder", dir))?;
+    let bytes = serde_json::to_vec_pretty(file)?;
     let partial = path.with_extension("json.partial");
-    let mut out = std::fs::File::create(&partial)?;
-    out.write_all(&serde_json::to_vec_pretty(file)?)?;
-    out.sync_all()?;
-    std::fs::rename(partial, path)
+    std::fs::File::create(&partial)
+        .and_then(|mut out| {
+            out.write_all(&bytes)?;
+            out.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&partial, path))
+        .map_err(on_file("write to", path))
 }
 
 /// Removes each discovery file in `paths` that exists.
@@ -197,7 +205,7 @@ pub fn remove_files(paths: &[PathBuf]) -> io::Result<()> {
     paths
         .iter()
         .try_for_each(|path| match std::fs::remove_file(path) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(on_file("remove", path)(err)),
             _ => Ok(()),
         })
 }
@@ -206,7 +214,7 @@ pub fn remove_files(paths: &[PathBuf]) -> io::Result<()> {
 pub fn remove_key(key: &Entry) -> io::Result<()> {
     match key.delete_credential() {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(err) => Err(io::Error::other(err)),
+        Err(err) => Err(on_keychain(err)),
     }
 }
 

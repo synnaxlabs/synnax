@@ -13,6 +13,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use desktop::failure::on_file;
+
 use super::Config;
 
 /// The suffix of a directory that was retired and waits for removal.
@@ -29,7 +31,7 @@ pub fn run(cfg: &Config) -> io::Result<()> {
     for dir in targets(cfg) {
         retire(&dir)?;
     }
-    std::fs::create_dir_all(&cfg.data_dir)?;
+    std::fs::create_dir_all(&cfg.data_dir).map_err(on_file("create the folder", &cfg.data_dir))?;
     sweep(cfg)
 }
 
@@ -40,12 +42,12 @@ pub fn sweep(cfg: &Config) -> io::Result<()> {
         let entries = match std::fs::read_dir(parent) {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(err),
+            Err(err) => return Err(on_file("read", parent)(err)),
         };
         for entry in entries {
-            let path = entry?.path();
+            let path = entry.map_err(on_file("read", parent))?.path();
             if path.to_string_lossy().ends_with(ERASED) {
-                std::fs::remove_dir_all(path)?;
+                std::fs::remove_dir_all(&path).map_err(on_file("erase", &path))?;
             }
         }
     }
@@ -64,7 +66,7 @@ fn retire(dir: &Path) -> io::Result<()> {
     let mut retired = dir.as_os_str().to_owned();
     retired.push(format!(".{nanos}{ERASED}"));
     match std::fs::rename(dir, retired) {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(on_file("erase", dir)(err)),
         _ => Ok(()),
     }
 }
