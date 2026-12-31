@@ -318,7 +318,7 @@ func bindCalculation[T integer](
 		store := func(ser telem.Series, left, right unitOperand[T]) uint32 {
 			data, fits := calculateSamples(entry.op, int(ser.Len()), left, right)
 			if !fits {
-				s.setUnitOverflow()
+				s.SetUnitOverflow()
 			}
 			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
 		}
