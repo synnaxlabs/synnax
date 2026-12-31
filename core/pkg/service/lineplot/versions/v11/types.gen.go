@@ -15,21 +15,25 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a line plot, represented as a UUID.
 type Key = v10.Key
@@ -708,6 +712,9 @@ func (r Rule) Validate() error {
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the line plot in files, links, and scripts. It is unique in its
+	// folder.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the line plot.
 	Name string `json:"name" msgpack:"name"`
 	// Title is the plot title configuration.
@@ -762,6 +769,8 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (l LinePlot) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })

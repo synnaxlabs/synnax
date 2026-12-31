@@ -337,7 +337,7 @@ const NewColorForm = ({
 }: NewColorFormProps): ReactElement => {
   const { form, save, variant } = Color.useCreateForm({
     query: null,
-    initialValues: { name: "", light, ...(group === "" ? {} : { group }) },
+    initialValues: { handle: "", name: "", light, ...(group === "" ? {} : { group }) },
     beforeValidate: ({ set }) => set(createPath.position, position()),
     afterSave: ({ value }) => {
       const { key } = value();

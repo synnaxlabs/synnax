@@ -13,7 +13,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import type { xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
-import { type ReactElement, useId, useSyncExternalStore } from "react";
+import { Fragment, type ReactElement, useId, useSyncExternalStore } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -87,6 +87,10 @@ type Passes = {
   /** over holds what draws over every line, such as the fittings at their ends. */
   over: ReactElement[];
 };
+
+/** COVERED are the strokes of a tube that another covers the middle of, from the lowest
+ * up. The cores cover the walls. */
+const COVERED = ["jackets", "linings", "walls"] as const;
 
 const newPasses = (): Passes => ({
   wet: [],
@@ -225,7 +229,7 @@ interface Drawn extends Input {
   labels: ReactElement[];
   /** cuts are the patches the line's bridges cut out of the lines below. */
   cuts: xy.XY[][];
-  clip: ReactElement | null;
+  clips: ReactElement[];
   bridge: ReactElement | null;
 }
 
@@ -520,21 +524,36 @@ export const Paths = ({
       highlight,
       labels,
       cuts: [],
-      clip: null,
+      clips: [],
       bridge: null,
     };
     if (top == null) return drawn;
     drawn.cuts = ln.bridges.map((b) => joints.bridge(ln, b));
-    const clipID = `${id}-clip-${ln.key}`;
-    drawn.clip = (
-      <clipPath key={ln.key} id={clipID} clipPathUnits="userSpaceOnUse">
-        <path d={joints.cover(drawn.cuts)} shapeRendering="crispEdges" />
+    const covered = COVERED.filter((name) => top[name].length > 0);
+    const rest = { ...top };
+    for (const name of covered) rest[name] = [];
+    const layers = [...covered.map((name) => top[name]), render(rest)];
+    // Each stroke of a tube covers the middle of the one below it, so its patch reaches
+    // 1 unit further. An edge of equal patches would show the stroke below, as it still
+    // does faintly when a unit is less than a screen pixel. The lowest fits the cut, as
+    // its soft edges would darken where it draws twice.
+    const clipID = (i: number): string => `${id}-clip-${ln.key}-${i}`;
+    drawn.clips = layers.map((_, i) => (
+      <clipPath key={clipID(i)} id={clipID(i)} clipPathUnits="userSpaceOnUse">
+        <path
+          d={joints.cover(ln.bridges.map((b) => joints.bridge(ln, b, i)))}
+          shapeRendering="crispEdges"
+        />
       </clipPath>
-    );
+    ));
     drawn.bridge = (
-      <g key={ln.key} clipPath={`url(#${clipID})`}>
-        {render(top)}
-      </g>
+      <Fragment key={ln.key}>
+        {layers.map((layer, i) => (
+          <g key={i} clipPath={`url(#${clipID(i)})`}>
+            {layer}
+          </g>
+        ))}
+      </Fragment>
     );
     return drawn;
   };
@@ -577,7 +596,7 @@ export const Paths = ({
     main.over.push(...dr.passes.over);
     labels.push(...dr.labels);
     if (dr.highlight != null) highlights.push(dr.highlight);
-    if (dr.clip != null) clips.push(dr.clip);
+    clips.push(...dr.clips);
     if (dr.bridge != null) bridges.push(dr.bridge);
     cuts.push(...dr.cuts);
   }

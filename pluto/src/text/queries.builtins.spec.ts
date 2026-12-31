@@ -33,7 +33,7 @@ describe("queries", () => {
     it("should write the shipped name and look back onto an edited built-in", async () => {
       const shipped = (await client.textStyles.retrieveBuiltins()).at(-1);
       if (shipped == null) throw new Error("the Core ships no text styles");
-      await remote.textStyles.retrieve(shipped.key);
+      const { handle } = await remote.textStyles.retrieve(shipped.key);
       await remote.textStyles.dispatch(shipped.key, [
         text.set({ path: ["name"], value: "Edited" }),
         text.set({ path: ["size"], value: shipped.size + 1 }),
@@ -45,9 +45,10 @@ describe("queries", () => {
         await result.current.updateAsync(shipped);
       });
       expect(result.current.variant).toEqual("success");
-      expect(await createTestClient().textStyles.retrieve(shipped.key)).toEqual(
-        shipped,
-      );
+      expect(await createTestClient().textStyles.retrieve(shipped.key)).toEqual({
+        ...shipped,
+        handle,
+      });
     });
   });
 });

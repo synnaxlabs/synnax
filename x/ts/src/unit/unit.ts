@@ -110,6 +110,10 @@ export const differ = (a: string, b: string): boolean => {
 const TYPED_DIGITS = 10;
 const TOLERANCE = 1e-12;
 
+// How far a stored setting can show from what the channel holds, as a share of its
+// size. A whole number of bar holds 15 psi as 14.5, and 10 psi would store as the same.
+const STORED_TOLERANCE = 0.01;
+
 // Returns value with the fewest digits that isSame accepts, or value when none does.
 const shorten = (value: number, isSame: (short: number) => boolean): number => {
   if (isSame(0)) return 0;
@@ -118,6 +122,12 @@ const shorten = (value: number, isSame: (short: number) => boolean): number => {
     if (isSame(short)) return short;
   }
   return value;
+};
+
+// Returns how a data type rounds a number, or undefined when it keeps every digit.
+const roundingOf = (dataType: DataType): ((value: number) => number) | undefined => {
+  if (dataType.equals(DataType.FLOAT32)) return Math.fround;
+  return dataType.isInteger ? Math.round : undefined;
 };
 
 /** Turns a number in one unit into the same quantity in another. */
@@ -166,23 +176,34 @@ export class Conversion {
    */
   setting(value: number): number {
     const next = this.value(value);
-    const stray = TOLERANCE * Math.max(Math.abs(next), Math.abs(this.offset));
+    const stray = TOLERANCE * this.sizeOf(next);
     if (!Number.isFinite(stray)) return next;
     return shorten(next, (short) => Math.abs(short - next) <= stray);
   }
 
   /**
-   * @returns the setting for a value that a float32 stored: the shortest number in the
-   * new unit that converts back to the same float32. When that takes more than ten
-   * digits, it is the full number.
+   * @param value - The value that a channel stored.
+   * @param dataType - The data type of the channel, which rounds what it stores.
+   * @returns the setting for the value: the shortest number in the new unit that the
+   * channel stores as the same value, at most 1% from it, or 1% of the offset near the
+   * zero of a temperature. When that takes more than ten digits, it is the full number.
    */
-  float32Setting(value: number): number {
-    const sample = Math.fround(value);
+  storedSetting(value: number, dataType: DataType): number {
+    const round = roundingOf(dataType);
+    if (round == null) return this.setting(value);
+    const sample = round(value);
+    const next = this.value(sample);
+    const far = STORED_TOLERANCE * this.sizeOf(next);
     const back = this.invert();
     return shorten(
-      this.value(sample),
-      (short) => Math.fround(back.value(short)) === sample,
+      next,
+      (short) => Math.abs(short - next) <= far && round(back.value(short)) === sample,
     );
+  }
+
+  // The offset counts, so a number near the zero of a temperature has a size too.
+  private sizeOf(next: number): number {
+    return Math.max(Math.abs(next), Math.abs(this.offset));
   }
 
   /** What a step of one in the old unit is in the new unit. */

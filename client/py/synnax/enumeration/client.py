@@ -132,6 +132,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -148,6 +149,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -164,6 +166,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        projects: project_.Key | list[project_.Key] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Enumeration: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -182,6 +202,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
@@ -216,10 +237,11 @@ class Client:
         enumeration.
 
         Each filter field takes a value, a list of values, or an operator, and an
-        enumeration must match every field. A plain ``key`` or ``name`` returns one
-        enumeration.
+        enumeration must match every field. A plain ``key``, ``handle``, or ``name``
+        returns one enumeration.
 
         :param key: Keeps enumerations with this key.
+        :param handle: Keeps enumerations with this handle.
         :param name: Keeps enumerations with this name.
         :param projects: Keeps the enumerations of any of these projects.
         :param and_: Keeps enumerations that match every filter in the list.
@@ -238,8 +260,9 @@ class Client:
             IDs of the resources that use it and that the caller can read.
             Enumerations come back with no uses when false.
         :param one: Returns one enumeration for any filter.
-        :returns: One enumeration for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of them. The list leaves out keys that do not exist.
+        :returns: One enumeration for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of them. The list leaves out keys that do
+            not exist.
         :raises NotFoundError: If one enumeration is wanted and none matches.
         :raises MultipleFoundError: If one enumeration is wanted and more than one
             matches.
