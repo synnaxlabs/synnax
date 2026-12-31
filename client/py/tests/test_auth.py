@@ -127,6 +127,7 @@ class TestAuthRetry:
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
+            ("sy.auth.user_disabled", sy.UserDisabled),
             ("sy.auth.busy", sy.Busy),
             ("sy.auth.repeated-username", sy.AuthError),
         ],
@@ -572,11 +573,17 @@ class TestAPIKeys:
         assert token.startswith("syk_")
         assert key.name == "script"
         assert key.subject == owner.auth.subject
+        assert key.created_by == owner.auth.subject
+        assert key.rotated == key.created
+        assert key.last_used is None
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         assert keyed.auth.subject == owner.auth.subject
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == key.key
-        assert [k.key for k in owner.auth.api_keys.retrieve()] == [key.key]
+        [used] = owner.auth.api_keys.retrieve()
+        assert used.key == key.key
+        assert used.last_used is not None
+        assert used.last_used >= key.created
         owner.auth.api_keys.delete(key.key)
         assert owner.auth.api_keys.retrieve() == []
         keyed.close()
@@ -643,7 +650,8 @@ class TestAPIKeys:
         new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
-        assert new_key.expires == new_key.created + lifetime
+        assert new_key.created == key.created
+        assert new_key.expires == new_key.rotated + lifetime
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session
@@ -725,6 +733,7 @@ class TestAPIKeys:
             subject=subject,
             name="rotated",
             created=sy.Timestamp(0),
+            rotated=sy.Timestamp(0),
             expires=sy.Timestamp.MAX,
         )
         transport = MockUnaryClient(

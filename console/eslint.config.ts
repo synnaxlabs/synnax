@@ -14,5 +14,7 @@ import type { Linter } from "eslint";
 export default [
   ...cfg,
   reactCompiled,
+  // The bench builds each arm here.
+  { ignores: ["bench/.cache"] },
   { rules: { "synnax/barrel-imports": "off" } },
 ] as Linter.Config[];

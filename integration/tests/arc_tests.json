@@ -115,6 +115,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/series_flow",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/backward_jump",
           "parameters": { "rack_key": [65537, 65538] }
         },
@@ -132,6 +136,10 @@
         },
         {
           "case": "arc/boolean",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/units",
           "parameters": { "rack_key": [65537, 65538] }
         }
       ]

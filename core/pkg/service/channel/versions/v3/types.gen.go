@@ -57,6 +57,14 @@ type RetiredClock = v2.RetiredClock
 // UnitKey is the number of a unit in the units of its channel.
 type UnitKey uint16
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse struct {
+	// Channel is the channel.
+	Channel Key `json:"channel" msgpack:"channel"`
+	// Unit is the unit, as its key in the units of the channel.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+}
+
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel struct {
@@ -138,6 +146,9 @@ type Where struct {
 	// devices. Tasks the caller cannot retrieve count. A device the caller cannot
 	// retrieve matches no channel.
 	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
+	// Global matches the channels in no project, or the channels in a project when
+	// false.
+	Global *bool `json:"global,omitzero" msgpack:"global,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

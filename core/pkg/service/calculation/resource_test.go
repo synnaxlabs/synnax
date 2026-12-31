@@ -106,4 +106,8 @@ var _ = Describe("Resources", func() {
 		create(ctx, "pump_rate")
 		Expect(provider.List(ctx, node.DB, 10, nil)).To(BeEmpty())
 	})
+
+	It("Should leave every calculation out of Placed", func(ctx SpecContext) {
+		Expect(provider.Placed(ctx, node.DB)).To(BeEmpty())
+	})
 })

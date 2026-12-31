@@ -425,7 +425,7 @@ const FindModal = ({
       <Find
         hardware={hardware}
         rack={rack}
-        // A form that suspends would hide the list and so close its native dialog.
+        // A form that suspends would hide the whole modal until it loads.
         onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />
     );

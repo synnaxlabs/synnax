@@ -15,6 +15,7 @@ import {
   channel,
   DataType,
   group,
+  project,
   query,
   type status as _status,
   type Synnax as Client,
@@ -26,6 +27,7 @@ import {
   primitive,
   scheduler,
   TimeSpan,
+  unit,
   verbs,
 } from "@synnaxlabs/x";
 import { useEffect } from "react";
@@ -61,6 +63,7 @@ export const formSchema = channel.payloadZ
     virtual: true,
     concurrency: true,
     group: true,
+    project: true,
     description: true,
   })
   .extend({
@@ -91,6 +94,7 @@ export const calculatedFormSchema = z.object({
   calculation: calculation.keyZ.optional(),
   name: channel.nameZ,
   group: group.keyZ.optional(),
+  project: project.keyZ.optional(),
   description: descriptionZ,
   expression: z
     .string()
@@ -113,6 +117,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 }: channel.Channel): z.infer<typeof formSchema> => ({
   key,
@@ -122,6 +127,7 @@ const channelToFormValues = ({
   virtual,
   concurrency,
   group,
+  project,
   description,
 });
 
@@ -162,6 +168,21 @@ export const useResultDataType = createResultSelector(
   ({ dataType }) => dataType,
   (a, b) => a.equals(b),
 );
+
+const unitOf = (ch: channel.Channel): string =>
+  unit.measures(ch.dataType) ? ch.unit : "";
+
+/** The unit of the numbers in the channel, empty when it has none. */
+export const useResultUnit = createResultSelector(unitOf);
+
+/**
+ * @returns the unit of the numbers in the channel, empty when it has none or the client
+ * does not hold the channel.
+ */
+export const cachedUnit = (client: Client, key: channel.Key): string => {
+  const ch = client.channels.watch(key).getCached();
+  return query.isLive(ch) ? unitOf(ch) : "";
+};
 
 /**
  * The icon of the channel, and whether it is built-in or virtual. Compared by value.
@@ -229,6 +250,13 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
+/** The project that a create names. A channel in a folder takes its project. */
+const projectOfNew = ({
+  group,
+  project,
+}: Pick<channel.New, "group" | "project">): project.Key | undefined =>
+  group == null ? project : undefined;
+
 const updateForm = async ({
   client,
   set,
@@ -240,7 +268,10 @@ const updateForm = async ({
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const { key: _, ...created } = values;
-    const ch = await client.channels.create(created);
+    const ch = await client.channels.create({
+      ...created,
+      project: projectOfNew(values),
+    });
     set(formPath.key, ch.key);
     return;
   }
@@ -396,6 +427,7 @@ const updateCalculatedForm = async ({
     const calc = await client.calculations.create({
       name: values.name,
       group: values.group,
+      project: projectOfNew(values),
       description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),

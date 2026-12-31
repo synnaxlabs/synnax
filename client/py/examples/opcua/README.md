@@ -60,22 +60,22 @@ device** in the devices toolbar, then **OPC UA server**), use these settings:
 
 #### Plain (no encryption)
 
-| Field    | Value                       |
-| -------- | --------------------------- |
-| Name     | OPC UA Server               |
-| Endpoint | `opc.tcp://127.0.0.1:4841/` |
-| Login    | Anonymous                   |
-| Mode     | None                        |
+| Field          | Value                       |
+| -------------- | --------------------------- |
+| Name           | OPC UA Server               |
+| Endpoint       | `opc.tcp://127.0.0.1:4841/` |
+| Authentication | None                        |
+| Mode           | None                        |
 
 #### TLS (encryption only)
 
-| Field    | Value                       |
-| -------- | --------------------------- |
-| Name     | OPC UA TLS Server           |
-| Endpoint | `opc.tcp://127.0.0.1:4842/` |
-| Login    | Anonymous                   |
-| Mode     | Sign and encrypt            |
-| Policy   | Basic 256-bit with SHA-256  |
+| Field          | Value                       |
+| -------------- | --------------------------- |
+| Name           | OPC UA TLS Server           |
+| Endpoint       | `opc.tcp://127.0.0.1:4842/` |
+| Authentication | None                        |
+| Mode           | Sign and encrypt            |
+| Policy         | Basic 256-bit with SHA-256  |
 
 The server accepts the Driver certificate, so keep **Client certificate** set to
 **Driver certificate**. Click **Connect**, check the thumbprint of the certificate the
@@ -83,15 +83,15 @@ server sent, and click **Trust and connect**.
 
 #### TLS + username/password
 
-| Field     | Value                              |
-| --------- | ---------------------------------- |
-| Name      | OPC UA TLS Auth Server             |
-| Endpoint  | `opc.tcp://127.0.0.1:4843/`        |
-| Login     | User name                          |
-| User name | `testuser`                         |
-| Password  | A new secret that holds `testpass` |
-| Mode      | Sign and encrypt                   |
-| Policy    | Basic 256-bit with SHA-256         |
+| Field          | Value                              |
+| -------------- | ---------------------------------- |
+| Name           | OPC UA TLS Auth Server             |
+| Endpoint       | `opc.tcp://127.0.0.1:4843/`        |
+| Authentication | Username                           |
+| Username       | `testuser`                         |
+| Password       | A new secret that holds `testpass` |
+| Mode           | Sign and encrypt                   |
+| Policy         | Basic 256-bit with SHA-256         |
 
 Connect it the same way as the TLS server above.
 
