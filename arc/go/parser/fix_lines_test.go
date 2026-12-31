@@ -89,6 +89,9 @@ var _ = Describe("FixLines", func() {
 			Expect(fixed).To(Equal(want))
 		},
 		Entry("two statements", "x := 1 return x", "x := 1\nreturn x"),
+		Entry("a return after an if on the same line",
+			"if x > 50 { return 1.0 } return 0.0",
+			"if x > 50 { return 1.0 }\nreturn 0.0"),
 		Entry("a value on several lines", "return a\n    + b", "return (a +\n    b)"),
 		Entry("a body that needs no change", "return a // sum\n", "return a // sum\n"),
 	)

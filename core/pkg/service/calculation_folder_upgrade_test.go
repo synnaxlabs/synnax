@@ -116,6 +116,20 @@ var _ = Describe("Calculation in a folder upgrade", func() {
 			"with one of two inputs in the folder",
 			2, 1, "return a + b", "return plant.a + b", float32(3),
 		),
+		Entry(
+			"with two statements on one line, where the first one returns",
+			1, 0,
+			"if a > 0.5 { return 1.0 } return 0.0",
+			"if a > 0.5 { return 1.0 }\nreturn 0.0",
+			float32(1),
+		),
+		Entry(
+			"with two statements on one line, where the second one returns",
+			1, 0,
+			"if a > 50 { return 1.0 } return 0.0",
+			"if a > 50 { return 1.0 }\nreturn 0.0",
+			float32(0),
+		),
 	)
 
 	It("Should give live values of a calculation that reads another one, in a folder",

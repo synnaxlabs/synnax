@@ -569,7 +569,7 @@ var _ = Describe("Output", func() {
 			base := virtual(ctx, telem.Float64T)
 			label(ctx, base, "psi")
 			input := read(ctx, base)
-			high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", input)
+			high := calculate(ctx, "if %s > 50psi { return 1.0 }\nreturn 0.0", input)
 			openRequest(ctx, live, high)
 			w := openSource(ctx, []channel.Channel{base})
 			out := openStream(high)
@@ -598,7 +598,7 @@ var _ = Describe("Output", func() {
 	) {
 		base := stored(ctx, telem.Float64T)
 		label(ctx, base, "psi")
-		high := calculate(ctx, "if %s > 50psi { return 1.0 } return 0.0", base)
+		high := calculate(ctx, "if %s > 50psi { return 1.0 }\nreturn 0.0", base)
 		openRequest(ctx, live, high)
 		out := openStream(high)
 		storeAt(ctx, base, 1, 100.0)
