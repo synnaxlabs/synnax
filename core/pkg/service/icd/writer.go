@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -25,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *ICD]
 	named      group.NamedTable[Key, *ICD]
+	handled    group.HandledTable[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -52,11 +54,43 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if ic.Key == uuid.Nil() {
 		ic.Key = uuid.New()
 	}
+	return w.write(ctx, ic, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, ic, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, ic)
+	})
+}
+
+// replace gives ic the key, the project, and the handle of the stored ICD id and writes
+// ic in its place, by the rules of Create. It returns an error wrapping
+// query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error) {
+	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, ic, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *ICD](ic.Key)).
+		Change(func(_ gorp.Context, stored *ICD) *ICD {
+			ic.Handle = stored.Handle
+			ic.Project = stored.Project
+			return ic
+		}).
+		Exec))
+}
+
+// write gives a key to each part of ic that has none, then checks ic and writes it
+// through store.
+func (w Writer) write(
+	ctx context.Context,
+	ic *ICD,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	assignKeys(ic)
 	if err := ic.Validate(); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, ic); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))
@@ -152,6 +186,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
 			next, err := Reduce(*ic, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(ic, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

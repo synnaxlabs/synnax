@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/file"
@@ -83,7 +82,7 @@ func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
 	if err != nil {
 		return resource.ID{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s names no EtherCAT device: %q",
+			"command %s names no EtherCAT device: %q",
 			cmd.Type,
 			device,
 		)
@@ -292,12 +291,12 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	return map[access.Action]func(resource.ID) bool{
-		access.ActionUpdate: rbac.Allows(subject, policies, access.ActionUpdate),
-		access.ActionCreate: rbac.Allows(subject, policies, access.ActionCreate),
+		access.ActionUpdate: rights.Allowed(access.ActionUpdate),
+		access.ActionCreate: rights.Allowed(access.ActionCreate),
 	}, nil
 }

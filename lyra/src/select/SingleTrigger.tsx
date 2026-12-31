@@ -192,13 +192,16 @@ export const SingleTrigger = <K extends record.Key>({
     preventEnterWhileOpen(e, visible);
     clear.handleKeyDown(e);
   };
-  const itemStatus = Input.useItemStatus({
-    status,
-    tooltip: tooltip ?? (collapsible ? shown : undefined),
-    hideTooltip: hideTooltip ?? (collapsible ? nameReadable : undefined),
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = Input.useItemStatus(
+    {
+      status,
+      tooltip: tooltip ?? (collapsible ? shown : undefined),
+      hideTooltip: hideTooltip ?? (collapsible ? nameReadable : undefined),
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    triggerVariant === "outlined" && preview !== true,
+  );
   const labelledBySelection =
     rest["aria-label"] != null &&
     !iconOnly &&
