@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -85,6 +86,16 @@ func newClientCodec(ctx context.Context, keys channel.Keys) *codec.Codec {
 	cdc := codec.NewDynamic(apiChannelSvc)
 	Expect(cdc.Update(ctx, keys)).To(Succeed())
 	return cdc
+}
+
+// keyUpdate returns the update of a streamer whose n-th request to name keys, all of
+// type int64, named keys.
+func keyUpdate(n int, keys channel.Keys) *distframer.StreamerKeyUpdate {
+	dataTypes := make([]telem.DataType, len(keys))
+	for i := range dataTypes {
+		dataTypes[i] = telem.Int64T
+	}
+	return &distframer.StreamerKeyUpdate{Named: n, Keys: keys, DataTypes: dataTypes}
 }
 
 // serve makes srv receive count requests and then send responses. It returns the
@@ -841,14 +852,14 @@ var _ = Describe("gRPC Framer Transport", func() {
 		})
 
 		It(
-			"Should encode the frames after a later request's Applied under its keys",
+			"Should encode the frames after a later request's KeyUpdate under its keys",
 			func(
 				ctx SpecContext,
 			) {
 				a := createVirtualChannel(ctx, telem.Int64T)
 				b := createVirtualChannel(ctx, telem.Int64T)
 				both := append(slices.Clone(a), b...)
-				serve(
+				requests, _ := serve(
 					transport.FrameStreamer,
 					2,
 					framer.StreamerResponse{
@@ -862,7 +873,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 							b,
 							[]telem.Series{telem.NewSeriesV[int64](2)},
 						),
-						Applied: 1,
+						KeyUpdate: keyUpdate(1, both),
 					},
 				)
 				res := exchange(
@@ -871,6 +882,10 @@ var _ = Describe("gRPC Framer Transport", func() {
 					&grpcframer.StreamerRequest{Keys: a.Uint32()},
 					&grpcframer.StreamerRequest{Keys: both.Uint32()},
 				)
+				Expect((<-requests).DataTypes).To(BeEmpty())
+				Expect((<-requests).DataTypes).To(Equal(
+					[]telem.DataType{telem.Int64T, telem.Int64T},
+				))
 				dec := newClientCodec(ctx, a)
 				Expect(dec.Update(ctx, both)).To(Succeed())
 				first := MustSucceed(dec.Decode(res[0].Buffer))
@@ -883,7 +898,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			},
 		)
 
-		It("Should apply the keys of a request at an empty response's Applied", func(
+		It("Should apply the keys of a request at an empty response's KeyUpdate", func(
 			ctx SpecContext,
 		) {
 			a := createVirtualChannel(ctx, telem.Int64T)
@@ -892,13 +907,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 			serve(
 				transport.FrameStreamer,
 				2,
-				framer.StreamerResponse{Ack: true, Applied: 1},
+				framer.StreamerResponse{Ack: true, KeyUpdate: keyUpdate(1, both)},
 				framer.StreamerResponse{
 					Frame: frame.NewMulti(
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
-					Applied: 1,
+					KeyUpdate: keyUpdate(1, both),
 				},
 			)
 			res := exchange(
@@ -917,7 +932,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 		}, SpecTimeout(10*time.Second))
 
 		It(
-			"Should keep the keys of the frames at the Applied of an empty request",
+			"Should keep the keys of the frames at the KeyUpdate of an empty request",
 			func(
 				ctx SpecContext,
 			) {
@@ -931,14 +946,14 @@ var _ = Describe("gRPC Framer Transport", func() {
 							a,
 							[]telem.Series{telem.NewSeriesV[int64](1)},
 						),
-						Applied: 1,
+						KeyUpdate: &distframer.StreamerKeyUpdate{},
 					},
 					framer.StreamerResponse{
 						Frame: frame.NewMulti(
 							b,
 							[]telem.Series{telem.NewSeriesV[int64](2)},
 						),
-						Applied: 2,
+						KeyUpdate: keyUpdate(1, b),
 					},
 				)
 				res := exchange(
@@ -970,8 +985,8 @@ var _ = Describe("gRPC Framer Transport", func() {
 			both := append(slices.Clone(a), b...)
 			ofB := func(v int64) framer.StreamerResponse {
 				return framer.StreamerResponse{
-					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
-					Applied: 1,
+					Frame:     frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					KeyUpdate: keyUpdate(1, both),
 				}
 			}
 			serve(

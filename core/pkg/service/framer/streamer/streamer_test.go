@@ -1430,6 +1430,19 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
+		It("Should start at a keyframe when a channel leaves and returns with no "+
+			"response between", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			s.inlet.Inlet() <- streamer.Config{Keys: channel.Keys{s.number}}
+			update(s, s.video, s.number)
+			write(s, frame.NewUnary(s.video, video(delta(2))))
+			write(s, frame.NewUnary(s.video, video(key(3))))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
 		It("Should send the queued video of a channel that a request removes", func(
 			ctx SpecContext,
 		) {

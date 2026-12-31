@@ -255,8 +255,8 @@ func (c *Codec) encodeStreamResponse(
 	w io.Writer,
 	v http.WSMessage[StreamerResponse],
 ) error {
-	if err := c.frame.Apply(v.Payload.Applied); err != nil {
-		return err
+	if u := v.Payload.KeyUpdate; u != nil {
+		c.frame.Advance(u.Named, u.Keys, u.DataTypes)
 	}
 	if v.Type != http.WSMessageTypeData || v.Payload.Frame.Empty() {
 		return c.lowPerfEncode(true, w, v)
@@ -279,15 +279,17 @@ func (c *Codec) decodeStreamRequest(
 	}
 	opened := c.opened
 	c.opened = true
-	// The relay applies the keys of the open request before its first frame, and those
-	// of each later request at the first response whose Applied counts it.
-	if opened {
-		return c.frame.Stage(c.ctx, v.Payload.Keys)
-	}
 	if len(v.Payload.Keys) == 0 {
 		return nil
 	}
-	return c.frame.Update(c.ctx, v.Payload.Keys)
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the first response whose KeyUpdate counts it.
+	if !opened {
+		return c.frame.Update(c.ctx, v.Payload.Keys)
+	}
+	var err error
+	v.Payload.DataTypes, err = c.frame.Resolve(c.ctx, v.Payload.Keys)
+	return err
 }
 
 func (c *Codec) decodeIteratorRequest(

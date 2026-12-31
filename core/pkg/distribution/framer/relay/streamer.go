@@ -256,8 +256,9 @@ func (s *streamer) forward(ctx context.Context) error {
 	var received uint64
 	// applied counts the requests since the open, which each response carries.
 	applied := 0
+	var update *KeyUpdate
 	send := func(res Response) error {
-		res.Applied = applied
+		res.Applied, res.KeyUpdate = applied, update
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
 	}
 	for {
@@ -281,8 +282,9 @@ func (s *streamer) forward(ctx context.Context) error {
 			if err = s.units.Update(ctx, req.Units, req.Keys); err != nil {
 				return err
 			}
-			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			applied++
+			update = update.next(req, s.keys.keys, applied)
+			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			if req.AckRequested {
 				err = send(Response{Ack: true, Units: s.units.Selection()})
 			}

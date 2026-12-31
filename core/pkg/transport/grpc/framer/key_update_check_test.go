@@ -24,7 +24,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("gRPC stages across key updates", func() {
+var _ = Describe("gRPC frames across key updates", func() {
 	It("Should keep the keys of the frames in step across updates that add a "+
 		"channel, remove it, and name no keys", func(ctx SpecContext) {
 		a := createVirtualChannel(ctx, telem.Int64T)
@@ -37,21 +37,23 @@ var _ = Describe("gRPC stages across key updates", func() {
 			}
 			return out
 		}
-		// Applied is the total of the updates since the open. The first response counts
-		// the update that adds b and the one that removes it, the second counts no new
-		// update and still holds b, and the third also counts the update with no keys
-		// and the one that adds b again.
+		// The first response counts the update that adds b and the one that removes it,
+		// the second counts no new update and still holds b, and the third also counts
+		// the one that adds b again. No response counts the update with no keys.
 		serve(
 			transport.FrameStreamer,
 			5,
-			framer.StreamerResponse{Frame: frame.NewMulti(a, series(1)), Applied: 2},
 			framer.StreamerResponse{
-				Frame:   frame.NewMulti(both, series(2, 9)),
-				Applied: 2,
+				Frame:     frame.NewMulti(a, series(1)),
+				KeyUpdate: keyUpdate(2, a),
 			},
 			framer.StreamerResponse{
-				Frame:   frame.NewMulti(both, series(3, 4)),
-				Applied: 4,
+				Frame:     frame.NewMulti(both, series(2, 9)),
+				KeyUpdate: keyUpdate(2, a),
+			},
+			framer.StreamerResponse{
+				Frame:     frame.NewMulti(both, series(3, 4)),
+				KeyUpdate: keyUpdate(3, both),
 			},
 		)
 		res := exchange(

@@ -34,10 +34,11 @@ type (
 	IteratorResponse        = iterator.Response
 	IteratorResponseVariant = iterator.ResponseVariant
 
-	Streamer         = relay.Streamer
-	StreamerConfig   = relay.StreamerConfig
-	StreamerRequest  = relay.Request
-	StreamerResponse = relay.Response
+	Streamer          = relay.Streamer
+	StreamerConfig    = relay.StreamerConfig
+	StreamerRequest   = relay.Request
+	StreamerResponse  = relay.Response
+	StreamerKeyUpdate = relay.KeyUpdate
 
 	Writer         = writer.Writer
 	StreamWriter   = writer.StreamWriter
