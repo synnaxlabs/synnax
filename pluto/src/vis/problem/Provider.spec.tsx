@@ -93,7 +93,7 @@ const Part = ({ partKey, ...rest }: PartProps): null => {
     missing: [],
     unmatched: [],
     unreadable: [],
-    deleted: false,
+    deleted: [],
     ...rest,
   });
   return null;

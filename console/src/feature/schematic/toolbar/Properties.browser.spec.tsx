@@ -2697,7 +2697,7 @@ describe("Schematic toolbar Properties", () => {
       });
 
       it.each([
-        { reads: "on the page", key: "", shown: LIGHT.colors.gray.l11 },
+        { reads: "on the page", key: "", shown: LIGHT.colors.text },
         { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
       ])("shows an Auto color for page references that reads $reads", async (page) => {
         await renderProperties({
@@ -2713,6 +2713,18 @@ describe("Schematic toolbar Properties", () => {
         await screen.findByText("Wrap width");
         await waitFor(() =>
           expect(shownColor("Color")).toBe(color.cssString(page.shown)),
+        );
+      });
+
+      it("shows the color that labels draw in while their color is Auto", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "tank" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(LIGHT.colors.text)),
         );
       });
 

@@ -276,17 +276,28 @@ export const createPathHandlers = <D, A>(
   move: (state: D, move: patch.Move) => apply(state, { type: "move", move }),
 });
 
+/**
+ * createFieldHandlers builds the path handlers of a document whose top-level fields are
+ * each editable. Each action passes through {@link applyField} with the document.
+ */
+export const createFieldHandlers = (document: z.ZodObject) =>
+  createPathHandlers((state: object, action: patch.Action) =>
+    applyField(state, action, document),
+  );
+
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
 // TimeStamp, are shared.
 const copyPlain = <T>(value: T): T => {
   if (typeof value !== "object" || value === null) return value;
   if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;
-  const out: T & object = Array.isArray(value)
-    ? Object.assign([], value)
-    : { ...value };
-  for (const [key, child] of Object.entries(value))
-    Reflect.set(out, key, copyPlain(child));
-  return out;
+  if (Array.isArray(value)) return value.map((child) => copyPlain(child)) as T;
+  // The spread makes each field, "__proto__" too, so the writes below only replace.
+  const out: Record<string, unknown> = { ...value };
+  for (const key in out) {
+    const child = out[key];
+    if (typeof child === "object" && child !== null) out[key] = copyPlain(child);
+  }
+  return out as T;
 };
 
 /**

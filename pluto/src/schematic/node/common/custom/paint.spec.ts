@@ -413,9 +413,19 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
+    it("should draw the default color for an entry with no color on a built-in drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
-        { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
+      ]);
+    });
+
+    it("should band a picked gray that equals the default color on a built-in drawing", async () => {
+      const nodeColor = color.hex(theme.symbolColor(LIGHT));
+      const fill = theme.legible(nodeColor, LIGHT);
+      expect(fill).not.toEqual(theme.symbolColor(LIGHT));
+      const options = { builtin: true, nodeColor };
+      expect(await renderPaints(createNoColorSpec(), 0, options)).toEqual([
+        { selectors: [".body"], fill },
       ]);
     });
 
@@ -425,9 +435,9 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
-    it("should draw the theme gray for an entry with no color on a custom drawing", async () => {
+    it("should draw the default color for an entry with no color on a custom drawing", async () => {
       expect(await renderPaints(createNoColorSpec(), 0)).toEqual([
-        { selectors: [".body"], fill: LIGHT.colors.gray.l11 },
+        { selectors: [".body"], fill: theme.symbolColor(LIGHT) },
       ]);
     });
 

@@ -104,32 +104,13 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 	// The state folder and the logs are in this folder, so it closes before they open.
 	start.RestrictConfigDir(ins, cfg.Path)
-	reporterCfg := installation.ReporterConfig{
-		Instrumentation: ins.Child("installation"),
-		Dir:             cfg.StateDir,
-		Version:         version.Get(),
-		Data:            data,
-		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
-	}
-	if settings, err := setting.Read(cfg.Path); err == nil {
-		reporterCfg.Settings = &settings
-	} else if configErr == nil {
-		ins.L.Warn("the Core reports no settings", zap.Error(err))
-	}
-	reporter, err := installation.OpenReporter(reporterCfg)
+	reporter, err := installation.OpenReporter(
+		reporterConfig(cfg, ins, data, configErr),
+	)
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
-	if err = copies.Open(installation.CopiesConfig{
-		Dir:          cfg.StateDir,
-		ConfigPath:   cfg.Path,
-		CrashLogPath: crashLogPath(),
-	}); err != nil {
-		ins.L.Warn(
-			"failed to write the copies that every user can read",
-			zap.Error(err),
-		)
-	}
+	openCopies(&copies, cfg, ins)
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
@@ -172,6 +153,45 @@ func Run(ctx context.Context, cfg Config) error {
 		return nil
 	}
 	return err
+}
+
+// openCopies opens the copies of the config file and the logs that every user can read.
+// The Core also runs without them, so an error is a warning in the log.
+func openCopies(copies *installation.Copies, cfg Config, ins alamos.Instrumentation) {
+	if err := copies.Open(installation.CopiesConfig{
+		Dir:          cfg.StateDir,
+		ConfigPath:   cfg.Path,
+		CrashLogPath: crashLogPath(),
+	}); err != nil {
+		ins.L.Warn(
+			"failed to write the copies that every user can read",
+			zap.Error(err),
+		)
+	}
+}
+
+// reporterConfig returns the config of the Reporter of a Core that holds its data in
+// data. It has no settings when the config file cannot give them, and logs a warning
+// unless configErr, the error of readConfig, already tells why.
+func reporterConfig(
+	cfg Config,
+	ins alamos.Instrumentation,
+	data string,
+	configErr error,
+) installation.ReporterConfig {
+	reporterCfg := installation.ReporterConfig{
+		Instrumentation: ins.Child("installation"),
+		Dir:             cfg.StateDir,
+		Version:         version.Get(),
+		Data:            data,
+		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
+	}
+	if settings, err := setting.Read(cfg.Path); err == nil {
+		reporterCfg.Settings = &settings
+	} else if configErr == nil {
+		ins.L.Warn("the Core reports no settings", zap.Error(err))
+	}
+	return reporterCfg
 }
 
 // readConfig reads the config file at path, and gives each entry of the log to copies.
