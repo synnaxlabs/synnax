@@ -136,8 +136,8 @@ export class APIKeyRenewer {
   }
 
   /** Waits until the key is due. Resolves to whether it had to wait. */
-  private async waitUntilDue({ created, expires }: apiKey.APIKey): Promise<boolean> {
-    const due = expires.sub(created.span(expires).mult(this.renewLead));
+  private async waitUntilDue({ rotated, expires }: apiKey.APIKey): Promise<boolean> {
+    const due = expires.sub(rotated.span(expires).mult(this.renewLead));
     let waited = false;
     while (true) {
       const now = TimeStamp.now().sub(this.clockSkew());

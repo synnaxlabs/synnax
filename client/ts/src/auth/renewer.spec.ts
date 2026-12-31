@@ -163,12 +163,16 @@ describe("APIKeyRenewer", () => {
   describe("answers that a live Core does not give on request", () => {
     const TOKEN = `syk_${"A".repeat(64)}`;
 
-    const createAPIKey = (expires: TimeStamp): auth.apiKey.APIKey => ({
+    const createAPIKey = (
+      expires: TimeStamp,
+      rotated: TimeStamp = TimeStamp.now(),
+    ): auth.apiKey.APIKey => ({
       key: auth.apiKey.keyOf(TOKEN),
       subject: { type: "user", key: uuid.create() },
       name: "mock",
-      created: TimeStamp.now(),
+      created: rotated,
       expires,
+      rotated,
     });
 
     // Answers each request with the next answer, and fails it with an Error.
@@ -212,9 +216,8 @@ describe("APIKeyRenewer", () => {
     ])(
       "should renew at the lead by the clock of the Core when the host is $clock",
       async ({ skew }) => {
-        const created = TimeStamp.now().sub(skew);
-        const expires = created.add(TimeSpan.milliseconds(600));
-        const key = { ...createAPIKey(expires), created };
+        const rotated = TimeStamp.now().sub(skew);
+        const key = createAPIKey(rotated.add(TimeSpan.milliseconds(600)), rotated);
         const { promise: saved, resolve } = Promise.withResolvers<TimeStamp>();
         const answers = [
           { keys: [key] },
@@ -230,10 +233,35 @@ describe("APIKeyRenewer", () => {
         renewer.start();
         const at = await saved;
         await renewer.stop();
-        expect(at.before(created.add(TimeSpan.milliseconds(300)))).toBe(false);
+        expect(at.before(rotated.add(TimeSpan.milliseconds(300)))).toBe(false);
         expect(answers).toEqual([]);
       },
     );
+
+    it("should measure the lifetime from the last rotation, not from the creation", async () => {
+      const rotated = TimeStamp.now();
+      const key = {
+        ...createAPIKey(rotated.add(TimeSpan.milliseconds(600)), rotated),
+        created: rotated.sub(TimeSpan.days(1)),
+      };
+      const { promise: saved, resolve } = Promise.withResolvers<TimeStamp>();
+      const answers = [
+        { keys: [key] },
+        { keys: [key] },
+        { token: "syk_new", key: createAPIKey(TimeStamp.MAX) },
+      ];
+      const renewer = new auth.APIKeyRenewer(createAuth(answers), {
+        ...FAST,
+        renewLead: 0.5,
+        save: () => resolve(TimeStamp.now()),
+        onWarning: () => {},
+      });
+      renewer.start();
+      const at = await saved;
+      await renewer.stop();
+      expect(at.before(rotated.add(TimeSpan.milliseconds(300)))).toBe(false);
+      expect(answers).toEqual([]);
+    });
 
     it("should not warn when another client renewed the key during the wait", async () => {
       const onWarning = vi.fn();
