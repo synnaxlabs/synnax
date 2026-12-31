@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { group, resource } from "@synnaxlabs/client";
+import { type group, project, type resource, type Synnax } from "@synnaxlabs/client";
+
+import type { Tree } from "@/platform/tree";
 
 /**
  * Returns the parent that a group write gives a group under the node. A type root, such
@@ -18,12 +20,26 @@ export const parentFor = (node: resource.ID): resource.ID | undefined =>
 
 /**
  * Returns where a new group goes when created under the node of a tree. The tree root
- * names the scope by type.
+ * names the scope by type. A group at the top of a tier that is a project sits in that
+ * project.
  */
 export const placement = (
   node: resource.ID,
   root: resource.ID,
+  tier?: Tree.Tier,
 ): Pick<group.CreateParams, "parent" | "scope"> => {
-  const parent = parentFor(node);
+  const top = tier == null ? undefined : project.resourceID(tier);
+  const parent = parentFor(node) ?? top;
   return { scope: root.type, ...(parent != null && { parent }) };
+};
+
+/** Returns the tier of a channel or a channel group that sits at the top of it. */
+export const retrieveTier = async (
+  client: Synnax,
+  { type, key }: resource.ID,
+): Promise<Tree.Tier> => {
+  if (type === "channel")
+    return (await client.channels.retrieve(Number(key))).project ?? null;
+  const { parent } = await client.groups.retrieve({ key });
+  return parent?.type === "project" ? parent.key : null;
 };
