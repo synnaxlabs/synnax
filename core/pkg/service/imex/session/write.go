@@ -29,6 +29,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// leaveFunc takes a link of the record of a file that names no record, by its type, its
+// path in the file, and its text. The writer leaves the link out when leaveFunc returns
+// true, and else refuses the file.
+type leaveFunc func(
+	rec fileRecord,
+	t resource.Type,
+	at []string,
+	name imex.Name,
+) bool
+
 type writerOptions struct {
 	// project is the project of the records, or nil for the global records.
 	project *project.Key
@@ -43,10 +53,8 @@ type writerOptions struct {
 	retrievable func(resource.ID) bool
 	// allows reports whether the subject can do action to the record with id.
 	allows func(action access.Action, id resource.ID) bool
-	// leave takes a link of the record of a file that names no record, by its type, its
-	// path in the file, and its text. The writer leaves the link out when leave returns
-	// true, and else refuses the file. Nil refuses each one.
-	leave func(rec fileRecord, t resource.Type, at []string, name imex.Name) bool
+	// leave takes each link that names no record. Nil refuses each one.
+	leave leaveFunc
 	// change returns env, the file of rec with a key in each link, with the changes
 	// that the writer makes to a new record. Nil changes nothing.
 	change func(
@@ -164,14 +172,20 @@ func (w *writer) linkOthers(
 		_ []string,
 		name imex.Name,
 	) (imex.Name, bool, error) {
-		own := l.Type == rec.typ && name.Project == ""
+		own := isOwn(rec, l.Type, name)
 		whole = whole && !own
 		return name, !own, nil
 	}); err != nil {
 		return imex.Envelope{}, false, err
 	}
-	linked, err = w.link(rec, env, format)
+	linked, err = w.link(rec, env, format, w.opts.leave)
 	return linked, whole, err
+}
+
+// isOwn reports whether a link of rec to the record of type t that name names is one
+// that write leaves for complete.
+func isOwn(rec fileRecord, t resource.Type, name imex.Name) bool {
+	return t == rec.typ && name.Project == ""
 }
 
 // complete writes the links that write left out of the records of type t.
@@ -191,8 +205,24 @@ func (w *writer) complete(t resource.Type) error {
 	return errors.Join(wrong...)
 }
 
+// leaveAgain returns the leave option for a record that write wrote before. It leaves
+// out each link that write left out, and does not pass it to the option again.
+func (w *writer) leaveAgain() leaveFunc {
+	if w.opts.leave == nil {
+		return nil
+	}
+	return func(
+		rec fileRecord,
+		t resource.Type,
+		at []string,
+		name imex.Name,
+	) bool {
+		return !isOwn(rec, t, name) || w.opts.leave(rec, t, at, name)
+	}
+}
+
 func (w *writer) completeOne(h half) error {
-	env, err := w.open(h.rec)
+	env, err := w.open(h.rec, w.leaveAgain())
 	if err != nil {
 		return err
 	}
@@ -325,13 +355,14 @@ func (w *writer) calculationOrder(calcs []fileRecord) ([]int, error) {
 	return w.cfg.Calculation.ImportOrder(w.ctx, w.tx, files)
 }
 
-// open returns the envelope of rec with the key of a record in each of its links.
-func (w *writer) open(rec fileRecord) (imex.Envelope, error) {
+// open returns the envelope of rec with the key of a record in each of its links, less
+// those that leave leaves out.
+func (w *writer) open(rec fileRecord, leave leaveFunc) (imex.Envelope, error) {
 	env, format, err := w.read(rec)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return w.link(rec, env, format)
+	return w.link(rec, env, format, leave)
 }
 
 // read returns the file of rec as its importer takes it, and its format.
@@ -344,30 +375,33 @@ func (w *writer) read(rec fileRecord) (imex.Envelope, imex.Format, error) {
 	return env, format, err
 }
 
-// link returns env, the file of rec, with the key of a record in each of its links.
+// link returns env, the file of rec, with the key of a record in each of its links,
+// less those that leave leaves out.
 func (w *writer) link(
 	rec fileRecord,
 	env imex.Envelope,
 	format imex.Format,
+	leave leaveFunc,
 ) (imex.Envelope, error) {
 	env, err := resolveLinks(env, recordLinks(format), w.recs, func(
 		l imex.Link,
 		at []string,
 		name imex.Name,
 	) bool {
-		return w.opts.leave != nil && w.opts.leave(rec, l.Type, at, name)
+		return leave != nil && leave(rec, l.Type, at, name)
 	})
 	if err != nil || rec.typ != resource.TypeArc || !w.opts.rack.IsZero() {
 		return env, err
 	}
-	return w.withoutTask(rec, env)
+	return withoutTask(rec, env, leave)
 }
 
 // withoutTask returns env, the file of the Arc of rec, without the settings of its
-// task, which needs a rack.
-func (w *writer) withoutTask(
+// task, which needs a rack, when leave leaves it out.
+func withoutTask(
 	rec fileRecord,
 	env imex.Envelope,
+	leave leaveFunc,
 ) (imex.Envelope, error) {
 	var body struct {
 		Task *struct{} `json:"task"`
@@ -375,8 +409,8 @@ func (w *writer) withoutTask(
 	if err := json.Unmarshal([]byte(rec.text), &body); err != nil {
 		return imex.Envelope{}, err
 	}
-	if body.Task == nil || w.opts.leave == nil ||
-		!w.opts.leave(rec, resource.TypeRack, []string{"task"}, imex.Name{}) {
+	if body.Task == nil || leave == nil ||
+		!leave(rec, resource.TypeRack, []string{"task"}, imex.Name{}) {
 		return env, nil
 	}
 	return env.WithoutFields("task")
@@ -424,7 +458,10 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 		err = w.cfg.Group.NewWriter(w.tx).
 			WithRenameIfTaken(w.opts.freeNames && scope != resource.TypeChannel).
 			Create(w.ctx, &g)
-		return g.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return g.ResourceID(), nil
 	})
 }
 
@@ -437,7 +474,10 @@ func (w *writer) directory(names []string) (resource.ID, error) {
 			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(w.ctx, w.tx)
-		return root.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return root.ResourceID(), nil
 	}
 	return w.folder(resource.TypeArc, names, func(name string) (resource.ID, error) {
 		in, err := w.directory(names[:len(names)-1])
@@ -450,7 +490,10 @@ func (w *writer) directory(names []string) (resource.ID, error) {
 		}
 		d := folder.Folder{Name: name, Project: w.opts.project}
 		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
-		return d.ResourceID(), err
+		if err != nil {
+			return resource.ID{}, err
+		}
+		return d.ResourceID(), nil
 	})
 }
 
