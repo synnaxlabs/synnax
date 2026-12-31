@@ -199,7 +199,7 @@ def log_in(
 
 
 _SUCCESSFUL_LOGIN = """Saved an API key. You can now use the Synnax Client
-without having to log in. To connect the cluster in a Python shell, use the following:
+without having to log in. To connect to the Core in a Python shell, use the following:
 
 from synnax import Synnax
 client = Synnax()
