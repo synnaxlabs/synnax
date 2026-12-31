@@ -101,8 +101,7 @@ const tokenParamPrefix = "Bearer "
 var (
 	errInvalidAuthenticationParam = errors.Wrapf(
 		auth.ErrAuth,
-		`invalid authorization token. Format should be
-		'Authorization: %s <token>'`,
+		"invalid authorization token. Format should be 'Authorization: %s<token>'",
 		tokenParamPrefix,
 	)
 	errNoAuthenticationParam = errors.Wrapf(

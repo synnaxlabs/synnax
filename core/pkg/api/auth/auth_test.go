@@ -297,6 +297,14 @@ var _ = Describe("Middleware", func() {
 			),
 		)).To(MatchError(errBoom))
 	})
+	It("Should name the format of the header in one line", func(ctx SpecContext) {
+		fctx := requestCtx(ctx)
+		fctx.Set("Authorization", token)
+		Expect(exec(fctx, passthrough)).To(MatchError(ContainSubstring(
+			"invalid authorization token. Format should be " +
+				"'Authorization: Bearer <token>'",
+		)))
+	})
 })
 
 var _ = Describe("ResolveUser", func() {
