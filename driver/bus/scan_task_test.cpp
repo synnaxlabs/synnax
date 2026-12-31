@@ -30,7 +30,7 @@
 
 namespace driver::bus {
 namespace {
-using Server = synnax::tcp::server::Server;
+using synnax::tcp::server::Server;
 using Grant = std::optional<synnax::secret::Grant>;
 
 /// @brief Fixture runs commands on a scan task with scan.
@@ -60,9 +60,10 @@ struct Fixture {
     }
 
     /// @returns the reply to a test of server, whose test gives err.
-    synnax::task::Status test(const x::json::json &server, x::errors::Error err) {
+    synnax::task::Status
+    test(const x::json::json &server, const x::errors::Error &err) {
         this->scan.commands[TEST_CONNECTION_CMD_TYPE] = test_connection<Server>(
-            [err = std::move(err)](const Server &, const Grant &) { return err; }
+            [err](const Server &, const Grant &) { return err; }
         );
         return this->exec(TEST_CONNECTION_CMD_TYPE, {{"device", server}});
     }
@@ -159,6 +160,6 @@ TEST(TestConnection, NamesInvalidField) {
     const auto reply = Fixture().test(server, x::errors::NIL);
     EXPECT_EQ(reply.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(reply.message, "Failed to parse test command");
-    EXPECT_EQ(reply.description, "device.name: this field is required");
+    EXPECT_EQ(reply.description, "device.name: This field is required");
 }
 }

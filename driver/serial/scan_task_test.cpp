@@ -39,7 +39,7 @@ struct Fixture {
     });
 
     /// @returns the reply to a list ports command.
-    synnax::task::Status list() {
+    [[nodiscard]] synnax::task::Status list() const {
         return bus::testutil::exec_scan(
             *this->factory,
             SCAN_TASK_TYPE,

@@ -219,7 +219,8 @@ x::errors::Error test(
 }
 }
 
-std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader) {
+std::unique_ptr<task::Factory>
+create_factory(const std::shared_ptr<secret::Reader> &reader) {
     auto connections = std::make_shared<transport::Connections>();
     return std::make_unique<bus::Factory<
         synnax::websocket::ReadConfig,

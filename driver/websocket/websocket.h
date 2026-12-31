@@ -97,5 +97,6 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
 /// WebSocket connections. The tasks on one device share its connection. A task reads
 /// the secrets of the device through reader on each start, and a connection opens again
 /// with the secrets that the last start read, so a reopen does not need the Core.
-std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader);
+std::unique_ptr<task::Factory>
+create_factory(const std::shared_ptr<secret::Reader> &reader);
 }
