@@ -330,10 +330,11 @@ const connectUses = <
         ? undefined
         : (record, query) => {
             const matched = matches(record, query);
-            if (matched == null) return null;
-            return uses.match(record, query as UsesQuery<Z>, matched);
+            return matched == null
+              ? null
+              : uses.match(record, query as UsesQuery<Z>, matched);
           },
-    triggers: [uses.trigger as Trigger<z.output<Z>, K>, ...triggers],
+    triggers: [uses.trigger as unknown as Trigger<z.output<Z>, K>, ...triggers],
   };
 };
 

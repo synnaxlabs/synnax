@@ -819,6 +819,8 @@ describe("Retriever", () => {
         .optional(),
       minSize: z.number().optional(),
       includeUses: z.boolean().optional(),
+      limit: z.number().optional(),
+      after: z.object({ key: z.string() }).optional(),
     });
     type UsedRequest = z.infer<typeof usedZ>;
     type Single = { key: string; includeUses?: boolean };
@@ -832,16 +834,20 @@ describe("Retriever", () => {
     > {
       readonly store: query.Table<string, Used>;
 
-      constructor(
-        cache: query.Cache,
-        fetch: (req: UsedRequest) => Promise<Used[]>,
-        matches?: (record: Used, req: UsedRequest) => boolean | null,
-      ) {
+      constructor(cache: query.Cache, fetch: (req: UsedRequest) => Promise<Used[]>) {
         const store = cache.createTable<string, Used>({ name: "things" });
         super(cache, {
           name: "thing",
           table: store,
-          request: { schema: usedZ, fetch, matches },
+          request: {
+            schema: usedZ,
+            fetch,
+            matches: (record, { minSize = 0 }) => record.size >= minSize,
+            list: {
+              cursor: ({ key }) => ({ key }),
+              compare: (a, b) => a.key.localeCompare(b.key),
+            },
+          },
           uses: { key: z.string(), type: "thing" },
         });
         this.store = store;
@@ -852,38 +858,29 @@ describe("Retriever", () => {
         this.store.set([record]);
       }
     }
-    const bySize = (record: Used, { minSize = 0 }: UsedRequest) =>
-      record.size >= minSize;
-    const live = async (
-      fetch: (req: UsedRequest) => Promise<Used[]>,
-      matches?: (record: Used, req: UsedRequest) => boolean | null,
-    ) => {
+    const live = async (fetch: (req: UsedRequest) => Promise<Used[]>) => {
       const stream = new PushStreamer();
       const cache = new query.Cache({ openStreamer: async () => stream });
       onTestFinished(async () => await cache.close());
-      const client = new UsedClient(cache, fetch, matches);
+      const client = new UsedClient(cache, fetch);
       await cache.ensureStreaming();
       return { client, stream };
     };
 
-    it("should fill the uses of one record only when the query asks", async () => {
+    it("should fill the uses of one record and keep them out of the table", async () => {
       const fetch = vi.fn(async () => [{ ...thing("a"), uses: ["x"] }]);
-      const { client } = await live(fetch, bySize);
+      const { client } = await live(fetch);
       const filled = await client.retrieve({ key: "a", includeUses: true });
       expect(filled).toEqual({ ...thing("a"), uses: ["x"] });
       expect(fetch).toHaveBeenCalledExactlyOnceWith({
         where: { key: { eq: "a" } },
         includeUses: true,
       });
-      expect(await client.retrieve("a")).toEqual(thing("a"));
       expect(client.store.get("a")).toEqual(thing("a"));
     });
 
     it("should fill the uses of each record of a request", async () => {
-      const { client } = await live(
-        async () => [{ ...thing("a"), uses: ["x"] }],
-        bySize,
-      );
+      const { client } = await live(async () => [{ ...thing("a"), uses: ["x"] }]);
       expect(await client.retrieve({ minSize: 1, includeUses: true })).toEqual([
         { ...thing("a"), uses: ["x"] },
       ]);
@@ -891,11 +888,8 @@ describe("Retriever", () => {
 
     it("should update a watched query when a reference changes", async () => {
       let uses = ["x"];
-      const { client, stream } = await live(
-        async () => [{ ...thing("a"), uses }],
-        bySize,
-      );
-      const answer = client.watch({ key: "a", includeUses: true });
+      const { client, stream } = await live(async () => [{ ...thing("a"), uses }]);
+      const answer = client.watch({ minSize: 1, includeUses: true, one: true });
       onTestFinished(answer.onChange(() => {}));
       expect((await answer.retrieve()).uses).toEqual(["x"]);
       uses = ["x", "y"];
@@ -909,14 +903,15 @@ describe("Retriever", () => {
 
     it("should list a created record with no uses and no fetch", async () => {
       const fetch = vi.fn(async (): Promise<Used[]> => []);
-      const { client } = await live(fetch, bySize);
-      const q = { minSize: 1, includeUses: true, one: true } as const;
-      const answer = client.watch(q);
+      const { client } = await live(fetch);
+      const answer = client.watch({ minSize: 1, includeUses: true });
       onTestFinished(answer.onChange(() => {}));
-      await expect(answer.retrieve()).rejects.toThrow(NotFoundError);
+      expect((await answer.retrieve()).records).toEqual([]);
       fetch.mockClear();
       client.create(thing("a"));
-      expect(await answer.retrieve()).toEqual({ ...thing("a"), uses: [] });
+      await expect
+        .poll(() => answer.getCached()?.records)
+        .toEqual([{ ...thing("a"), uses: [] }]);
       expect(fetch).not.toHaveBeenCalled();
     });
 
