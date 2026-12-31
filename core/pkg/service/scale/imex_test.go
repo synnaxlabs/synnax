@@ -147,18 +147,21 @@ var _ = Describe("ImEx", func() {
 			func() *project.Key { return nil }),
 	)
 
-	It("Should update the record of the options and keep its key", func(
+	It("Should update the record of the options and keep its key and handle", func(
 		ctx SpecContext,
 	) {
 		id := MustSucceed(importOne(ctx, read(pt104), imex.ImportOptions{}))
+		made := retrieve(ctx, id).Handle
+		Expect(made).ToNot(BeEmpty())
 		Expect(importOne(ctx, read(
-			`{"version":0,"type":"scale","name":"PT-104",
+			`{"version":0,"type":"scale","name":"PT-105",
 				"curve":{"type":"linear","slope":125,"offset":0}}`,
 		), imex.ImportOptions{Record: &id})).To(Equal(id))
 		Expect(retrieve(ctx, id)).To(Equal(scale.Scale{
-			Key:   MustSucceed(uuid.Parse(id.Key)),
-			Name:  "PT-104",
-			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+			Key:    MustSucceed(uuid.Parse(id.Key)),
+			Name:   "PT-105",
+			Handle: made,
+			Curve:  curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 		}))
 	})
 
