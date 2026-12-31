@@ -38,6 +38,7 @@ packages=(
 )
 # What Playwright installs for Chromium on Ubuntu 24.04. A job installs a package that a
 # newer Playwright adds.
+# cspell:disable
 packages+=(
     fonts-freefont-ttf fonts-ipafont-gothic fonts-liberation fonts-noto-color-emoji
     fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei libasound2t64
@@ -46,6 +47,7 @@ packages+=(
     libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6
     libxfixes3 libxkbcommon0 libxrandr2 xfonts-cyrillic xfonts-scalable xvfb
 )
+# cspell:enable
 
 downloads=$(mktemp -d)
 # apt reads a local package as its own user.
@@ -92,7 +94,7 @@ usermod --append --groups docker ubuntu
 # registers the runner under the machine's own instance ID.
 mkdir -p "$RUNNER"
 tar -xzf "$downloads/runner.tgz" -C "$RUNNER"
-"$RUNNER/bin/installdependencies.sh"
+"$RUNNER/bin/installdependencies.sh" # cspell:ignore installdependencies
 chown -R ubuntu:ubuntu "$RUNNER"
 
 # SSM is the only way in.

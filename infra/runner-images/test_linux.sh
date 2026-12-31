@@ -77,7 +77,7 @@ masked() {
 
 closed_ports() {
     local listening open
-    listening=$(ss -Htln) || return
+    listening=$(ss --no-header --tcp --listening --numeric) || return
     open=$(awk '$4 !~ /^(127\.|\[::1\])/' <<< "$listening")
     if [[ -n $open ]]; then
         echo "$open"

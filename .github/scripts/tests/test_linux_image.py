@@ -202,7 +202,7 @@ class TestImageTest:
         [
             "home/ubuntu/actions-runner/.runner",
             "home/ubuntu/actions-runner/.runner_migrated",
-            "home/ubuntu/actions-runner/.credentials_rsaparams",
+            "home/ubuntu/actions-runner/.credentials_migrated",
             "home/ubuntu/actions-runner/.env",
             "home/ubuntu/.docker/config.json",
             "home/ubuntu/.ssh/authorized_keys",
