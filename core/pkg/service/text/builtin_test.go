@@ -10,6 +10,8 @@
 package text_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -54,7 +56,12 @@ var _ = Describe("Built-in text styles", func() {
 	}
 
 	It("Should list the values that a new Core stores", func(ctx SpecContext) {
-		Expect(text.Builtins()).To(ConsistOf(stored(ctx, open(ctx))))
+		all := stored(ctx, open(ctx))
+		for i := range all {
+			Expect(all[i].Handle).To(Equal(strings.ToLower(all[i].Name)))
+			all[i].Handle = ""
+		}
+		Expect(text.Builtins()).To(ConsistOf(all))
 	})
 
 	It("Should give the resource ID of each one", func() {
