@@ -49,7 +49,7 @@ export const MoveChannels = ({
       );
       if (keys.length < channels.length)
         onRename((name) => prefix + Channel.splitPath(name).name);
-      if (existing.length > 0) move(existing, folder);
+      if (keys.length > 0) move(await client.channels.retrieve(keys), folder);
     }, "Failed to move channels");
   const [first] = existing;
   const isShared =

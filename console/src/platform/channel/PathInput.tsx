@@ -155,7 +155,7 @@ const Field = ({
         }
       />
       <div className={CSS.BE("channel-path", "text")} aria-hidden>
-        <Text.Text overflow="fade">
+        <Text.Text gap={0} overflow="fade">
           <span className={CSS.BE("channel-path", "typed")}>
             <span className={CSS.BE("channel-path", "folder")}>{folder}</span>
             {name}
