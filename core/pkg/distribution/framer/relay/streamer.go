@@ -307,8 +307,7 @@ func (s *streamer) forward(ctx context.Context) error {
 }
 
 // finish sends the marker for the drops left once responses has closed, since the
-// select
-// can take that before a pending signal on missed. It returns the error that the
+// select can take that before a pending signal on missed. It returns the error that the
 // streamer ends with.
 func (s *streamer) finish(received uint64, send func(Response) error) error {
 	if _, err := s.sendMissed(received, send); err != nil {
