@@ -38,9 +38,6 @@ export const modals: Scenario = {
       await page.keyboard.press("Enter");
       await modal.getByText(label, { exact: true }).waitFor();
     };
-    // Mode is the last choice of the OPC UA form, and Sign adds the certificate fields.
-    const chooseMode = async (mode: string) =>
-      await modal.getByRole("button", { name: mode, exact: true }).last().click();
     return [
       {
         name: "open from palette",
@@ -70,7 +67,10 @@ export const modals: Scenario = {
         },
         act: async () => {
           for (let i = 0; i < CHANGES; i++) {
-            await chooseMode(i % 2 === 0 ? "Sign" : "None");
+            // Sign adds the certificate fields. The login can have a None too, above
+            // the one of the mode.
+            const name = i % 2 === 0 ? "Sign" : "None";
+            await modal.getByRole("button", { name, exact: true }).last().click();
             await setTimeout(PAUSE);
           }
         },
