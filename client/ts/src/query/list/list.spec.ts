@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ValidationError } from "@/index";
@@ -880,7 +880,9 @@ describe("Lists", () => {
       const release = list.onChange(() => {});
       const [a, b] = (await list.retrieve()).records;
       statuses.set("1", { key: "1", variant: "error" });
-      const [nextA, nextB] = list.getCached()?.records ?? [];
+      const next = list.getCached()?.records ?? [];
+      const nextA = mustAt(next, 0);
+      const nextB = mustAt(next, 1);
       expect(nextA).not.toBe(a);
       expect(nextA.variant).toEqual("error");
       expect(nextB).toBe(b);
@@ -893,7 +895,9 @@ describe("Lists", () => {
       const release = list.onChange(() => {});
       const [a, b] = (await list.retrieve()).records;
       table.set("1", rec("1", "a", 2));
-      const [nextA, nextB] = list.getCached()?.records ?? [];
+      const next = list.getCached()?.records ?? [];
+      const nextA = mustAt(next, 0);
+      const nextB = mustAt(next, 1);
       expect(nextA).not.toBe(a);
       expect(nextA.value).toEqual(2);
       expect(nextB).toBe(b);

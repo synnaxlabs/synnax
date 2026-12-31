@@ -16,6 +16,7 @@ import {
   sleep,
   TimeSpan,
 } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
@@ -100,7 +101,7 @@ const createFrameStreamer =
     let i = 0;
     return new MockHardenedStreamer([], async () => {
       if (i >= frames.length) return { done: true, value: undefined };
-      return { done: false, value: frames[i++] };
+      return { done: false, value: mustAt(frames, i++) };
     });
   };
 

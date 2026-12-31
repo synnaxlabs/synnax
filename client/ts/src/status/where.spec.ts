@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, id, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { status } from "@/status";
@@ -141,7 +142,9 @@ describe("live list in time order", () => {
     await setTime("1", 6);
     const keys = () => list.getCached()?.records.map(({ key }) => key) ?? [];
     await expect.poll(keys).toHaveLength(3);
-    const [first, second] = keys();
+    const held = keys();
+    const first = mustAt(held, 0);
+    const second = mustAt(held, 1);
     expect(compare.codePoints(first, second)).toBeGreaterThan(0);
   });
 });
