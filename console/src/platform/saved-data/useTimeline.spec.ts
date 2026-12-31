@@ -48,6 +48,7 @@ describe("useTimeline", () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -108,6 +109,23 @@ describe("useTimeline", () => {
       await finishZoom();
       expect(result.current.layout.view).toEqual(view);
     });
+  });
+
+  it("should start a zoom from the view when the first frame began before it", async () => {
+    let draw: FrameRequestCallback | undefined;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      draw = callback;
+      return 1;
+    });
+    const { result, rerender } = renderTimeline({ stored: between(1000, 1010) });
+    const { view } = result.current.layout;
+    const years = between(1000, 100_000_000);
+    rerender({ stored: years });
+    // A busy page draws a frame late, with the time when the frame began.
+    act(() => draw?.(performance.now() - 100));
+    expect(result.current.layout.view).toEqual(view);
+    act(() => draw?.(performance.now() + 1000));
+    expect(result.current.layout.view).toEqual(SavedData.viewFor(years));
   });
 
   it("should show all the data when none is left in the view", async () => {
