@@ -495,7 +495,9 @@ describe("useDownloadModal", () => {
       screen.getAllByText("Try again").forEach((button) => fireEvent.click(button));
       expect(await screen.findByText("48 B of saved data")).toBeTruthy();
       expect(await screen.findByText(name)).toBeTruthy();
-      expect(screen.queryByText("Failed to read the saved data")).toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
+      );
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
