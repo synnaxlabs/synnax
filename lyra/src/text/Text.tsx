@@ -197,9 +197,9 @@ export const Text = <E extends Generic.ElementType = "p">({
   );
 };
 
-// CSS cannot keep a token whole only if it fits on a line, so its length decides. 36
-// characters fit on a line of a tooltip and of a card.
-const MAX_WHOLE_LENGTH = 36;
+// CSS cannot keep a token whole only if it fits on a line, so its length decides. 32
+// characters fit on a line of a notification, the narrowest place that shows code.
+const MAX_WHOLE_LENGTH = 32;
 
 /** Props for {@link Code}, on top of the props of a code element. */
 export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "children"> {
@@ -208,7 +208,7 @@ export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "child
 
 /**
  * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
- * size, weight, and baseline of the text around it. A token of up to 36 characters
+ * size, weight, and baseline of the text around it. A token of up to 32 characters
  * moves to the next line whole. A longer one wraps like the text around it. Put it in a
  * {@link Text} with `flow`, so it wraps with the words.
  *

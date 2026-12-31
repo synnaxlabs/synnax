@@ -199,7 +199,7 @@ describe("Text", () => {
     });
 
     // Each width breaks the sentences at other places.
-    const WIDTHS = Array.from({ length: 60 }, (_, i) => 264 + i * 3);
+    const WIDTHS = Array.from({ length: 60 }, (_, i) => 236 + i * 3);
     const PATH =
       "/Library/Synnax Core/certificates/station-one/ca-certificate-2026.pem";
 
@@ -221,11 +221,47 @@ describe("Text", () => {
       "synnax cert code",
       "--key-exchange=cnsa2",
       "synnax start --insecure",
-      "synnax start --listen localhost:9090",
+      "/var/log/synnax/core/driver.log",
       "C:\\Users\\田中太郎\\synnax\\ca.pem",
     ])("should move %s to the next line whole", async (token) => {
-      for (const el of await renderAtWidths(token, ". Then go on."))
-        expect(new Set(linesOf(el, token)).size).toBe(1);
+      const starts = new Set<number>();
+      for (const el of await renderAtWidths(token, ". Then go on.")) {
+        const lines = linesOf(el, `${token}.`);
+        const stop = lines.pop();
+        expect(new Set(lines).size).toBe(1);
+        starts.add(lines[0]);
+        // The full stop leaves the token only when the line has no room for it.
+        if (stop === lines[0]) continue;
+        const { right } = el.querySelector("code")!.getBoundingClientRect();
+        expect(el.getBoundingClientRect().right - right).toBeLessThan(4);
+      }
+      expect(starts).toEqual(new Set([0, 1]));
+    });
+
+    it("should break a short token inside a box narrower than the token", async () => {
+      const { getByTestId } = await renderThemed(
+        <div style={{ width: 120 }}>
+          <Text.Text level="small" flow data-testid="narrow">
+            Run <Text.Code>synnax start --insecure</Text.Code>.
+          </Text.Text>
+        </div>,
+      );
+      const el = getByTestId("narrow").element();
+      expect(new Set(linesOf(el, "synnax start --insecure")).size).toBe(2);
+      expect(el.scrollWidth).toBe(el.clientWidth);
+    });
+
+    it("should go on directly after a path too long for a notification", async () => {
+      const path = "/var/log/synnax/core/driver.log.1";
+      const { getByTestId } = await renderThemed(
+        <div style={{ width: 236 }}>
+          <Text.Text level="small" flow data-testid="toast">
+            Read <Text.Code>{path}</Text.Code>.
+          </Text.Text>
+        </div>,
+      );
+      const lines = linesOf(getByTestId("toast").element(), `${path}.`);
+      expect(lines[lines.length - 1]).toBe(lines[lines.length - 2]);
     });
 
     it("should wrap a path longer than the line and go on directly after it", async () => {
