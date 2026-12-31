@@ -863,7 +863,7 @@ var _ = Describe("Write", func() {
 			Expect(write(ctx, u, f)).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(fmt.Sprintf(
-					"%s cannot %s a record that it cannot retrieve: %s",
+					"subject %s cannot %s a record that it cannot retrieve: %s",
 					u.ResourceID(),
 					action,
 					access.ErrDenied,
@@ -922,7 +922,7 @@ var _ = Describe("Write", func() {
 			u := newUser(ctx)
 			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
 			Expect(write(ctx, u, deleteCalc)).To(MatchError(fmt.Sprintf(
-				"%s cannot update a record that it cannot retrieve: %s",
+				"subject %s cannot update a record that it cannot retrieve: %s",
 				u.ResourceID(),
 				access.ErrDenied,
 			)))
@@ -1574,7 +1574,7 @@ var _ = Describe("Carried records", func() {
 				chassis.SetPayload{Path: []string{"project"}, Value: stand3.Key},
 			))
 		})).To(MatchError(fmt.Sprintf(
-			"%s cannot update a record that it cannot retrieve: %s",
+			"subject %s cannot update a record that it cannot retrieve: %s",
 			u.ResourceID(),
 			access.ErrDenied,
 		)))
@@ -1731,7 +1731,7 @@ var _ = Describe("Vouched records", func() {
 		Expect(writeAs(ctx, rck.ResourceID(), createEnvironment(&e))).To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
-				"%s cannot make a record use %s",
+				"subject %s cannot make a record use %s",
 				rck.ResourceID(),
 				secret.ResourceID(key),
 			)),
@@ -1807,7 +1807,7 @@ var _ = Describe("Vouched records", func() {
 			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
-					"%s cannot make a record use %s",
+					"subject %s cannot make a record use %s",
 					rck.ResourceID(),
 					certificate.ResourceID(client),
 				)),
@@ -1879,7 +1879,7 @@ var _ = Describe("Vouched records", func() {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
-					"%s cannot move a record that uses %s onto a rack",
+					"subject %s cannot move a record that uses %s onto a rack",
 					other.ResourceID(),
 					secret.ResourceID(key),
 				)),
@@ -1982,7 +1982,7 @@ var _ = Describe("Vouched records", func() {
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(ContainSubstring(
-							"%s cannot move a record that uses %s onto a rack",
+							"subject %s cannot move a record that uses %s onto a rack",
 							other.ResourceID(),
 							certificate.ResourceID(client),
 						)),
@@ -2209,7 +2209,7 @@ var _ = Describe("Redact", func() {
 		denied := access.Denied(subject, access.ActionUpdate, hidden)
 		redacted := bind.Redact(denied, visible)
 		Expect(redacted).To(MatchError(fmt.Sprintf(
-			"%s cannot update a record that it cannot retrieve: %s",
+			"subject %s cannot update a record that it cannot retrieve: %s",
 			subject,
 			access.ErrDenied,
 		)))

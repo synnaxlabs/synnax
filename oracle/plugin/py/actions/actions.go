@@ -80,24 +80,9 @@ func (p *Plugin) generateFile(
 	fp.AddTyping("Literal")
 	fp.AddPydantic("BaseModel")
 	fp.AddPydantic("Field")
-	data := &templateData{TargetName: typ.Name}
-	for _, action := range actions {
-		snake := casing.TypeSnake(action.Name)
-		a := actionData{
-			Payload:  casing.TypePascal(action.Name) + "Payload",
-			Envelope: casing.VariantTypeName("Action", snake),
-			Type:     snake,
-			Field:    keywords.EscapeField(snake),
-			Doc:      doc.Get(action.Domains),
-		}
-		a.Config = envelopeConfig(a.Field, snake)
-		fp.Reserve(a.Payload)
-		fp.Reserve(a.Envelope)
-		fp.Reserve(a.Field)
-		for _, field := range action.Fields {
-			fp.ReserveField(field)
-		}
-		data.Actions = append(data.Actions, a)
+	data := &templateData{
+		TargetName: typ.Name,
+		Actions:    reserveActions(fp, actions),
 	}
 	fp.Reserve("Action")
 	hasConfig := false
@@ -131,6 +116,34 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// reserveActions reserves the names that actions and their fields use in the module of
+// fp. It returns the names of each action.
+func reserveActions(
+	fp *pytypes.FieldProcessor,
+	actions []resolution.Action,
+) []actionData {
+	data := make([]actionData, 0, len(actions))
+	for _, action := range actions {
+		snake := casing.TypeSnake(action.Name)
+		a := actionData{
+			Payload:  casing.TypePascal(action.Name) + "Payload",
+			Envelope: casing.VariantTypeName("Action", snake),
+			Type:     snake,
+			Field:    keywords.EscapeField(snake),
+			Doc:      doc.Get(action.Domains),
+		}
+		a.Config = envelopeConfig(a.Field, snake)
+		fp.Reserve(a.Payload)
+		fp.Reserve(a.Envelope)
+		fp.Reserve(a.Field)
+		for _, field := range action.Fields {
+			fp.ReserveField(field)
+		}
+		data = append(data, a)
+	}
+	return data
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.

@@ -9,9 +9,9 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-shortcut-search {
-    flex: 1 1 auto;
-    gap: 0.75rem;
-    min-width: 0;
-    color: var(--pluto-gray-l9);
+/* The same size beside any text, so its lines have one weight everywhere. */
+.lyra-caret-disclosure {
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 2.5rem;
 }

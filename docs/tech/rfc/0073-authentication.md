@@ -233,16 +233,17 @@ reassigned, and `name` fills a new user's `name`. After the login, the Core also
 the account's picture (RFC 0136 §3.4). It holds the access token in memory for that
 copy, and stores no provider token.
 
-1. The first login creates a user with the built-in Viewer role, so everyone in the
-   provider's directory can read the Core's data. A provider setting turns this off.
+1. The first login of an account creates no user. A provider setting turns user creation
+   on, with the built-in Viewer role, so everyone in the provider's directory can then
+   read the Core's data.
 2. The Core never links a provider account to an existing user because an email or name
    matches. Grafana
    [warns against it](https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/configure-authentication/),
    and it caused an
    [account takeover](https://grafana.com/blog/2023/06/22/grafana-security-release-for-cve-2023-3128/)
    there.
-3. A logged-in user links their own provider account. With rule 1 off, this is the only
-   way in.
+3. A logged-in user links their own provider account. With user creation off, only this
+   or an invite lets an account in.
 
 ### 4.3 The interface
 

@@ -10,7 +10,8 @@
 import { deep, TimeSpan } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { server } from "vitest/browser";
 import * as z from "zod";
 
 import { CSS } from "@/css";
@@ -19,7 +20,13 @@ import { Flex } from "@/flex";
 import { Form } from "@/form";
 import { Input } from "@/input";
 import { Select } from "@/select";
-import { computed, renderThemed, resolve } from "@/styletest";
+import {
+  computed,
+  renderThemed,
+  resolve,
+  scrollGaps,
+  withScrollbars,
+} from "@/styletest";
 
 const renderSections = async (
   x: boolean,
@@ -277,6 +284,18 @@ describe("Form", () => {
   });
 
   describe("side by side sections", () => {
+    it("should keep the place of its fields when a section starts to scroll", async () => {
+      await withScrollbars(async () => {
+        const [section] = (await renderSections(true)).sections;
+        const body = section.querySelector(`.${CSS.BE("form-section", "body")}`);
+        assert(section instanceof HTMLElement && body != null);
+        const { fits, scrolls } = scrollGaps(body, section);
+        expect(scrolls).toEqual(fits);
+        // Only WebKit shows a scroll bar here.
+        if (server.browser === "webkit") expect(fits.right).toBe(fits.left);
+      });
+    });
+
     it("should place each section after the last with a divider", async () => {
       const { sections } = await renderSections(true);
       const [a, b] = sections.map((el) => el.getBoundingClientRect());

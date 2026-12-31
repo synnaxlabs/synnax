@@ -12,6 +12,7 @@ import "@/pane/Pane.css";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { Button as BaseButton } from "@/button";
+import { Caret } from "@/caret";
 import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Header as BaseHeader } from "@/header";
@@ -66,7 +67,7 @@ export const Disclosure = ({ className, ...rest }: DisclosureProps): ReactElemen
 /** Props for {@link Summary}. */
 export interface SummaryProps extends ComponentPropsWithoutRef<"summary"> {}
 
-/** The bar that opens and closes a {@link Disclosure}. It ends with a caret. */
+/** The bar that opens and closes a {@link Disclosure}. It starts with a caret. */
 export const Summary = ({
   className,
   children,
@@ -76,8 +77,9 @@ export const Summary = ({
     className={CSS.cls(CSS.BE("pane", "bar"), CSS.BE("pane", "summary"), className)}
     {...rest}
   >
+    {/* The browser holds the open state, so the stylesheet turns the caret. */}
+    <Caret.Disclosure open={false} className={CSS.BE("pane", "indicator")} />
     <span className={CSS.BE("pane", "title")}>{children}</span>
-    <Icon.Caret.Right className={CSS.BE("pane", "indicator")} />
   </summary>
 );
 
