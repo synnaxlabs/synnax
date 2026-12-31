@@ -13,7 +13,6 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -455,7 +454,7 @@ describe("channel/Toolbar drags into the layout", () => {
     const store = await renderChannelToolbar({ open, ...GLOBAL_OPEN, layout: true });
     const layout = await findPlotLayout();
     const row = await findTreeRow(ch.name, await findGlobal());
-    await userEvent.dragAndDrop(row, layout);
+    dragOnto(row, layout);
     const tab = await resolveFocusedTab(store, client);
     assert(tab.variant === "resource");
     const plot = await client.linePlots.retrieve(tab.resource.key);
