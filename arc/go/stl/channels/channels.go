@@ -96,8 +96,7 @@ type Host struct {
 
 // NewHost registers the channels module's WASM host bindings with rt. ps is the
 // channels ProgramState. seriesState and stringState hold the series and str values
-// that
-// the guest reads and writes by handle, and rt needs both.
+// that the guest reads and writes by handle, and rt needs both.
 func NewHost(
 	ctx context.Context,
 	rt wazero.Runtime,

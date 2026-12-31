@@ -619,16 +619,6 @@ var _ = Describe("Chan series", func() {
 			go > 0 => s(in, out)`),
 	)
 
-	It("Should let a chan parameter of a call in a function take a key", func(
-		ctx SpecContext,
-	) {
-		h := open(ctx, `
-			func add(from chan f64, to chan f64) { to = from + 1.0 }
-			func f() { add(100, out) }
-			go -> f()`, telem.Float64T, telem.Float64T)
-		Expect(cycle(ctx, h, true, telem.NewSeriesV(2.0))).To(MatchSeriesDataV(3.0))
-	})
-
 	It("Should bind a channel to an exported function of a module", func(
 		ctx SpecContext,
 	) {
@@ -690,11 +680,15 @@ var _ = Describe("Chan series", func() {
 			go -> f(in)`, "expected f64, got series f64 in argument 'c' of 'g'"),
 		Entry("a value for a channel", `
 			func f(c chan series f64) { }
-			go -> f(1.0)`, "expected chan series f64, got exact integer float"),
+			go -> f(1.0)`, "argument for parameter 'c' of func 'f' must be a channel"),
 		Entry("a series for a channel", `
 			func g(c chan series f64) { }
 			func f() { g([1.0]) }
-			go -> f()`, "expected chan series f64, got series exact integer float"),
+			go -> f()`, "argument for parameter 'c' of func 'g' must be a channel"),
+		Entry("a key for a chan parameter of a call in a function", `
+			func add(from chan f64) { }
+			func f() { add(100) }
+			go -> f()`, "argument for parameter 'from' of func 'add' must be a channel"),
 		Entry("a write of a value", `
 			func f(c chan series f64) { c = 1.0 }
 			go -> f(in)`, "cannot write exact integer float to channel 'c' (type series f64)"),
