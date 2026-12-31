@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -45,7 +44,7 @@ const useTaskForm = Task.createForm({
     type: z.literal("pagerduty_alert"),
     config: z.object({}).loose(),
     statusData: z.unknown(),
-  } as unknown as task.Schemas,
+  },
 });
 
 const CASES: Record<string, Case> = {
@@ -62,7 +61,7 @@ const CASES: Record<string, Case> = {
       return await rack.createTask({ name, type: "pagerduty_alert", config: {} });
     },
     retrieve: async (c, key) => await c.tasks.retrieve({ key }),
-    useForm: useTaskForm as unknown as Case["useForm"],
+    useForm: useTaskForm,
   },
 };
 

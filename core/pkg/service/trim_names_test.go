@@ -252,9 +252,9 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 			"Weather", "Weather routing key"),
 		Entry("from a Core that kept configs in the task, with only spaces",
 			"v56_task_uuid_key", storeInlineTasks, "  ",
-			"http_read 1a2b3c4d", "pagerduty_alert 5e6f7a8b routing key"),
+			"Task 1a2b3c4d", "Task 5e6f7a8b routing key"),
 		Entry("from a Core that kept configs in the task, with an empty name",
 			"v56_task_uuid_key", storeInlineTasks, "",
-			"http_read 1a2b3c4d", "pagerduty_alert 5e6f7a8b routing key"),
+			"Task 1a2b3c4d", "Task 5e6f7a8b routing key"),
 	)
 })
