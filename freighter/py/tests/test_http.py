@@ -291,10 +291,10 @@ class TestRedirect:
         self, closed_url: URL, retry: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should raise Unreachable, not RequiresTLS, when an HTTPS proxy is down."""
-        monkeypatch.setattr(
-            "freighter.http.resolve",
-            lambda *_, **__: f"https://{closed_url.host}:{closed_url.port}",
-        )
+        for name in ("HTTP_PROXY", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.lower(), raising=False)
+        monkeypatch.setenv("HTTP_PROXY", f"https://{closed_url.host}:{closed_url.port}")
         with pytest.raises(freighter.Unreachable) as exc:
             self._send(URL(host="core.invalid", port=9090), retry)
         assert type(exc.value) is freighter.Unreachable
