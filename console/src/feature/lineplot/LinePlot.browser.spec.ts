@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as namedColor, DataType, lineplot } from "@synnaxlabs/client";
+import {
+  type channel,
+  color as namedColor,
+  DataType,
+  lineplot,
+  type ranger,
+} from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -18,6 +24,7 @@ import { LinePlot } from "@/feature/lineplot";
 import {
   client,
   ContentInPointer,
+  ContentWithChannelMenu,
   createPreloadedState,
   createStubRegistry,
   openPlotMenu,
@@ -245,6 +252,88 @@ describe("LinePlot context menu", () => {
     await openRangeMenu();
     expect(await screen.findByText("Set T0...")).toBeDefined();
     expect(screen.queryByText("Reset T0")).toBeNull();
+  });
+});
+
+describe("LinePlot legend menu", () => {
+  const renderPlot = async (
+    mode: "absolute" | "relative",
+    range: ranger.Ref,
+  ): Promise<channel.Channel> => {
+    const data = await createDataChannel();
+    await renderLinePlot(ContentWithChannelMenu, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: [range],
+        axes: { x1: { key: "x1", kind: { type: "time", mode } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    return data;
+  };
+
+  const TIME_WINDOW: ranger.Ref = {
+    variant: "window",
+    window: { variant: "static", timeRange: TIME_RANGE.string },
+  };
+
+  const openEntryMenu = async (name: string): Promise<HTMLElement> => {
+    fireEvent.contextMenu(await screen.findByText(name));
+    return await screen.findByRole("menu");
+  };
+
+  it("should open the channel menu on a channel in absolute time", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    const menu = await openEntryMenu(data.name);
+    expect(within(menu).getByText(`Menu of channel ${data.key}`)).toBeDefined();
+    expect(within(menu).queryByText("Isolate in this range")).toBeNull();
+  });
+
+  it("should put the items of the plot first on a channel in relative time", async () => {
+    const data = await renderPlot("relative", TIME_WINDOW);
+    const menu = await openEntryMenu(data.name);
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent.trim());
+    expect(items).toEqual([
+      "Isolate in this range",
+      "Isolate in all ranges",
+      "Hide in all ranges",
+      `Menu of channel ${data.key}`,
+    ]);
+  });
+
+  it("should open the range menu on a saved range", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("lp_legend_menu"),
+      timeRange: TIME_RANGE,
+    });
+    await renderPlot("relative", { variant: "key", key: range.key });
+    const menu = await openEntryMenu(range.name);
+    for (const text of ["Isolate", "Zoom to range", "Set T0...", "Open", "Labels"])
+      expect(await within(menu).findByText(text)).toBeDefined();
+    expect(within(menu).queryByText("Undo")).toBeNull();
+  });
+
+  it("should keep the items of the plot alone on a time window", async () => {
+    await renderPlot("relative", TIME_WINDOW);
+    const name = await waitFor(() =>
+      getBySelector<HTMLElement>(document, ".pluto-legend-name__text"),
+    );
+    fireEvent.contextMenu(name);
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Isolate")).toBeDefined();
+    expect(within(menu).queryByText("Labels")).toBeNull();
+  });
+
+  it("should keep the menu of the plot off the legend", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    await screen.findByText(data.name);
+    openPlotMenu();
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Undo")).toBeDefined();
+    expect(within(menu).queryByText(`Menu of channel ${data.key}`)).toBeNull();
   });
 });
 

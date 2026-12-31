@@ -107,6 +107,17 @@ describe("Channel.ContextMenu", () => {
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
+  it("should keep the items of the surface for a deleted channel", async () => {
+    const ch = await createChannel();
+    await client.channels.delete(ch.key);
+    await renderResourceMenu(
+      <Channel.ContextMenu keys={[ch.key]} primaryMenuItems="Surface items" />,
+      { client },
+    );
+    expect(await screen.findByText("Surface items")).toBeTruthy();
+    expect(screen.queryByText("Copy")).toBeNull();
+  });
+
   it("should delete the channel from the Core through the impact dialog", async () => {
     const ch = await createChannel();
     await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });

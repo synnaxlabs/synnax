@@ -10,8 +10,10 @@
 import { type connection, lineplot, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
+import { Component } from "@synnaxlabs/lyra/component";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Channel, LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -219,6 +221,25 @@ const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
 
 /** The tab content of a plot, in a pointer scope on the page. */
 export const ContentInPointer = inPointer(Content);
+
+const ChannelMenuStub = ({
+  keys,
+  primaryMenuItems,
+}: Channel.MenuProps): ReactElement => (
+  <Menu.Menu>
+    {primaryMenuItems}
+    <Menu.Item itemKey="channel">{`Menu of channel ${keys.join()}`}</Menu.Item>
+  </Menu.Menu>
+);
+
+const channelMenu = Component.renderProp(ChannelMenuStub);
+
+/** The tab content of a plot, with a stub in place of the channel menu. */
+export const ContentWithChannelMenu = (): ReactElement => (
+  <Channel.MenuProvider value={channelMenu}>
+    <ContentInPointer />
+  </Channel.MenuProvider>
+);
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {

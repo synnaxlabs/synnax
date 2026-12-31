@@ -69,10 +69,13 @@ export const ContextMenu = ({
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const openDelete = Impact.useDialog();
-  // A click on empty space, or channels that still load, leave nothing to act on.
+  // A click on empty space, or channels that still load or are deleted, leave only the
+  // items of the surface.
   if (channels.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );
