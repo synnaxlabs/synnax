@@ -60,10 +60,9 @@
   has no Rename, which needs a name to edit in place. Delete in it deletes the channel
   or the range, after a confirm. An item that acts closes the list too. Esc closes only
   the menu, and the search keeps the focus. A window of time beside the ranges is not a
-  range, so it has no menu. A select in a modal has no menu, because Open would open a
-  tab behind the modal, and a picker inside a menu has none either.
-- The color picker in a Color submenu keeps the Edit menu of its swatches, as every
-  color picker has. Edit opens in the picker, so the submenu and its menu stay open.
+  range, so it has no menu. A select in a modal has no full menu, because Open would
+  open a tab behind the modal, and a select inside a menu has none either. The menu with
+  Edit of a shared item, such as a color, opens in any picker (`shared-items.md`).
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the

@@ -96,6 +96,7 @@ chans
 checkpointer
 ches
 choco
+choosable
 chrony
 chst
 cigps
