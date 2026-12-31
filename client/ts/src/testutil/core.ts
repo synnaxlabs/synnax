@@ -367,8 +367,7 @@ export class SyntheticCore {
    * Advances the clock by the span, and streams the samples written within it to every
    * open streamer.
    * @param streamed - False drops the samples from the stream, as a relay that falls
-   * behind does, and sends a missed marker in their place to each streamer that asked
-   * for one.
+   * behind does, and sends a missed marker in their place to each streamer.
    */
   advance(span: TimeSpan, streamed = true): void {
     const from = this.written();
@@ -856,7 +855,8 @@ class SyntheticStreamer implements framer.Streamer {
   }
 
   keys: channel.Key[];
-  private readonly onMissed?: framer.MissedHandler;
+  private readonly onMissed: framer.MissedHandler = () =>
+    console.warn("The streamer missed changes.");
   // queue holds the frames and missed markers not yet read, in stream order.
   private readonly queue: Array<framer.Frame | Map<channel.Key, TimeRange>> = [];
   // waiting settles the pending pull: with the next frame, with null on close, or with
@@ -875,7 +875,7 @@ class SyntheticStreamer implements framer.Streamer {
     private readonly onClose: (s: SyntheticStreamer) => void,
   ) {
     this.keys = toKeys(framer.streamerConfigZ.parse(config).channels);
-    if (typeof config === "object" && "onMissed" in config)
+    if (typeof config === "object" && "onMissed" in config && config.onMissed != null)
       this.onMissed = config.onMissed;
     checkAccess(this.keys);
   }
@@ -899,10 +899,10 @@ class SyntheticStreamer implements framer.Streamer {
 
   /**
    * Drops the frames, and sends one missed marker with the time range of each channel's
-   * dropped samples when the streamer asked for markers, as the Core's relay does.
+   * dropped samples, as the Core's relay does.
    */
   miss(frames: framer.Frame[]): void {
-    if (this.closed || this.onMissed == null) return;
+    if (this.closed) return;
     const ranges = new Map<channel.Key, TimeRange>();
     frames.forEach((f) =>
       f.get(this.keys).forEach((k, s) => {
@@ -974,7 +974,7 @@ class SyntheticStreamer implements framer.Streamer {
     if (this.closed) return null;
     for (let next = this.queue.shift(); next != null; next = this.queue.shift()) {
       if (next instanceof framer.Frame) return next;
-      this.onMissed?.(next);
+      this.onMissed(next);
     }
     return await new Promise((resolve) => (this.waiting = resolve));
   }
