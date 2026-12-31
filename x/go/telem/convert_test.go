@@ -224,7 +224,18 @@ var _ = Describe("Convert", func() {
 			"value NaN of a float64 series is out of range of int32"),
 		Entry("above float32", telem.NewSeriesV(1e39), telem.Float32T,
 			"of a float64 series is out of range of float32"),
+		Entry("halfway past float32", telem.NewSeriesV(0x1.ffffffp127), telem.Float32T,
+			"of a float64 series is out of range of float32"),
 	)
+
+	It("Should round a float64 past the largest float32 to it", func() {
+		converted := MustSucceed(telem.Convert(
+			telem.NewSeriesV(3.4028235e38, -3.4028235e38),
+			telem.Float32T,
+		))
+		Expect(converted.Unmarshal[float32]()).
+			To(Equal([]float32{math.MaxFloat32, -math.MaxFloat32}))
+	})
 
 	It("Should keep a NaN and an infinity from float64 to float32", func() {
 		converted := MustSucceed(telem.Convert(
@@ -290,6 +301,86 @@ var _ = Describe("Convert", func() {
 			})).To(BeZero())
 			Expect(err).ToNot(HaveOccurred())
 		})
+	})
+
+	Describe("AppendSaturated", func() {
+		DescribeTable(
+			"Should append the closest value that the type holds",
+			func(v float64, want telem.Series, wantFits bool) {
+				data, fits := telem.AppendSaturated([]byte{9}, want.DataType, v)
+				Expect(data).To(Equal(append([]byte{9}, want.Data...)))
+				Expect(fits).To(Equal(wantFits))
+			},
+			Entry("fraction", 2.5, telem.NewSeriesV[int16](2), true),
+			Entry("negative fraction", -2.5, telem.NewSeriesV[int16](-2), true),
+			Entry("negative part of zero", -0.5, telem.NewSeriesV[uint8](0), true),
+			Entry("below unsigned", -1.0, telem.NewSeriesV[uint8](0), false),
+			Entry("above uint8", 300.0, telem.NewSeriesV[uint8](255), false),
+			Entry("above uint16", 1e9, telem.NewSeriesV[uint16](65535), false),
+			Entry(
+				"above uint32",
+				1e12,
+				telem.NewSeriesV[uint32](math.MaxUint32),
+				false,
+			),
+			Entry(
+				"above uint64", 0x1p64, telem.NewSeriesV[uint64](math.MaxUint64), false,
+			),
+			Entry("below int8", -129.0, telem.NewSeriesV[int8](-128), false),
+			Entry("above int8", 128.0, telem.NewSeriesV[int8](127), false),
+			Entry("above int64", 0x1p63, telem.NewSeriesV[int64](math.MaxInt64), false),
+			Entry(
+				"negative infinity",
+				math.Inf(-1),
+				telem.NewSeriesV[int64](math.MinInt64),
+				false,
+			),
+			Entry("NaN integer", math.NaN(), telem.NewSeriesV[int32](0), false),
+			Entry("NaN unsigned", math.NaN(), telem.NewSeriesV[uint32](0), false),
+			Entry(
+				"above float32",
+				1e300,
+				telem.NewSeriesV[float32](math.MaxFloat32),
+				false,
+			),
+			Entry(
+				"below float32",
+				-1e300,
+				telem.NewSeriesV[float32](-math.MaxFloat32),
+				false,
+			),
+			Entry(
+				"infinity float32",
+				math.Inf(1),
+				telem.NewSeriesV(float32(math.Inf(1))),
+				true,
+			),
+			Entry("float64", 1e300, telem.NewSeriesV(1e300), true),
+		)
+
+		It("Should keep a NaN in a float type", func() {
+			data, fits := telem.AppendSaturated(nil, telem.Float32T, math.NaN())
+			Expect(fits).To(BeTrue())
+			s := telem.Series{DataType: telem.Float32T, Data: data}
+			Expect(math.IsNaN(float64(s.ValueAt[float32](0)))).To(BeTrue())
+		})
+
+		It("Should append a sample with no allocation", func() {
+			buf := make([]byte, 0, 8)
+			Expect(testing.AllocsPerRun(100, func() {
+				buf, _ = telem.AppendSaturated(buf[:0], telem.Int16T, 1e9)
+			})).To(BeZero())
+		})
+
+		DescribeTable("Should panic for a type that is not a number",
+			func(dt telem.DataType) {
+				Expect(func() { telem.AppendSaturated(nil, dt, 1) }).To(PanicWith(
+					"telem: " + string(dt) + " is not a number type",
+				))
+			},
+			Entry("string", telem.StringT),
+			Entry("boolean", telem.BooleanT),
+		)
 	})
 
 	Describe("ValueAsBool", func() {

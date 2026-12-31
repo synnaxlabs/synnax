@@ -23,6 +23,7 @@ import {
   importPlanParamsZ,
   type MoveChannelsChange,
   type MoveGroupsChange,
+  type MoveToTierChange,
   type Plan,
   planRequestZ,
   planZ,
@@ -32,6 +33,7 @@ import {
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { type Cached, sendAndWrite } from "@/impact/write";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -126,8 +128,14 @@ export class Client {
     { picks }: PlanOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/plan", file, {
         encoding: "JSON",
         params,
@@ -174,8 +182,15 @@ export class Client {
     { token, picks = [] }: ApplyOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, token, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        token,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/apply", file, {
         encoding: "JSON",
         params,
@@ -286,10 +301,28 @@ export const moveGroups = (
 });
 
 /**
+ * Returns the change that moves channels and channel folders, each folder with every
+ * channel and folder in it, to the top of project, or of the Global tier when project
+ * is absent, and heals each tombstone at a new path. Its apply throws a
+ * `CrossedLinkError` when the move leaves a link from one project to another, or from
+ * a global record to a record of a project.
+ */
+export const moveToTier = ({
+  channels = [],
+  groups = [],
+  project,
+}: Partial<Omit<MoveToTierChange, "type">>): MoveToTierChange => ({
+  type: "move_to_tier",
+  channels,
+  groups,
+  project,
+});
+
+/**
  * ImportChange imports a file. Its plan and apply upload the file as the body of the
  * request, so the Core takes every file that `client.imex.import` takes.
  */
-export interface ImportChange {
+export interface ImportChange extends query.NameOptions {
   type: "import";
   /** file is the bytes of the file. The client sends it again for each request. */
   file: Blob | Uint8Array<ArrayBuffer>;
@@ -315,8 +348,8 @@ export type ImportFileOptions = Omit<ImportChange, "type" | "file">;
  */
 export const importFile = (
   file: Blob | Uint8Array<ArrayBuffer>,
-  { filename, parent, group }: ImportFileOptions,
-): ImportChange => ({ type: "import", file, filename, parent, group });
+  options: ImportFileOptions,
+): ImportChange => ({ type: "import", file, ...options });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

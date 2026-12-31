@@ -46,7 +46,7 @@ var _ = Describe("Source", func() {
 	BeforeEach(func() { src = &Source{Ranges: []Range{first, second}} })
 
 	It("Should move over the ranges in its bounds", func(ctx SpecContext) {
-		cur := src.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+		cur := src.OpenCursor(telem.TimeRangeMax)
 		Expect(cur.SeekLE(ctx, 9)).To(BeTrue())
 		Expect(cur.TimeRange()).To(Equal(first.TimeRange))
 		Expect(cur.First()).To(Equal(first.First))
@@ -73,7 +73,7 @@ var _ = Describe("Source", func() {
 
 	It("Should read the bytes of a range and count the reads", func(ctx SpecContext) {
 		src.Reset()
-		cur := src.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+		cur := src.OpenCursor(telem.TimeRangeMax)
 		Expect(cur.SeekFirst(ctx)).To(BeTrue())
 		r := MustSucceed(cur.OpenReader(ctx))
 		b := make([]byte, 8)
@@ -93,7 +93,7 @@ var _ = Describe("Source", func() {
 		ctx SpecContext,
 	) {
 		src.FailMove, src.FailReader, src.FailRead = 1, 1, 1
-		cur := src.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+		cur := src.OpenCursor(telem.TimeRangeMax)
 		Expect(cur.SeekFirst(ctx)).To(BeFalse())
 		Expect(cur.Error()).To(MatchError(ErrFault))
 		Expect(cur.Close()).To(MatchError(ErrFault))

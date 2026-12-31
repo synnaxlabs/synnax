@@ -11,7 +11,6 @@ import "@/platform/icd/MessageFormatField.css";
 
 import type { icd } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useInitializerRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -21,7 +20,7 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import type { destructor, payload, record } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useEffect, useId, useRef } from "react";
@@ -44,9 +43,9 @@ const NONE = "none";
 const JSON_ONLY: readonly payload.Format[] = ["json"];
 
 const CREATE_TEXTS: Record<payload.Format, string> = {
-  json: "New JSON message",
-  text: "New text message",
-  binary: "New binary message",
+  json: "Create JSON message",
+  text: "Create text message",
+  binary: "Create binary message",
 };
 
 const createKey = (format: payload.Format): string => `new/${format}`;
@@ -106,7 +105,7 @@ const ICD_ICON = <Icon.Library />;
  * the ICD.
  */
 const Uses = ({ icdKey }: UsesProps): ReactElement | null => {
-  const { data } = PICD.useResult({ key: icdKey, includeUses: true });
+  const { data } = ICD.useResult({ key: icdKey, includeUses: true });
   // Two fields can show one ICD, and its item in the settings list uses its key.
   const id = useId();
   if (data?.uses == null || data.uses.length === 0) return null;
@@ -136,7 +135,7 @@ export interface MessageFormatFieldProps extends Pick<
   formats?: readonly payload.Format[];
   /**
    * Creates an empty message of the format in the ICD of icdKey. When given, the field
-   * offers a pinned create item, such as "New text message", for each format that it
+   * offers a pinned create item, such as "Create text message", for each format that it
    * lists, unless the ICD's form is in preview.
    */
   onCreate?: (format: payload.Format) => void;
@@ -167,7 +166,7 @@ export const MessageFormatField = ({
   preview = false,
   ...rest
 }: MessageFormatFieldProps): ReactElement => {
-  const icds = PICD.useList(
+  const icds = ICD.useList(
     within == null ? undefined : { query: { where: { key: { in: [within] } } } },
   );
   const forms = useFormats();
@@ -261,7 +260,6 @@ export const MessageFormatField = ({
           footer={
             (creates.length > 0 || onClear != null) && (
               <>
-                <Divider.Divider x />
                 {creates.map((format) => (
                   <Select.Item
                     key={format}

@@ -8,23 +8,33 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
-@go output "core/pkg/service/project"
-@py output "client/py/synnax/project"
-@ts output "client/ts/src/project"
+@cpp output "client/cpp/project"
+@go output  "core/pkg/service/project"
+@py output  "client/py/synnax/project"
+@ts output  "client/ts/src/project"
 
 Key = uuid {
     @doc value "is a unique identifier for a project, represented as a UUID."
 }
 
 Project struct {
-    key  Key = create {
+    key    Key = create {
         @doc value "is the unique identifier for this project."
         @key
     }
-    name string {
-        @doc value    "is a human-readable name for the project."
+    handle handle.Handle = "" {
+        @doc value     """
+            names the project in files, links, and scripts. It is unique in the Core.
+        """
+        @index sibling
+        @search
+    }
+    name   string        {
+        @doc value     "is a human-readable name for the project."
+        @index sibling
         @index sorted
         @search
     }
@@ -46,6 +56,7 @@ Project struct {
 
     action Move = patch.Move
 
+    @cpp omit
     @create
     @doc value     """
         is a named, persistable container that groups the panels of the Console
@@ -60,7 +71,10 @@ Project struct {
 
 Where filter Project {
     key
+    handle
+    name
 
+    @cpp omit
     @doc value         "is a filter that selects projects."
     @go request_output "core/pkg/api/project"
 }

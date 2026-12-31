@@ -62,7 +62,9 @@ func Handshake(ctx context.Context, conn net.Conn, addr string, cfg *tls.Config)
 	return Failure{
 		Message: "TLS handshake failed",
 		Description: fmt.Sprintf(
-			"%s. Check that this port of the server uses TLS.", err,
+			"The handshake ended with an error: %s. Check that this port of the "+
+				"server uses TLS.",
+			err,
 		),
 	}
 }
@@ -70,6 +72,7 @@ func Handshake(ctx context.Context, conn net.Conn, addr string, cfg *tls.Config)
 // certificateFailure returns the Failure for a handshake error that rejects the
 // certificate of the server, and reports whether err is such an error.
 func certificateFailure(err error) (Failure, bool) {
+	const rejected = "The certificate was rejected: %s. "
 	var (
 		authority    x509.UnknownAuthorityError
 		hostname     x509.HostnameError
@@ -81,7 +84,8 @@ func certificateFailure(err error) (Failure, bool) {
 		return Failure{
 			Message: "Certificate not trusted",
 			Description: fmt.Sprintf(
-				"%s. Set the CA certificate that signed the certificate of the server.",
+				rejected+"Set the CA certificate that signed the certificate of the "+
+					"server.",
 				err,
 			),
 		}, true
@@ -89,14 +93,15 @@ func certificateFailure(err error) (Failure, bool) {
 		return Failure{
 			Message: "Certificate does not match the address",
 			Description: fmt.Sprintf(
-				"%s. Connect with a host name that the certificate names.", err,
+				rejected+"Connect with a host name that the certificate names.", err,
 			),
 		}, true
 	case errors.As(err, &invalid):
 		return Failure{
 			Message: "Certificate not valid",
 			Description: fmt.Sprintf(
-				"%s. Check the dates and the usage of the certificate of the server.",
+				rejected+"Check the dates and the usage of the certificate of the "+
+					"server.",
 				err,
 			),
 		}, true
@@ -105,8 +110,8 @@ func certificateFailure(err error) (Failure, bool) {
 		return Failure{
 			Message: "Certificate not trusted",
 			Description: fmt.Sprintf(
-				"%s. Check the certificate of the server, or set the CA certificate "+
-					"that signed it.",
+				rejected+"Check the certificate of the server, or set the CA "+
+					"certificate that signed it.",
 				err,
 			),
 		}, true

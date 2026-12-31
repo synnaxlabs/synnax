@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -15,12 +15,11 @@ import { describe, expect, it } from "vitest";
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, getInputBounds } from "@/testutil";
 
 const client = createTestClient();
 
@@ -141,6 +140,19 @@ describe("Kafka.Cluster.useConnectModal", () => {
         },
       }),
     );
+  });
+
+  it("should lay out the login equally wide on one line", async () => {
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{}], { client });
+    await screen.findByRole("dialog");
+    await selectFromDropdown("None", "PLAIN");
+    const passwordSelect = await findDialogTriggerByText("Select a secret");
+    // The modal moves as it grows, so both boxes are read at one time.
+    const password = passwordSelect.getBoundingClientRect();
+    const username = getInputBounds(screen.getByLabelText(/^Username/));
+    expect(password.top).toBeCloseTo(username.top, 0);
+    expect(password.width).toBeCloseTo(username.width, 0);
+    expect(screen.getByText("Password").textContent).toBe("Password *");
   });
 
   it("should focus a broker row that the user adds", async () => {

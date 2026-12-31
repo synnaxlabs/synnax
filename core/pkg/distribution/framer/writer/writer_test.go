@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -45,9 +46,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Writer", func() {
@@ -478,31 +477,6 @@ var _ = Describe("Writer", func() {
 				Expect(fill.Write(clockedFrame(fill, keys, 12, 13))).To(BeTrue())
 				MustCommit(fill)
 				Expect(fill.Close()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
-			},
-		)
-		It(
-			"Should return false when another writer holds control",
-			func(ctx SpecContext) {
-				host := testutil.NewNode(ctx)
-				keys := createData(ctx, host, "held")
-				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "low", Name: "low"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{1},
-					Sync:           new(true),
-				}))
-				holder := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "high", Name: "high"},
-					Keys:           keys,
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{control.AuthorityAbsolute},
-					Sync:           new(true),
-				}))
-				Expect(holder.Write(clockedFrame(holder, keys, 10))).To(BeTrue())
-				Expect(w.EndDomain(clocksOf(w, keys))).To(BeFalse())
-				Expect(holder.Close()).To(Succeed())
 				Expect(w.Close()).To(Succeed())
 			},
 		)
@@ -1077,13 +1051,10 @@ var _ = Describe("Writer", func() {
 				"Should commit the samples of the last holder of a channel first, "+
 					"at the first write of the next holder",
 				func(ctx SpecContext) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1259,13 +1230,10 @@ var _ = Describe("Writer", func() {
 					"leaves channels that it holds, and store the samples of the "+
 					"next holder",
 				func(ctx SpecContext, returned bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1343,13 +1311,10 @@ var _ = Describe("Writer", func() {
 				"Should drop with no warning the uncommitted samples of the last holder "+
 					"of a channel that closes before the next holder writes",
 				func(ctx SpecContext, refused bool) {
-					core, logs := observer.New(zapcore.WarnLevel)
-					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-						ZapLogger: zap.New(core),
-					}))
+					ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 					openNode(
 						ctx,
-						alamos.New("test", alamos.WithLogger(logger)),
+						ins,
 						nil,
 					)
 					holder := open(ctx, "holder", 100)
@@ -1442,68 +1407,6 @@ var _ = Describe("Writer", func() {
 				},
 				Entry("at its close", false),
 				Entry("at its next commit, before its next sync", true),
-			)
-			It(
-				"Should refuse the end of domain of a session that does not control "+
-					"its channels",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
-					write(high, 10, 11)
-					Expect(low.EndDomain(clocksOf(low, keys))).To(BeFalse())
-					Expect(MustCommit(high)).To(Equal(11*telem.SecondTS + 1))
-					Expect(high.Close()).To(Succeed())
-					Expect(low.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should end the domain of a session that took channels before its "+
-					"first write, and keep the samples of the last holder",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.EndDomain(clocksOf(taker, keys))).To(BeTrue())
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
-			)
-			It(
-				"Should start the next holder of a channel after the samples that an end "+
-					"of domain committed, and leave the old holder nothing to commit",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					taker := open(ctx, "taker", 200)
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					_, authorized := MustSucceed2(holder.Commit())
-					Expect(authorized).To(BeTrue())
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should keep the samples of a holder of a channel that another session "+
-					"took and gave back before it wrote",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(taker.Close()).To(Succeed())
-					Expect(holder.EndDomain(clocksOf(holder, keys))).To(BeTrue())
-					write(holder, 14)
-					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
-					Expect(holder.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
 			)
 			DescribeTable(
 				"Should start the next holder after the commits of the old one, across "+
@@ -1925,7 +1828,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Write(clockedFrame(w, keys, 10, 11, 12))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),
 				)
@@ -1953,7 +1856,7 @@ var _ = Describe("Writer", func() {
 				Eventually(ctx, frames).Should(Receive(&res))
 				want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(
-					res.Frame.Get(w.Clocks[keys[0]]).Series[0].TimeRange,
+					res.Frame.Get(w.Clocks()[keys[0]]).Series[0].TimeRange,
 				).To(Equal(want))
 				Expect(res.Frame.Get(keys[0]).Series[0].TimeRange).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
@@ -1976,7 +1879,7 @@ var _ = Describe("Writer", func() {
 				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(ctx, frames).Should(Receive(&res))
-				stamps := res.Frame.Get(w.Clocks[keys[0]]).Series[0]
+				stamps := res.Frame.Get(w.Clocks()[keys[0]]).Series[0]
 				Expect(stamps.Len()).To(Equal(int64(3)))
 				Expect(res.Frame.Get(keys[0]).Series[0].Alignment).To(
 					Equal(stamps.Alignment),

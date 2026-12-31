@@ -77,6 +77,8 @@ var _ = Describe("Writer of data that opens before the stamps at its start", fun
 			)
 		}
 	}
+	// closeAll closes ws in order. The clock goes first: its close makes the stamps
+	// durable, which the close of the data needs.
 	closeAll := func(ctx SpecContext, ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
@@ -84,18 +86,45 @@ var _ = Describe("Writer of data that opens before the stamps at its start", fun
 		}
 	}
 
-	It("Should store each sample at its own stamp", func(ctx SpecContext) {
-		setup(ctx)
-		clock, w := open(ctx, idx, 10), open(ctx, d, 10)
-		for _, s := range []int64{10, 12} {
-			stamp(ctx, clock, s, s+1)
+	DescribeTable("Should store each sample at its own stamp when the writer of data "+
+		"opens before the first commit of the clock", func(
+		ctx SpecContext,
+		autoCommit bool,
+	) {
+		var reports []error
+		setupOn(ctx, fs.NewMem(), cesium.WithErrorHandler(
+			func(err error) { reports = append(reports, err) },
+		))
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:         []cesium.ChannelKey{idx},
+			Types:            testutil.Types(withIndex(idx, d, telem.Int64T)...),
+			Clock:            idx,
+			Start:            10 * telem.SecondTS,
+			EnableAutoCommit: &autoCommit,
+		}))
+		w := open(ctx, d, 10)
+		stamp(ctx, clock, 10, 11)
+		if !autoCommit {
+			// Until the clock commits, the samples have no stamps.
+			samples := telem.UnaryFrame(d, telem.NewSeriesV[int64](10, 11))
+			Expect(w.Write(ctx, samples, nil)).Error().
+				To(MatchError(index.ErrDiscontinuous))
 			mustCommit(ctx, clock)
-			data(ctx, w, s, s+1)
-			mustCommit(ctx, w)
 		}
+		data(ctx, w, 10, 11)
+		mustCommit(ctx, w)
+		stamp(ctx, clock, 12, 13)
+		mustCommit(ctx, clock)
+		data(ctx, w, 12, 13)
+		mustCommit(ctx, w)
 		closeAll(ctx, clock, w)
+		Expect(waitCheckValues(ctx, db, d)).To(Equal([]int64{10, 11, 12, 13}))
 		expectEach(ctx, 10, 13)
-	})
+		Expect(reports).To(BeEmpty())
+	},
+		Entry("with a commit of each write of the clock", true),
+		Entry("with a commit of the clock by hand", false),
+	)
 
 	It("Should refuse the samples of a start that the clock wrote and did not commit, "+
 		"and store each at its own stamp after the commit", func(ctx SpecContext) {

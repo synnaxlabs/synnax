@@ -182,7 +182,7 @@ describe("Embedded diagnostics", () => {
     expect(await screen.findByText("Running")).toBeTruthy();
     expect(await screen.findByText("2 in this session")).toBeTruthy();
     expect(screen.getByText("exited with 3")).toBeTruthy();
-    expect(screen.getByText("3.0 MB in /data/synnax")).toBeTruthy();
+    expect(screen.getByText("3 MB in /data/synnax")).toBeTruthy();
     const [info, , , panic] = await findLines();
     expect(info.textContent).toMatch(/INFO storage opened the store$/);
     expect(panic.textContent).toBe("panic: not a structured line");
@@ -223,10 +223,10 @@ describe("Embedded diagnostics", () => {
   it("should mark warnings and errors", async () => {
     await openDiagnostics(RUNNING);
     const [info, warn, error, panic] = await findLines();
-    expect(warn.classList).toContain("console-diagnostics__line--warn");
-    expect(error.classList).toContain("console-diagnostics__line--error");
+    expect(warn.classList).toContain("console-core-log__line--warn");
+    expect(error.classList).toContain("console-core-log__line--error");
     for (const line of [info, panic])
-      expect(line.className).toBe("console-diagnostics__line");
+      expect(line.className).toBe("console-core-log__line");
   });
 
   it("should copy a header and the recent log with full times", async () => {

@@ -90,8 +90,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Username string
-	// TrustAnchorsPEM returns the certificates that prove a Core with TLS, besides the
-	// ones that the operating system trusts.
+	// TrustAnchorsPEM returns the certificates that prove a Core with TLS. Nothing else
+	// proves it, also no certificate that the operating system trusts.
 	//
 	// [REQUIRED]
 	TrustAnchorsPEM func() ([]byte, error)
@@ -105,7 +105,7 @@ func ReadConfig(path, stateDir string) (Config, error) {
 	v.SetConfigFile(path)
 	// A person can delete the line from the file.
 	v.SetDefault(start.FlagUsername, start.DefaultUsername)
-	if err := v.ReadInConfig(); err != nil {
+	if err := start.ReadConfigFile(v); err != nil {
 		return Config{}, errors.Wrap(err, "failed to read service configuration")
 	}
 	return Config{
@@ -161,9 +161,8 @@ func Finish(
 		return err
 	}
 	if password == string(made) {
-		return errors.Mark(
-			errors.New("Choose a password that is not the one that the Core made."),
-			validate.ErrValidation,
+		return validate.Errorf(
+			"Choose a password that is not the one that the Core made.",
 		)
 	}
 	open, err := c.replace(ctx, cfg.Username, string(made), password)
@@ -245,10 +244,7 @@ func Prompt(
 		return "", err
 	}
 	if first != second {
-		return "", errors.Mark(
-			errors.New("The two passwords are not the same. Try again."),
-			validate.ErrValidation,
-		)
+		return "", validate.Errorf("The two passwords are not the same. Try again.")
 	}
 	return ReadPassword(strings.NewReader(first))
 }

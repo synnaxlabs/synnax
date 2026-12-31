@@ -24,8 +24,9 @@ const (
 
 // AddFlags adds the instrumentation flags to the given command.
 func AddFlags(cmd *cobra.Command) {
-	cmd.Flags().BoolP(FlagVerbose, "v", false, "Log at the debug level")
-	cmd.Flags().Bool(FlagDebug, false, "Use development logging")
+	cmd.Flags().BoolP(FlagVerbose, "v", false, "Enable debug logging in the Core only")
+	cmd.Flags().
+		Bool(FlagDebug, false, "Enable debug logging in the Core and its embedded Driver")
 	cmd.Flags().String(
 		FlagLogFilePath,
 		"",

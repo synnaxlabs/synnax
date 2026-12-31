@@ -595,10 +595,11 @@ await writer.write({
 
 <Field.Item name="start" id="python-start" type="Timestamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer with `time_of` needs a start,
-  and it must be the time of a stored sample of that channel.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `time_of` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
@@ -696,6 +697,19 @@ await writer.write({
   writer is not open on. Other writes still raise.
 </Field.Item>
 
+<Field.Item name="unit" id="python-unit" type="str | dict">
+  The unit of the samples, such as `psi`, or one for each channel. With no unit, the
+  samples are in the unit of their channel. A read converts the samples to the unit of
+  the channel, which stays as it is.
+</Field.Item>
+
+<Field.Item name="project" id="python-project" type="str | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
@@ -706,14 +720,19 @@ await writer.write({
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer with `timeOf` needs a start,
-  and it must be the time of a stored sample of that channel.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `timeOf` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
-<Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
-  The names or keys of the channels to write to.
+<Field.Item
+  name="channels"
+  id="typescript-channels"
+  type="Channel | string | number | (Channel | string | number)[]"
+>
+  The channels to write to, as channel objects, names, or keys. One list can mix them.
 </Field.Item>
 
 <Field.Item name="mode" id="typescript-mode" type="string" default="persistStream">
@@ -786,6 +805,19 @@ await writer.write({
   Fail to open when another writer controls one of the channels. When false, the writer
   opens, and the Core drops its writes to channels that it does not control, with no
   error. To check for control, see [auto-commit](#auto-commit).
+</Field.Item>
+
+<Field.Item name="unit" id="typescript-unit" type="string | Record<string, string>">
+  The unit of the samples, such as `psi`, or one for each channel. With no unit, the
+  samples are in the unit of their channel. A read converts the samples to the unit of
+  the channel, which stays as it is.
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>

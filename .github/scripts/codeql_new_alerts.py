@@ -48,8 +48,8 @@ from typing import Any
 
 import gh
 
-# A push to main can take 60 minutes to analyze.
-TIMEOUT = 3600.0
+# The analysis of a push to main can take the 90 minutes that its job allows.
+TIMEOUT = 5400.0
 POLL = 30.0
 
 Api = Callable[..., str]

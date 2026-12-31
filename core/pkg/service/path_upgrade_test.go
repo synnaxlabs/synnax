@@ -547,12 +547,12 @@ var _ = Describe("Path upgrade", func() {
 			) {
 				open(ctx, nil)
 				Expect(sourceOf(ctx, n, key)).To(Equal(reference("pt")))
-				plan := MustSucceed(l.Tree.PlanRename(
-					ctx, n.DB, pt, "renamed", nil, impact.PlanOptions{},
+				plan := MustSucceed(l.Tree.Plan(
+					ctx, n.DB, l.Tree.Rename(pt, "renamed"), nil, impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := l.Tree.ApplyRename(
-						ctx, tx, pt, "renamed", nil,
+					_, err := l.Tree.Apply(
+						ctx, tx, l.Tree.Rename(pt, "renamed"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -566,12 +566,13 @@ var _ = Describe("Path upgrade", func() {
 			) {
 				plant := folder("plant")
 				open(ctx, &plant)
-				plan := MustSucceed(l.Tree.PlanRenameGroup(
-					ctx, n.DB, plant.Key, "stand", nil, impact.PlanOptions{},
+				plan := MustSucceed(l.Tree.Plan(
+					ctx, n.DB, l.Tree.RenameGroup(plant.Key, "stand"), nil,
+					impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := l.Tree.ApplyRenameGroup(
-						ctx, tx, plant.Key, "stand", nil,
+					_, err := l.Tree.Apply(
+						ctx, tx, l.Tree.RenameGroup(plant.Key, "stand"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -583,12 +584,12 @@ var _ = Describe("Path upgrade", func() {
 			It("Should keep the local at a move of the channel", func(ctx SpecContext) {
 				open(ctx, nil)
 				keys := []channel.Key{pt}
-				plan := MustSucceed(l.Tree.PlanMove(
-					ctx, n.DB, keys, &rig.Key, nil, impact.PlanOptions{},
+				plan := MustSucceed(l.Tree.Plan(
+					ctx, n.DB, l.Tree.Move(keys, &rig.Key), nil, impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := l.Tree.ApplyMove(
-						ctx, tx, keys, &rig.Key, nil,
+					_, err := l.Tree.Apply(
+						ctx, tx, l.Tree.Move(keys, &rig.Key), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err

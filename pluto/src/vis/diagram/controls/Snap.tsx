@@ -24,10 +24,9 @@ export interface ToggleSnapProps extends Omit<
   "value" | "onChange" | "children"
 > {}
 
-/** Turns snapping on or off. Renders nothing when the diagram does not snap. */
-export const ToggleSnap = (props: ToggleSnapProps): ReactElement | null => {
+/** Turns snapping on or off. */
+export const ToggleSnap = (props: ToggleSnapProps): ReactElement => {
   const { snap: state, onSnapChange } = useContext();
-  if (state == null) return null;
   return (
     <Button.Toggle
       tooltipLocation={location.BOTTOM_LEFT}
@@ -71,10 +70,9 @@ const MODES: Record<snap.Mode, Mode> = {
   },
 };
 
-const ModeMenu = (): ReactElement | null => {
+const ModeMenu = (): ReactElement => {
   const { snap: state, onSnapChange } = useContext();
   const { close } = Dialog.useContext();
-  if (state == null) return null;
   const handleChange = (key: string): void => {
     onSnapChange({ ...state, mode: snap.modeZ.parse(key) });
     close();
@@ -108,7 +106,7 @@ export interface SnapModeProps extends Pick<
  */
 export const SnapMode = (props: SnapModeProps): ReactElement | null => {
   const { snap: state } = useContext();
-  if (state == null || state.disabled) return null;
+  if (state.disabled) return null;
   const { icon, label } = MODES[state.mode];
   return (
     <Dialog.Frame {...props}>

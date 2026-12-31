@@ -136,8 +136,8 @@ var _ = Describe("HashMessage", func() {
 })
 
 var _ = Describe("HashedTables", func() {
-	It("Should name the ICD and enumeration tables", func() {
-		Expect(icd.HashedTables()).To(ConsistOf("icd", "enumeration"))
+	It("Should name the ICD, enumeration, and scale tables", func() {
+		Expect(icd.HashedTables()).To(ConsistOf("icd", "enumeration", "scale"))
 	})
 })
 

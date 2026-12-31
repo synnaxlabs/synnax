@@ -1663,6 +1663,7 @@ describe("line", () => {
     const client: telem.Client = {
       feed,
       channels: synnax.channels,
+      timesWithData: async (tr, key) => await synnax.timesWithData(tr, key),
       now: () => TimeStamp.now(),
     };
     afterAll(async () => await feed.close());

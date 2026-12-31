@@ -114,12 +114,10 @@ var _ = Describe("Read task", func() {
 		GinkgoHelper()
 		ch := createStored(ctx, telem.VideoT)
 		rackKey := createRack(ctx)
-		c := createCamera(
-			ctx, rackKey, port, append(edits, withRead(livePath, ch))...,
-		)
+		c := createCamera(ctx, rackKey, port, edits...)
 		v := view(ctx, ch)
 		t := newTask(ctx, rackKey, readTaskType, rtsp.ReadConfig{
-			AutoStart: true, Device: &c.Key, Path: livePath,
+			AutoStart: true, Device: &c.Key, Path: livePath, Channel: ch.Key(),
 		})
 		boot(ctx, f, t)
 		return t, v
@@ -337,8 +335,10 @@ var _ = Describe("Read task", func() {
 		create := func(ctx SpecContext, edit func(*rtsp.ReadConfig)) {
 			GinkgoHelper()
 			rackKey := createRack(ctx)
-			c := createCamera(ctx, rackKey, cam.port, withRead(livePath, ch))
-			cfg := rtsp.ReadConfig{AutoStart: true, Device: &c.Key, Path: livePath}
+			c := createCamera(ctx, rackKey, cam.port)
+			cfg := rtsp.ReadConfig{
+				AutoStart: true, Device: &c.Key, Path: livePath, Channel: ch.Key(),
+			}
 			edit(&cfg)
 			t = newTask(ctx, rackKey, readTaskType, cfg)
 		}
@@ -474,6 +474,42 @@ var _ = Describe("Read task", func() {
 				h264KeySample(1), h264KeySample(3),
 			}))
 			Expect(times).To(Equal([]telem.TimeStamp{start, start + 1}))
+		})
+
+		It("Should end the recording while the camera is away", func(ctx SpecContext) {
+			create(ctx, saving)
+			configured := boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			first := v.nextDomain()
+			cam.send(h264Delta(2))
+			Expect(v.nextDomain()).To(Equal(first))
+			cam = cam.restart(ctx, t)
+			setNow(start + telem.HourTS)
+			cam.send(h264Key(3))
+			Expect(v.nextDomain()).To(BeNumerically(">", first))
+			Expect(configured.Stop(ctx)).To(Succeed())
+			samples, times := stored(ctx, ch)
+			Expect(samples).To(Equal([]telem.VideoSample{
+				h264KeySample(1), h264DeltaSample(2), h264KeySample(3),
+			}))
+			Expect(times).To(Equal([]telem.TimeStamp{
+				start, start + 1, start + telem.HourTS,
+			}))
+		})
+
+		It("Should end nothing while the camera is away with data saving off", func(
+			ctx SpecContext,
+		) {
+			create(ctx, func(cfg *rtsp.ReadConfig) { cfg.DataSavingDisabled = true })
+			boot(ctx, f, t)
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			first := v.nextDomain()
+			cam = cam.restart(ctx, t)
+			cam.send(h264Key(2))
+			Expect(v.nextDomain()).To(Equal(first))
+			eventually(ctx, t, status.VariantSuccess, "")
 		})
 
 		It("Should stream through a full disk, and store again once it has room", func(
@@ -645,7 +681,7 @@ var _ = Describe("Read task", func() {
 		DeferCleanup(https.Close)
 		cam := newCamera(cameraConfig{format: h264Format(), tls: https.TLS})
 		ca := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Camera CA"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem: string(pem.EncodeToMemory(&pem.Block{
 				Type: "CERTIFICATE", Bytes: https.Certificate().Raw,
 			})),
@@ -757,16 +793,7 @@ var _ = Describe("Read task", func() {
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			Expect(v.next()).To(Equal(h264KeySample(1)))
-			cam.close()
-			stat := eventually(
-				ctx,
-				t,
-				status.VariantWarning,
-				"connection to the camera",
-			)
-			Expect(stat.Details.Running).To(BeTrue())
-			cam = newCamera(cameraConfig{format: h264Format(), port: cam.port})
-			cam.waitForTask()
+			cam = cam.restart(ctx, t)
 			cam.send(h264Delta(2))
 			cam.send(h264Key(3))
 			Expect(v.next()).To(Equal(h264KeySample(3)))
@@ -811,10 +838,10 @@ var _ = Describe("Read task", func() {
 			ch := createStored(ctx, telem.VideoT)
 			rackKey := createRack(ctx)
 			path := "/cam/realmonitor?channel=1&subtype=0"
-			c := createCamera(ctx, rackKey, cam.port, withRead(path, ch))
+			c := createCamera(ctx, rackKey, cam.port)
 			boot(ctx, newFactory(), newTask(
 				ctx, rackKey, readTaskType, rtsp.ReadConfig{
-					AutoStart: true, Device: &c.Key, Path: path,
+					AutoStart: true, Device: &c.Key, Path: path, Channel: ch.Key(),
 				},
 			))
 			cam.waitForTask()
@@ -827,9 +854,9 @@ var _ = Describe("Read task", func() {
 		cam := newCamera(cameraConfig{format: h264Format()})
 		ch := createStored(ctx, telem.VideoT)
 		rackKey := createRack(ctx)
-		c := createCamera(ctx, rackKey, cam.port, withRead(livePath, ch))
+		c := createCamera(ctx, rackKey, cam.port)
 		t := newTask(ctx, rackKey, readTaskType, rtsp.ReadConfig{
-			Device: &c.Key, Path: livePath,
+			Device: &c.Key, Path: livePath, Channel: ch.Key(),
 		})
 		configured := boot(ctx, newFactory(), t)
 		Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
@@ -851,10 +878,12 @@ var _ = Describe("Read task", func() {
 			message string,
 		) {
 			rackKey := createRack(ctx)
-			c := createCamera(
-				ctx, rackKey, 554, withRead(livePath, createStored(ctx, telem.VideoT)),
-			)
-			cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
+			c := createCamera(ctx, rackKey, 554)
+			cfg := rtsp.ReadConfig{
+				Device:  &c.Key,
+				Path:    livePath,
+				Channel: createStored(ctx, telem.VideoT).Key(),
+			}
 			edit(ctx, &cfg)
 			t := newTask(ctx, rackKey, readTaskType, cfg)
 			Expect(newFactory().ConfigureTask(ctx, t, "cmd-1")).Error().
@@ -878,29 +907,20 @@ var _ = Describe("Read task", func() {
 		Entry("with no path", func(_ context.Context, cfg *rtsp.ReadConfig) {
 			cfg.Path = ""
 		}, "path: the task names no stream"),
-		Entry("with a path the camera does not bind", func(
-			_ context.Context,
-			cfg *rtsp.ReadConfig,
-		) {
-			cfg.Path = "/other"
-		}, "has no channel for /other"),
+		Entry("with no channel", func(_ context.Context, cfg *rtsp.ReadConfig) {
+			cfg.Channel = 0
+		}, "channel: the task names no channel"),
 		Entry("with a channel of another type", func(
 			ctx context.Context,
 			cfg *rtsp.ReadConfig,
 		) {
-			ch := createStored(ctx, telem.BytesT)
-			editCamera(ctx, *cfg.Device, "reads", []camera.Read{{
-				Key: livePath, Path: livePath, Channel: ch.Key(),
-			}})
+			cfg.Channel = createStored(ctx, telem.BytesT).Key()
 		}, "needs a video channel"),
 		Entry("with a channel that stores no samples", func(
 			ctx context.Context,
 			cfg *rtsp.ReadConfig,
 		) {
-			ch := createVirtual(ctx, telem.VideoT)
-			editCamera(ctx, *cfg.Device, "reads", []camera.Read{{
-				Key: livePath, Path: livePath, Channel: ch.Key(),
-			}})
+			cfg.Channel = createVirtual(ctx, telem.VideoT).Key()
 		}, "needs a channel that stores its samples"),
 	)
 })

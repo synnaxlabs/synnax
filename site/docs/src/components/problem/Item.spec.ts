@@ -10,7 +10,7 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -25,10 +25,10 @@ interface Rendered {
   get: (name: string) => Element;
 }
 
-let container: AstroContainer;
+let container: experimental_AstroContainer;
 
 beforeAll(async () => {
-  container = await AstroContainer.create();
+  container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
 });
 

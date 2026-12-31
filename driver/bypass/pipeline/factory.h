@@ -25,8 +25,8 @@ namespace driver::bypass::pipeline {
 /// series. A series that starts after time does not hold it.
 ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client);
 
-/// @returns a ReadTimes that reads, with an iterator of client, the times of the
-/// samples that the Core stores on a channel within bounds.
+/// @returns a ReadTimes that reads, with iterators of client, the times of the samples
+/// that the Core stores on each channel of bounds, within its range.
 ReadTimes read_times(const std::shared_ptr<synnax::Synnax> &client);
 
 /// @brief creates the writer factory of the task with the key task. warn shows Core

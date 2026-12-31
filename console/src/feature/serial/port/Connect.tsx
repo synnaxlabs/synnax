@@ -23,7 +23,8 @@ import {
   useForm,
 } from "@/feature/serial/port/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/serial/port/types";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
+import { Serial } from "@/platform/serial";
 
 const linePath = formPath.line;
 
@@ -87,7 +88,7 @@ const FlowControlField = Form.buildSelectField<serial.port.FlowControl>({
   },
 });
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "Serial",
@@ -96,10 +97,10 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of a typed serial port. Closes with the key of the port. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Serial />}
       header={HEADER}
@@ -109,20 +110,14 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <Form.Section title="Port">
         <Flex.Box x>
-          <Form.TextField
-            path={formPath.path}
-            label="Port"
-            padHelpText={false}
-            required
-            inputProps={PORT_INPUT_PROPS}
-          />
+          <Serial.PortField path={formPath.path} label="Port" />
           <Form.NumericField
             path={linePath.baudRate}
             label="Baud rate"
             padHelpText={false}
           />
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Line">
         <Flex.Box x>
@@ -138,20 +133,15 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           <FlowControlField path={linePath.flowControl} />
         </Flex.Box>
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const HEADER = ["Device", "Connect", "Serial device"];
 
-const PORT_INPUT_PROPS = { placeholder: "/dev/ttyUSB0" } as const;
-
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "Serial",
   title: "Serial device",

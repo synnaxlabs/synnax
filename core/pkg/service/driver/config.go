@@ -27,31 +27,56 @@ import (
 
 type Config struct {
 	// Factories are the factories for creating tasks.
+	//
+	// [REQUIRED]
 	Factories []Factory
 	// HostKey is the key of the host node.
+	//
+	// [REQUIRED]
 	HostKey node.Key
 	// DB is the Gorp database for observing task changes.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// Rack is the rack service for creating/managing racks.
+	//
+	// [REQUIRED]
 	Rack *rack.Service
 	// RackKey is the key of the Core's rack, which runs the tasks of the Driver.
+	//
+	// [REQUIRED]
 	RackKey rack.Key
 	// Task is the task service for managing tasks.
+	//
+	// [REQUIRED]
 	Task *task.Service
 	// Framer is the framer service for streaming commands.
+	//
+	// [REQUIRED]
 	Framer *framer.Service
 	// Channel is the channel service for retrieving command channels.
+	//
+	// [REQUIRED]
 	Channel *channel.Service
 	// Status is the status service for task status updates.
+	//
+	// [REQUIRED]
 	Status *status.Service
 	// HeartbeatInterval is the interval at which the Driver reports its health.
+	//
+	// [OPTIONAL] - Defaults to 1 s.
 	HeartbeatInterval time.Duration
 	// TaskTimeout is the maximum duration for task operations (configure, exec).
+	//
+	// [OPTIONAL] - Defaults to 30 s.
 	TaskTimeout time.Duration
 	// StopTimeout is the longest that StopTasks waits for the tasks to stop.
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	StopTimeout time.Duration
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_mqtt_broker_delete"
 
 class _CreateRequest(BaseModel):
     brokers: list[Broker]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,22 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, brokers: Broker) -> Broker: ...
+    def create(self, brokers: Broker, *, rename_if_taken: bool = ...) -> Broker: ...
 
     @overload
-    def create(self, brokers: list[Broker]) -> list[Broker]: ...
+    def create(
+        self, brokers: list[Broker], *, rename_if_taken: bool = ...
+    ) -> list[Broker]: ...
 
-    def create(self, brokers: Broker | list[Broker]) -> Broker | list[Broker]:
+    def create(
+        self, brokers: Broker | list[Broker], *, rename_if_taken: bool = False
+    ) -> Broker | list[Broker]:
         """Creates MQTT brokers. Use ``dispatch`` to edit a broker that exists.
 
         :param brokers: The broker to create, or a list of brokers.
+        :param rename_if_taken: Whether a broker whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created broker, or the list of created brokers.
         :raises ValidationError: If a broker is invalid, its key exists, or it names a
             rack, secret, or certificate that does not exist.
         """
         res = self._client.send(
             "/mqtt/broker/create",
-            _CreateRequest(brokers=normalize(brokers)),
+            _CreateRequest(brokers=normalize(brokers), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.brokers[0] if isinstance(brokers, Broker) else res.brokers

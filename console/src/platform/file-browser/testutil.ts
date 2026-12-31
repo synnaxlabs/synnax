@@ -8,14 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, type Synnax, task } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { caseconv, errors } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 import * as z from "zod";
 
-import { createRunningRack } from "@/platform/device/testutil";
 import type { Listing } from "@/platform/file-browser/list";
 import { answerCommand } from "@/platform/task/testutil";
+
+export type { Entry } from "@/platform/file-browser/list";
 
 /** A running rack and its file browser task. */
 export interface FileRack {
@@ -69,7 +71,7 @@ export const serveListings = async (
   client: Synnax,
   { browser }: FileRack,
   listings: Listing[],
-  missing: (path: string) => string = (path) => `${path} does not exist.`,
+  missing: (path: string) => string = (path) => `The folder ${path} does not exist.`,
 ): Promise<Served> => {
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
   const paths: string[] = [];

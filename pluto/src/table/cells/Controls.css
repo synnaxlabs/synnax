@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-table__cell--control > .pluto-table__cell--content {
+.pluto-table__cell--control {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -50,14 +50,6 @@
 .pluto-table__control--setpoint,
 .pluto-table__control--select {
     --pluto-table-control-min: 15rem;
-}
-
-/* The stale badge takes the room at the start of the cell, so a switch holds its place
-   when its state goes stale. */
-.pluto-table__stale {
-    position: absolute;
-    left: max(0.5rem, 50% - 6.5rem);
-    pointer-events: none;
 }
 
 /* The knob is a lighter shade of the track, as it is on a switch with no color. A light

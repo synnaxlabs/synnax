@@ -19,9 +19,7 @@ const renderInSVG = (children: React.ReactNode): HTMLElement =>
 describe("Primitive shape wrappers", () => {
   it.each([
     ["Path", "path", <Primitive.Path key="path" d="M0 0 L1 1" />],
-    ["Rect", "rect", <Primitive.Rect key="rect" width="10" height="10" />],
     ["Circle", "circle", <Primitive.Circle key="circle" r="5" />],
-    ["Line", "line", <Primitive.Line key="line" x1="0" y1="0" x2="10" y2="10" />],
   ])("should always inject vectorEffect=non-scaling-stroke on %s", (_, tag, el) => {
     const c = renderInSVG(el);
     expect(c.querySelector(tag)?.getAttribute("vector-effect")).toBe(
@@ -37,11 +35,10 @@ describe("Primitive shape wrappers", () => {
   });
 
   it("should forward arbitrary SVG props through to the underlying element", () => {
-    const c = renderInSVG(<Primitive.Rect width="20" height="30" fill="#abcdef" />);
-    const rect = c.querySelector("rect");
-    expect(rect?.getAttribute("width")).toBe("20");
-    expect(rect?.getAttribute("height")).toBe("30");
-    expect(rect?.getAttribute("fill")).toBe("#abcdef");
+    const c = renderInSVG(<Primitive.Circle r="20" fill="#abcdef" />);
+    const circle = c.querySelector("circle");
+    expect(circle?.getAttribute("r")).toBe("20");
+    expect(circle?.getAttribute("fill")).toBe("#abcdef");
   });
 });
 

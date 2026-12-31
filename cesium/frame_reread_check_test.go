@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -95,13 +96,12 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 		}
 		return spans
 	}
-	// copied returns a copy of fs that counts the opens of log 1 in opens, and damages
-	// the byte at of log 1 in the first read that covers it when at is not negative.
-	copied := func(fs xfs.FS, at int64, opens *atomic.Int64) rereadCheckFS {
+	// copied returns a copy of fs.
+	copied := func(fs xfs.FS) *Interceptor {
 		GinkgoHelper()
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-		return rereadCheckFS{FS: image, at: at, done: &atomic.Bool{}, opens: opens}
+		return Intercept(image)
 	}
 	// opened opens fs, and returns every series of channel 1.
 	opened := func(ctx context.Context, fs xfs.FS) []telem.Series {
@@ -124,7 +124,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 			gap := func(i int) bool {
 				return i >= 0 && i+1 < len(spans) && spans[i+1].start != spans[i].end
 			}
-			var follows, before, after int
+			var follows, before, after, middle int
 			for i, s := range spans {
 				if s.start+at >= s.end {
 					continue
@@ -134,30 +134,40 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				}
 				if gap(i) {
 					before++
+					if s.start%log.BlockSize != 0 {
+						middle++
+					}
 				}
 				if gap(i - 1) {
 					after++
 				}
-				image := copied(fs, s.start+at, &atomic.Int64{})
+				image := copied(fs)
+				var met atomic.Bool
+				image.Add(badRead(log.Name(1), s.start+at, func(b []byte) {
+					met.Store(true)
+					flipByte(b)
+				}))
 				Expect(opened(ctx, image)).To(
 					samples,
 					"frame at %d",
 					s.start,
 				)
-				Expect(image.done.Load()).To(
+				Expect(met.Load()).To(
 					BeTrue(),
 					"frame at %d",
 					s.start,
 				)
 			}
-			// The damage must reach a frame before padding, a frame after padding, and,
-			// when followed holds, a frame that the next frame follows at its end. In a
-			// log of commits one at a time, only a mark, which has no entries, is
-			// followed at its end, as the log writes a mark each time it is idle.
+			// The damage must reach a frame before padding, also one that starts in the
+			// middle of a block, a frame after padding, and, when followed holds, a
+			// frame that the next frame follows at its end. In a log of commits one at
+			// a time, only a mark, which has no entries, is followed at its end, as the
+			// log writes a mark each time it is idle.
 			if followed {
 				Expect(follows).To(BeNumerically(">", 0))
 			}
 			Expect(before).To(BeNumerically(">", 0))
+			Expect(middle).To(BeNumerically(">", 0))
 			Expect(after).To(BeNumerically(">", 0))
 		},
 		Entry("in the header", int64(1), true),
@@ -217,57 +227,19 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				fs, samples := filled(ctx, n)
 				Expect(len(frames(fs))).To(BeNumerically(">", n))
 				var opens atomic.Int64
-				image := copied(fs, -1, &opens)
+				image := copied(fs)
+				rule := image.After(func(c *Call) bool {
+					return c.Op == OpOpen && c.Path == log.Name(1)
+				}, func() { opens.Add(1) })
 				db := MustSucceed(open(ctx, image))
-				at := opens.Load()
+				rule.Stop()
 				stop := StartRun(db.Run)
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				Expect(opened(ctx, image)).To(samples)
-				return at
+				return opens.Load()
 			}
 			Expect(count(24)).To(Equal(count(4)))
 		},
 	)
 })
-
-// rereadCheckFS counts the opens of log 1, and damages the byte at of log 1 in the
-// first read that covers it when at is not negative.
-type rereadCheckFS struct {
-	xfs.FS
-	at    int64
-	done  *atomic.Bool
-	opens *atomic.Int64
-}
-
-func (f rereadCheckFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f rereadCheckFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	f.opens.Add(1)
-	return rereadCheckFile{File: file, fs: f}, nil
-}
-
-type rereadCheckFile struct {
-	xfs.File
-	fs rereadCheckFS
-}
-
-func (f rereadCheckFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	at := f.fs.at
-	if at >= off && at < off+int64(n) && f.fs.done.CompareAndSwap(false, true) {
-		p[at-off] ^= 0xFF
-	}
-	return n, err
-}

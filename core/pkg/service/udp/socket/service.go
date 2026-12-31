@@ -47,8 +47,8 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the socket outside any socket write, so the service
-		// sends it as a create.
+		// The delete of a folder rewrites the socket outside any socket write, so the
+		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, sock *Socket) error {
 			s.state.Dispatcher().
 				Attach(tx, sock.Key, NewCreateAction(CreatePayload{Socket: *sock}))
@@ -81,6 +81,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

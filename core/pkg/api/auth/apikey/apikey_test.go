@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -292,11 +293,11 @@ var _ = Describe("API keys", func() {
 		)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eng = createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
-		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -383,22 +384,28 @@ var _ = Describe("API keys", func() {
 				Expect(second.Key.Key).ToNot(Equal(first.Key.Key))
 			})
 
-			It(
-				"Should refuse a retry from a caller that lost create on the owner",
-				func(
-					ctx SpecContext,
-				) {
-					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+			DescribeTable(
+				"Should refuse a retry from a caller that lost a grant on the owner",
+				func(ctx SpecContext, lost, kept access.Action) {
+					carol := createUser(
+						ctx,
+						"carol-"+uuid.New().String(),
+						"synnax-password",
+					)
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,
 						rbacSvc,
 						userSvc,
 						carol.Key,
-						[]access.Action{access.ActionCreate, access.ActionRetrieve},
+						[]access.Action{lost},
 						rackID,
 					))
-					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					grant(ctx, carol.Key, kept, rackID)
+					carolToken := logIn(
+						ctx,
+						passwordProof(carol.Name, "synnax-password"),
+					)
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -407,6 +414,8 @@ var _ = Describe("API keys", func() {
 					Expect(send(ctx, carolToken, req)).
 						Error().To(MatchError(access.ErrDenied))
 				},
+				Entry("create", access.ActionCreate, access.ActionUpdate),
+				Entry("update", access.ActionUpdate, access.ActionCreate),
 			)
 
 			It("Should return a not found error for a deleted key", func(
@@ -540,20 +549,37 @@ var _ = Describe("API keys", func() {
 			Expect(create(ctx, engToken, bob.ResourceID())).Error().
 				To(MatchError(access.ErrDenied))
 		})
-		It("Should let a caller that may create on a user create a key for it", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
-			res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
-			Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
-		})
-		It("Should deny a key for a user the caller may only update", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
-			Expect(create(ctx, bobToken, eng.ResourceID())).Error().
-				To(MatchError(access.ErrDenied))
-		})
+		It(
+			"Should let a caller that may create and update a user create a key for it",
+			func(
+				ctx SpecContext,
+			) {
+				grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
+				grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
+				res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
+				Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
+			},
+		)
+		DescribeTable(
+			"Should deny a key for another subject to a caller with one grant",
+			func(ctx SpecContext, action access.Action, subject func() resource.ID) {
+				grant(ctx, bob.Key, action, subject())
+				Expect(create(ctx, bobToken, subject())).Error().
+					To(MatchError(access.ErrDenied))
+			},
+			Entry("create on a user", access.ActionCreate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("update on a user", access.ActionUpdate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("create on a rack", access.ActionCreate, func() resource.ID {
+				return rackID
+			}),
+			Entry("update on a rack", access.ActionUpdate, func() resource.ID {
+				return rackID
+			}),
+		)
 		It("Should deny a user without a role a key for a rack", func(ctx SpecContext) {
 			Expect(create(ctx, bobToken, rackID)).Error().
 				To(MatchError(access.ErrDenied))
@@ -644,7 +670,7 @@ var _ = Describe("API keys", func() {
 			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -807,7 +833,7 @@ var _ = Describe("API keys", func() {
 				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
 			))
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})

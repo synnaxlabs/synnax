@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/control/control.h"
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
@@ -70,6 +71,15 @@ public:
         Authorities &authorities
     ) = 0;
 
+    /// @brief takes a frame that the writer is done with, which can still hold its
+    /// old series. Called on the pipeline thread after each write. A source whose
+    /// frames come from another thread can send used back to that thread.
+    /// @returns the empty frame that the next read fills.
+    [[nodiscard]] virtual x::telem::Frame reuse(x::telem::Frame used) {
+        used.clear();
+        return used;
+    }
+
     /// @brief communicates an error encountered by the acquisition pipeline that
     /// caused it to shut down or occurred during commanded shutdown. It is also called
     /// when the pipeline stops because a call to read() returns an error.
@@ -105,18 +115,20 @@ public:
     /// close the writer and conditionally trigger a retry (see the close method).
     [[nodiscard]] virtual x::errors::Error write(const x::telem::Frame &fr) = 0;
 
-    /// @brief writes fr and leaves it empty, so a writer that keeps the frame can take
-    /// its series instead of copying them. Leaves fr unchanged on error.
-    [[nodiscard]] virtual x::errors::Error write_and_clear(x::telem::Frame &fr) {
-        if (auto err = this->write(fr)) return err;
-        fr.clear();
-        return x::errors::NIL;
+    /// @brief writes fr, and leaves in it a frame that the writer is done with. That
+    /// frame can still hold its old series, so the caller chooses the thread that
+    /// frees them, and must clear fr before it fills it again. A writer that keeps fr
+    /// can take it instead of copying it. On error, fr holds only what the writer did
+    /// not take, so a rewrite of it on a later writer sends nothing twice.
+    [[nodiscard]] virtual x::errors::Error write_and_swap(x::telem::Frame &fr) {
+        return this->write(fr);
     }
 
     /// @brief writes a frame whose write failed on an earlier writer of the same
     /// pipeline. A writer that delivers frames somewhere besides the Core already
-    /// delivered this one there, so it sends it to the Core only.
-    [[nodiscard]] virtual x::errors::Error rewrite(const x::telem::Frame &fr) {
+    /// delivered this one there, so it sends it to the Core only. Leaves in fr what
+    /// write_and_swap does.
+    [[nodiscard]] virtual x::errors::Error rewrite(x::telem::Frame &fr) {
         return this->write(fr);
     }
 
@@ -125,6 +137,16 @@ public:
     [[nodiscard]] virtual x::errors::Error
     set_authority(const Authorities &authorities) {
         return x::errors::NIL;
+    }
+
+    /// @brief sets authorities as set_authority does, and returns once the Core applied
+    /// them.
+    /// @returns the holder of each channel of authorities after that. A channel is
+    /// absent when its holder is not known. The error is that of set_authority.
+    [[nodiscard]] virtual std::
+        pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+        confirm_authority(const Authorities &authorities) {
+        return {{}, this->set_authority(authorities)};
     }
 
     /// @brief returns once the Core confirms that it stored every frame written so far.
@@ -217,11 +239,15 @@ public:
 class SynnaxWriter final : public pipeline::Writer {
     /// @brief the internal Synnax writer that this writer wraps.
     synnax::framer::Writer internal;
+    synnax::control::Client control;
+    /// @brief ends a read of the holders at cancel.
+    std::shared_ptr<freighter::Canceler>
+        canceler = std::make_shared<freighter::Canceler>();
     /// @brief CommitResult::unsaved of the last commit.
     bool last_unsaved = false;
 
 public:
-    explicit SynnaxWriter(synnax::framer::Writer internal);
+    SynnaxWriter(synnax::framer::Writer internal, synnax::control::Client control);
 
     /// @brief implements pipeline::Writer to write the frame to Synnax.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override;
@@ -229,6 +255,11 @@ public:
     /// @brief implements pipeline::Writer to set authority.
     [[nodiscard]] x::errors::Error
     set_authority(const Authorities &authorities) override;
+
+    /// @brief implements pipeline::Writer to set authority and read the holders.
+    [[nodiscard]] std::
+        pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+        confirm_authority(const Authorities &authorities) override;
 
     /// @brief implements pipeline::Writer to commit the writes to Synnax.
     [[nodiscard]] x::errors::Error commit() override;

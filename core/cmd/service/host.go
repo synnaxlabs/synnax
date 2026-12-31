@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -29,34 +30,74 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const flagAnswer = "answer"
 
-// AnswerTool makes execute the work of c, and lets the management tool ask for c with
-// the rights of an administrator. The tool then gets the error of execute as the
-// answer, and execute gets the content that the tool sends, such as a file or a
-// password. For a person, tool is nil.
+// AnswerTool makes execute the work of c, and lets the management tool ask for c. The
+// tool then gets the error of execute as the answer, and execute gets the content that
+// the tool sends, such as a file or a password. For a person, tool is nil.
 func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,
 ) {
-	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
-	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	id := answerFlag(c)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if *id == "" {
 			return execute(c, args, nil)
 		}
-		c.SilenceUsage = true
-		conn, err := answer.Open(*id, c.InOrStdin())
-		if err != nil {
-			return err
-		}
-		if err = trustEnvironment(); err == nil {
-			err = execute(c, args, answer.NewFile(conn))
-		}
-		return errors.Combine(err, conn.Answer(err))
+		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
+			return nil, execute(c, args, tool)
+		})
 	}
+}
+
+// answerData gives c a hidden flag that sends what read returns to the management tool,
+// and nowhere else. The tool saves the bytes itself, as its own user.
+func answerData(c *cobra.Command, read func() ([]byte, error)) {
+	id := answerFlag(c)
+	printData := c.RunE
+	c.RunE = func(c *cobra.Command, args []string) error {
+		if *id == "" {
+			return printData(c, args)
+		}
+		return answerRequest(c, *id, func(io.Reader) ([]byte, error) {
+			if len(args) > 0 {
+				return nil, validate.Errorf(
+					"a command that answers the tool takes no path",
+				)
+			}
+			return read()
+		})
+	}
+}
+
+// answerFlag gives c the hidden flag with the ID of the connection to the management
+// tool.
+func answerFlag(c *cobra.Command) *string {
+	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
+	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	return id
+}
+
+// answerRequest does the work of c for the management tool, which gets the data and the
+// error of do over the connection with the given ID.
+func answerRequest(
+	c *cobra.Command,
+	id string,
+	do func(tool io.Reader) ([]byte, error),
+) error {
+	c.SilenceUsage = true
+	conn, err := answer.Open(id, c.InOrStdin())
+	if err != nil {
+		return err
+	}
+	var data []byte
+	if err = trustEnvironment(); err == nil {
+		data, err = do(answer.NewFile(conn))
+	}
+	return errors.Combine(err, conn.Answer(data, err))
 }
 
 // startAndWait ends a hold, starts the service, and waits until the Core serves. It
@@ -66,41 +107,92 @@ func startAndWait(ctx context.Context, w io.Writer) error {
 }
 
 // restart stops the service, starts it, and waits until the Core serves. It changes
-// nothing while a hold is on, and leaves none.
+// nothing while a hold is on, and leaves none. A user who may not stop the service asks
+// for the restart instead.
 func restart(ctx context.Context, w io.Writer) error {
-	if err := requireAdministrator(); err != nil {
-		return err
+	if requireAdministrator() != nil {
+		return requestRestart(ctx, w)
 	}
 	return launch.Restart(ctx, w, Stop, launchConfig())
 }
 
-// changeSetting changes the setting key to value in the config file and restarts the
-// Core with it. When the Core cannot start with the value, changeSetting puts the old
-// one back. It changes nothing while a hold is on.
-func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
-	if err := requireAdministrator(); err != nil {
-		return err
-	}
-	change, err := setting.Parse(key, value)
-	if err != nil {
+// changeSettings makes the changes in the config file, and restarts the Core once when
+// one of them needs that. When the Core cannot start with them, changeSettings undoes
+// them all. While a hold is on, it takes only settings that need no restart.
+func changeSettings(
+	ctx context.Context,
+	w io.Writer,
+	changes setting.Changes,
+) (err error) {
+	if err = requireAdministrator(); err != nil {
 		return err
 	}
 	if err = requireInstalled(); err != nil {
 		return err
 	}
-	if err = launch.CheckStart(StateDir(), core()); err != nil {
+	lock, err := installation.Lock(StateDir())
+	if err != nil {
 		return err
+	}
+	defer func() { err = errors.Combine(err, lock.Close()) }()
+	if changes.Restarts() {
+		if err = launch.CheckRestart(StateDir(), core()); err != nil {
+			return err
+		}
 	}
 	// The save makes the file a file of the administrators, so another account must not
 	// own it before.
 	if err = prepareConfig(w, ConfigPath()); err != nil {
 		return err
 	}
-	return change.Apply(ctx, setting.Config{
-		Path:    ConfigPath(),
-		Save:    saveConfig,
-		Restart: func() error { return restart(ctx, w) },
+	return changes.Apply(ctx, setting.Config{
+		Path:         ConfigPath(),
+		OpenFirewall: firewallSetter(),
+		Save:         saveConfig,
+		Restart:      func() error { return restart(ctx, w) },
+		Follow: func() error {
+			on := installation.ConsoleUpdates(ConfigPath())
+			launch.Await(ctx, StateDir(), func(s installation.State) bool {
+				return s.ConsoleUpdates == on
+			})
+			return installation.WriteConsoleUpdates(StateDir(), on)
+		},
 	})
+}
+
+// cancelTimeout is how long a cancel of an update can take. A client waits 60 seconds.
+const cancelTimeout = 30 * time.Second
+
+// updaterForClients returns how a client of the Core changes its version. An update
+// stops the Core, so it is a process of its own, which update and resume start. They
+// return the ID of that process.
+func updaterForClients(
+	update func(to string, whenIdle bool) (process uint32, err error),
+	resume func() (process uint32, err error),
+) *installation.Updater {
+	return &installation.Updater{
+		Check: func() error {
+			// The account of the service can lack the rights for an update.
+			if err := requireAdministrator(); err != nil {
+				return errors.Wrap(
+					err,
+					"the account of the Core service cannot update it",
+				)
+			}
+			return launch.CheckStart(StateDir(), core())
+		},
+		Update: update,
+		Resume: resume,
+		Cancel: cancelUpdate,
+	}
+}
+
+func cancelUpdate(ctx context.Context) error {
+	binary, _, err := installedBinary()
+	if err != nil {
+		return err
+	}
+	return launch.CancelUpdate(ctx, binary, cancelTimeout)
 }
 
 func requireInstalled() error {
@@ -163,12 +255,34 @@ func launchConfig() launch.Config {
 	}
 }
 
-// hold stops the Core service and blocks each start until startAndWait ends the hold.
-func hold() error {
+// supportFileNote says who can run the support-file command.
+const supportFileNote = " Every user can run the command, and only an administrator " +
+	"gets the list of backups."
+
+// supportSources returns where the support file finds the files of the Core. They are
+// the copies that each user can read, so the command needs no administrator.
+func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
+	copies, err := installation.FindCopies(StateDir())
+	if err != nil {
+		return installation.SupportFileConfig{}, err
+	}
+	return installation.SupportFileConfig{
+		ConfigPath: copies.Config,
+		Data:       info.readableConfig().DataDir,
+		ReadLog: func(limit int) ([]byte, error) {
+			return installation.ReadLog(copies.Log, limit)
+		},
+		CrashLogPath: copies.CrashLog,
+	}, nil
+}
+
+// hold stops the Core service for the given administrator, and blocks each start until
+// startAndWait ends the hold.
+func hold(administrator string) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	if err := launch.Hold(StateDir(), core()); err != nil {
+	if err := launch.Hold(StateDir(), administrator, core()); err != nil {
 		return err
 	}
 	return Stop()
@@ -186,7 +300,7 @@ func Lookup() (installation.Installation, bool, error) {
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
-	if err = v.ReadInConfig(); err != nil {
+	if err = cmdstart.ReadConfigFile(v); err != nil {
 		return installation.Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",
@@ -196,4 +310,14 @@ func Lookup() (installation.Installation, bool, error) {
 		Binary: binary,
 		Data:   v.GetString(cmdstart.FlagData),
 	}, true, nil
+}
+
+// CertsDir returns the certificate directory of the Core service on this host, or an
+// empty string when none is installed.
+func CertsDir() (string, error) {
+	if _, installed, err := Lookup(); err != nil || !installed {
+		return "", err
+	}
+	info := readConfigInfo(ConfigPath())
+	return info.CertsDir, info.ConfigError
 }

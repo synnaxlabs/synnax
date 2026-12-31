@@ -8,27 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { type kafka, rack, type Synnax, type task } from "@synnaxlabs/client";
+import { startRackHeartbeat } from "@synnaxlabs/client/testutil";
 import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
 import { Cluster } from "@/feature/kafka/cluster";
-import { startRackHeartbeat } from "@/platform/device/testutil";
-
-export interface CreateKafkaClusterOptions {
-  reads?: kafka.cluster.Read[];
-}
 
 /** Creates a Kafka cluster on a new rack that runs Kafka, on the live Core. */
 export const createKafkaCluster = async (
   client: Synnax,
-  { reads }: CreateKafkaClusterOptions = {},
 ): Promise<kafka.cluster.Cluster> =>
   await client.kafka.clusters.create({
     rack: (await createRack(client)).key,
     name: uniqueName("kafka_cluster"),
     brokers: [{ host: "localhost", port: 9092 }],
-    reads,
   });
 
 /** Creates a Kafka scan task on the rack of a cluster, with a heartbeat. */

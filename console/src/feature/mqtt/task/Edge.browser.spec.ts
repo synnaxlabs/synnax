@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -29,6 +29,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   findDialogTriggerByText,
+  getInputItem,
   getLabeledInput,
   pickOption,
 } from "@/testutil";
@@ -45,7 +46,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.EdgeSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.EdgeConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const createTag = (
   key: string,
@@ -121,6 +124,9 @@ describe("MQTT Edge form", () => {
     await screen.findByLabelText(/^Group/);
     expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
+    within(getInputItem("Authority")).getByText(
+      "The control authority of the writes that commands make",
+    );
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
 
@@ -204,6 +210,37 @@ describe("MQTT Edge form", () => {
       ]),
     );
     expect(await client.channels.retrieve({ name: [cmdName] })).toEqual([]);
+  });
+
+  it("should take the commands of a tag from the channel that the user picks", async () => {
+    const ch = await createDataChannel();
+    const cmd = await newStoredChannel(client);
+    const { draft } = await renderEdge([
+      createTag("t1", {
+        name: "setpoint",
+        channel: ch.key,
+        command: { type: "create", name: "setpoint_cmd" },
+      }),
+    ]);
+    const pick = async (option: string): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+      const search = await screen.findByPlaceholderText("Search channels...");
+      fireEvent.change(search, { target: { value: option } });
+      fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
+    };
+    await pick(cmd.name);
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "channel", channel: cmd.key } },
+      ]),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Create channel/ }));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "create", name: "setpoint_cmd" } },
+      ]),
+    );
   });
 
   it("should mark a new command channel, unless its tag is disabled", async () => {

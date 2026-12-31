@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 
 namespace x::telem {
@@ -82,15 +83,14 @@ std::string number_text(const S v) {
 
 /// @brief reports whether T holds v. A float truncates toward zero for an integer T,
 /// and a NaN fits no integer T. Every number fits a bool or a float64, and a float32
-/// holds a float64 within its range, a NaN, and an infinity.
+/// holds a NaN, an infinity, and a float64 that does not round to an infinity.
 template<typename T, typename S>
 bool holds(const S v) {
     if constexpr (std::is_same_v<T, bool>)
         return true;
     else if constexpr (std::is_floating_point_v<T>) {
         if constexpr (std::is_floating_point_v<S> && sizeof(T) < sizeof(S))
-            return std::isnan(v) || std::isinf(v) ||
-                   std::abs(v) <= std::numeric_limits<T>::max();
+            return std::isinf(v) || !std::isinf(static_cast<T>(v));
         else
             return true;
     } else if constexpr (std::is_floating_point_v<S>) {
@@ -153,9 +153,9 @@ bool with_number(const DataType &dt, const F &f) {
 }
 
 /// @brief returns s with its samples converted to dt and its alignment, time range,
-/// and clock kept. Numbers and timestamps convert as a static_cast does, with a float
-/// truncated toward zero for an integer type. A boolean is 1 or 0 as a number, and a
-/// number is true as a boolean unless it is 0. A uuid converts to a string as the
+/// clock, and unit kept. Numbers and timestamps convert as a static_cast does, with a
+/// float truncated toward zero for an integer type. A boolean is 1 or 0 as a number,
+/// and a number is true as a boolean unless it is 0. A uuid converts to a string as the
 /// canonical text of each value, and a string converts to a uuid by parsing that text.
 /// A string and JSON convert to each other as they are. It returns a shallow copy of s
 /// when dt is its data type.
@@ -164,6 +164,21 @@ bool with_number(const DataType &dt, const F &f) {
 /// uuid or for a pair of types that do not convert.
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
+
+/// @brief returns the number v converted to dt, a number type or boolean, as convert
+/// converts a sample of a series.
+/// @returns OUT_OF_RANGE when dt does not hold v, and CONVERSION_ERROR when v is not a
+/// number or dt is another type.
+[[nodiscard]] std::pair<SampleValue, errors::Error>
+convert(const SampleValue &v, const DataType &dt);
+
+/// @brief returns s, a float64 series, converted to the number type dt as convert does,
+/// but with the closest value that dt holds for each sample out of its range. A NaN is
+/// 0 as an integer.
+/// @returns the converted series, and whether dt did not hold a sample.
+/// @throws std::runtime_error when s is not a float64 series or dt is not a number
+/// type.
+[[nodiscard]] std::pair<Series, bool> saturate(const Series &s, const DataType &dt);
 
 /// @brief reports whether convert drops the fraction of a sample of from in to: from is
 /// a float type and to is an integer type or a timestamp.

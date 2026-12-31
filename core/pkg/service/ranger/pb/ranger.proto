@@ -30,6 +30,7 @@ enum Stage {
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method
 // for labeling and categorizing telemetry data within specific time periods.
 message Range {
+  reserved 8;
   // key is the unique identifier for this range.
   string key = 1;
   // name is a human-readable name for the range.

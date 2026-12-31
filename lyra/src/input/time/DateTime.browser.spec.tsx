@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
+import { Tooltip } from "@/tooltip";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
 
@@ -38,8 +38,6 @@ const type = (field: HTMLInputElement, text: string): void => {
 };
 
 describe("Input.DateTime", () => {
-  preloadTimeLanguage();
-
   it("should open the editor on the value in a fixed local layout", () => {
     const { container } = render(<Input.DateTime value={VALUE} onChange={vi.fn()} />);
     expect(open(container).value).toBe("2026-08-23 14:05:00");
@@ -52,6 +50,46 @@ describe("Input.DateTime", () => {
     const trigger = container.querySelector(".lyra-time-editor__trigger");
     expect(trigger?.getAttribute("aria-label")).toBe("Start");
     expect(trigger?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  describe("tooltip", () => {
+    const hover = async (item: Omit<Input.ItemProps, "children">) => {
+      const { container } = await renderThemed(
+        <div style={{ padding: 200 }}>
+          <Input.Item label="Expiry" {...item}>
+            <Input.DateTime value={VALUE} onChange={vi.fn()} />
+          </Input.Item>
+        </div>,
+      );
+      const trigger = container.querySelector(".lyra-time-editor__trigger");
+      if (trigger == null) throw new Error("no time editor trigger");
+      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      return {
+        tooltip: tooltip.getBoundingClientRect(),
+        trigger: trigger.getBoundingClientRect(),
+      };
+    };
+
+    it("should open above a field with help text under it", async () => {
+      const { tooltip, trigger } = await hover({
+        status: "error",
+        helpText: "Must be in the future",
+      });
+      expect(tooltip.bottom).toBeLessThanOrEqual(trigger.top);
+    });
+
+    it.each<[string, Omit<Input.ItemProps, "children">]>([
+      ["no help text", {}],
+      ["empty help text", { helpText: "", padHelpText: true }],
+      [
+        "its error in the tooltip",
+        { status: "error", helpText: "Must be in the future", showHelpText: false },
+      ],
+    ])("should open below a field with %s", async (_, item) => {
+      const { tooltip, trigger } = await hover(item);
+      expect(tooltip.top).toBeGreaterThanOrEqual(trigger.bottom);
+    });
   });
 
   it("should commit a typed instant on Enter", () => {
@@ -208,6 +246,31 @@ describe("Input.DateTime", () => {
     open(container);
     fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Parent end" }));
     expect(screen.getByTestId("effect").textContent).toBe(parent.end);
+  });
+
+  it("should give the effect the value of a focused action until it loses focus", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const { container } = render(
+      <Input.DateTime
+        value={VALUE}
+        onChange={vi.fn()}
+        anchors={{ parent }}
+        effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+      />,
+    );
+    open(container);
+    const effect = (): string | null | undefined =>
+      screen.queryByTestId("effect")?.textContent;
+    const initial = effect();
+    const action = screen.getByRole("menuitem", { name: "Parent end" });
+    fireEvent.focus(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.blur(action);
+    expect(effect()).toBe(initial);
+    fireEvent.mouseEnter(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.mouseLeave(action);
+    expect(effect()).toBe(initial);
   });
 
   it("should highlight a reading the pointer enters", () => {
@@ -484,6 +547,29 @@ describe("Input.DateTime", () => {
       expect(readings).toContain("2h from now");
     });
 
+    it("should read a bare duration before the end for a start cell", () => {
+      const end = local(2026, 7, 24, 9, 0);
+      const { readings, committed } = edit("2h", { anchors: { end }, bound: "start" });
+      expect(readings[0]).toBe("2h before the end");
+      expect(committed).toBe(after(end, TimeSpan.hours(-2)));
+    });
+
+    it("should read a duration in words relative to the range", () => {
+      const start = local(2026, 7, 20, 9, 0);
+      const end = local(2026, 7, 24, 9, 0);
+      const toEnd = edit("for two hours", { anchors: { start }, bound: "end" });
+      expect(toEnd.readings).toEqual(["2h after the start", "2h from now"]);
+      const toStart = edit("for two hours", { anchors: { end }, bound: "start" });
+      expect(toStart.readings).toEqual(["2h before the end", "2h from now"]);
+    });
+
+    it("should shift the other end by a signed duration", () => {
+      const start = local(2026, 7, 20, 9, 0);
+      const { readings } = edit("+30s", { anchors: { start }, bound: "end" });
+      expect(readings).toContain("30s after the start");
+      expect(readings).toContain("30s after now");
+    });
+
     it("should shift the current value by a signed duration", () => {
       const { readings, committed } = edit("+30s", { value: at(START) });
       expect(readings[0]).toBe("30s after the current value");
@@ -542,16 +628,127 @@ describe("Input.DateTime", () => {
       expect(nudge(text, 6, "ArrowUp")).toBe("2026-09-23 14:05:00.000 137");
       expect(nudge(text, 0, "ArrowDown")).toBe("2025-08-23 14:05:00.000 137");
     });
+
+    it("should hold a month step to the last day of a shorter month", () => {
+      expect(nudge("2026-01-31 14:05:00", 6, "ArrowUp")).toBe("2026-02-28 14:05:00");
+      expect(nudge("2026-03-31 14:05:00", 6, "ArrowDown")).toBe("2026-02-28 14:05:00");
+      expect(nudge("2026-10-31 14:05:00", 6, "ArrowUp", true)).toBe(
+        "2027-08-31 14:05:00",
+      );
+    });
+
+    it("should hold a year step from February 29 to February 28", () => {
+      expect(nudge("2028-02-29 14:05:00", 0, "ArrowUp")).toBe("2029-02-28 14:05:00");
+    });
   });
 
   it("should stay open on Enter when the text is not a time", () => {
     const onChange = vi.fn();
     const { container } = render(<Input.DateTime value={VALUE} onChange={onChange} />);
     const field = open(container);
-    type(field, "tomorow 3pm-ish");
+    type(field, "whenever 3pm-ish");
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByRole("textbox")).toBe(field);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe("check", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const check = (to: TimeStamp): string | null =>
+      to.before(new TimeStamp(parent.end)) ? "Too early" : null;
+
+    it("should show why a time fails and not commit it", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={check} />,
+      );
+      const field = open(container);
+      type(field, "2026-08-20 09:00");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should drop the readings of a phrase that fail", () => {
+      const onChange = vi.fn();
+      const start = TimeStamp.now();
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={onChange}
+          bound="end"
+          check={(to) => (to.before(start) ? "Too early" : null)}
+        />,
+      );
+      const field = open(container);
+      type(field, "yesterday");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+      type(field, "tomorrow");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("should disable only the actions that fail, and say why", async () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            anchors={{ parent }}
+            check={check}
+          />
+        </Tooltip.Config>,
+      );
+      open(container);
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      const end = screen.getByRole("menuitem", { name: /^Parent end/ });
+      expect(start.getAttribute("aria-disabled")).toBe("true");
+      expect(end.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.pointerOver(start, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Too early");
+      fireEvent.click(start);
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.click(end);
+      expect(onChange).toHaveBeenCalledWith(parent.end);
+    });
+
+    it("should not give the effect the value of an action that fails", () => {
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={vi.fn()}
+          anchors={{ parent }}
+          check={check}
+          effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+        />,
+      );
+      open(container);
+      const effect = (): string | null | undefined =>
+        screen.queryByTestId("effect")?.textContent;
+      const initial = effect();
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      fireEvent.mouseEnter(start);
+      expect(effect()).toBe(initial);
+      fireEvent.focus(start);
+      expect(effect()).toBe(initial);
+      fireEvent.mouseEnter(screen.getByRole("menuitem", { name: /^Parent end/ }));
+      expect(effect()).toBe(parent.end);
+    });
+
+    it("should check an action again when it is clicked", () => {
+      const onChange = vi.fn();
+      let refusal: string | null = null;
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={() => refusal} />,
+      );
+      open(container);
+      refusal = "Too late";
+      fireEvent.click(screen.getByText("Now"));
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   it("should commit the empty value when the field is cleared", () => {
@@ -576,5 +773,73 @@ describe("Input.DateTime", () => {
       />,
     );
     expect(screen.queryByText("Set a time")).toBeNull();
+  });
+
+  describe("whole days", () => {
+    const utcDay = (...args: [number, number, number]): string =>
+      at(new TimeStamp(new Date(Date.UTC(...args))));
+    const DAY = utcDay(2026, 7, 23);
+
+    it("should show and open on the day alone", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      expect(container.textContent).not.toContain("00:00");
+      expect(open(container).value).toBe("2026-08-23");
+    });
+
+    it("should show the year of a day of this year", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 7, 23, 14, 5));
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+        );
+        expect(container.textContent).toContain("2026");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should commit midnight UTC of the day of a typed instant", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "2026-12-01 15:30");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(utcDay(2026, 11, 1));
+    });
+
+    it("should commit midnight UTC of today", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 9, 4, 14, 5));
+        const onChange = vi.fn();
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+        );
+        open(container);
+        fireEvent.click(screen.getByText("Today"));
+        expect(onChange).toHaveBeenCalledWith(utcDay(2026, 9, 4));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should list each day once", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "1 minute");
+      const days = screen
+        .getAllByRole("menuitem")
+        .filter((item) => item.classList.contains("lyra-time-editor__suggestion"))
+        .map((item) => item.textContent);
+      expect(days.length).toBeGreaterThan(0);
+      expect(new Set(days).size).toBe(days.length);
+    });
   });
 });

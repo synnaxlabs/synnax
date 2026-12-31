@@ -26,11 +26,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -138,7 +137,8 @@ func subjectKey(cfg Config) string {
 }
 
 // NewTimedStream opens a StreamWriter as NewStream does, and also returns what the open
-// settled. It sets the key of the control subject itself, whatever cfg holds.
+// settled. It sets the key of the control subject itself, whatever cfg holds. A unit of
+// cfg.Units that its channel never had gets an entry in the units of the channel.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,
@@ -172,6 +172,9 @@ func (s *Service) NewTimedStream(
 	for _, ch := range channels {
 		channelMap[ch.Key()] = ch
 	}
+	if err := s.addUnits(ctx, cfg.Units, channels); err != nil {
+		return nil, Opened{}, err
+	}
 	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		return nil, Opened{}, err
@@ -194,9 +197,38 @@ func (s *Service) NewTimedStream(
 	return seg, Opened{Clocks: picked, SubjectKey: cfg.ControlSubject.Key}, nil
 }
 
+// addUnits gives each of channels an entry for the unit that units names for it, when
+// the channel never had that unit. Only then does it take the write lock of the store.
+func (s *Service) addUnits(
+	ctx context.Context,
+	units map[channel.Key]string,
+	channels []channel.Channel,
+) error {
+	if len(units) == 0 {
+		return nil
+	}
+	added := make(map[channel.Key]string)
+	for _, ch := range channels {
+		text := unit.Normalize(units[ch.Key()])
+		if text == "" {
+			continue
+		}
+		if _, ok := ch.Distribution().FindUnit(text); !ok {
+			added[ch.Key()] = text
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		err := s.cfg.Channel.NewWriter(tx).AddUnits(ctx, added)
+		return validate.PathedError(err, "units")
+	})
+}
+
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The
-// caller must Close the returned Writer to release its control over the written region.
-// It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
+// caller must Close the returned Writer to release its control over its channels. It
+// returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
 // any channel in cfg.Keys is reserved or fails channel.Service.CheckOwedTimes.
 func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	resolved, err := config.New(writer.DefaultConfig(), cfg)
@@ -207,25 +239,5 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
-	seg.InFrom(req)
-	seg.OutTo(res)
-	seg.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Writer{
-		cfg:       resolved,
-		picked:    opened.Clocks,
-		requests:  req,
-		responses: res,
-		shutdown:  signal.NewHardShutdown(sCtx, cancel),
-	}, nil
+	return writer.New(ctx, seg, resolved, opened.Clocks, s.cfg.Instrumentation), nil
 }

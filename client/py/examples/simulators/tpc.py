@@ -147,11 +147,8 @@ class TPCSimDAQ(SimDAQ):
         def translate_valves(
             prev_state: dict[str, float],
         ) -> dict[str, CrudeSeries]:
-            next_state: dict[str, CrudeSeries] = {}
-            for sensor in SENSORS:
-                next_state[sensor] = prev_state[sensor]
-            for cmd, state in VALVES.items():
-                next_state[state] = prev_state[cmd]
+            next_state: dict[str, CrudeSeries] = {s: prev_state[s] for s in SENSORS}
+            next_state.update({state: prev_state[cmd] for cmd, state in VALVES.items()})
             return next_state
 
         def clamp_pts(state: dict[str, float]) -> dict[str, float]:
@@ -159,7 +156,7 @@ class TPCSimDAQ(SimDAQ):
                 state[pt] = max(0, state[pt])
             return state
 
-        with self.client.open_streamer(list(VALVES.keys())) as streamer:
+        with self.client.open_streamer(list(VALVES)) as streamer:
             with self.client.open_writer(
                 sy.Timestamp.now(),
                 channels=[*SENSORS, *VALVES.values()],

@@ -12,7 +12,7 @@
 .console-video-toolbar__body {
     padding: 2rem;
 
-    .console-video-toolbar__channel {
+    .console-video-toolbar__field {
         width: 60rem;
         max-width: 100%;
     }

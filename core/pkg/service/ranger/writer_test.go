@@ -240,6 +240,58 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Configuration", func() {
+		configurationOf := func(
+			ctx context.Context,
+			key ranger.Key,
+		) *ranger.Configuration {
+			GinkgoHelper()
+			var r ranger.Range
+			Expect(svc.NewRetrieve().
+				Where(ranger.MatchKeys(key)).
+				Entry(&r).
+				Exec(ctx, tx)).To(Succeed())
+			return r.Configuration
+		}
+		It(
+			"Should ignore a configuration that a create carries",
+			func(ctx SpecContext) {
+				r := ranger.Range{
+					Name:          "Hot fire",
+					TimeRange:     telem.NewRangeSeconds(1, 5),
+					Configuration: &stand3AtHash,
+				}
+				Expect(w.Create(ctx, &r)).To(Succeed())
+				Expect(r.Configuration).To(BeNil())
+				Expect(configurationOf(ctx, r.Key)).To(BeNil())
+			},
+		)
+		It("Should store the configuration of a range", func(ctx SpecContext) {
+			r := ranger.Range{Name: "Hot fire", TimeRange: telem.NewRangeSeconds(1, 5)}
+			Expect(w.Create(ctx, &r)).To(Succeed())
+			Expect(w.AttachConfiguration(ctx, r.Key, stand3AtHash)).To(Succeed())
+			Expect(configurationOf(ctx, r.Key)).To(HaveValue(Equal(stand3AtHash)))
+		})
+		It("Should refuse a hash that is not a full commit hash", func(
+			ctx SpecContext,
+		) {
+			r := ranger.Range{Name: "Hot fire", TimeRange: telem.NewRangeSeconds(1, 5)}
+			Expect(w.Create(ctx, &r)).To(Succeed())
+			Expect(w.AttachConfiguration(ctx, r.Key, ranger.Configuration{
+				Time:    1,
+				Commits: []ranger.UnitCommit{{Hash: "3b4fcf4"}},
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("must be a full commit hash")),
+			))
+			Expect(configurationOf(ctx, r.Key)).To(BeNil())
+		})
+		It("Should return not found for a missing range", func(ctx SpecContext) {
+			Expect(w.AttachConfiguration(ctx, uuid.New(), stand3AtHash)).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should delete a range by its key", func(ctx SpecContext) {
 			r := &ranger.Range{
@@ -432,6 +484,60 @@ var _ = Describe("Writer broadcasts", func() {
 			}}),
 		}))
 	})
+
+	It("Should broadcast an attach without the configuration", func(ctx SpecContext) {
+		openTx()
+		r := newRange()
+		Expect(w.Create(ctx, r)).To(Succeed())
+		commit(ctx, r.Key)
+		rec := &Recorder[ranger.Key, ranger.Action]{}
+		DeferCleanup(svc.OnAction(rec.Record))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				WithDispatchKey("dk-attach").
+				AttachConfiguration(ctx, r.Key, stand3AtHash)
+		})).To(Succeed())
+		frames := framesOf(rec, r.Key)
+		Expect(frames).To(HaveLen(1))
+		Expect(frames[0].DispatchKey).To(Equal("dk-attach"))
+		Expect(frames[0].Actions).To(Equal([]ranger.Action{
+			ranger.NewConfigurationAttachedAction(
+				ranger.ConfigurationAttachedPayload{},
+			),
+		}))
+	})
+
+	It(
+		"Should broadcast a range without its configuration when a label delete "+
+			"detaches a label",
+		func(ctx SpecContext) {
+			openTx()
+			deleted := label.Label{Key: uuid.New(), Name: "Deleted", Color: labelColor}
+			Expect(labelSvc.NewWriter(tx).Create(ctx, &deleted)).To(Succeed())
+			r := newRange()
+			r.Labels = []label.Key{deleted.Key}
+			Expect(w.Create(ctx, r)).To(Succeed())
+			Expect(w.AttachConfiguration(ctx, r.Key, stand3AtHash)).To(Succeed())
+			commit(ctx, r.Key)
+			rec := &Recorder[ranger.Key, ranger.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return labelSvc.NewWriter(tx).Delete(ctx, deleted.Key)
+			})).To(Succeed())
+			frames := framesOf(rec, r.Key)
+			Expect(frames).To(HaveLen(1))
+			acts := frames[0].Actions
+			Expect(acts).To(HaveLen(3))
+			Expect(acts[0].Create.Range.Configuration).To(BeNil())
+			Expect(acts[2].Type).To(Equal(ranger.ActionTypeConfigurationAttached))
+			var stored ranger.Range
+			Expect(svc.NewRetrieve().
+				Where(ranger.MatchKeys(r.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Configuration).To(HaveValue(Equal(stand3AtHash)))
+		},
+	)
 
 	It(
 		"Should broadcast the range as written when a label delete detaches a label",

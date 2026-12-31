@@ -28,8 +28,7 @@ const documentZ = z.object({
   bitrate: busZ.shape.bitrate,
   fd: zod.nullToUndefined(busZ.shape.fd),
   listenOnly: busZ.shape.listenOnly,
-  reads: busZ.shape.reads,
-  writes: busZ.shape.writes,
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Bus>, action: patch.Action): HandlerResult =>

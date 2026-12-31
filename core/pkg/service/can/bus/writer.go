@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -27,6 +28,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Bus]
+	named      group.NamedTable[Key, *Bus]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -34,6 +36,13 @@ type Writer struct {
 // it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a bus whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -59,8 +68,9 @@ func (w Writer) setStatus(ctx context.Context, s Bus) error {
 
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A bus with a nil key gets a new one. It returns a
-// validation error when s is invalid or its rack does not exist. After the transaction
-// commits, Create broadcasts a create action that carries the stored bus.
+// validation error when s is invalid, its name is taken, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored bus.
 func (w Writer) Create(ctx context.Context, s *Bus) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -68,7 +78,7 @@ func (w Writer) Create(ctx context.Context, s *Bus) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -83,7 +93,7 @@ func (w Writer) Create(ctx context.Context, s *Bus) error {
 // action edits only its path, so concurrent actions on other paths survive. A rename or
 // rack move updates the status. Apply returns an error wrapping query.ErrNotFound when
 // no bus is stored under key, and a validation error when an action is a create or
-// fails, or the result is invalid.
+// fails, or the result is invalid or has a taken name.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -105,7 +115,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		if err := w.setStatus(ctx, next); err != nil {

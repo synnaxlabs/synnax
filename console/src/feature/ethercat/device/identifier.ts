@@ -65,12 +65,6 @@ export const findClash = <H extends Holder>(
 const nameOf = ({ name, module }: Holder): string =>
   `${module ? "module" : "device"} ${name}`;
 
-/** @returns why the slave cannot start while the other holder has its identifier. */
-export const clashProblem = (slave: Holder, other: Holder): string =>
-  `${strings.capitalize(nameOf(other))} has an identifier that gives the same ` +
-  `channel names as ${nameOf(slave)}. In Configure, change the identifier of one of ` +
-  "them.";
-
 /** @returns why a slave cannot take an identifier that the other holder has. */
 export const clashMessage = (other: Holder): string =>
   `${strings.capitalize(nameOf(other))} has an identifier that gives the same ` +

@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -77,6 +79,33 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// FollowMaster moves each slave of the master with key into the project proj in tx.
+// Give it to the OnProjectSet of the master service. It returns a validation error when
+// the master is in another project.
+func (s *Service) FollowMaster(
+	ctx context.Context,
+	tx gorp.Tx,
+	key master.Key,
+	proj project.Key,
+) error {
+	var slaves []Slave
+	if err := s.NewRetrieve().
+		Where(And(MatchMasters(key), Not(MatchProjects(proj)))).
+		Entries(&slaves).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	return gorp.Derive(tx, func() error {
+		for _, sl := range slaves {
+			if err := w.Apply(ctx, sl.Key, newSetProjectAction(proj)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -84,6 +113,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

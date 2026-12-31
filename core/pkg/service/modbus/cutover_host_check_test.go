@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,6 +81,7 @@ var _ = Describe("Check: the host of a v0.62.1 Modbus device", func() {
 			Status:  statuses,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		var (
 			moved []server.Server

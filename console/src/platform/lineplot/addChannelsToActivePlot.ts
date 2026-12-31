@@ -16,12 +16,12 @@ export const addChannelsToActivePlot = async (
   key: lineplot.Key,
   channels: channel.Key[],
 ): Promise<void> => {
-  const existing = await client.lineplots.retrieve(key);
+  const existing = await client.linePlots.retrieve(key);
   const present = new Set(existing.channels.y1);
   const additions = channels.filter((c) => !present.has(c));
   if (additions.length === 0) return;
   const actions = additions.map((c) =>
     lineplot.addChannel({ axisKey: "y1", channel: c }),
   );
-  await client.lineplots.dispatch(key, actions);
+  await client.linePlots.dispatch(key, actions);
 };

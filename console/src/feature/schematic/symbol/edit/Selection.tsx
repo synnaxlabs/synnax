@@ -64,10 +64,7 @@ export const useActions = ({ form, select }: UseActionsArgs): Actions => {
   const make = (shapes: string[]) => {
     const current = spec();
     // A part of one shape takes the name of the shape.
-    const root =
-      shapes.length === 1
-        ? Schematic.Node.Region.parseSVG(current.drawing.markup)
-        : null;
+    const root = shapes.length === 1 ? Spec.parseDrawing(current.drawing.markup) : null;
     const part: schematic.symbol.Part = {
       key: `part-${id.create()}`,
       name:

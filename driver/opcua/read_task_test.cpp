@@ -24,6 +24,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
@@ -32,6 +33,7 @@
 #include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/common/last_stored.h"
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/read_task.h"
@@ -56,6 +58,14 @@ void expect_rate(const double measured, const int rate_hz) {
     std::cout << rate_hz << " Hz: " << measured << " Hz measured (" << error << "%)\n";
     EXPECT_NEAR(measured, rate_hz, rate_hz * RATE_TOLERANCE)
         << "at " << rate_hz << " Hz";
+}
+
+/// @brief reads source once with a breaker that is not running.
+std::pair<x::telem::Frame, common::ReadResult> read_once(common::Source &source) {
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    auto res = source.read(breaker, fr);
+    return {std::move(fr), std::move(res)};
 }
 
 class TestReadTask : public ::testing::Test {
@@ -542,6 +552,15 @@ protected:
         auto p = x::json::Parser(task_cfg_json);
         return this->create_task<UnaryReadTaskSource>(ReadTaskConfig(ctx->client, p));
     }
+
+    /// @brief runs a task until it writes a frame, then stops it.
+    void run_until_write() {
+        const auto rt = create_task();
+        rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+        ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
+        rt->stop("stop_cmd", true);
+    }
 };
 
 /// @brief it should read multiple data types from OPC UA server.
@@ -703,7 +722,7 @@ TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
     res = bad->read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_TRUE(res.warning.description.starts_with(live.name))
+    EXPECT_TRUE(res.warning.description.starts_with("Channel " + live.name))
         << res.warning.description;
     EXPECT_TRUE(res.warning.description.ends_with(" " + stalled))
         << res.warning.description;
@@ -990,16 +1009,14 @@ TEST_F(TestReadTask, testInterruptEndsLoadOfLastTime) {
 TEST_F(TestReadTask, testMissingNodeSkipsRead) {
     const auto source = this->create_source(mixed_cfg("NS=1;S=NonExistentNode", false));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        this->float_channel.name +
+        "Channel " + this->float_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
-            "exist in the server address space. " +
+            "exist in the server address space. Channel " +
             this->float_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
@@ -1014,9 +1031,7 @@ TEST_F(TestReadTask, testReadsStructureFields) {
         this->motor_cfg({"Speed", "Position.Y", "Running"})
     );
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "");
     ASSERT_EQ(fr.size(), 3);
@@ -1031,15 +1046,14 @@ TEST_F(TestReadTask, testReadsStructureFields) {
 TEST_F(TestReadTask, testUnknownFieldSkipsRead) {
     const auto source = this->create_source(this->motor_cfg({"Speed", "Torque"}));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        this->float_channel.name + ": Motor has no member Torque. " +
-            this->float_channel.name + ": Motor has no member Torque."
+        "Channel " + this->float_channel.name +
+            ": Motor has no member Torque. Channel " + this->float_channel.name +
+            ": Motor has no member Torque."
     );
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source->stop());
@@ -1131,9 +1145,7 @@ TEST_F(TestReadTask, testRejectsInvalidField) {
 TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     const auto source = this->create_source(mixed_cfg("NS=1;S=NonExistentNode", true));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     ASSERT_EQ(fr.size(), 2);
@@ -1146,15 +1158,106 @@ TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     ASSERT_NIL(source->stop());
 }
 
+/// @brief it should read a scaled node as float64 and give its curve and the channel
+/// of its raw readings to the task, and
+/// write NaN for a bad value only when the channel itself holds floats.
+TEST_F(TestReadTask, testReadsScaledNodes) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->mixed_cfg("NS=1;S=NonExistentNode", true);
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->int16_channel.key}}
+    );
+    for (auto &ch: cfg["channels"])
+        ch["scale"] = scale.key.to_string();
+    const auto raw = create_stored_channel(*this->ctx->client, x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
+    const auto source = this->create_source(cfg);
+    for (const auto &input: source->inputs())
+        EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 3);
+    EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
+    EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
+    EXPECT_NEAR(fr.at<double>(this->int16_channel.key, 0), 2.71828, 0.0001);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(TestReadTask, testTareEndsWithTheSettings) {
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->ctx->client,
+            this->task.rack.value(),
+            {.endpoint = this->server->endpoint()}
+        )
+    );
+    common::expect_tare_ends(
+        this->create_cfg(x::json::json::array({this->float_channel_cfg()})),
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->ctx->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/node_id", "NS=1;S=TestDouble"},
+            {"/device", other.key.to_string()},
+        },
+        {
+            {"/channels/0/key", "other"},
+            {"/channels/0/name", "PT-1"},
+            {"/channels/0/node_name", "Pressure"},
+            {"/sample_rate", 100},
+        }
+    );
+}
+
+/// @brief it should read the samples of a scaled array node as float64.
+TEST_F(TestReadTask, testReadsScaledArray) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    cfg["channels"][0]["scale"] = scale.key.to_string();
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(TestReadTask, testRefusesMissingScale) {
+    this->ctx->client->scales = synnax::scale::testutil::client({});
+    auto ch = this->float_channel_cfg();
+    ch["scale"] = x::uuid::create().to_string();
+    auto p = x::json::Parser(this->create_cfg(x::json::json::array({ch})));
+    const ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "channels");
+}
+
 /// @brief it should read a node by the URI of its namespace.
 TEST_F(TestReadTask, testReadsNamespaceURINode) {
     const auto source = this->create_source(
         mixed_cfg("nsu=urn:open62541.server.application;s=TestFloat", false)
     );
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     ASSERT_EQ(fr.size(), 2);
@@ -1169,12 +1272,10 @@ TEST_F(TestReadTask, testUnknownNamespaceIsMissingNode) {
         mixed_cfg("nsu=urn:missing;s=TestFloat", false)
     );
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    const auto problem = this->float_channel.name +
+    const auto problem = "Channel " + this->float_channel.name +
                          ": the server has no namespace urn:missing.";
     EXPECT_EQ(res.warning.description, problem + " " + problem);
     EXPECT_TRUE(fr.empty());
@@ -1263,7 +1364,7 @@ TEST_F(TestReadTask, testNamespaceAddedAfterStart) {
     x::telem::Frame fr;
     const auto missing = source->read(breaker, fr);
     ASSERT_NIL(missing.error);
-    const auto problem = this->float_channel.name +
+    const auto problem = "Channel " + this->float_channel.name +
                          ": the server has no namespace urn:late.";
     EXPECT_EQ(missing.warning.description, problem + " " + problem);
     const auto sessions = server->sessions_created.load();
@@ -1284,9 +1385,7 @@ TEST_F(TestReadTask, testSplitsReadAtServerLimit) {
     ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     ASSERT_EQ(fr.size(), 10);
@@ -1469,6 +1568,41 @@ TEST_F(TestReadTask, testDuplicateChannel) {
     auto p = x::json::Parser(cfg);
     const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1) << errs.dump();
+    EXPECT_EQ(errs[0]["path"], "channels.1.channel");
+    EXPECT_EQ(
+        errs[0]["message"],
+        "NS=1;S=TestFloat and NS=1;S=TestDouble both use channel " +
+            this->float_channel.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should accept the channel of another node that is disabled.
+TEST_F(TestReadTask, testAcceptsADisabledEntryOnASharedChannel) {
+    x::json::json cfg{
+        {"data_saving_disabled", false},
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestFloat"},
+               {"channel", this->float_channel.key},
+               {"disabled", false}},
+              {{"key", "NS=2;I=2"},
+               {"node_id", "NS=1;S=TestDouble"},
+               {"channel", this->float_channel.key},
+               {"disabled", true}}}
+         )},
+        {"sample_rate", 50},
+        {"sampling", {{"type", "unary"}}},
+        {"stream_rate", 25}
+    };
+    auto p = x::json::Parser(cfg);
+    const auto parsed = std::make_unique<ReadTaskConfig>(ctx->client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(parsed->channels.size(), 1);
 }
 
 /// @brief it should sample one value per node when the config has no sampling.
@@ -1801,14 +1935,7 @@ TEST_F(TestReadTask, testEmptyFramesNotWrittenInUnaryMode) {
 TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
     // Test that the read task handles multiple channels with different data types
     // This exercises the loop in UnaryReadTaskSource::read that processes all channels
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Verify that we received data for multiple channels
     if (!mock_factory->writes->empty()) {
         const auto &fr = mock_factory->writes->at(0);
@@ -1819,14 +1946,7 @@ TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
 /// @brief it should read boolean channel data as UINT8.
 TEST_F(TestReadTask, testBooleanChannelDataHandling) {
     // Test that boolean channels are properly read and converted to UINT8
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->bool_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1835,14 +1955,7 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
 /// @brief it should read float channel data correctly.
 TEST_F(TestReadTask, testFloatChannelDataHandling) {
     // Test that float channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->float_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1851,14 +1964,7 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
 /// @brief it should read double channel data correctly.
 TEST_F(TestReadTask, testDoubleChannelDataHandling) {
     // Test that double channels are properly read and written
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->double_channel.key));
     EXPECT_GT(fr.length(), 0);
@@ -1867,14 +1973,7 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
 /// @brief it should read integer channel data with correct values.
 TEST_F(TestReadTask, testIntegerChannelDataHandling) {
     // Test that integer channels (int8, int16, int32, int64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all integer channel data and verify values
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->int8_channel.key));
@@ -1892,14 +1991,7 @@ TEST_F(TestReadTask, testIntegerChannelDataHandling) {
 /// @brief it should read unsigned integer channel data correctly.
 TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
     // Test that unsigned integer channels (uint16, uint32, uint64) are properly read
-    const auto rt = create_task();
-    rt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-
-    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
-
-    rt->stop("stop_cmd", true);
-
+    ASSERT_NO_FATAL_FAILURE(this->run_until_write());
     // Check all unsigned integer channel data
     const auto &fr = mock_factory->writes->at(0);
     ASSERT_TRUE(fr.contains(this->uint16_channel.key));
@@ -2150,9 +2242,7 @@ TEST_F(TestReadTask, testTimeNodeTimesScalarRead) {
     EXPECT_EQ(writer.channels, keys);
     EXPECT_THAT(writer.time_groups, ::testing::ElementsAre(keys));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000000)});
@@ -2181,9 +2271,7 @@ TEST_F(TestReadTask, testTimeNodeTimesArrayRead) {
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
     ASSERT_NIL(p.error());
     ASSERT_NIL(source.start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source.read(breaker, fr);
+    const auto [fr, res] = read_once(source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     EXPECT_EQ(group_times(fr, 0), stamps);
@@ -2205,14 +2293,12 @@ TEST_F(TestReadTask, testBadTimeSkipsSampleWithNaNFill) {
     cfg["time"]["node_id"] = "NS=1;S=NonExistentNode";
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        "Test Times returned BadNodeIdUnknown. The node id refers to a node that does "
+        "Node Test Times returned BadNodeIdUnknown. The node id refers to a node that does "
         "not exist in the server address space."
     );
     EXPECT_TRUE(fr.empty());
@@ -2227,9 +2313,7 @@ TEST_F(TestReadTask, testReadsTimeNodeFromStructureField) {
     cfg["time"] = {{"node_id", "NS=1;S=TestMotor"}, {"field", "Speed"}};
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     EXPECT_EQ(samples<double>(fr, this->double_channel.key), std::vector{1500.0});
@@ -2257,9 +2341,7 @@ TEST_F(TestReadTask, testTimeNodeThatIsAlsoDataChannel) {
     cfg["time"] = {{"node_id", "NS=1;S=TestTimes"}, {"node_name", "Test Times"}};
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
     const std::vector expected{unix_stamp(1700000000)};
@@ -2402,9 +2484,7 @@ TEST_F(TestReadTask, testBadValueKeepsVirtualChannel) {
         cfg["channels"][0]["node_id"] = "NS=1;S=NonExistentNode";
         const auto source = this->create_source(cfg);
         ASSERT_NIL(source->start("start_cmd", this->cancel));
-        x::breaker::Breaker breaker;
-        x::telem::Frame fr;
-        const auto res = source->read(breaker, fr);
+        const auto [fr, res] = read_once(*source);
         ASSERT_NIL(res.error);
         EXPECT_EQ(res.warning.message, "Received bad values");
         EXPECT_EQ(fr.size(), 1);
@@ -2502,9 +2582,7 @@ TEST_F(TestReadTask, testBadArrayKeepsVirtualChannel) {
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
     ASSERT_NIL(p.error());
     ASSERT_NIL(source.start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source.read(breaker, fr);
+    const auto [fr, res] = read_once(source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(fr.size(), 1);
@@ -2571,9 +2649,7 @@ TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
         })
     ));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_FALSE(fr.contains(bad.key));
@@ -2598,12 +2674,10 @@ TEST_F(TestReadTask, testArrayTimeNodeOfWrongLengthSkipsBlock) {
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
     ASSERT_NIL(p.error());
     ASSERT_NIL(source.start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source.read(breaker, fr);
+    const auto [fr, res] = read_once(source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_TRUE(res.warning.description.starts_with("Test Times"))
+    EXPECT_TRUE(res.warning.description.starts_with("Node Test Times"))
         << res.warning.description;
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source.stop());
@@ -2619,12 +2693,10 @@ TEST_F(TestReadTask, testWarningNamesTimeNodeIdWithoutName) {
     cfg["time"] = {{"node_id", "NS=1;S=NonExistentNode"}};
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
+    const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.description.starts_with(
-        "NS=1;S=NonExistentNode returned BadNodeIdUnknown."
+        "Node NS=1;S=NonExistentNode returned BadNodeIdUnknown."
     )) << res.warning.description;
     ASSERT_NIL(source->stop());
 }

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -120,6 +121,21 @@ var _ = Describe("Disk statuses", func() {
 		Eventually(shown).WithArguments(ctx).Should(beFull(since))
 		reporter.Clear(storage.ErrDiskFull)
 		Eventually(shown).WithArguments(ctx).Should(beUnsavedSince(since))
+	})
+
+	It("Should tell its owner when the disk is full and when it has room", func() {
+		var told []bool
+		r := fault.New(fault.Config{
+			OnDiskFull: func(full bool) { told = append(told, full) },
+		})
+		r.Handle(storage.DiskLowError{Days: 1})
+		r.Handle(errors.Wrap(cesium.ErrCleanFailed, "disk"))
+		r.Clear(storage.ErrDiskLow)
+		Expect(told).To(BeEmpty())
+		r.Handle(errors.Wrap(storage.DiskFullError{Since: since}, "disk"))
+		Expect(told).To(Equal([]bool{true}))
+		r.Clear(storage.ErrDiskFull)
+		Expect(told).To(Equal([]bool{true, false}))
 	})
 
 	It("Should keep the start of a full disk through a restart", func(ctx SpecContext) {

@@ -114,7 +114,6 @@ func openEnv(ctx SpecContext, db *gorp.DB) env {
 	e.svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 		DB:          db,
 		Status:      e.status,
-		Secret:      e.secret,
 		Certificate: e.certs,
 	}))
 	return e

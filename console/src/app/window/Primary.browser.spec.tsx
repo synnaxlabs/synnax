@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { project, Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, TEST_CREDENTIALS } from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -54,11 +54,13 @@ await Settings.TABS.settings.Content.preload();
 const client: Synnax = createTestClient();
 
 const PROJECT_KEY = "f5d0a5c8-5a1e-4b1f-9c0e-0b0c1d2e3f40";
-const [CORE_KEY] = Object.keys(Session.Core.ZERO_SLICE_STATE.cores);
+const [[CORE_KEY, LOCAL]] = Object.entries(Session.Core.ZERO_SLICE_STATE.cores);
 
 const withWorkspace = (projectKey: string = PROJECT_KEY): ConsolePreloadedState => ({
   [Session.Core.SLICE_NAME]: {
     ...Session.Core.ZERO_SLICE_STATE,
+    // On the web, a Core with no login shows the login form in place of the workspace.
+    cores: { [CORE_KEY]: { ...LOCAL, password: TEST_CREDENTIALS.password } },
     selected: CORE_KEY,
   },
   [Session.Project.SLICE_NAME]: {
@@ -269,7 +271,7 @@ describe("Window in the main window", () => {
 
     // The project stays selected when the guard shows the login screen again, as it
     // does after an auth error.
-    it("should not offer to change the keys on the login screen", async () => {
+    it("should not offer to edit the shortcuts on the login screen", async () => {
       const { container } = await renderMenus(null, {
         [Session.Project.SLICE_NAME]: {
           ...Session.Project.ZERO_SLICE_STATE,
@@ -279,10 +281,10 @@ describe("Window in the main window", () => {
       expect(container.querySelector(WORKSPACE)).toBeNull();
       act(toggleSheet);
       expect(await screen.findByPlaceholderText("Search shortcuts")).toBeTruthy();
-      expect(screen.queryByText("Change keys")).toBeNull();
+      expect(screen.queryByText("Edit shortcuts")).toBeNull();
     });
 
-    it("should change the keys from the shortcut sheet with no menu bar", async () => {
+    it("should edit the shortcuts from the shortcut sheet with no menu bar", async () => {
       setEngine("web");
       const proj = await client.projects.create({ name: uniqueName("sheet") });
       const { wrapper } = await createConsoleWrapper({
@@ -298,7 +300,7 @@ describe("Window in the main window", () => {
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
       act(toggleSheet);
-      await clickAndSettle("Change keys");
+      await clickAndSettle("Edit shortcuts");
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();

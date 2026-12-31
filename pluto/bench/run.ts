@@ -25,7 +25,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import { type Browser, type CDPSession, chromium, type Page, webkit } from "playwright";
@@ -348,7 +348,7 @@ const until = async (page: Page, expression: string): Promise<void> => {
   const end = Date.now() + LOAD_TIMEOUT_MS;
   while (Date.now() < end) {
     if (await page.evaluate<boolean>(expression)) return;
-    await sleep(POLL_MS);
+    await setTimeout(POLL_MS);
   }
   throw new Error(`timed out waiting for ${expression}`);
 };
@@ -362,7 +362,7 @@ const quiet = async (page: Page): Promise<void> => {
       "window.bench.stats(false).then((s) => s.frames.length)",
     );
     if (n !== last) [last, since] = [n, Date.now()];
-    await sleep(POLL_MS);
+    await setTimeout(POLL_MS);
   }
 };
 
@@ -410,7 +410,7 @@ const moveAt = async (
   for (let i = 0; i < moves; i++) {
     const { x, y } = pointIn(random, area);
     await page.mouse.move(x, y);
-    await sleep(MOVE_WAIT_MS);
+    await setTimeout(MOVE_WAIT_MS);
   }
 };
 
@@ -462,7 +462,7 @@ const pan = async (page: Page, random: Random, drags: number): Promise<number> =
   const start = performance.now();
   const send = async (event: () => Promise<void>): Promise<void> => {
     const wait = start + slot++ * PAN_STEP_MS - performance.now();
-    if (wait > 0) await sleep(wait);
+    if (wait > 0) await setTimeout(wait);
     else lag = Math.max(lag, -wait);
     const answer = event();
     // Promise.all below rethrows a failed event. Until then, the failure must not
@@ -500,11 +500,11 @@ const storm = async (
   const from = pointIn(random);
   const to = pointIn(random);
   await page.mouse.move(from.x, from.y);
-  await sleep(STORM_SETTLE_MS);
+  await setTimeout(STORM_SETTLE_MS);
   await statsOf(page, true);
   const [m0, t0] = [await messagesOf(page), await metricsOf(cdp)];
   await page.mouse.move(to.x, to.y, { steps: STORM_STEPS });
-  await sleep(STORM_SETTLE_MS);
+  await setTimeout(STORM_SETTLE_MS);
   const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
   const report = await statsOf(page, true);
   const measures: Record<string, number> = {
@@ -622,7 +622,7 @@ const drive = async (
     ));
   else if (c.name === "pan")
     driven.lagMs = await pan(page, random, Math.round(PAN_DRAGS * share));
-  else await sleep(MEASURE_MS * share);
+  else await setTimeout(MEASURE_MS * share);
   return driven;
 };
 
@@ -674,7 +674,7 @@ const measure = async (
     if (!(await page.evaluate<boolean>("self.crossOriginIsolated")))
       throw new Error("the page is not cross-origin isolated");
     await until(page, "window.bench.stats(false).then((s) => s.frames.length > 0)");
-    await sleep(WARM_MS);
+    await setTimeout(WARM_MS);
     await statsOf(page, true);
     const [m0, t0] = [await messagesOf(page), await metricsOf(cdp)];
     const start = performance.now();

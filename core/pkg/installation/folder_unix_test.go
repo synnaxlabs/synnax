@@ -37,6 +37,16 @@ var _ = Describe("Access to the state folder", Serial, func() {
 		}
 		Expect(mode(dir)).To(Equal(os.FileMode(0o755)))
 		Expect(mode(filepath.Join(dir, "hold.json"))).To(Equal(os.FileMode(0o644)))
+		config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(config, []byte("insecure: true\n"), 0o600)).To(Succeed())
+		copies := DeferClose(&installation.Copies{})
+		Expect(copies.Open(installation.CopiesConfig{
+			Dir: dir, ConfigPath: config, CrashLogPath: config,
+		})).To(Succeed())
+		paths := MustSucceed(installation.FindCopies(dir))
+		Expect(mode(paths.Log)).To(Equal(os.FileMode(0o644)))
+		Expect(mode(paths.Config)).To(Equal(os.FileMode(0o644)))
+		Expect(mode(paths.CrashLog)).To(Equal(os.FileMode(0o644)))
 	})
 })
 
@@ -66,6 +76,18 @@ var _ = Describe("A state folder with no space for a new file", Serial, func() {
 		r.Close(cause)
 		Expect(MustSucceed(installation.ReadState(dir)).Cause).To(Equal(cause))
 	})
+
+	It("Should still tell that the disk is full, and that it has room", func(
+		ctx SpecContext,
+	) {
+		r.DiskFull(true)
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+			Should(HaveField("DiskFull", BeTrue()))
+		Expect(os.Chmod(dir, 0o755)).To(Succeed())
+		r.DiskFull(false)
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+			Should(HaveField("DiskFull", BeFalse()))
+	}, SpecTimeout(time.Minute))
 
 	It("Should keep the whole old state until then", func() {
 		r.Step(installation.StepDriver)

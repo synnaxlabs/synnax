@@ -100,6 +100,35 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(text(paths[below.Key])).To(Equal("views.plots"))
 	})
 
+	DescribeTable("Should return the project whose top holds a path",
+		func(parent *resource.ID, project uuid.UUID) {
+			top := group.Group{
+				Name:   "stand",
+				Scope:  resource.TypeChannel,
+				Parent: parent,
+			}
+			Expect(group.Path{top, {Name: "sensors"}}.Project()).To(Equal(project))
+		},
+		Entry(
+			"at the top of a project",
+			&resource.ID{
+				Type: resource.TypeProject,
+				Key:  "5f0c3f5e-6a8b-4d5c-9a55-0c5c0d7f1e11",
+			},
+			uuid.MustParse("5f0c3f5e-6a8b-4d5c-9a55-0c5c0d7f1e11"),
+		),
+		Entry("at the top of the Core-wide part", nil, uuid.Nil()),
+		Entry(
+			"under a malformed project key",
+			&resource.ID{Type: resource.TypeProject, Key: "p1"},
+			uuid.Nil(),
+		),
+	)
+
+	It("Should return no project for an empty path", func() {
+		Expect(group.Path{}.Project()).To(Equal(uuid.Nil()))
+	})
+
 	It("Should see the groups that a transaction staged", func(ctx SpecContext) {
 		tx := db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()

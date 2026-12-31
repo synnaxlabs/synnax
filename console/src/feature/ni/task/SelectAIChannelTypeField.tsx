@@ -48,8 +48,8 @@ interface SelectAIChannelTypeFieldProps extends Pick<
 > {
   path: deep.Path<AIChannel>;
   /**
-   * The hardware of the channel's device. An unscaled switch to current takes its
-   * widest current range.
+   * The hardware of the channel's device. A switch to current takes its widest current
+   * range.
    */
   hardware?: ni.device.Hardware;
 }
@@ -69,9 +69,7 @@ export const SelectAIChannelTypeField = ({
       const prevParent = get(path).value;
       const schema = AI_CHANNEL_SCHEMAS[value];
       const merged = deep.overrideValidItems(next, prevParent, schema);
-      // A custom scale gives the range in scaled units, not in device units.
-      const scaled = "customScale" in merged && merged.customScale.type !== "none";
-      const range = scaled ? undefined : defaultAIRange(prevType, merged, hardware);
+      const range = defaultAIRange(prevType, merged, hardware);
       set(path, {
         ...merged,
         ...(range != null && { range }),

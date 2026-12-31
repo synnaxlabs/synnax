@@ -37,7 +37,7 @@ describe("project/Splash", () => {
     it("should hide the project list and create action when there is no client", async () => {
       await renderWithConsole(<Project.Splash />);
       expect(screen.getByText("Projects")).toBeDefined();
-      expect(screen.queryByText("New project")).toBeNull();
+      expect(screen.queryByText("Create project")).toBeNull();
     });
 
     it("should report why the list is empty when it never loaded", async () => {
@@ -259,6 +259,22 @@ describe("project/Splash", () => {
       });
     });
 
+    it("should drop the hover when the search text changes", async () => {
+      const name = uniqueName("kb_retype");
+      await client.projects.create({ name });
+      const { wrapper, store } = await createConsoleWrapper({ client });
+      render(<Project.Splash />, { wrapper });
+
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.change(search, { target: { value: name.slice(0, -1) } });
+      screen.getByText(name);
+      fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
+      expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
+    });
+
     it("should not select a project while a modal is open", async () => {
       const name = uniqueName("kb_modal");
       await client.projects.create({ name });
@@ -276,7 +292,7 @@ describe("project/Splash", () => {
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
       fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
 
-      fireEvent.click(screen.getByText("New project"));
+      fireEvent.click(screen.getByText("Create project"));
       await screen.findByPlaceholderText("Project name");
       fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
       await act(async () => {});
@@ -295,7 +311,7 @@ describe("project/Splash", () => {
       );
       const name = `proj-${id.create()}`;
 
-      fireEvent.click(await screen.findByText("New project"));
+      fireEvent.click(await screen.findByText("Create project"));
       fireEvent.change(await screen.findByPlaceholderText("Project name"), {
         target: { value: name },
       });

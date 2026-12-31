@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -39,11 +40,7 @@ var _ = Describe("Access to the folders of a service", func() {
 	)
 	BeforeEach(func() {
 		configureCore()
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.InfoLevel)
-		ins = alamos.New("start", alamos.WithLogger(MustSucceed(
-			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-		)))
+		ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
 		dir := GinkgoT().TempDir()
 		SetDACL(dir, "D:(A;OICI;FA;;;WD)")
 		config = filepath.Join(dir, "Synnax", "config.yaml")

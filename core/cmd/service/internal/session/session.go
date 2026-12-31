@@ -12,7 +12,10 @@ package session
 
 import (
 	"context"
+	"io"
+	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/spf13/viper"
@@ -20,10 +23,12 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -61,6 +66,26 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Resume func(context.Context) error
+	// Describe returns the state of the service in the operating system, as text.
+	//
+	// [OPTIONAL]
+	Describe func() (string, error)
+	// Restart makes the operating system restart the service. It returns before the
+	// Core stops. When it is nil, Run ends with an error for a restart, because the
+	// service manager then starts the Core again.
+	//
+	// [OPTIONAL]
+	Restart func() error
+	// Restarts gets a value when a user of this computer asks for a restart. Run then
+	// calls Restart, and its error is a warning in the log.
+	//
+	// [OPTIONAL] - Defaults to nil. Restart is required with it.
+	Restarts <-chan struct{}
+	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
+	// does.
+	//
+	// [OPTIONAL] - Defaults to nil. Clients then cannot update the Core.
+	Updater *installation.Updater
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -69,24 +94,23 @@ type Config struct {
 // after each stop that the service manager asked for, and for an error that a new start
 // cannot fix.
 func Run(ctx context.Context, cfg Config) error {
-	ins, closeLog, data, configErr := readConfig(cfg.Path)
+	var copies installation.Copies
+	ins, closeLog, data, configErr := readConfig(cfg.Path, &copies)
 	defer func() {
 		// An error here would start the Core again after a stop.
-		if err := closeLog(); err != nil {
+		if err := errors.Combine(closeLog(), copies.Close()); err != nil {
 			ins.L.Warn("failed to close the log", zap.Error(err))
 		}
 	}()
 	// The state folder and the logs are in this folder, so it closes before they open.
 	start.RestrictConfigDir(ins, cfg.Path)
-	reporter, err := installation.OpenReporter(installation.ReporterConfig{
-		Instrumentation: ins.Child("installation"),
-		Dir:             cfg.StateDir,
-		Version:         version.Get(),
-		Data:            data,
-	})
+	reporter, err := installation.OpenReporter(
+		reporterConfig(cfg, ins, data, configErr),
+	)
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
+	openCopies(&copies, cfg, ins)
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
@@ -101,13 +125,24 @@ func Run(ctx context.Context, cfg Config) error {
 		reporter.GoBack(back)
 	}
 	if err = configErr; err == nil {
-		err = run(ctx, cfg, ins, reporter, reportGoBack)
+		err = checkData(ins, cfg.StateDir, data)
 	}
-	if err = errors.Skip(err, context.Canceled); err != nil {
+	if err == nil {
+		err = xfs.ExplainDenied(run(ctx, cfg, ins, reporter, reportGoBack))
+	}
+	err = errors.Skip(err, context.Canceled)
+	restart := errors.Is(err, start.ErrRestart)
+	if restart {
+		ins.L.Info(err.Error())
+	} else if err != nil {
 		ins.L.Error("service failed", zap.Error(err))
 	}
 	if ctx.Err() != nil {
 		err = nil
+	}
+	if restart {
+		reporter.Close(nil)
+		return err
 	}
 	// The start of a new version can fail before the Core serves.
 	if err != nil {
@@ -120,9 +155,49 @@ func Run(ctx context.Context, cfg Config) error {
 	return err
 }
 
-// readConfig reads the config file at path. It returns the data folder that the file
-// names also when another value in the file is wrong. The caller always calls closeLog.
-func readConfig(path string) (
+// openCopies opens the copies of the config file and the logs that every user can read.
+// The Core also runs without them, so an error is a warning in the log.
+func openCopies(copies *installation.Copies, cfg Config, ins alamos.Instrumentation) {
+	if err := copies.Open(installation.CopiesConfig{
+		Dir:          cfg.StateDir,
+		ConfigPath:   cfg.Path,
+		CrashLogPath: crashLogPath(),
+	}); err != nil {
+		ins.L.Warn(
+			"failed to write the copies that every user can read",
+			zap.Error(err),
+		)
+	}
+}
+
+// reporterConfig returns the config of the Reporter of a Core that holds its data in
+// data. It has no settings when the config file cannot give them, and logs a warning
+// unless configErr, the error of readConfig, already tells why.
+func reporterConfig(
+	cfg Config,
+	ins alamos.Instrumentation,
+	data string,
+	configErr error,
+) installation.ReporterConfig {
+	reporterCfg := installation.ReporterConfig{
+		Instrumentation: ins.Child("installation"),
+		Dir:             cfg.StateDir,
+		Version:         version.Get(),
+		Data:            data,
+		ConsoleUpdates:  new(installation.ConsoleUpdates(cfg.Path)),
+	}
+	if settings, err := setting.Read(cfg.Path); err == nil {
+		reporterCfg.Settings = &settings
+	} else if configErr == nil {
+		ins.L.Warn("the Core reports no settings", zap.Error(err))
+	}
+	return reporterCfg
+}
+
+// readConfig reads the config file at path, and gives each entry of the log to copies.
+// It returns the data folder that the file names also when another value in the file is
+// wrong. The caller always calls closeLog.
+func readConfig(path string, copies io.Writer) (
 	ins alamos.Instrumentation,
 	closeLog func() error,
 	data string,
@@ -130,30 +205,44 @@ func readConfig(path string) (
 ) {
 	closeLog = func() error { return nil }
 	viper.SetConfigFile(path)
-	if err = viper.ReadInConfig(); err != nil {
+	if err = start.ReadConfigFile(viper.GetViper()); err != nil {
 		return ins, closeLog, "", errors.Mark(
 			errors.Wrap(err, "failed to read service configuration"),
 			validate.ErrValidation,
 		)
 	}
-	if data, err = dataDir(); err != nil {
+	if data, err = start.DataDir(); err != nil {
 		return ins, closeLog, "", err
 	}
-	configured, closeFile, err := instrumentation.Configure()
+	configured, closeFile, err := instrumentation.Configure(copies)
 	if err != nil {
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
 }
 
-// dataDir returns the absolute path of the data folder in the config, or an empty path
-// when the config names none or keeps the data in memory.
-func dataDir() (string, error) {
-	data := viper.GetString(start.FlagData)
-	if data == "" || viper.GetBool(start.FlagMem) {
-		return "", nil
+// checkData returns an error when the start would make an empty data folder in place of
+// one on a disk that is not connected. The service manager starts the Core again, so
+// it runs once the disk is there.
+func checkData(ins alamos.Instrumentation, stateDir, data string) error {
+	if data == "" {
+		return nil
 	}
-	return filepath.Abs(data)
+	last, err := installation.ReadMove(stateDir)
+	if err != nil {
+		ins.L.Warn("failed to read the last move of the data", zap.Error(err))
+	}
+	return installation.CheckData(data, last)
+}
+
+// crashLogPath returns the path of the crash log, which stands beside the log. It is
+// empty when the config file names no log.
+func crashLogPath() string {
+	path := viper.GetString(instrumentation.FlagLogFilePath)
+	if path == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(path), installation.CrashLogFile)
 }
 
 func run(
@@ -163,17 +252,13 @@ func run(
 	reporter *installation.Reporter,
 	reportGoBack func(),
 ) error {
-	if path := viper.GetString(instrumentation.FlagLogFilePath); path != "" {
-		path = filepath.Join(filepath.Dir(path), installation.CrashLogFile)
+	if path := crashLogPath(); path != "" {
 		if err := installation.OpenCrashLog(path); err != nil {
 			ins.L.Warn("failed to open the crash log", zap.Error(err))
 		}
 	}
-	coreCfg, err := start.GetCoreConfigFromViper(ins, cfg.Path)
-	if err != nil {
-		return err
-	}
-	core, err := start.New(coreCfg, start.CoreConfig{Reporter: reporter})
+	restarts := start.NewRestarts()
+	core, err := newCore(cfg, ins, reporter, restarts)
 	if err != nil {
 		return err
 	}
@@ -189,34 +274,77 @@ func run(
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
 		reportGoBack()
-		defer resumeWhenIdle(ctx, cfg, ins, reporter)()
+		defer watch(ctx, cfg, ins, reporter)()
 	}
+	var stopped error
 	select {
 	case err = <-result:
 		return err
 	case <-ctx.Done():
+	case <-restarts:
+		stopped = start.ErrRestart
 	}
 	core.Stop()
 	select {
 	case err = <-result:
-		return err
+		if err = errors.Skip(err, context.Canceled); err != nil {
+			return err
+		}
+		return stopped
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}
 }
 
-// resumeWhenIdle calls idle.Watch in the background. The caller must call the result to
-// end it.
-func resumeWhenIdle(
+// newCore returns the Core that the config at cfg.Path describes, with the service that
+// its clients see. A client that restarts the Core calls cfg.Restart, or restarts when
+// cfg has none.
+func newCore(
+	cfg Config,
+	ins alamos.Instrumentation,
+	reporter *installation.Reporter,
+	restarts start.Restarts,
+) (*start.Core, error) {
+	coreCfg, err := start.GetCoreConfigFromViper(ins, cfg.Path)
+	if err != nil {
+		return nil, err
+	}
+	service, err := installation.NewService(installation.ServiceConfig{
+		Instrumentation: ins.Child("installation"),
+		Reporter:        reporter,
+		ConfigPath:      cfg.Path,
+		LogPath:         viper.GetString(instrumentation.FlagLogFilePath),
+		Describe:        cfg.Describe,
+		Updater:         cfg.Updater,
+		Restart: func() error {
+			if cfg.Restart != nil {
+				return cfg.Restart()
+			}
+			restarts.Request()
+			return nil
+		},
+	})
+	if err != nil {
+		ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+	}
+	return start.New(coreCfg, start.CoreConfig{
+		Reporter:     reporter,
+		Installation: service,
+	})
+}
+
+// watch starts an update that waits, reports the setting for updates from the Console,
+// and restarts the Core for a user of this computer, in the background. The caller must
+// call the result to end it.
+func watch(
 	ctx context.Context,
 	cfg Config,
 	ins alamos.Instrumentation,
 	reporter *installation.Reporter,
 ) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		idle.Watch(ctx, idle.Config{
 			Instrumentation: ins,
 			StateDir:        cfg.StateDir,
@@ -224,6 +352,57 @@ func resumeWhenIdle(
 			Resume:          cfg.Resume,
 			Clock:           xtime.Real,
 		})
-	}()
-	return func() { cancel(); <-done }
+	})
+	wg.Go(func() { watchConsoleUpdates(ctx, cfg.Path, reporter) })
+	wg.Go(func() { watchRestarts(ctx, cfg, ins) })
+	return func() { cancel(); wg.Wait() }
+}
+
+// watchRestarts calls cfg.Restart for each value of cfg.Restarts, until ctx is done.
+func watchRestarts(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-cfg.Restarts:
+			ins.L.Info("a user of this computer asks for a restart")
+			if err := cfg.Restart(); err != nil {
+				ins.L.Warn("the Core does not restart", zap.Error(err))
+			}
+		}
+	}
+}
+
+// settingInterval is the time between two looks at the config file.
+const settingInterval = time.Second
+
+// watchConsoleUpdates reports the setting for updates from the Console each time the
+// config file at path changes, until ctx is done. The setting itself needs no watch,
+// because the Core reads it for each request.
+func watchConsoleUpdates(
+	ctx context.Context,
+	path string,
+	reporter *installation.Reporter,
+) {
+	ticker := time.NewTicker(settingInterval)
+	defer ticker.Stop()
+	var last os.FileInfo
+	for {
+		// Windows cannot replace a file that is open, so an unchanged file stays
+		// closed.
+		info, err := os.Stat(path)
+		if err != nil {
+			reporter.ConsoleUpdates(false)
+			last = nil
+		} else if last == nil || !os.SameFile(info, last) ||
+			!info.ModTime().Equal(last.ModTime()) || info.Size() != last.Size() {
+			reporter.ConsoleUpdates(installation.ConsoleUpdates(path))
+			last = info
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

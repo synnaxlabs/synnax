@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type task } from "@synnaxlabs/client";
+import { ni, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { caseconv, id } from "@synnaxlabs/x";
+import { caseconv, type closedBounds, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -21,6 +21,13 @@ import {
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
+  awaitScaleOf,
+  clickNewScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
+import {
+  awaitChannelSlots,
   clickDeploy,
   createWithHook,
   deployAndAwaitTask,
@@ -61,7 +68,10 @@ const ZERO_DRAFT: task.New<NI.Task.CounterReadSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.COUNTER_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderCounterRead = async (
   config: task.Payload<NI.Task.CounterReadSchemas>["config"],
@@ -86,7 +96,7 @@ describe("CounterRead", () => {
       ["ci_edge_count", "Count direction"],
       ["ci_period", "Measurement method"],
       ["ci_pulse_width", "Starting edge"],
-      ["ci_semi_period", "Scaled units"],
+      ["ci_semi_period", "Units"],
       ["ci_two_edge_sep", "Edge 1"],
       ["ci_velocity_linear", "Distance / pulse"],
       ["ci_velocity_angular", "Pulses / rev"],
@@ -112,18 +122,40 @@ describe("CounterRead", () => {
     }
   });
 
-  it("should hide the scale section for unscaled channel types", async () => {
-    await renderCounterRead(
-      createConfig([
-        createChannel("ci_edge_count", 0, { name: "chan_unscaled" }),
-        createChannel("ci_frequency", 1, { name: "chan_scaled" }),
-      ]),
+  it.each<
+    [
+      NI.Task.CIChannelType,
+      Partial<NI.Task.CIChannel>,
+      string,
+      closedBounds.ClosedBounds,
+    ]
+  >([
+    [
+      "ci_frequency",
+      { units: "Ticks", range: { lower: 2, upper: 50 } },
+      "ticks",
+      { lower: 2, upper: 50 },
+    ],
+    [
+      "ci_velocity_angular",
+      { units: "Degrees/s", range: { lower: 0, upper: 90 } },
+      "°/s",
+      { lower: 0, upper: 90 },
+    ],
+    // The range of a duty cycle is the frequency of the signal.
+    ["ci_duty_cycle", {}, "", { lower: 0, upper: 1 }],
+    ["ci_edge_count", {}, "", { lower: 0, upper: 10 }],
+  ])("should start a new scale of a %s channel", async (type, overrides, unit, raw) => {
+    const { draft } = await renderCounterRead(
+      createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
     );
-    fireEvent.click(await screen.findByText("chan_scaled"));
-    await waitFor(() => expect(screen.getByText("Custom scaling")).toBeTruthy());
-    fireEvent.click(screen.getByText("chan_unscaled"));
-    await waitFor(() => expect(screen.getByText("Count direction")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
+    fireEvent.click(await findChannelListItem("chan"));
+    await awaitChannelSlots(client, draft.key);
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.name).toMatch(/^chan/);
+    expect(s.rawUnit).toBe(unit);
+    expect(s.curve).toMatchObject({ type: "map", raw });
   });
 
   it("should reveal the measurement time field for two-counter high-frequency measurement", async () => {
@@ -196,16 +228,24 @@ describe("CounterRead", () => {
     expect(screen.queryByText("Measurement method")).toBeNull();
   });
 
-  it("should drop the scale section on a swap to an unscaled type and restore it", async () => {
-    await renderCounterRead(createConfig([createChannel("ci_frequency", 0)]));
-    await screen.findByText("Custom scaling");
-    await selectFromDropdown("Frequency", "Edge count");
-    await waitFor(() => expect(screen.queryByText("Custom scaling")).toBeNull());
-    await selectFromDropdown("Edge count", "Frequency");
-    await screen.findByText("Custom scaling");
+  it("should save the raw readings of a channel beside its values", async () => {
+    const dev = await createNIDevice(client);
+    const name = uniqueName("flow");
+    const { container, draft } = await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 0, { device: dev.key, name })]),
+    );
+    fireEvent.click(await findChannelListItem(name));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.COUNTER_READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
   });
 
-  it("should create counter channels and update the device", async () => {
+  it("should create counter channels", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("ctr_named");
     const rendered = await renderCounterRead(
@@ -230,40 +270,6 @@ describe("CounterRead", () => {
     expect(defaultNamed.name).toBe(`${identifier}_ctr_0`);
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
-
-    const [updated] = await NI.Device.retrieveTargets(
-      client,
-      [dev.key],
-      "counterInput",
-    );
-    expect(updated.channels.channels["0"]).toBe(c0.channel);
-    expect(updated.channels.channels["1"]).toBe(c1.channel);
-  });
-
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createNIDevice(client);
-    const config = createConfig([
-      createChannel("ci_frequency", 0, { device: dev.key }),
-    ]);
-    const first = await renderCounterRead(config);
-    await deployAndAwaitTask(client, first.container, first.draft.key);
-    const firstTask = await client.tasks.retrieve({
-      key: first.draft.key,
-      schemas: NI.Task.COUNTER_READ_SCHEMAS,
-    });
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const second = await renderCounterRead(config);
-    await findChannelListItem(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: NI.Task.COUNTER_READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
   });
 
   it("should mark the channel list when the task has no channels", async () => {
@@ -432,6 +438,26 @@ describe("CounterRead channel names", () => {
     );
     expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
   });
+
+  it("should follow an identifier that another client changes, after an edit names another device", async () => {
+    const [first, second] = [
+      await createNIDevice(client),
+      await createNIDevice(client),
+    ];
+    const channel = createChannel("ci_frequency", 1, { device: first.key });
+    const { draft } = await renderCounterRead(createConfig([channel]));
+    await findChannelListItem(`${first.identifier}_ctr_1`);
+    const path = ["config", "channels", channel.key, "device"];
+    await client.tasks.dispatch(draft.key, task.set({ path, value: second.key }));
+    await findChannelListItem(`${second.identifier}_ctr_1`);
+    const other = createTestClient();
+    const identifier = id.create();
+    await other.ni.devices.dispatch(
+      second.key,
+      ni.device.set({ path: ["identifier"], value: identifier }),
+    );
+    expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
+  });
 });
 
 describe("CounterRead hardware", () => {
@@ -468,7 +494,8 @@ describe("CounterRead disabled channels", () => {
       first.draft.key,
       NI.Task.COUNTER_READ_SCHEMAS,
     );
-    expect(config.channels[1].channel).toBe(config.channels[0].channel);
+    expect(config.channels[0].channel).toBe(0);
+    expect(config.channels[1].channel).not.toBe(0);
     first.unmount();
     const second = await renderCounterRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);

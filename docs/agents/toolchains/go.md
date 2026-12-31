@@ -51,7 +51,8 @@ unformatted files. Pull request CI lints only for `GOOS=linux`, and the nightly 
 lints for Windows and macOS. Reproduce a Windows-only failure with
 `GOOS=windows CGO_ENABLED=0 golangci-lint run`. A plain run reports only lines changed
 since the merge base with `origin/main`. CI lints the whole module with
-`--new-from-merge-base=` for all but the complexity linters.
+`--new-from-merge-base=`, but in `arc/go`, `cesium`, `core`, and `oracle` the complexity
+linters still report only changed lines.
 
 ## Packages & naming
 
@@ -344,7 +345,8 @@ failure elsewhere, and deleting the last consumer silently drops the coverage.
 Any function or closure outside a spec body that runs an assertion — `Expect`,
 `Eventually`, `MustSucceed`, `MustOpen`, and friends — opens with `GinkgoHelper()`.
 Without it a failure reports the line inside the helper, which is the same line for
-every caller; with it the report points at the spec that called the helper.
+every caller; with it the report points at the spec that called the helper. The
+`ginkgohelper` linter enforces it.
 
 ```go
 importAndRetrieve := func(ctx SpecContext, path string) lineplot.LinePlot {

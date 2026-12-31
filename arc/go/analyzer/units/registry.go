@@ -15,8 +15,9 @@ import (
 	"github.com/synnaxlabs/arc/types"
 )
 
-// Registry maps unit names to their definitions.
-// Each entry defines the dimensions, scale factor (to SI base unit), and display name.
+// registry maps each unit name to its dimensions, its scale to the base unit of its
+// dimension, and its display name. The base unit of each dimension is in the comment
+// above its group. schemas/x/unit.oracle holds the same sizes for the rest of Synnax.
 var registry = map[string]types.Unit{
 	// Time units (base: nanoseconds - matches Synnax's canonical representation)
 	"ns":  {Dimensions: types.DimTime, Scale: 1, Name: "ns"},
@@ -139,8 +140,8 @@ var registry = map[string]types.Unit{
 	"percent": {Dimensions: types.DimNone, Scale: 0.01, Name: "percent"},
 }
 
-// Resolve finds a unit by name. Returns the unit and true if found,
-// or a zero Unit and false if not found.
+// Resolve finds a unit by name. It returns the unit and true if found, or a pointer to
+// a zero Unit and false if not found.
 func Resolve(name string) (*types.Unit, bool) {
 	u, ok := registry[name]
 	return &u, ok

@@ -56,6 +56,24 @@ describe("Iterator", () => {
     });
   });
 
+  test("should iterate over a list that mixes objects, names, and keys", async () => {
+    const a = await newStoredChannel(client);
+    const b = await newStoredChannel(client);
+    const c = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(1), {
+      time: secondsLinspace(1, 2),
+      [a.key]: [1, 2],
+      [b.key]: [3, 4],
+      [c.key]: [5, 6],
+    });
+    await using iter = await client.openIterator(TimeRange.MAX, [a, b.name, c.key]);
+    expect(await iter.seekFirst()).toBe(true);
+    expect(await iter.next()).toBe(true);
+    expect(Array.from(iter.value.get(a.key))).toEqual([1, 2]);
+    expect(Array.from(iter.value.get(b.key))).toEqual([3, 4]);
+    expect(Array.from(iter.value.get(c.key))).toEqual([5, 6]);
+  });
+
   test("happy path", async () => {
     const data = await newStoredChannel(client);
     const writer = await client.openWriter({

@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/pb"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,31 +49,5 @@ var _ = Describe("Translator", func() {
 				Int8: &pb.StartupParameterInt8Payload{Value: 200},
 			},
 		})).Error().To(MatchError(ContainSubstring("200 is out of range")))
-	})
-
-	It("Should round trip a read binding", func() {
-		b := slave.ReadBinding{
-			Index:    0x6000,
-			SubIndex: 1,
-			Samples:  slave.SamplesCalibrated,
-			Channel:  channel.Key(12),
-		}
-		Expect(pb.ReadBindingFromPB(MustSucceed(pb.ReadBindingToPB(b)))).To(Equal(b))
-	})
-
-	It("Should reject a read binding with unspecified samples", func() {
-		Expect(pb.ReadBindingFromPB(&pb.ReadBinding{
-			Samples: pb.Samples_SAMPLES_UNSPECIFIED,
-		})).Error().To(MatchError(ContainSubstring("unrecognized Samples value")))
-	})
-
-	It("Should round trip a write binding with a state channel", func() {
-		b := slave.WriteBinding{
-			Index:    0x7000,
-			SubIndex: 1,
-			Command:  channel.Key(12),
-			State:    new(channel.Key(13)),
-		}
-		Expect(pb.WriteBindingFromPB(MustSucceed(pb.WriteBindingToPB(b)))).To(Equal(b))
 	})
 })

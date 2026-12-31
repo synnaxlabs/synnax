@@ -28,13 +28,21 @@ from synnax.labjack.device.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    ReplaceRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x import filter
 from x.lists import normalize
 
 
 class _CreateRequest(BaseModel):
     devices: list[Device]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -50,21 +58,30 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, devices: Device) -> Device: ...
+    def create(self, devices: Device, *, rename_if_taken: bool = ...) -> Device: ...
 
     @overload
-    def create(self, devices: list[Device]) -> list[Device]: ...
+    def create(
+        self, devices: list[Device], *, rename_if_taken: bool = ...
+    ) -> list[Device]: ...
 
-    def create(self, devices: Device | list[Device]) -> Device | list[Device]:
+    def create(
+        self, devices: Device | list[Device], *, rename_if_taken: bool = False
+    ) -> Device | list[Device]:
         """Creates devices. The Core gives each one a pending status.
 
         :param devices: The devices to create.
+        :param rename_if_taken: Whether a device whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored devices, without their statuses.
         :raises ValidationError: If a device is invalid, its key exists, or its rack
             does not exist.
         """
         is_single = not isinstance(devices, list)
-        req = _CreateRequest(devices=normalize(devices))
+        req = _CreateRequest(
+            devices=normalize(devices), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/labjack/device/create", req, _CreateResponse)
         return res.devices[0] if is_single else res.devices
 
@@ -99,6 +116,24 @@ class Client:
         """
         self._client.send(
             "/labjack/device/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
+
+    def replace(self, key: Key, replacement: Key) -> None:
+        """Gives a device the hardware of another device, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The device keeps its
+        name, tasks, and channels. Start its tasks again to use the new hardware.
+
+        :param key: The key of the device to keep.
+        :param replacement: The key of the device whose hardware moves to the first.
+        :raises NotFoundError: If either device does not exist.
+        :raises ValidationError: If the devices differ in model or rack, or a task uses
+            the replacement.
+        """
+        self._client.send(
+            "/labjack/device/replace",
+            ReplaceRequest[Key](key=key, replacement=replacement),
+            Empty,
         )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:

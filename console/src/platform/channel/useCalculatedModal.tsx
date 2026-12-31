@@ -12,8 +12,10 @@ import "@/platform/channel/CalculatedModal.css";
 import {
   channel,
   DataType,
-  type group,
+  group,
   impact,
+  project,
+  type resource,
   status,
   TimeSpan,
 } from "@synnaxlabs/client";
@@ -39,12 +41,16 @@ import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
-  /** The folder that a new channel sits in. Absent, it sits at the top. */
+  /**
+   * The folder that a new channel sits in. Absent, it sits at the top of the open
+   * project.
+   */
   group?: group.Key;
 }
 
@@ -100,20 +106,30 @@ const ExpressionEditor = ({
   );
 };
 
+/** @returns the record that gives the expression its project. */
+const editorResource = (
+  channelKey?: channel.Key,
+  folder?: group.Key | null,
+  open?: project.Key,
+): resource.ID | undefined => {
+  if (primitive.isNonZero(channelKey)) return channel.resourceID(channelKey);
+  if (folder != null) return group.resourceID(folder);
+  return open == null ? undefined : project.resourceID(open);
+};
+
 const Calculated = ({
   channelKey,
-  group,
+  group: initialFolder,
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
-  const resource = primitive.isZero(channelKey)
-    ? undefined
-    : channel.resourceID(channelKey);
   const { capture } = Analytics.use();
   const nameRef = useRef<HTMLInputElement>(null);
   const client = Synnax.use();
   const planRename = Impact.useDialog();
   const handleError = Status.useErrorHandler();
+  const open = Session.Project.useSelectOptionalSelected();
+  const initialValues = { ...Channel.ZERO_CALCULATED_FORM_VALUES, project: open };
   const {
     form,
     variant,
@@ -122,7 +138,7 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, group },
+    initialValues: { ...initialValues, group: initialFolder },
     afterSave: ({ reset, get }) => {
       // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
@@ -132,7 +148,7 @@ const Calculated = ({
         return;
       }
       // The next channel goes into the same folder.
-      reset({ ...Channel.ZERO_CALCULATED_FORM_VALUES, group: get(path.group).value });
+      reset({ ...initialValues, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
@@ -143,6 +159,8 @@ const Calculated = ({
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
+  const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
+  const resource = editorResource(channelKey, folder, open);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
@@ -181,13 +199,15 @@ const Calculated = ({
           {!isEdit && (
             <Form.Field path={path.group} label="Folder">
               {({ value, onChange }) => (
-                <FolderSelect value={value} onChange={onChange} />
+                <FolderSelect value={value} onChange={onChange} project={open} />
               )}
             </Form.Field>
           )}
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <ExpressionEditor
+                // The editor reads its resource only on mount.
+                key={resource?.key}
                 value={value}
                 onChange={onChange}
                 stored={isEdit}
@@ -226,7 +246,7 @@ const Calculated = ({
                 <Form.Field
                   path={path.operations[0].reset}
                   label="Reset channel"
-                  helpText="Resets the calculation when this boolean channel is triggered."
+                  helpText="Resets the calculation when this boolean channel is triggered"
                   grow
                 >
                   {({ value, onChange }) => (

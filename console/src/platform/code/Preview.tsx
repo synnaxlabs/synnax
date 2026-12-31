@@ -12,7 +12,7 @@ import "@/platform/code/Preview.css";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Code } from "@synnaxlabs/pluto";
-import { type ReactElement, startTransition, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -26,8 +26,8 @@ export interface PreviewProps {
 
 /**
  * Shows code in a box, colored as in its editor. It shows plain text until colored. A
- * preview cut by its line limit or by the height of its box shows how many lines the
- * code has.
+ * long line wraps. A preview cut by its line limit or by the height of its box shows
+ * how many lines the code has.
  */
 export const Preview = ({
   code,
@@ -35,12 +35,8 @@ export const Preview = ({
   lines,
 }: PreviewProps): ReactElement | null => {
   const [overflows, setOverflows] = useState(false);
-  // The count takes room from the code, and a resize inside a resize callback loops the
-  // observer. A store that changes in the same frame renders at once with each pending
-  // update, except a transition.
-  const ref = useResize<HTMLPreElement>(
-    (_, el) => startTransition(() => setOverflows(el.scrollHeight > el.clientHeight)),
-    { triggers: ["y"] },
+  const ref = useResize<HTMLPreElement>((_, el) =>
+    setOverflows(el.scrollHeight > el.clientHeight),
   );
   const all = code.trimEnd().split("\n");
   const shown = lines == null ? all : all.slice(0, lines);
@@ -57,7 +53,7 @@ export const Preview = ({
       ) : (
         <pre ref={ref} dangerouslySetInnerHTML={{ __html: html }} />
       )}
-      {cut && (
+      {cut && all.length > 1 && (
         <Text.Text className={CSS.BE("code-preview", "count")} level="small" color={9}>
           {all.length} lines
         </Text.Text>

@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusv2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -364,9 +365,11 @@ var _ = Describe("Migrations", func() {
 				Rack:   secrettestutil.CoreRack,
 			}))
 			at := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
+			scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: stat,
+				Scale:  scales,
 			}))
 			ljDev := ljdevice.Device{
 				Key:        device.TypedKey("dev-lj"),
@@ -375,7 +378,6 @@ var _ = Describe("Migrations", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return lj.Devices.NewWriter(tx).Create(ctx, &ljDev)
@@ -383,6 +385,7 @@ var _ = Describe("Migrations", func() {
 			niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: stat,
+				Scale:  scales,
 			}))
 			niDev := nidevice.Device{
 				Key:          device.TypedKey("dev-ni"),

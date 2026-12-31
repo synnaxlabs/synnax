@@ -11,15 +11,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import LOGGED_SUDO, read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_drop_microsoft.sh"
-
-# Logs the command, then runs it.
-SUDO = """#!/usr/bin/env bash
-echo "$*" >> "$SUDO_LOG"
-exec "$@"
-"""
 
 MICROSOFT_LIST = (
     "deb [arch=amd64,arm64,armhf] https://packages.microsoft.com/ubuntu/26.04/prod "
@@ -40,7 +34,7 @@ class Harness:
     directory."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = write_stubs(path / "bin", {"sudo": SUDO})
+        bin_dir = write_stubs(path / "bin", {"sudo": LOGGED_SUDO})
         self.sources = path / "sources.list.d"
         self.sources.mkdir()
         self.sudo_log = path / "sudo.log"
@@ -60,9 +54,7 @@ class Harness:
         )
 
     def sudo_calls(self) -> list[str]:
-        if not self.sudo_log.exists():
-            return []
-        return self.sudo_log.read_text().splitlines()
+        return read_lines(self.sudo_log)
 
 
 @pytest.fixture

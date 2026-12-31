@@ -23,15 +23,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -59,9 +62,9 @@ func jsonMessage(
 
 func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 	GinkgoHelper()
-	ic := icd.ICD{Name: "Plant", Messages: messages}
+	ic := icd.ICD{Name: uuid.New().String(), Messages: messages}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 	})).To(Succeed())
 	return ic
 }
@@ -76,7 +79,7 @@ type word struct {
 // states that link it with words in order.
 func createStates(ctx context.Context, words ...word) icd.States {
 	GinkgoHelper()
-	en := []enumeration.Enumeration{{Name: "States"}}
+	en := []enumeration.Enumeration{{Name: uuid.New().String()}}
 	st := icd.States{Words: make([]icd.Word, len(words))}
 	for i, w := range words {
 		key := strconv.Itoa(i)
@@ -181,6 +184,47 @@ var _ = Describe("Read task ICD messages", func() {
 		Eventually(broker.subscriptions).Should(BeNumerically(">", 0))
 		return t
 	}
+
+	It("Should scale a field, and warn of what its channel does not hold",
+		func(ctx SpecContext) {
+			m := jsonMessage("Status", nil,
+				jsonField("temp", "/temp", icd.FloatJSONField{}),
+				jsonField("level", "/level", icd.FloatJSONField{}),
+			)
+			ic := createICD(ctx, m)
+			data := createChannels(ctx, telem.Float64T, telem.Int8T)
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			scaled := func(i int) map[string]any {
+				b := binding(m, i, data[i])
+				b["scale"] = key
+				return b
+			}
+			t := start(ctx, readConfig(ctx, dev, icdEntry(
+				"plant/status", ic, readMessage(m, scaled(0), scaled(1)),
+			)))
+			expectWarning := func(message string) {
+				GinkgoHelper()
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", Equal(message)),
+					HaveField("Description", ContainSubstring(
+						"channel %s (int8)", data[1].Name,
+					)),
+				))
+			}
+			expectWarning("Scaled values lose their fraction")
+			broker.publish("plant/status", `{"temp":0.5,"level":0.5}`, false)
+			Eventually(func() int64 { return stored(ctx, data[1]).Len() }).
+				Should(BeEquivalentTo(1))
+			broker.publish("plant/status", `{"temp":2,"level":2}`, false)
+			Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+				Should(MatchSeriesData(telem.NewSeriesV(62.5, 250)))
+			Eventually(func() telem.Series { return stored(ctx, data[1]) }).
+				Should(MatchSeriesData(telem.NewSeriesV[int8](62, 127)))
+			expectWarning("Scaled values do not fit")
+		},
+	)
 
 	It("Should write the fields of a message with its arrival time",
 		func(ctx SpecContext) {
@@ -516,7 +560,7 @@ var _ = Describe("Read task ICD messages", func() {
 				Eventually(func() telem.Series { return stored(ctx, a) }).
 					Should(MatchSeriesData(telem.NewSeriesV[uint8](5)))
 				warned(ctx, t, "Message on topic plant/muxed: field plain: the "+
-					"payload has 2 bytes and the field needs 3: validation error",
+					"payload has 2 bytes and the field needs 3",
 				)
 				Expect(storedTimes(ctx, a)).To(HaveLen(1))
 				Expect(stored(ctx, b).Len()).To(BeZero())
@@ -580,7 +624,7 @@ var _ = Describe("Read task ICD messages", func() {
 			)))
 			broker.publish("plant/line", "L,high", false)
 			warned(ctx, t, "Message on topic plant/line: field level: "+
-				`invalid number "high": validation error`,
+				`invalid number "high"`,
 			)
 			Expect(stored(ctx, data[0]).Len()).To(BeZero())
 		})
@@ -597,7 +641,7 @@ var _ = Describe("Read task ICD messages", func() {
 				)))
 				broker.publish("plant/status", `{"temp":"hot"}`, false)
 				warned(ctx, t, "Message on topic plant/status: field temp: "+
-					`invalid number "hot": validation error`,
+					`invalid number "hot"`,
 				)
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
 			},
@@ -661,7 +705,7 @@ var _ = Describe("Read task ICD messages", func() {
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
 				)
 				return status(f, readMessage(other, binding(other, 0, f.data[0])))
-			}, `topic "plant/status": the ICD Plant does not have the message`),
+			}, "does not have the message"),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
 			}, `entries.0.messages.0: the task reads no fields of message "Status"`),
@@ -694,9 +738,10 @@ var _ = Describe("Read task ICD messages", func() {
 				icdEntry("plant/a", f.ic, read), icdEntry("plant/b", f.ic, read),
 			)
 			Expect(configureErr(ctx, cfg)).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"entries.1.messages.0.bindings.0.channel: channel %d is also written "+
-					"by entries.0.messages.0.bindings.0.channel",
-				f.data[0].Key(),
+				"entries.1.messages.0.bindings.0.channel: field temp of message "+
+					"Status (topic \"plant/a\") and field temp of message Status "+
+					"(topic \"plant/b\") both use channel %s. Give each its own channel.",
+				f.data[0].Name,
 			))))
 		})
 

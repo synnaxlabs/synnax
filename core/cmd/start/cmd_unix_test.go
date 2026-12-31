@@ -81,17 +81,6 @@ var _ = Describe("Start", func() {
 		Expect(session.Out).To(gbytes.Say("second stop signal"))
 	})
 
-	It(
-		"Should shut down cleanly on the stop keyword followed by a closed stdin",
-		func() {
-			session, stdin, _ := startCore("--stop-on-stdin-close")
-			MustSucceed(io.WriteString(stdin, "stop\n"))
-			Expect(stdin.Close()).To(Succeed())
-			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
-			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
-		},
-	)
-
 	It("Should shut down cleanly on one signal after the stop keyword", func() {
 		session, stdin, _ := startCore()
 		MustSucceed(io.WriteString(stdin, "stop\n"))

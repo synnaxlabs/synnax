@@ -46,7 +46,7 @@ const connectAs = async (
 export const createEmptyRole = async (client: Synnax): Promise<role.Role> =>
   await client.access.roles.create({ name: id.create(), description: "test" });
 
-/** A policy for the role that a test client's user holds. */
+/** A policy for the role that a test client's user holds. Its name gets a suffix. */
 export type TestPolicy = Omit<policy.New, "role">;
 
 /**
@@ -65,7 +65,11 @@ export const createTestClientWithPolicy = async (
 ) => {
   const r = await createEmptyRole(client);
   await client.access.policies.create(
-    array.toArray(pol).map((p) => ({ ...p, role: r.key })),
+    array.toArray(pol).map((p) => ({
+      ...p,
+      name: `${p.name} ${id.create()}`,
+      role: r.key,
+    })),
   );
   const u = await createTestUser(client, { role: r.key });
   return await connectAs(u, onInternalError ?? params?.onInternalError, (p) =>

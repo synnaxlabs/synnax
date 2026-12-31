@@ -31,6 +31,15 @@ message XY {
   double y = 2;
 }
 
+// Endpoints is the pair of values at the two ends of a display scale. Either may be the
+// greater, so a lower above upper draws the scale inverted.
+message Endpoints {
+  // lower is the value at the start of the scale.
+  double lower = 1;
+  // upper is the value at the end of the scale.
+  double upper = 2;
+}
+
 // ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
 // value space, such as the range of a hardware input. Validation refuses a lower that
 // is not below upper. The TypeScript binding is generic over T; other languages emit a

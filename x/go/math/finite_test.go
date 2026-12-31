@@ -35,3 +35,20 @@ var _ = Describe("Finite", func() {
 		Expect(xmath.Finite(int64(math.MinInt64))).To(BeTrue())
 	})
 })
+
+var _ = Describe("OverflowsFloat32", func() {
+	DescribeTable("Should report whether a float rounds to infinity as a float32",
+		func(v float64, expected bool) {
+			Expect(xmath.OverflowsFloat32(v)).To(Equal(expected))
+			Expect(xmath.OverflowsFloat32(-v)).To(Equal(expected))
+		},
+		Entry("the largest float32", math.MaxFloat32, false),
+		Entry("a float that rounds to the largest float32", 3.4028235e38, false),
+		Entry("the last float below the halfway point",
+			math.Nextafter(0x1.ffffffp127, 0), false),
+		Entry("the halfway point", 0x1.ffffffp127, true),
+		Entry("the largest float64", math.MaxFloat64, true),
+		Entry("NaN", math.NaN(), false),
+		Entry("infinity", math.Inf(1), false),
+	)
+})

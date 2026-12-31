@@ -17,12 +17,13 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // DefaultUsername is the username of the root user when no setting gives another.
@@ -45,7 +46,7 @@ const (
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
-	// user-creation-disabled, and optional pictures-disabled.
+	// user-creation-enabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -61,10 +62,14 @@ const (
 	FlagStopOnStdinClose             = "stop-on-stdin-close"
 	FlagSecretsKey                   = "secrets-key"
 	FlagSecretsKeyFile               = "secrets-key-file"
+	FlagResetSecretsKey              = "reset-secrets-key"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 	FlagCheckReads                   = "check-reads"
 	FlagDiskReserve                  = "disk-reserve"
+	FlagNoCompression                = "no-compression"
+	FlagBackgroundDiskRate           = "background-disk-rate"
+	FlagProfilerPort                 = "profiler-port"
 )
 
 const (
@@ -80,9 +85,6 @@ const ServiceConfigVersion = 2
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
-	cmd.Flags().Lookup(instrumentation.FlagDebug).Usage = "Serve profiling routes " +
-		"with no login, use development logging, and turn on debug logs in the " +
-		"embedded Driver. Do not use it in production"
 	listener.AddFlags(cmd)
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
@@ -104,7 +106,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
@@ -122,9 +124,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().String(
 		FlagPassword,
 		"",
-		"Password for the admin user. Without it, a new Core writes a random "+
-			"password to "+RootPasswordFilename+" in the data directory, or prints "+
-			"it to standard error with --mem",
+		"Password for the admin user, with 15 to 256 characters. Without it, a "+
+			"new Core writes a random password to "+RootPasswordFilename+" in the "+
+			"data directory, or prints it to standard error with --mem",
 	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
@@ -152,6 +154,26 @@ func AddFlags(cmd *cobra.Command) {
 			"values and control go on, and saving starts again once the disk has room. "+
 			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
 			"5 % of the disk",
+	)
+	cmd.Flags().Bool(
+		FlagNoCompression,
+		false,
+		"Leave new telemetry uncompressed on the disk. Compressed telemetry still "+
+			"reads. A later start without the flag compresses what this one left. When "+
+			"very much telemetry waits, some of it stays uncompressed for good",
+	)
+	cmd.Flags().Int64(
+		FlagBackgroundDiskRate,
+		int64(storage.DefaultBackgroundDiskRate/telem.Megabyte),
+		"Most megabytes a second that the background work on stored telemetry reads: "+
+			"the compression, and the copies that free the space of deleted "+
+			"telemetry. It writes no more than it reads",
+	)
+	cmd.Flags().Uint16(
+		FlagProfilerPort,
+		0,
+		"Port on 127.0.0.1 that serves Go profiles to programs on this computer, "+
+			"with no login. Zero serves none",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
@@ -236,6 +258,11 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSecretsKeyFile,
 		"",
 		"File that holds the base64 key that encrypts stored secrets. Defaults to secrets.key in the data directory",
+	)
+	cmd.Flags().Bool(
+		FlagResetSecretsKey,
+		false,
+		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings, or generates one when they have none",
 	)
 	cmd.Flags().String(
 		FlagSecretsDir,

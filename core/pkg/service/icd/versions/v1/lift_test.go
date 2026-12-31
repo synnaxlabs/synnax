@@ -16,7 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/errors"
@@ -163,6 +164,8 @@ var _ = Describe("LiftWrite", func() {
 			ch.JSONType = t
 			f, _, _ := lift(ctx, ch)
 			Expect(f[0].Type()).To(Equal(kind))
+			// A deploy keeps a command channel that its field encodes.
+			Expect(codec.Encodes(kind, dt, false)).To(BeTrue())
 		},
 		Entry(
 			"a float number",
@@ -277,9 +280,9 @@ var _ = Describe("LiftWrite", func() {
 				func(
 					context.Context,
 					string,
-					[]enumerationv0.Entry,
-				) (enumerationv0.Enumeration, error) {
-					return enumerationv0.Enumeration{}, errors.New("no room")
+					[]enumerationv1.Entry,
+				) (enumerationv1.Enumeration, error) {
+					return enumerationv1.Enumeration{}, errors.New("no room")
 				},
 				func(string, string) {},
 			)).Error().To(MatchError("targets.0.channel: no room"))

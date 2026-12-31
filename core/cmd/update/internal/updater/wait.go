@@ -29,7 +29,7 @@ func (c *change) wait(to string) error {
 	c.update.Phase = installation.UpdatePhaseWaiting
 	// Nothing would ever install a binary that the state folder does not name.
 	if err := c.record(); err != nil {
-		return errors.Combine(err, removeBinary(c.Installation.Waiting()))
+		return errors.Combine(err, remove(c.Installation.Waiting()))
 	}
 	c.say(fmt.Sprintf(
 		"Core %s waits until nothing records. To end the wait, run `synnax update "+
@@ -39,12 +39,17 @@ func (c *change) wait(to string) error {
 	return nil
 }
 
+// last returns the update that the state folder shows, or nil when it shows none.
+func (u Updater) last() (*installation.Update, error) {
+	if u.cfg.StateDir == "" {
+		return nil, nil
+	}
+	return installation.ReadUpdate(u.cfg.StateDir)
+}
+
 // waiting returns the update that waits, or ErrNotWaiting.
 func (u Updater) waiting() (installation.Update, error) {
-	if u.cfg.StateDir == "" {
-		return installation.Update{}, ErrNotWaiting
-	}
-	update, err := installation.ReadUpdate(u.cfg.StateDir)
+	update, err := u.last()
 	if err != nil {
 		return installation.Update{}, err
 	}
@@ -68,12 +73,13 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 		return err
 	}
 	inst := u.cfg.Installation
-	if update.From, err = version.OfBinary(ctx, inst.Binary); err != nil {
-		return err
-	}
 	c := u.begin(update)
-	ok := false
-	to, err := version.OfBinary(ctx, inst.Waiting())
+	ok, to := false, ""
+	from, err := version.OfBinary(ctx, inst.Binary)
+	if err == nil {
+		c.update.From = from
+		to, err = version.OfBinary(ctx, inst.Waiting())
+	}
 	if err == nil {
 		// Another program can have updated the Core since the wait began.
 		ok, err = c.check(ctx, to)
@@ -86,7 +92,7 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 	}
 	c.update.Phase = installation.UpdatePhaseRunning
 	defer func() {
-		err = c.finish(ctx, errors.Combine(err, removeBinary(inst.Waiting())))
+		err = c.finish(ctx, errors.Combine(err, remove(inst.Waiting())))
 	}()
 	if !ok || err != nil {
 		return err
@@ -123,7 +129,7 @@ func (u Updater) HandOver(ctx context.Context, ask func() error) error {
 	for {
 		select {
 		case <-ctx.Done():
-			c.say("The update goes on. The Synnax Core window shows its steps.")
+			c.say("The update goes on. Synnax Core Manager shows its steps.")
 			return c.errors(nil)
 		case <-ticker.C:
 		}

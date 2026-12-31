@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package constant reports integer overflow and integer division by zero in
-// expressions made only of integer literals.
+// expressions made only of integer literals, series of them included.
 package constant
 
 import (
@@ -70,16 +70,24 @@ func (w walker) walk(node antlr.Tree) {
 }
 
 // result is a constant value, a failure, or neither when the expression is not a
-// constant integer expression. diag is set only on the node whose operation failed;
+// constant integer expression. A series holds one value for each element, and typ is
+// the type of an element. diag is set only on the node whose operation failed;
 // its ancestors carry failed alone.
 type result struct {
-	value  *big.Int
+	values []*big.Int
+	series bool
 	typ    types.Type
 	diag   *diagnostics.Diagnostic
 	failed bool
 }
 
-func (r result) constant() bool { return r.value != nil }
+func (r result) constant() bool { return len(r.values) > 0 }
+
+func (r result) scalar() bool { return r.constant() && !r.series }
+
+func scalar(v *big.Int, t types.Type) result {
+	return result{values: []*big.Int{v}, typ: t}
+}
 
 var propagated = result{failed: true}
 
@@ -177,34 +185,58 @@ func (e evaluator) binary(node antlr.ParserRuleContext) result {
 		return operands[0]
 	}
 	t, ok := e.typeMap[node]
-	if !ok || !isInteger(t) {
+	if t = t.Unwrap(); !ok || !isInteger(t) {
 		return result{}
 	}
-	acc := new(big.Int).Set(operands[0].value)
+	acc := operands[0]
+	acc.typ = t
 	for i, op := range ops {
-		rhs := operands[i+1].value
+		if acc = apply(node, op, acc, operands[i+1]); !acc.constant() {
+			return acc
+		}
+	}
+	return acc
+}
+
+// apply returns lhs op rhs in the type of lhs. A scalar applies to each element of a
+// series. Expression analysis reports two series of different lengths, which are not a
+// constant here.
+func apply(node antlr.ParserRuleContext, op int, lhs, rhs result) result {
+	if lhs.series && rhs.series && len(lhs.values) != len(rhs.values) {
+		return result{}
+	}
+	out := result{
+		values: make([]*big.Int, max(len(lhs.values), len(rhs.values))),
+		series: lhs.series || rhs.series,
+		typ:    lhs.typ,
+	}
+	for i := range out.values {
+		// A scalar has one value, which each element uses.
+		a, b := lhs.values[i%len(lhs.values)], rhs.values[i%len(rhs.values)]
+		v := new(big.Int)
 		switch op {
 		case parser.ArcParserPLUS:
-			acc.Add(acc, rhs)
+			v.Add(a, b)
 		case parser.ArcParserMINUS:
-			acc.Sub(acc, rhs)
+			v.Sub(a, b)
 		case parser.ArcParserSTAR:
-			acc.Mul(acc, rhs)
+			v.Mul(a, b)
 		case parser.ArcParserSLASH, parser.ArcParserPERCENT:
-			if rhs.Sign() == 0 {
+			if b.Sign() == 0 {
 				return divisionByZero(node, op)
 			}
 			if op == parser.ArcParserSLASH {
-				acc.Quo(acc, rhs)
+				v.Quo(a, b)
 			} else {
-				acc.Rem(acc, rhs)
+				v.Rem(a, b)
 			}
 		}
-		if !fits(acc, t) {
-			return overflow(node, acc.String(), t)
+		if !fits(v, out.typ) {
+			return overflow(node, v.String(), out.typ)
 		}
+		out.values[i] = v
 	}
-	return result{value: acc, typ: t}
+	return out
 }
 
 func (e evaluator) unary(node parser.IUnaryExpressionContext) result {
@@ -214,7 +246,8 @@ func (e evaluator) unary(node parser.IUnaryExpressionContext) result {
 	operand := node.UnaryExpression()
 	// A negated literal is one signed literal, so the minimum of each type fits.
 	if node.MINUS() != nil && operand.UnaryExpression() == nil {
-		if lit := parser.GetLiteralNode(operand); lit != nil {
+		if lit := parser.GetLiteralNode(operand); lit != nil &&
+			lit.SeriesLiteral() == nil {
 			return e.literal(node, lit, true)
 		}
 	}
@@ -225,11 +258,23 @@ func (e evaluator) unary(node parser.IUnaryExpressionContext) result {
 	if !inner.constant() || node.MINUS() == nil {
 		return result{}
 	}
-	v := new(big.Int).Neg(inner.value)
-	if !fits(v, inner.typ) {
-		return overflow(node, v.String(), inner.typ)
+	// Analysis rejects the operator itself for an unsigned series.
+	if inner.series && inner.typ.IsUnsignedInteger() {
+		return propagated
 	}
-	return result{value: v, typ: inner.typ}
+	negated := result{
+		values: make([]*big.Int, len(inner.values)),
+		series: inner.series,
+		typ:    inner.typ,
+	}
+	for i, value := range inner.values {
+		v := new(big.Int).Neg(value)
+		if !fits(v, inner.typ) {
+			return overflow(node, v.String(), inner.typ)
+		}
+		negated.values[i] = v
+	}
+	return negated
 }
 
 // maxExponent bounds the exponents evaluated exactly. A base of magnitude two or more
@@ -244,18 +289,19 @@ func (e evaluator) power(node parser.IPowerExpressionContext) result {
 	if base.failed || exp.failed {
 		return propagated
 	}
-	if !base.constant() || !exp.constant() || exp.value.Sign() < 0 {
+	if !base.scalar() || !exp.scalar() || exp.values[0].Sign() < 0 {
 		return result{}
 	}
-	if new(big.Int).Abs(base.value).Cmp(big.NewInt(1)) > 0 &&
-		exp.value.Cmp(big.NewInt(maxExponent)) > 0 {
-		return overflow(node, base.value.String()+"^"+exp.value.String(), base.typ)
+	b, n := base.values[0], exp.values[0]
+	if new(big.Int).Abs(b).Cmp(big.NewInt(1)) > 0 &&
+		n.Cmp(big.NewInt(maxExponent)) > 0 {
+		return overflow(node, b.String()+"^"+n.String(), base.typ)
 	}
-	v := new(big.Int).Exp(base.value, exp.value, nil)
+	v := new(big.Int).Exp(b, n, nil)
 	if !fits(v, base.typ) {
 		return overflow(node, v.String(), base.typ)
 	}
-	return result{value: v, typ: base.typ}
+	return scalar(v, base.typ)
 }
 
 func (e evaluator) primary(node parser.IPrimaryExpressionContext) result {
@@ -266,9 +312,36 @@ func (e evaluator) primary(node parser.IPrimaryExpressionContext) result {
 		return e.cast(cast)
 	}
 	if lit := node.Literal(); lit != nil {
+		if series := lit.SeriesLiteral(); series != nil {
+			return e.series(series)
+		}
 		return e.literal(lit, lit, false)
 	}
 	return result{}
+}
+
+// series evaluates a series literal whose elements are all constants.
+func (e evaluator) series(node parser.ISeriesLiteralContext) result {
+	t, ok := e.typeMap[node]
+	if t = t.Unwrap(); !ok || !isInteger(t) || node.ExpressionList() == nil {
+		return result{}
+	}
+	elems := node.ExpressionList().AllExpression()
+	out := result{values: make([]*big.Int, len(elems)), series: true, typ: t}
+	failed := false
+	for i, elem := range elems {
+		r := e.eval(elem)
+		failed = failed || r.failed
+		if r.scalar() {
+			out.values[i] = r.values[0]
+		} else if !r.failed {
+			return result{}
+		}
+	}
+	if failed {
+		return propagated
+	}
+	return out
 }
 
 // cast passes an inner constant through a cast only when the target type holds it
@@ -280,14 +353,14 @@ func (e evaluator) cast(node parser.ITypeCastContext) result {
 	integer := err == nil && isInteger(t)
 	if lit, negate, ok := signedLiteral(expr); integer && ok {
 		if v, ok := literalValue(lit, negate); ok && fits(v, t) {
-			return result{value: v, typ: t}
+			return scalar(v, t)
 		}
 	}
 	inner := e.eval(expr)
-	if !integer || !inner.constant() || !fits(inner.value, t) {
+	if !integer || !inner.scalar() || !fits(inner.values[0], t) {
 		return result{failed: inner.failed}
 	}
-	return result{value: inner.value, typ: t}
+	return scalar(inner.values[0], t)
 }
 
 // signedLiteral returns the literal of expr when expr is a literal or a literal with
@@ -325,7 +398,7 @@ func (e evaluator) literal(
 	if !fits(v, t) {
 		return overflow(node, v.String(), t)
 	}
-	return result{value: v, typ: t}
+	return scalar(v, t)
 }
 
 // literalValue returns the value of an integer literal without a unit.

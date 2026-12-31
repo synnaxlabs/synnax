@@ -16,8 +16,9 @@ import { Modals } from "@/platform/modals";
 export const useDeleteGroup = (): ((group: group.Group) => void) => {
   const handleError = Status.useErrorHandler();
   const confirmDelete = Modals.useConfirmDelete({
-    type: "Group",
-    title: "Schematic.Symbol.Group.Delete",
+    type: "Folder",
+    icon: "Group",
+    title: "Schematic.Symbol.Folder.Delete",
   });
   const { update } = Schematic.Symbol.useDeleteGroup();
   return (g: group.Group) => {
@@ -26,7 +27,7 @@ export const useDeleteGroup = (): ((group: group.Group) => void) => {
         if (!(await confirmDelete(g))) return;
         update(g.key);
       },
-      { message: "Failed to delete group", name: g.name },
+      { message: "Failed to delete folder", name: g.name },
     );
   };
 };

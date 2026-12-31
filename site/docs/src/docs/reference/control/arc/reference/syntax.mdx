@@ -43,11 +43,13 @@ A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`.
 
 ### Keywords
 
-These words are reserved. You cannot use them as identifiers.
+These words are reserved. You cannot use them as identifiers: `struct := 5` fails with
+`'struct' is a reserved word and cannot be a name`. To name a channel that has such a
+name, write it in single quotes, such as `'struct'`.
 
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |
-| Declaration | `func` `sequence` `stage` `authority` `import` `export` `as`           |
+| Declaration | `func` `sequence` `stage` `struct` `authority` `import` `export` `as`  |
 | Control     | `if` `else` `for` `break` `continue` `return` `next`                   |
 | Operators   | `and` `or` `not`                                                       |
 | Literals    | `true` `false`                                                         |
@@ -200,7 +202,9 @@ that it writes. Values are integers from 0 to 255.
 
 Authority declarations come after the imports and before all other code. You can write
 more than one. A second default fails with `multiple default authority values`, and a
-repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`.
+repeated channel fails with `duplicate authority: 'vent_vlv_cmd'`. Each name must be a
+channel or an alias of one. The name of a function `check` fails with
+`channel expected: check is not a channel`.
 
 With no declaration, the automation writes at 255. Always give a default. A per-channel
 form without a default leaves the other channels at 255. See

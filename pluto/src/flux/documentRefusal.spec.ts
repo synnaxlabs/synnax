@@ -66,7 +66,13 @@ describe("a document field that lost its parent", () => {
     };
     const statuses = new status.Client({ unary, cache });
     const client = { statuses } as Synnax;
-    const tasks = new task.Client({ unary, cache, statuses, framer: client });
+    const tasks = new task.Client({
+      unary,
+      cache,
+      channels: cache.createTable({ name: "channels" }),
+      statuses,
+      framer: client,
+    });
     await cache.ensureStreaming();
     const initial = new task.Task(
       task.payloadZ().parse({

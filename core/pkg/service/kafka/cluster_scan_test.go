@@ -35,8 +35,10 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 var _ = Describe("Cluster scan", func() {
@@ -105,7 +107,7 @@ var _ = Describe("Cluster scan", func() {
 		var c kcluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = addrs
 		return c
 	}
@@ -136,7 +138,7 @@ var _ = Describe("Cluster scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantSuccess, true)
 		Expect(stat.Message).To(Equal("Cluster connected"))
-		Expect(stat.Name).To(Equal("Plant Cluster"))
+		Expect(stat.Name).To(Equal(c.Name))
 		Expect(stat.Details.Cluster).To(Equal(c.Key))
 		Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 	})
@@ -164,7 +166,7 @@ var _ = Describe("Cluster scan", func() {
 	createPassword := func(ctx SpecContext, value string) secret.Key {
 		GinkgoHelper()
 		password := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Cluster password"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secretSvc.NewWriter(tx).Create(ctx, &password, []byte(value))
@@ -208,7 +210,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "missing-password.txt",
 			Rack:     rackKey,
 		}}
@@ -232,7 +234,7 @@ var _ = Describe("Cluster scan", func() {
 			GinkgoHelper()
 			pemText, keyText := certtestutil.NewPair()
 			c := certificate.Certificate{Variant: certificate.StoredCertificate{
-				Base: certificate.Base{Name: "Cluster CA"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Pem:  pemText,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -459,7 +461,6 @@ var _ = Describe("Cluster scan", func() {
 		) {
 			c := newCluster(brokers(cluster))
 			c.Name = ""
-			c.Reads = []kcluster.Read{{Topic: "plant"}}
 			args := map[string]any{"cluster": c}
 			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 		})
@@ -486,7 +487,7 @@ var _ = Describe("Cluster scan", func() {
 			ctx SpecContext,
 		) {
 			password := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Cluster password file"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "password.txt",
 				Rack:     rackKey,
 			}}
@@ -509,7 +510,7 @@ var _ = Describe("Cluster scan", func() {
 				GinkgoHelper()
 				pemText, keyText := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -576,7 +577,7 @@ var _ = Describe("Cluster scan", func() {
 			createFileCertificate := func(ctx SpecContext) certificate.Key {
 				GinkgoHelper()
 				cert := certificate.Certificate{Variant: certificate.FileCertificate{
-					Name:           "Cluster client file",
+					Name:           uuid.New().String(),
 					Path:           "/certs/client.pem",
 					PrivateKeyFile: new("client-key.pem"),
 					Rack:           rackKey,
@@ -640,7 +641,7 @@ var _ = Describe("Cluster scan", func() {
 			) {
 				pemText, _ := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
-					Base: certificate.Base{Name: "Cluster client without key"},
+					Base: certificate.Base{Name: uuid.New().String()},
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -690,8 +691,9 @@ var _ = Describe("Cluster scan", func() {
 				c.Auth = auth(password)
 				stat := testCluster(ctx, c, password)
 				expectFailure(stat, "Authentication failed")
-				Expect(stat.Description).To(HaveSuffix(
-					". Check the username, the password, and the SASL mechanism.",
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check the username, the password, and the SASL ` +
+						`mechanism\.$`,
 				))
 			},
 			Entry("PLAIN", func(p secret.Key) kcluster.Auth {
@@ -709,7 +711,35 @@ var _ = Describe("Cluster scan", func() {
 			func(ctx SpecContext) {
 				c, _ := saslCluster(ctx)
 				c.Auth = kcluster.Auth{Variant: kcluster.NoneAuth{}}
-				expectFailure(testCluster(ctx, c), "Failed to read cluster metadata")
+				stat := testCluster(ctx, c)
+				expectFailure(stat, "Failed to read cluster metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Check that the TLS and SASL settings match the ` +
+						`listener of the broker\.$`,
+				))
+			},
+		)
+
+		It("Should name the grant that a user without access to the metadata needs",
+			func(ctx SpecContext) {
+				fake := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
+				DeferCleanup(fake.Close)
+				fake.ControlKey(
+					int16(kmsg.Metadata),
+					func(req kmsg.Request) (kmsg.Response, error, bool) {
+						fake.KeepControl()
+						res := kmsg.NewPtrMetadataResponse()
+						res.Version = req.GetVersion()
+						res.ErrorCode = kerr.ClusterAuthorizationFailed.Code
+						return res, nil, true
+					},
+				)
+				stat := testCluster(ctx, newCluster(brokers(fake)))
+				expectFailure(stat, "Not authorized to read metadata")
+				Expect(stat.Description).To(MatchRegexp(
+					`^[A-Z].*[^.]\. Grant the user the Describe operation on the ` +
+						`cluster\.$`,
+				))
 			},
 		)
 
@@ -753,7 +783,10 @@ var _ = Describe("Cluster scan", func() {
 		It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
 			args := map[string]any{"cluster": newCluster(nil)}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
-			expectSettingsFailure(stat, "brokers")
+			Expect(stat.Message).To(Equal("Invalid cluster settings"))
+			Expect(stat.Description).To(Equal(
+				"brokers: must be non-empty. Edit the cluster settings.",
+			))
 		})
 
 		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
@@ -780,7 +813,7 @@ var _ = Describe("Cluster scan", func() {
 		ctx SpecContext,
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
-			Base:     secret.Base{Name: "Cluster password file"},
+			Base:     secret.Base{Name: uuid.New().String()},
 			Filename: "password.txt",
 			Rack:     rackKey,
 		}}

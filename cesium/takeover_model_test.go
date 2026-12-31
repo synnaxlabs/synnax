@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -50,17 +51,24 @@ type takeoverModel struct {
 	open  []*takeoverWriter
 	// holder is the writer that claims each channel, or nil once it closed.
 	holder [2]*takeoverWriter
-	// starts holds the starts that no writer took yet, and next the second of the next
-	// sample.
-	starts []int
-	next   int
+	// starts holds the starts that no writer took yet, slot the last one taken, and
+	// next the second of the next sample.
+	starts     []int
+	slot, next int
+	// before holds the least next of each channel from before the jumps since its
+	// holder stored a sample, where its claim can still be.
+	before [2]int
 	// durable holds the samples of each channel that a crash keeps, and visible all
 	// those that a commit stored.
 	durable, visible [2][]int
+	// goesOn says of each channel that its holder stored the newest sample before next
+	// in its stretch, so its next sample goes on from that one.
+	goesOn [2]bool
 	// moved counts the takeovers, behind those of a writer that held a channel back,
-	// jumped the starts before stored samples, and refused the frames that leave out a
-	// channel of another writer.
-	moved, behind, jumped, refused int
+	// jumped the starts before stored samples, refused the frames that leave out a
+	// channel of another writer, taken the samples that deletes took, short the deletes
+	// that left a sample of their range, and newer the refused deletes.
+	moved, behind, jumped, refused, taken, short, newer int
 }
 
 // add opens a writer of both channels from the next sample.
@@ -78,7 +86,7 @@ func (m *takeoverModel) add(ctx SpecContext) *takeoverWriter {
 	m.open = append(m.open, t)
 	for i := range m.holder {
 		if m.holder[i] == nil {
-			m.holder[i] = t
+			m.holder[i], m.goesOn[i] = t, false
 		}
 	}
 	return t
@@ -106,7 +114,7 @@ func (m *takeoverModel) write(ctx SpecContext, t *takeoverWriter) {
 	)
 	for i := range m.holder {
 		if m.holder[i] == nil {
-			m.holder[i] = t
+			m.holder[i], m.goesOn[i] = t, false
 		}
 		wrote[i] = m.holder[i] == t
 	}
@@ -177,6 +185,10 @@ func (m *takeoverModel) at(t *takeoverWriter) int { return slices.Index(m.open, 
 func (m *takeoverModel) store(t *takeoverWriter, skipped int) {
 	for i := range t.held {
 		if i != skipped {
+			if n := len(t.held[i]); n > 0 {
+				last := t.held[i][n-1]
+				m.goesOn[i] = m.holder[i] == t && last >= m.slot && last < m.next
+			}
 			t.stored[i] = append(t.stored[i], t.held[i]...)
 			m.visible[i] = append(m.visible[i], t.held[i]...)
 			t.held[i] = nil
@@ -212,6 +224,117 @@ func (m *takeoverModel) commit(
 		MustSucceed2(t.w.Commit(ctx, skip))
 	}
 	m.store(t, skipped)
+	for i := range m.holder {
+		if end && m.holder[i] == t {
+			m.goesOn[i] = false
+		}
+	}
+}
+
+// remove deletes a range of one or both of the channels. The DB may refuse it only when
+// a channel with a writer also holds newer samples in the range.
+func (m *takeoverModel) remove(ctx SpecContext) {
+	GinkgoHelper()
+	first, end := max(m.next-m.rng.IntN(40), 0), m.next+m.rng.IntN(10)
+	switch m.rng.IntN(4) {
+	case 0:
+		end = first + 1 + m.rng.IntN(10)
+	case 1:
+		first, end = 0, 200*takeoverSlot
+	}
+	picked := [][]int{{0}, {1}, {0, 1}}[m.rng.IntN(3)]
+	var (
+		keys       = make([]cesium.ChannelKey, len(picked))
+		may, needs bool
+	)
+	for j, i := range picked {
+		keys[j] = m.keys[i]
+		from := m.next
+		if !m.goesOn[i] {
+			from = min(from, m.before[i])
+		}
+		newer := m.holder[i] != nil && slices.ContainsFunc(
+			m.visible[i],
+			func(s int) bool { return s >= from && s < end },
+		)
+		may = may || newer
+		needs = needs || newer && m.goesOn[i] && m.newest(i) >= first
+	}
+	tr := (telem.TimeStamp(first) * telem.SecondTS).
+		Range(telem.TimeStamp(end) * telem.SecondTS)
+	clocks := MustSucceed(m.db.Clocks(ctx, keys, tr))
+	sayf("deletes %d to %d of %v", first, end, picked)
+	if err := m.db.DeleteTimeRange(ctx, keys, clocks, tr); err != nil {
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("the channel also holds newer data from")),
+		))
+		Expect(may).To(BeTrue(), "refused with no newer samples: %v", m.visible)
+		m.newer++
+		m.check(ctx)
+		return
+	}
+	Expect(needs).To(BeFalse(), "deleted newer samples too: %v", m.visible)
+	for i, left := range m.read(ctx, m.db) {
+		if slices.Contains(picked, i) {
+			m.removed(i, first, end, left)
+			continue
+		}
+		Expect(left).To(Equal(m.sorted(i)), "channel %d", i)
+	}
+}
+
+// newest returns the newest sample of channel i before next, or -1 with none.
+func (m *takeoverModel) newest(i int) int {
+	newest := -1
+	for _, s := range m.visible[i] {
+		if s < m.next {
+			newest = max(newest, s)
+		}
+	}
+	return newest
+}
+
+// removed expects left to be what a delete from first to end leaves of channel i, and
+// drops the other samples. The delete can end early, and then leaves the samples from
+// there on. It leaves each one that is not durable, and the one that a writer goes on
+// from. Of the others it can leave only the last durable one before them.
+func (m *takeoverModel) removed(i, first, end int, left []int) {
+	GinkgoHelper()
+	var (
+		all     = m.sorted(i)
+		in      = func(s int) bool { return s >= first && s < end }
+		unsaved = func(s int) bool { return !slices.Contains(m.durable[i], s) }
+		kept    = slices.DeleteFunc(
+			slices.Clone(left),
+			func(s int) bool { return !in(s) },
+		)
+		bound = end
+	)
+	if len(kept) > 0 {
+		bound = kept[0]
+		m.short++
+	}
+	Expect(left).To(Equal(slices.DeleteFunc(slices.Clone(all), func(s int) bool {
+		return s >= first && s < bound
+	})), "channel %d", i)
+	newest := m.newest(i)
+	saved := newest
+	if at := slices.IndexFunc(all, unsaved); at >= 0 {
+		Expect(all[at]).To(Or(BeNumerically(">=", end), BeNumerically("<", first),
+			BeNumerically(">=", bound)), "channel %d", i)
+		saved = all[max(at-1, 0)]
+	}
+	if len(kept) > 0 {
+		Expect(bound).To(BeNumerically(">=", saved), "channel %d of %v", i, all)
+	}
+	if m.goesOn[i] && in(newest) {
+		Expect(left).To(ContainElement(newest), "channel %d", i)
+	}
+	gone := func(s int) bool { return !slices.Contains(left, s) }
+	m.taken += len(all) - len(left)
+	m.visible[i] = slices.DeleteFunc(m.visible[i], gone)
+	m.durable[i] = slices.DeleteFunc(m.durable[i], gone)
 }
 
 // takeover moves one or both of the channels of a writer to another one.
@@ -250,6 +373,11 @@ func (m *takeoverModel) takeover(ctx SpecContext) {
 	}
 	m.store(from, 2)
 	m.sync(from)
+	for i := range m.holder {
+		if m.holder[i] == to && slices.Contains(moved, m.keys[i]) {
+			m.goesOn[i] = false
+		}
+	}
 }
 
 // close closes t, which drops the samples that no commit stored.
@@ -269,24 +397,36 @@ func (m *takeoverModel) closed(t *takeoverWriter) {
 	)
 	for i := range m.holder {
 		if m.holder[i] == t {
-			m.holder[i] = nil
+			m.holder[i], m.goesOn[i] = nil, false
 		}
 	}
 }
 
-// jump closes every writer, and goes on at a start that no writer took.
-func (m *takeoverModel) jump(ctx SpecContext) {
+// jump goes on at a start that no writer took, after it closes every writer, or ends
+// the stretch of each one.
+func (m *takeoverModel) jump(ctx SpecContext, closes bool) {
 	GinkgoHelper()
-	for len(m.open) > 0 {
+	for closes && len(m.open) > 0 {
 		m.close(ctx, m.open[0])
+	}
+	for _, t := range m.open {
+		m.commit(ctx, t, true, 2)
+	}
+	for i := range m.before {
+		if m.goesOn[i] || m.next < m.before[i] {
+			m.before[i] = m.next
+		}
+		if len(m.open) == 0 {
+			m.before[i] = math.MaxInt
+		}
 	}
 	at := m.rng.IntN(len(m.starts))
 	if m.starts[at] < m.next {
 		m.jumped++
 	}
-	m.next = m.starts[at]
+	m.slot, m.next, m.goesOn = m.starts[at], m.starts[at], [2]bool{}
 	m.starts = slices.Delete(m.starts, at, at+1)
-	sayf("goes on at %d", m.next)
+	sayf("goes on at %d with %d writers", m.next, len(m.open))
 }
 
 // read returns the samples that db reads of each channel, after it checks that each one
@@ -296,7 +436,7 @@ func (m *takeoverModel) read(ctx SpecContext, db *cesium.DB) (all [2][]int) {
 	for i, key := range m.keys {
 		read := func(tr telem.TimeRange) []int {
 			GinkgoHelper()
-			var got []int
+			got := []int{}
 			for _, s := range MustSucceed(db.Read(ctx, tr, key)).Get(key).Series {
 				if i == 0 {
 					for _, v := range s.Unmarshal[int64]() {
@@ -319,12 +459,18 @@ func (m *takeoverModel) read(ctx SpecContext, db *cesium.DB) (all [2][]int) {
 	return all
 }
 
+// sorted returns the samples of channel i that a commit stored, in order.
+func (m *takeoverModel) sorted(i int) []int {
+	sorted := append([]int{}, m.visible[i]...)
+	slices.Sort(sorted)
+	return sorted
+}
+
 // check expects the DB to read each stored sample once and no other one.
 func (m *takeoverModel) check(ctx SpecContext) {
 	GinkgoHelper()
 	for i, got := range m.read(ctx, m.db) {
-		Expect(got).To(Equal(slices.Sorted(slices.Values(m.visible[i]))),
-			"channel %d", i)
+		Expect(got).To(Equal(m.sorted(i)), "channel %d", i)
 	}
 }
 
@@ -364,8 +510,8 @@ var _ = Describe("Writers that take channels over from each other", func() {
 		entries = append(entries, Entry(fmt.Sprintf("sequence %d", sequence), sequence))
 	}
 	DescribeTable(
-		"Should store each sample of a commit once at its own stamp, and keep "+
-			"each durable one through a crash",
+		"Should store each sample of a commit once at its own stamp, keep each durable "+
+			"one through a crash, and go on through deletes, which leave what they need",
 		func(ctx SpecContext, sequence uint64) {
 			m := &takeoverModel{
 				rng:  rand.New(rand.NewPCG(sequence, 7751)),
@@ -387,9 +533,9 @@ var _ = Describe("Writers that take channels over from each other", func() {
 			for i := range 100 {
 				m.starts = append(m.starts, (i+1)*takeoverSlot)
 			}
-			m.jump(ctx)
+			m.jump(ctx, true)
 			for range 100 {
-				switch n := m.rng.IntN(20); {
+				switch n := m.rng.IntN(23); {
 				case n < 8:
 					m.write(ctx, m.any(ctx))
 				case n < 11:
@@ -405,9 +551,11 @@ var _ = Describe("Writers that take channels over from each other", func() {
 				case n == 16:
 					m.close(ctx, m.any(ctx))
 				case n == 17 && m.rng.IntN(3) == 0:
-					m.jump(ctx)
+					m.jump(ctx, m.rng.IntN(2) == 0)
 				case n == 18:
 					m.crash(ctx, opts)
+				case n > 19:
+					m.remove(ctx)
 				default:
 					m.check(ctx)
 				}
@@ -415,8 +563,9 @@ var _ = Describe("Writers that take channels over from each other", func() {
 			for len(m.open) > 0 {
 				m.close(ctx, m.open[0])
 			}
-			sayf("moved %d, %d with a channel held back, jumped back %d, refused %d",
-				m.moved, m.behind, m.jumped, m.refused)
+			sayf("moved %d, %d with a channel held back, jumped back %d, refused %d, "+
+				"deleted %d samples, left one of the range %d times, refused %d deletes",
+				m.moved, m.behind, m.jumped, m.refused, m.taken, m.short, m.newer)
 			m.check(ctx)
 			m.crash(ctx, opts)
 			stop()

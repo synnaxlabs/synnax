@@ -10,6 +10,7 @@
 package device
 
 import (
+	"cmp"
 	"crypto/x509"
 	"encoding/pem"
 	"regexp"
@@ -39,10 +40,7 @@ func NormalHost(host string) (string, error) {
 				"a part of its address starts with a zero and can mean two addresses",
 			)
 		}
-		parts[i] = digits
-		if digits == "" {
-			parts[i] = "0"
-		}
+		parts[i] = cmp.Or(digits, "0")
 	}
 	return strings.Join(parts, "."), nil
 }

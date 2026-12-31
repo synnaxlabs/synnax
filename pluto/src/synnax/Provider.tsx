@@ -66,6 +66,34 @@ export const useCurrent = (): Synnax | null => {
 
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
+const [UnreachableContext, useUnreachableContext] = context.create<boolean>({
+  defaultValue: false,
+  displayName: "Synnax.UnreachableContext",
+});
+
+/**
+ * Returns whether the Core is out of reach. It turns true when the connection gives up
+ * on the Core, and stays true through each retry until the Core answers.
+ */
+export const useUnreachable = (): boolean => useUnreachableContext();
+
+interface StatusProviderProps extends PropsWithChildren {
+  status: connection.Status;
+}
+
+const StatusProvider = ({ status, children }: StatusProviderProps): ReactElement => {
+  const [held, setHeld] = useState(false);
+  // A retry passes through loading before it fails again, so loading decides nothing.
+  const unreachable =
+    status.variant === "loading" ? held : reasonOf(status) === "unreachable";
+  if (unreachable !== held) setHeld(unreachable);
+  return (
+    <StatusContext value={status}>
+      <UnreachableContext value={unreachable}>{children}</UnreachableContext>
+    </StatusContext>
+  );
+};
+
 export interface ConnParams extends SynnaxParams {
   /**
    * When a login last opened a session. A new value replaces the client, because a
@@ -144,9 +172,9 @@ export const TestProvider = ({
   });
   return (
     <ClientContext value={client}>
-      <StatusContext value={status ?? connection.DEFAULT_STATUS}>
+      <StatusProvider status={status ?? connection.DEFAULT_STATUS}>
         <Aether.Composite path={path}>{children}</Aether.Composite>
-      </StatusContext>
+      </StatusProvider>
     </ClientContext>
   );
 };
@@ -262,11 +290,11 @@ export const Provider = ({
   return (
     <ClientContext value={pageClient}>
       <CurrentContext value={current}>
-        <StatusContext value={state.status}>
+        <StatusProvider status={state.status}>
           <Errors.ResetProvider value={resetKey}>
             <Aether.Composite path={path}>{children}</Aether.Composite>
           </Errors.ResetProvider>
-        </StatusContext>
+        </StatusProvider>
       </CurrentContext>
     </ClientContext>
   );

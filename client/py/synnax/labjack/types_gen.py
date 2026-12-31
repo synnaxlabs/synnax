@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.labjack import device as device_
 from x import telem, thermocouple
 
@@ -39,7 +39,7 @@ class BaseReadChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
     """
 
@@ -102,7 +102,8 @@ class AnalogReadChannel(BaseReadChannel):
     port: str = "AIN0"
     range: float = Field(default=10, gt=0, allow_inf_nan=False)
     neg_chan: int | None = Field(default=None, ge=0, le=127)
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class DigitalReadChannel(BaseReadChannel):
@@ -123,7 +124,8 @@ class ThermocoupleReadChannel(BaseReadChannel):
     cjc_slope: float = 1
     cjc_offset: float = 0
     units: TemperatureUnits = "K"
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 # Is a single LabJack read channel. The type field selects the input mode and the
@@ -139,6 +141,7 @@ class AnalogWriteChannel(BaseWriteChannel):
 
     type: Literal["analog"] = "analog"
     port: str = "DAC0"
+    scale: scale_.Key | None = None
 
 
 class DigitalWriteChannel(BaseWriteChannel):

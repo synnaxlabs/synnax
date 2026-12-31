@@ -39,6 +39,7 @@
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
 #include "driver/common/status.h"
+#include "driver/common/units.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -59,6 +60,8 @@ public:
         x::telem::DataType data_type;
         /// @brief the name of the command channel, which warnings show.
         std::string name;
+        /// @brief the unit of the command channel. The sink gets each command in it.
+        synnax::channel::Unit unit;
     };
 
     /// @brief the commands of one write, each converted to the data type of every
@@ -102,6 +105,8 @@ private:
     std::vector<Output> outputs;
     /// @brief the name of each command channel that has one, which the task logs.
     std::unordered_map<synnax::channel::Key, std::string> names;
+    /// @brief the unit of each command channel, which each open of the stream names.
+    synnax::framer::Units units;
     /// @brief the commands of the current write.
     Commands commands;
     /// @brief the state channels, by key.
@@ -148,7 +153,7 @@ protected:
                 }
                 auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
                 if (err) {
-                    this->refuse(key);
+                    this->refused.insert(key);
                     refused.push_back(
                         err.wrap("channel " + it->second.name).data() + "."
                     );
@@ -172,8 +177,25 @@ protected:
 
     /// @brief tells the task that the hardware did not take the command of channel in
     /// the current write, although write() returns no error. The task then keeps its
-    /// warning about an earlier command of the channel.
-    void refuse(const synnax::channel::Key channel) { this->refused.insert(channel); }
+    /// warning about an earlier command of the channel, and set_state() keeps the state
+    /// of the outputs of the channel.
+    void refuse(const synnax::channel::Key channel) {
+        this->refused.insert(channel);
+        const auto it = this->commands.channels.find(channel);
+        if (it == this->commands.channels.end()) return;
+        for (auto &c: it->second.converted)
+            c.value.reset();
+    }
+
+    /// @returns out_of_range with the warning about the commands of the same write that
+    /// did not convert, so that the task shows both.
+    static Warning with_invalid(const Warning &invalid, Warning out_of_range) {
+        if (invalid.empty()) return out_of_range;
+        return {
+            .message = "Skipped invalid and out-of-range commands",
+            .description = invalid.description + " " + out_of_range.description,
+        };
+    }
 
     /// @returns true when the task logs the current write. Check it before building an
     /// answer, so that a write the log skips costs nothing.
@@ -228,6 +250,7 @@ public:
         Sink(std::vector<synnax::channel::Key>{}) {
         for (const auto &ch: channels) {
             this->cmd_channels.push_back(ch.key);
+            this->units.emplace(ch.key, unit_of(ch));
             if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
         }
     }
@@ -254,6 +277,7 @@ public:
             auto &ch = this->commands.channels[out.command];
             if (ch.converted.empty()) {
                 this->cmd_channels.push_back(out.command);
+                this->units.emplace(out.command, out.unit);
                 ch.name = out.name;
                 if (!out.name.empty()) this->names.emplace(out.command, out.name);
             }
@@ -312,7 +336,10 @@ public:
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
-        return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
+        return synnax::framer::StreamerConfig{
+            .channels = this->cmd_channels,
+            .units = this->units,
+        };
     }
 
     /// @returns the name of the command channel with key, or text with its key when the
@@ -339,6 +366,7 @@ public:
             data_saving_writer_mode(this->data_saving_disabled)
         );
         name_data_types(cfg, chs);
+        name_units(cfg, chs);
         return cfg;
     }
 
@@ -602,6 +630,10 @@ class WriteTask final : public driver::task::Task {
         /// @brief records that the command streamer reached the Core.
         void cmd_opened() {
             this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
+        }
+
+        void arrived(const pipeline::ArrivalTimes &times) override {
+            this->internal->arrived(times);
         }
 
         x::errors::Error write(x::telem::Frame &frame) override {

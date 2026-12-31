@@ -30,14 +30,14 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
     device = client.modbus.servers.create(
         sy.modbus.server.Server(
             rack=rack.key,
-            name="plc",
+            name=f"plc {uuid4()}",
             connection=sy.modbus.server.TCPConnection(
                 address=net.Address(host="127.0.0.1")
             ),
         )
     )
     return client.tasks.create(
-        name="read",
+        name=f"read {uuid4()}",
         type="modbus_read",
         rack=rack.key,
         config={
@@ -130,13 +130,13 @@ class TestImpact:
         role = client.access.roles.create(sy.Role(name=f"impact_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="impact",
+                name=f"impact_{random_name()}",
                 objects=[virtual_channel.resource_id],
                 actions=["retrieve", "delete"],
                 role=role.key,
             )
         )
-        username, password = str(uuid4()), "impact"
+        username, password = str(uuid4()), "impact-password"
         user = client.users.create(name="Impact", role=role.key)
         client.auth.passwords.create(
             username, password, subject=sy.user.resource_id(user.key)
@@ -268,6 +268,38 @@ class TestImpact:
         )
         assert client.groups.retrieve(g.key).parent == sy.group.resource_id(parent.key)
 
+    def test_move_to_tier(self, client: sy.Synnax) -> None:
+        """Should move a channel and a folder to a project and back to Global"""
+        project = client.projects.create(name=f"stand {uuid4()}")
+        g = client.groups.create(str(uuid4()), scope="channel")
+        top, inner = create_stored(client), create_stored(client, g.key)
+        ids = [top.resource_id, sy.group.resource_id(g.key)]
+        for to, parent in (
+            (project.key, sy.project.resource_id(project.key)),
+            (None, None),
+        ):
+            change = sy.impact.move_to_tier(
+                channels=[top.key], groups=[g.key], project=to
+            )
+            plan_and_apply(client, change, ids)
+            assert client.groups.retrieve(g.key).parent == parent
+            for key in (top.key, inner.key):
+                assert client.channels.retrieve(key).project == to
+
+    def test_move_to_tier_crosses_a_link(self, client: sy.Synnax) -> None:
+        """Should refuse a move that takes a channel away from its calculation"""
+        source = client.channels.create(
+            name=f"test_{random_name()}", data_type="float32", virtual=True
+        )
+        client.calculations.create(
+            name=f"test_{random_name()}", expression=f"return {source.name} * 2"
+        )
+        project = client.projects.create(name=f"stand {uuid4()}")
+        change = sy.impact.move_to_tier(channels=[source.key], project=project.key)
+        with pytest.raises(sy.GlobalLinkError, match=source.name):
+            client.impact.apply(change)
+        assert client.channels.retrieve(source.key).project is None
+
     def test_rename_group_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a folder rename to another name"""
         g = client.groups.create(str(uuid4()), scope="channel")
@@ -334,6 +366,21 @@ class TestImpact:
         assert len(applied.records) == 1
         imported = client.logs.retrieve(key=UUID(applied.records[0].key))
         assert [e.channel for e in imported.channels] == [kept.key]
+
+    def test_import_file_taken_name(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse a taken name, and number it with rename_if_taken"""
+        path = self._log_file(tmp_path)
+        name = json.loads(path.read_text(encoding="utf-8"))["name"]
+        proj = client.projects.create(name=str(uuid4()))
+        parent = sy.project.resource_id(proj.key)
+        client.impact.apply(sy.impact.import_file(path, parent=parent))
+        with pytest.raises(sy.ValidationError, match=f"a log named {name} already"):
+            client.impact.apply(sy.impact.import_file(path, parent=parent))
+        applied = client.impact.apply(
+            sy.impact.import_file(path, parent=parent, rename_if_taken=True)
+        )
+        imported = client.logs.retrieve(key=UUID(applied.records[0].key))
+        assert imported.name == f"{name} (1)"
 
     def test_import_file_larger_than_a_request_as_text(
         self, client: sy.Synnax, tmp_path: Path

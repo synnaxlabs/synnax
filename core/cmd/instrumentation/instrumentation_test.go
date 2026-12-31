@@ -10,6 +10,7 @@
 package instrumentation_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -23,11 +24,12 @@ import (
 )
 
 var _ = Describe("AddFlags", func() {
-	It("Should describe only development logging in the debug help", func() {
+	It("Should name the embedded Driver only in the debug help", func() {
 		cmd := &cobra.Command{}
 		instrumentation.AddFlags(cmd)
-		usage := cmd.Flags().Lookup(instrumentation.FlagDebug).Usage
-		Expect(usage).To(Equal("Use development logging"))
+		usage := func(flag string) string { return cmd.Flags().Lookup(flag).Usage }
+		Expect(usage(instrumentation.FlagVerbose)).To(ContainSubstring("Core only"))
+		Expect(usage(instrumentation.FlagDebug)).To(ContainSubstring("embedded Driver"))
 	})
 })
 
@@ -45,6 +47,35 @@ var _ = Describe("Configure", func() {
 		Expect(closeLog()).To(Succeed())
 		Expect(MustSucceed(os.ReadDir(dir))).To(BeEmpty())
 	})
+
+	It("Should give each copy the entries of the log file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		var first, second bytes.Buffer
+		ins, closeLog := MustSucceed2(instrumentation.Configure(&first, &second))
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
+		log := MustSucceed(os.ReadFile(filepath.Clean(path)))
+		Expect(log).To(ContainSubstring(`"msg":"entry"`))
+		Expect(first.Bytes()).To(Equal(log))
+		Expect(second.Bytes()).To(Equal(log))
+	})
+
+	DescribeTable("Should set only the log level",
+		func(flag string, logged bool) {
+			viper.Set(flag, true)
+			var log bytes.Buffer
+			ins, closeLog := MustSucceed2(instrumentation.Configure(&log))
+			ins.L.Debug("entry")
+			Expect(func() { ins.L.DPanic("defect") }).ToNot(Panic())
+			Expect(closeLog()).To(Succeed())
+			Expect(bytes.Contains(log.Bytes(), []byte(`"msg":"entry"`))).
+				To(Equal(logged))
+		},
+		Entry("to debug with verbose", instrumentation.FlagVerbose, true),
+		Entry("to debug with debug", instrumentation.FlagDebug, true),
+		Entry("to info with neither", "unset", false),
+	)
 
 	It("Should close the log file when the caller calls closeLog", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")

@@ -9,14 +9,8 @@
 
 import "@/vis/bandStrip/BandStrip.css";
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { color } from "@synnaxlabs/x";
-import {
-  type ComponentPropsWithRef,
-  type ReactElement,
-  useEffect,
-  useSyncExternalStore,
-} from "react";
+import { type ComponentPropsWithRef, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -31,7 +25,10 @@ const zoneColor = (c: color.Crude): string =>
 
 export interface BandStripProps
   extends
-    Omit<z.input<typeof bandStrip.stateZ>, "clock" | "scale" | "offNominal">,
+    Omit<
+      z.input<typeof bandStrip.stateZ>,
+      "clock" | "scale" | "offNominal" | "stale" | "received"
+    >,
     Omit<ComponentPropsWithRef<"div">, "children" | "className" | "style"> {
   aetherKey: string;
   scale: color.Scale;
@@ -44,14 +41,14 @@ export interface BandStripProps
 
 /**
  * BandStrip shows where a value sits along the bands of a scale: a faint zone for each
- * band on the page, and a fill to the latest value on the canvas. It fills its parent.
+ * band on the page, and the latest value on the canvas. It fills its parent.
  */
 export const BandStrip = ({
   aetherKey,
   box,
   source,
   scale,
-  stale,
+  stalenessTimeout,
   borderRadius,
   faded,
   onOffNominalChange,
@@ -61,34 +58,19 @@ export const BandStrip = ({
   const clock = bands.some((b) => b.flashing)
     ? telem.flashClock()
     : telem.noopNumericSourceSpec;
-  const memoProps = useMemoDeepEqual({
-    box,
-    source,
-    clock,
-    scale,
-    stale,
-    borderRadius,
-    faded,
-  });
-  const { setState, subscribe, getSnapshot } = Aether.useLifecycle({
+  const { reported: offNominal } = Aether.useControlled({
     aetherKey,
     type: bandStrip.BandStrip.TYPE,
     schema: bandStrip.stateZ,
-    initialState: memoProps,
+    props: { box, source, clock, scale, stalenessTimeout, borderRadius, faded },
+    select: (state) => state.offNominal,
   });
-  useEffect(
-    () => setState((state) => ({ ...state, ...memoProps })),
-    [memoProps, setState],
-  );
-  const offNominal = useSyncExternalStore(subscribe, () => getSnapshot().offNominal);
   useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);
-  const extent = bandStrip.extent(bands);
+  const zones = bandStrip.zones(bands);
   return (
     <div className={CSS.B("band-strip")} {...rest}>
-      {bands.map((band, i) => {
+      {zones.map(({ band, lower, upper }, i) => {
         const next = bands.at(i + 1);
-        const start = bandStrip.position(extent, band.threshold);
-        const end = next == null ? 1 : bandStrip.position(extent, next.threshold);
         const from = zoneColor(band.color);
         const to = scale.smooth && next != null ? zoneColor(next.color) : from;
         return (
@@ -96,8 +78,8 @@ export const BandStrip = ({
             key={band.key}
             className={CSS.BE("band-strip", "zone")}
             style={{
-              left: `${start * 100}%`,
-              width: `${(end - start) * 100}%`,
+              left: `${lower * 100}%`,
+              width: `${(upper - lower) * 100}%`,
               background: `linear-gradient(to right, ${from}, ${to})`,
             }}
           />

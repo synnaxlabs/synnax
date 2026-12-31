@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -50,7 +49,7 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the device outside any device write, so the service
+		// A group delete rewrites the device outside any device write, so the service
 		// sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, d *Device) error {
 			s.state.Dispatcher().
@@ -61,23 +60,14 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, *Device]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_labjack_device_action_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-		}); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_labjack_device_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -86,17 +76,6 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// DropDangling removes from d each input channel and output state channel that does not
-// exist in tx. It leaves the output commands in place. It reports whether it removed
-// one.
-func (s *Service) DropDangling(
-	ctx context.Context,
-	tx gorp.Tx,
-	d *Device,
-) (bool, error) {
-	return s.table.DropDangling(ctx, tx, d)
-}
-
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -104,6 +83,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

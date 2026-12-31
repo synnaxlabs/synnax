@@ -255,4 +255,118 @@ describe("Uses", () => {
     await vi.advanceTimersByTimeAsync(5);
     await closed;
   });
+
+  it("should refetch only the watched records whose uses the caller picks", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
+    const stored: Record<string, string[]> = { a: ["x"], b: ["y"], c: ["x"] };
+    const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> =>
+      keys.map((key) => ({ key, uses: stored[key] })),
+    );
+    const uses = createUses(cache, { retrieve });
+    await uses.fetch({ keys: ["a", "b", "c"], includeUses: true });
+    uses.trigger.attach(
+      { keys: ["a", "b"], includeUses: true },
+      () => {},
+      () => ["a", "b"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(200);
+    retrieve.mockClear();
+    uses.refresh((held) => held.includes("z"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retrieve).not.toHaveBeenCalled();
+    stored.a = ["x2"];
+    uses.refresh((held) => held.includes("x"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retrieve.mock.calls.map(([{ keys }]) => keys)).toEqual([["a"]]);
+    expect(uses.usesOf("a")).toEqual(["x2"]);
+    // Nothing watches c, so it holds no uses that could be stale.
+    expect(uses.usesOf("c")).toBeUndefined();
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
+  });
+
+  it("should refetch the uses whose first fetch was in flight at a refresh", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
+    const first = Promise.withResolvers<Rec[]>();
+    const retrieve = vi
+      .fn<(request: Request) => Promise<Rec[]>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([{ key: "a", uses: ["new"] }]);
+    const uses = createUses(cache, { retrieve });
+    uses.trigger.attach(
+      { keys: ["a"], includeUses: true },
+      () => {},
+      () => ["a"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(200);
+    const fetched = uses.fetch({ keys: ["a"], includeUses: true });
+    uses.refresh(() => true);
+    first.resolve([{ key: "a", uses: ["old"] }]);
+    await fetched;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(uses.usesOf("a")).toEqual(["new"]);
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
+  });
+
+  it("should keep the uses of the last change when an earlier refetch replies late", async () => {
+    // The refetch throttle runs on fake time, so the spec sets each gap.
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const stream = new PushStreamer();
+    const cache = new query.Cache({ openStreamer: async () => stream });
+    let usesOfA: string[] = [];
+    let calls = 0;
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const uses = createUses(cache, {
+      retrieve: async ({ keys }: Request): Promise<Rec[]> => {
+        calls++;
+        const read = usesOfA;
+        // The first refetch after a change replies only once the spec releases it.
+        if (calls === 2) await held;
+        return keys.map((key) => ({ key, uses: key === "a" ? read : [] }));
+      },
+    });
+    uses.created(["a"]);
+    uses.trigger.attach(
+      { keys: ["a"], includeUses: true },
+      () => {},
+      () => ["a"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(100);
+    const change = async (wait: number): Promise<void> => {
+      stream.push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series(["recs:a"]),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(wait);
+    };
+    usesOfA = ["x"];
+    await change(150);
+    usesOfA = ["x", "y"];
+    await change(300);
+    release();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls).toBe(3);
+    expect(uses.usesOf("a")).toEqual(["x", "y"]);
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
+  });
 });

@@ -285,6 +285,31 @@ func CollectNamedPrimaries(
 	return primaries
 }
 
+// Unparen returns the expression in the parentheses that wrap all of expr, or expr.
+func Unparen(expr IExpressionContext) IExpressionContext {
+	for {
+		postfix := getPostfixExpression(expr)
+		if postfix == nil || postfix.GetChildCount() != 1 {
+			return expr
+		}
+		primary := postfix.PrimaryExpression()
+		if primary == nil || primary.LPAREN() == nil || primary.Expression() == nil {
+			return expr
+		}
+		expr = primary.Expression()
+	}
+}
+
+// StructValueOf returns the struct value that is the whole of expr, or nil.
+func StructValueOf(expr IExpressionContext) IStructValueContext {
+	postfix := getPostfixExpression(Unparen(expr))
+	if postfix == nil || postfix.GetChildCount() != 1 ||
+		postfix.PrimaryExpression() == nil {
+		return nil
+	}
+	return postfix.PrimaryExpression().StructValue()
+}
+
 // GetPrimaryExpression extracts the primary expression from an expression that has no
 // operators. Returns nil if the expression contains any binary or unary operators.
 func GetPrimaryExpression(expr IExpressionContext) IPrimaryExpressionContext {

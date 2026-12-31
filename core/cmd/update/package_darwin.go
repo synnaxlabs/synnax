@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
-	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -48,7 +47,7 @@ func customize(group *cobra.Command) {
 				return errors.Wrap(err, "failed to get executable path")
 			}
 			w := c.OutOrStdout()
-			u := newUpdater(w, inst, release.Config{}, 0)
+			u := newUpdater(w, inst, updater.Config{})
 			if err = updateFromPath(
 				c,
 				u,

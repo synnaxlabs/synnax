@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type connection,
   DataType,
   type group,
   project,
@@ -18,8 +19,8 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { Panel, Schematic as PSchematic, Synnax } from "@synnaxlabs/pluto";
+import { aether, latestSample } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -95,6 +96,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GaugeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "gauge";
+  override schema = stubStateZ;
+}
+
 class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   static readonly TYPE = "backdrop";
   override schema = stubStateZ;
@@ -115,8 +121,10 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
+  ...latestSample.REGISTRY,
 };
 
 /**
@@ -124,19 +132,17 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
  * session wiring, so a render count sees only what the children read.
  */
 export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <PSchematic.Suspended schematicKey={key}>
       <PSchematic.Schematic
         editable
         visible
-        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
-        onViewportChange={() => {}}
         onEditableChange={() => {}}
-        fitViewOnResize={false}
-        setFitViewOnResize={() => {}}
         viewportMode="select"
         onViewportModeChange={() => {}}
+        snap={{ disabled: true, mode: "partner" }}
+        onSnapChange={() => {}}
       >
         {children}
       </PSchematic.Schematic>
@@ -205,11 +211,13 @@ export interface RenderSchematicOptions {
   bindings?: Record<string, string[]>;
   /** The platform the keys show for. Defaults to the Console wrapper's. */
   os?: runtime.OS;
+  /** The connection status the component sees. Defaults to disconnected. */
+  connectionStatus?: connection.Status;
 }
 
 const BINDINGS = Command.createBindings([
   ...Schematic.COMMANDS,
-  ...Vis.DIAGRAM_COMMANDS,
+  ...Schematic.CANVAS_COMMANDS,
 ]);
 
 /**
@@ -228,6 +236,7 @@ export const renderSchematic = async (
     visible = false,
     bindings,
     os,
+    connectionStatus,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -235,6 +244,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
+    // The tooltip of a symbol reads the newest sample of its channel.
+    telemetry: visible,
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -242,6 +253,7 @@ export const renderSchematic = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   if (visible) {
@@ -250,18 +262,26 @@ export const renderSchematic = async (
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
-  const Content = visible ? inPointer(Component) : Component;
+  const Placed = visible ? inPointer(Component) : Component;
+  const Content = (): ReactElement =>
+    connectionStatus == null ? (
+      <Placed />
+    ) : (
+      <Synnax.TestProvider client={as} status={connectionStatus}>
+        <Placed />
+      </Synnax.TestProvider>
+    );
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Content />
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });
@@ -312,10 +332,6 @@ export const getInspector = (): HTMLElement =>
 /** Returns the state strip above the drawing of the symbol editor. */
 export const getStateStrip = (): HTMLElement =>
   getEditorPart("console-symbol-editor__strip", "state strip");
-
-/** Returns the open paint dialog of the symbol editor. */
-export const getPaintDialog = (): HTMLElement =>
-  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -403,46 +419,6 @@ export const getPane = (): HTMLElement => {
  * is open. */
 export const isControlPinned = (control: Element): boolean =>
   control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
-
-/** An item of an open menu: its label, and whether it leads with an icon. */
-export interface MenuItem {
-  label: string;
-  icon: boolean;
-}
-
-/**
- * Reads the open context menu, or the open submenu named title, as its groups: the
- * items between the dividers that show.
- */
-export const readMenu = (title?: string): MenuItem[][] => {
-  const surface =
-    title == null
-      ? document.querySelector<HTMLElement>(".lyra-menu-context")
-      : screen.getByRole("dialog", { name: title, hidden: true });
-  assertDefined(surface, "no open menu");
-  const groups: MenuItem[][] = [[]];
-  for (const child of Array.from(surface.children)) {
-    if (child.classList.contains("lyra-menu__divider")) {
-      if (getComputedStyle(child).display !== "none") groups.push([]);
-      continue;
-    }
-    const item = child.matches('[role="menuitem"]')
-      ? child
-      : child.querySelector('[role="menuitem"]');
-    if (item == null) continue;
-    const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="shortcut"]')?.remove();
-    groups[groups.length - 1].push({
-      label: (label.textContent ?? "").trim(),
-      icon: item.querySelector(":scope > svg:first-child") != null,
-    });
-  }
-  return groups;
-};
-
-/** Reads the labels of the open context menu or submenu, by group. */
-export const readMenuLabels = (title?: string): string[][] =>
-  readMenu(title).map((group) => group.map(({ label }) => label));
 
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (

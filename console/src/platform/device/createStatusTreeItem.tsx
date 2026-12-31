@@ -49,8 +49,12 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   /** Retrieves the record for a copy as JSON item. Without it, no item. */
   retrieve?: Tree.Retrieve;
   linkable?: boolean;
+  /** Lists what shows under the resource. Without it, the item does not expand. */
+  children?: Tree.Children;
   /** Shows where the resource sits, as a device row does. */
   location: StatusTreeItemLocation<R>;
+  /** Whether nothing checks the resource, so its status holds in an outage. */
+  connectionless?: boolean;
 }
 
 /**
@@ -69,7 +73,9 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   taskItems = [],
   retrieve,
   linkable,
+  children,
   location,
+  connectionless,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
@@ -85,7 +91,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
       ? undefined
       : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
   const useRenameOrNull = useRenameResource ?? (() => null);
-  const renamable = useRenameResource != null;
+  const renameable = useRenameResource != null;
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
@@ -159,9 +165,10 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         resource={resource}
         logo={icon}
         deviceStatus={data?.status}
+        connectionless={connectionless}
         location={data == null ? "" : location.value(data)}
         locationFormat={location.format}
-        renamable={renamable}
+        renameable={renameable}
       />
     );
   };
@@ -170,6 +177,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     icon,
     typeName,
     linkable,
+    children,
     useRename: useRenameResource,
     Content,
     ContextMenu: TreeContextMenu,

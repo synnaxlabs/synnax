@@ -13,6 +13,7 @@ import { icd } from "@/icd";
 
 const MESSAGE_KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
 const FIELD_KEY = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f60";
+const PROJECT_KEY = "7c9f5a3e-4b6d-4e8f-8ab1-2c3d4e5f6071";
 
 const createICD = (): icd.ICD =>
   icd.icdZ.parse({
@@ -50,6 +51,18 @@ describe("icd.reduceAll", () => {
     ]);
     expect(next.messages[0].payload.fields[0]).not.toHaveProperty("default");
     expect(icd.reduceAll(next, inverse).next).toEqual(withDefault);
+  });
+
+  it("should move an ICD out of its project with a set of null", () => {
+    const inProject = icd.reduceAll(createICD(), [
+      icd.set({ path: ["project"], value: PROJECT_KEY }),
+    ]).next;
+    expect(inProject.project).toEqual(PROJECT_KEY);
+    const { next, inverse } = icd.reduceAll(inProject, [
+      icd.set({ path: ["project"], value: null }),
+    ]);
+    expect(next.project).toBeUndefined();
+    expect(icd.reduceAll(next, inverse).next).toEqual(inProject);
   });
 
   it("should set a snake_case path in the camelCase ICD", () => {

@@ -273,7 +273,7 @@ message = sy.icd.Message(
     payload=sy.icd.JSONPayload(fields=[value, source]),
     http=sy.icd.HTTPRequest(method="PUT", path="/api/v1/setpoint"),
 )
-ic = client.icds.create(name="HTTP Server", messages=[message])
+ic = client.icds.create(name="HTTP Server commands", messages=[message])
 
 sy.http.WriteEndpoint(
     icd=ic.key,

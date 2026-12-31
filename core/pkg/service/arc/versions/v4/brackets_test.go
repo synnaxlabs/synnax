@@ -369,19 +369,22 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 	)
 
 	// A document mid-edit can hold many open brackets. The rewrite must stay linear in
-	// the token count, so a broken program cannot stall the upgrade. Growing the input
-	// 32 times grows a linear rewrite's time about 32 times and a quadratic one's by
-	// hundreds, so the bound holds against a noisy runner.
+	// the token count, so a broken program cannot stall the upgrade. The control has at
+	// least as many tokens, but its brackets close, so a slow runner slows both alike.
+	// A scan to the end from each open bracket takes many times as long.
 	DescribeTable("Should stay linear on brackets that never close",
-		func(unit, want string, n int) {
-			Expect(v4.SwapBrackets(strings.Repeat(unit, n))).
-				To(Equal(strings.Repeat(want, n)))
-			Expect(growth(unit, n)).To(BeNumerically("<", 3*growthFactor))
+		func(src, want, control string) {
+			Expect(v4.SwapBrackets(src)).To(Equal(want))
+			Expect(slowdown(src, control)).To(BeNumerically("<", 5))
 		},
-		Entry("open braces", "{", "{", 250),
-		// Literals lex fast, so they lengthen a scan past each header at little cost.
+		Entry("open braces",
+			strings.Repeat("{", 20000),
+			strings.Repeat("{", 20000),
+			strings.Repeat("{}", 10000)),
 		Entry("declarations with no body",
-			"func f(0,0,0,0,0,0,0,0,0,0) ", "func f() {0,0,0,0,0,0,0,0,0,0} ", 150),
+			strings.Repeat("func f() ", 10000),
+			strings.Repeat("func f() {} ", 10000),
+			strings.Repeat("func f() {}", 10000)),
 	)
 })
 
@@ -414,31 +417,29 @@ func analyzeAndCompile(ctx SpecContext, src string) ir.IR {
 	return program
 }
 
-const growthFactor = 32
-
 // measured is the least time that perCall measures over. It is many times the 16 ms
 // tick of the Windows clock, so one tick changes the result little.
 const measured = 100 * time.Millisecond
 
-// growth returns how many times longer SwapBrackets takes on growthFactor*n copies of
-// unit than on n.
-func growth(unit string, n int) float64 {
-	small, large := strings.Repeat(unit, n), strings.Repeat(unit, growthFactor*n)
-	return float64(perCall(large)) / float64(perCall(small))
+// slowdown returns how many times longer SwapBrackets takes on src than on control. It
+// takes turns between them and keeps the fastest time of each, since a busy runner only
+// adds time.
+func slowdown(src, control string) float64 {
+	srcTime, controlTime := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range 3 {
+		srcTime = min(srcTime, perCall(src))
+		controlTime = min(controlTime, perCall(control))
+	}
+	return float64(srcTime) / float64(controlTime)
 }
 
 // perCall returns the time of one SwapBrackets call on src, averaged over calls that
-// take at least measured in all. It keeps the fastest of three averages, since a busy
-// runner only adds time.
+// take at least measured in all.
 func perCall(src string) time.Duration {
-	fastest := time.Duration(math.MaxInt64)
-	for range 3 {
-		var calls time.Duration
-		start := time.Now()
-		for ; time.Since(start) < measured; calls++ {
-			v4.SwapBrackets(src)
-		}
-		fastest = min(fastest, time.Since(start)/calls)
+	var calls time.Duration
+	start := time.Now()
+	for ; time.Since(start) < measured; calls++ {
+		v4.SwapBrackets(src)
 	}
-	return fastest
+	return time.Since(start) / calls
 }

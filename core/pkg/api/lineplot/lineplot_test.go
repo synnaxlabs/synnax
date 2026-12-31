@@ -49,7 +49,7 @@ func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
 	})).To(Succeed())
 	return ch, apilineplot.CreateRequest{
 		LinePlots: defaults.Fill([]lineplot.LinePlot{{
-			Name:     "Plotted",
+			Name:     uuid.New().String(),
 			Project:  &proj.Key,
 			Channels: lineplot.Channels{Y1: []channel.Key{ch.Key()}},
 		}}),
@@ -205,7 +205,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		lp = createLinePlot(ctx, "Deleted")
+		lp = createLinePlot(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apilineplot.DeleteRequest{
@@ -264,7 +264,7 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		lp = createLinePlot(ctx, "Dispatched")
+		lp = createLinePlot(ctx, uuid.New().String())
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 		DeferCleanup(svc.LinePlot.OnAction(rec.Record))
 	})
@@ -275,26 +275,29 @@ var _ = Describe("Dispatch", func() {
 			Actions:     acts,
 		})
 	}
-	rename := lineplot.NewSetAction(
-		lineplot.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() lineplot.Action {
+		return lineplot.NewSetAction(lineplot.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + lp.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the line plot and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, lp.ResourceID()))
-			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal(lp.Name))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 	)
 	It("Should stamp the dispatch key onto the action batch", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), lp.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveLinePlot(ctx, lp.Key).Name).
+			To(Equal("Renamed " + lp.Key.String()))
 		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", lp.Key),
 			HaveField("DispatchKey", "dk-dispatch"),
-			HaveField("Actions", []lineplot.Action{rename}),
+			HaveField("Actions", []lineplot.Action{rename()}),
 		)))
 	})
 })
@@ -362,7 +365,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -370,7 +373,7 @@ var _ = Describe("Create in a group", func() {
 		) (apilineplot.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apilineplot.CreateRequest{
 				LinePlots: defaults.Fill([]lineplot.LinePlot{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				}),
 			})
 		}
@@ -436,9 +439,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		target = createLinePlot(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
+		target = createLinePlot(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 	})
 	setGroup := func(k group.Key) lineplot.Action {

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/channel/channel.h"
 #include "x/cpp/breaker/breaker.h"
@@ -19,6 +20,8 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/series.h"
+
+#include "driver/common/input.h"
 
 namespace driver::common {
 /// @brief used to regulate the acquisition speed of a task, and provide timing
@@ -266,25 +269,21 @@ inline void emplace_group_time(
     t->write_linspace(start, end, n);
 }
 
-/// @brief makes fr hold a series for each of channels and a time for each of the
-/// given number of time groups, by position, each with room for samples_per_chan
-/// samples. Does nothing when fr already holds them, so a read reuses the buffers.
-template<typename ChannelContainer>
-void initialize_frame(
+/// @brief makes fr hold a series for each of inputs and a time for each of the given
+/// number of time groups, by position, each with room for samples_per_chan samples.
+/// Does nothing when fr already holds them, so a read reuses the buffers.
+inline void initialize_frame(
     x::telem::Frame &fr,
-    const ChannelContainer &channels,
+    const std::vector<Input> &inputs,
     const size_t groups,
     const size_t samples_per_chan
 ) {
     const auto timed = fr.times != nullptr ? fr.times->size() : 0;
-    if (fr.size() == channels.size() && timed == groups) return;
+    if (fr.size() == inputs.size() && timed == groups) return;
     fr.clear();
-    fr.reserve(channels.size());
-    for (const auto &ch: channels)
-        fr.emplace(
-            ch->synnax_key,
-            x::telem::Series(ch->ch.data_type, samples_per_chan)
-        );
+    fr.reserve(inputs.size());
+    for (const auto &in: inputs)
+        fr.emplace(in.ch.key, x::telem::Series(in.read_type(), samples_per_chan));
     for (std::uint32_t g = 0; g < groups; g++)
         fr.emplace_time(g, x::telem::Series(x::telem::TIMESTAMP_T, samples_per_chan));
 }

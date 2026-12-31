@@ -19,7 +19,6 @@ const STARTED = 1_700_000_000_000_000_000n;
 
 // As the native side sends it: with the names of the state file, and times as strings.
 const SNAPSHOT = {
-  host: "test-cell-2",
   condition: "held",
   icon_hidden: false,
   file_vault: true,
@@ -28,7 +27,7 @@ const SNAPSHOT = {
     version: "0.63.0",
     data: "/Library/Application Support/synnax-core/data",
     phase: "stopped",
-    step: "driver",
+    step: "serve",
     process: 412,
     started: String(STARTED),
     updated: String(STARTED),
@@ -87,6 +86,7 @@ describe("Native.tauri", () => {
       step: "install",
       when_idle: false,
       undo: false,
+      refused: false,
       process: 512,
       started: String(STARTED),
       updated: String(STARTED),
@@ -139,10 +139,16 @@ describe("Native.tauri", () => {
     expect(onAsk).not.toHaveBeenCalled();
   });
 
+  it("should read the networks of this computer", async () => {
+    const wifi = { name: "Wi-Fi", address: "10.0.4.17", network: "10.0.4.0/22" };
+    mockCommands({ networks: [wifi] });
+    expect(await Native.tauri().readNetworks()).toEqual([wifi]);
+  });
+
   it("should send each action with its arguments", () => {
     const calls = mockCommands();
     const bridge = Native.tauri();
-    bridge.change({ type: "set_port", port: 9091 });
+    bridge.change({ type: "set", port: 9091, diskReserve: 2000 });
     bridge.openWindow("restart");
     bridge.openConsole();
     bridge.hideIcon();
@@ -150,9 +156,11 @@ describe("Native.tauri", () => {
     bridge.checkRelease();
     bridge.chooseFile();
     bridge.dismissUpdate();
+    bridge.showData();
+    bridge.showSettings();
     bridge.change({ type: "setup" }, "a Secret_word");
     expect(calls).toEqual([
-      ["change", { change: { type: "set_port", port: 9091 } }],
+      ["change", { change: { type: "set", port: 9091, disk_reserve: 2000 } }],
       ["open_window", { question: "restart" }],
       ["open_console", {}],
       ["hide_icon", {}],
@@ -160,6 +168,8 @@ describe("Native.tauri", () => {
       ["check_release", {}],
       ["choose_file", {}],
       ["dismiss_update", {}],
+      ["show_data", {}],
+      ["show_settings", {}],
       ["change", { change: { type: "setup" }, password: "a Secret_word" }],
     ]);
   });

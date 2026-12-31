@@ -34,7 +34,6 @@ from synnax.can.bus.types_gen import (
     KvaserAdapter,
     Order,
     OrderField,
-    ReadChannels,
     RetrieveRequest,
     RetrieveResponse,
     SocketcanAdapter,
@@ -43,7 +42,6 @@ from synnax.can.bus.types_gen import (
     StatusDetails,
     Where,
     WhereInput,
-    WriteChannel,
     resource_id,
 )
 
@@ -65,7 +63,6 @@ __all__ = [
     "MovePayload",
     "Order",
     "OrderField",
-    "ReadChannels",
     "RemovePayload",
     "RetrieveRequest",
     "RetrieveResponse",
@@ -76,7 +73,6 @@ __all__ = [
     "StatusDetails",
     "Where",
     "WhereInput",
-    "WriteChannel",
     "create",
     "insert",
     "move",

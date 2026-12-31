@@ -129,6 +129,15 @@ var _ = Describe("Decoding into the caller's values", func() {
 			).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		})
 
+		It("Should set an empty slice for a missing key", func(ctx SpecContext) {
+			var out []optionalEntry
+			Expect(gorp.BindValues(
+				pointers.NewRetrieve().Where(keys(99)).SkipMissingKeys(),
+				&out,
+			).Exec(ctx, db)).To(Succeed())
+			Expect(out).To(Equal([]optionalEntry{}))
+		})
+
 		It(
 			"Should give the bound values to the entries binding",
 			func(ctx SpecContext) {

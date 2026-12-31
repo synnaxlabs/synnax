@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 )
@@ -66,7 +67,7 @@ func (createRequestTranslator) Backward(
 ) (channel.CreateRequest, error) {
 	channels, err := pb.ChannelsFromPB(msg.Channels)
 	if err != nil {
-		return channel.CreateRequest{}, err
+		return channel.CreateRequest{}, common.Invalid(err, "channels")
 	}
 	return channel.CreateRequest{
 		Channels:             channels,

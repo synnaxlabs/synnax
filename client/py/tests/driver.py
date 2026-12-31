@@ -85,3 +85,24 @@ def set_reply(
             owner=sy.task.resource_id(cmd.task),
         )
     )
+
+
+def answer_scan(
+    client: sy.Synnax,
+    scan: sy.Task,
+    command: str,
+    variant: sy.status.Variant,
+    message: str,
+    description: str = "",
+    data: dict[str, JsonValue] | None = None,
+) -> Driver:
+    """Runs a Driver that checks that the next command goes to the scan task with the
+    command type, then answers it with a status."""
+
+    def answer(ready: threading.Event) -> None:
+        cmd = read_command(client, ready)
+        assert cmd.task == scan.key
+        assert cmd.type == command
+        set_reply(client, cmd, variant, message, description, data)
+
+    return Driver(answer)

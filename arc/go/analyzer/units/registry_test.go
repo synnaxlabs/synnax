@@ -10,14 +10,54 @@
 package units_test
 
 import (
+	"cmp"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
+	"slices"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/unit"
 )
+
+// ambiguous holds the names that the shared list leaves out, because people use each
+// for two units: ton for 1,000 kg and for 2,000 lb, the others for powers of 1,000 and
+// of 1,024 bytes.
+var ambiguous = []string{"ton", "KB", "MB", "GB"}
+
+// registryEntries returns one entry per unit name in the source of the registry, so a
+// unit that only Arc has fails. It leaves out the ambiguous names.
+func registryEntries() []TableEntry {
+	GinkgoHelper()
+	file := MustSucceed(parser.ParseFile(
+		token.NewFileSet(), "registry.go", nil, parser.SkipObjectResolution,
+	))
+	var entries []TableEntry
+	ast.Inspect(file, func(n ast.Node) bool {
+		if spec, ok := n.(*ast.ValueSpec); ok {
+			return spec.Names[0].Name == "registry"
+		}
+		pair, ok := n.(*ast.KeyValueExpr)
+		if !ok {
+			return true
+		}
+		if key, ok := pair.Key.(*ast.BasicLit); ok {
+			name := MustSucceed(strconv.Unquote(key.Value))
+			if !slices.Contains(ambiguous, name) {
+				entries = append(entries, Entry(name, name))
+			}
+		}
+		return false
+	})
+	Expect(entries).ToNot(BeEmpty())
+	return entries
+}
 
 var _ = Describe("Registry", func() {
 	Describe("Resolve", func() {
@@ -31,8 +71,7 @@ var _ = Describe("Registry", func() {
 		DescribeTable(
 			"Valid units",
 			func(unitName string, expected validEntry) {
-				u, ok := units.Resolve(unitName)
-				Expect(ok).To(BeTrue())
+				u := MustBeOK(units.Resolve(unitName))
 				Expect(u.Name).To(Equal(expected.name))
 				if expected.approx {
 					Expect(u.Scale).To(BeNumerically("~", expected.scale, 0.01))
@@ -103,6 +142,26 @@ var _ = Describe("Registry", func() {
 		Entry("psi to Pa", "psi", "Pa", 0.45359237*9.80665/(0.0254*0.0254)),
 		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
 	)
+
+	DescribeTable("Should give each unit the size that Synnax shows it in",
+		func(name string) {
+			// The time of Arc counts nanoseconds, and the shared list counts seconds.
+			bases := map[types.Dimensions]float64{types.DimTime: 1e9}
+			arc := MustBeOK(units.Resolve(name))
+			shown := MustBeOK(unit.Find(name))
+			size := shown.Factor / shown.Divisor * cmp.Or(bases[arc.Dimensions], 1)
+			Expect(arc.Scale).To(BeNumerically("~", size, size*1e-12))
+		},
+		registryEntries(),
+	)
+
+	It("Should hold each name that the shared list leaves out", func() {
+		for _, name := range ambiguous {
+			MustBeOK(units.Resolve(name))
+			_, ok := unit.Find(name)
+			Expect(ok).To(BeFalse(), name)
+		}
+	})
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOK(units.Resolve("m"))

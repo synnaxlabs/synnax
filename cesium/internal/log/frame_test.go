@@ -125,8 +125,7 @@ var _ = Describe("Frame", func() {
 		f := log.Frame{Count: 1, Sequence: 9, Entries: entries}
 		b := f.Append(nil, db, generation, 8_192)
 		b[40] ^= 0xFF
-		size, ok := log.FrameSize(b[:log.FrameHeaderSize])
-		Expect(ok).To(BeTrue())
+		size := MustBeOK(log.FrameSize(b[:log.FrameHeaderSize]))
 		Expect(size).To(Equal(f.Size()))
 	})
 
@@ -261,6 +260,15 @@ var _ = Describe("Frame", func() {
 		}
 	})
 })
+
+var _ = DescribeTable(
+	"NextBlock",
+	func(off, want int64) { Expect(log.NextBlock(off)).To(Equal(want)) },
+	Entry("the start of the file", int64(0), int64(0)),
+	Entry("the start of a block", int64(8_192), int64(8_192)),
+	Entry("the first byte after a start", int64(8_193), int64(12_288)),
+	Entry("the last byte of a block", int64(12_287), int64(12_288)),
+)
 
 var _ = Describe("Header", func() {
 	DescribeTable(

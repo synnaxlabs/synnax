@@ -28,6 +28,7 @@ import { ContextMenu } from "@/feature/task/ContextMenu";
 import { DataSaving } from "@/feature/task/dataSaving";
 import { useOpenSelector } from "@/feature/task/Selector";
 import { useCommand } from "@/feature/task/useCommand";
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Framer } from "@/platform/framer";
@@ -57,7 +58,7 @@ const filter = (task: task.Task) => !task.internal;
 const Content = () => {
   const [selected, setSelected] = useState<task.Key[]>([]);
   const menuProps = Menu.useContextMenu();
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const openSelector = useOpenSelector();
   const hasCreatePermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const { data, getItem, subscribe, more, answered } = Task.useList({
@@ -69,11 +70,9 @@ const Content = () => {
   const { update: rename } = Task.useRename();
   const sendCommand = useCommand();
   const { update: setDataSaving } = DataSaving.useSet();
-  const handleEdit = (key: task.Key) =>
-    openTab({ variant: "resource", resource: task.resourceID(key) });
+  const handleEdit = (key: task.Key) => openResource({ id: task.resourceID(key) });
   const { update: renameArc } = Arc.useRename();
-  const handleEditArc = (key: arc.Key) =>
-    openTab({ variant: "resource", resource: arc.resourceID(key) });
+  const handleEditArc = (key: arc.Key) => openResource({ id: arc.resourceID(key) });
   // The row of an Arc edits the name of the Arc.
   const handleRename = (tsk: task.Task) =>
     Text.edit(`text-${arc.task.arcKeyOf(tsk) ?? tsk.key}`);
@@ -139,7 +138,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "task",
   icon: <Icon.Task />,
   content: <Content />,
-  keys: ["T"],
+  keys: ["Alt+T"],
   tooltip: "Tasks",
   name: "tasks",
   initialSize: 300,
@@ -198,16 +197,21 @@ const TaskListItem = ({
   const hasUpdatePermission = Access.useUpdateGranted(task.resourceID(itemKey));
   const canControl = Framer.useCanCommand();
   const details = task_?.status?.details;
-  let variant = task_?.status?.variant;
+  const knownStatus = Connection.useKnownStatus(task_?.status);
+  let variant = knownStatus?.variant;
   const icon = getIcon(task_?.type ?? "");
-  const isLoading = variant === "loading";
   const isRunning = details?.running === true;
+  // A deploy of a running task leaves Stop enabled, which cancels the deploy.
+  const isDeploying = PlatformTask.useDeploys().isActive(itemKey) && !isRunning;
+  const isLoading = task_?.status?.variant === "loading" || isDeploying;
   const isDrifted = task_ != null && task.drifted(task_.payload);
   const config = task_?.config;
   const dataSaving =
     config != null && typeof config === "object" && "dataSavingDisabled" in config
       ? config.dataSavingDisabled !== true
       : null;
+  const isSaving =
+    isRunning && knownStatus === task_?.status && dataSaving === true && !isDrifted;
   if (!isRunning && variant === "success") variant = "info";
   const handleStartStopClick = () => onStopStart(isRunning ? "stop" : "start", itemKey);
   const handleDataSavingClick = () =>
@@ -257,10 +261,7 @@ const TaskListItem = ({
           size="small"
           className={CSS.cls(
             CSS.BE("task", "data-saving"),
-            isRunning &&
-              dataSaving &&
-              !isDrifted &&
-              CSS.BEM("task", "data-saving", "active"),
+            isSaving && CSS.BEM("task", "data-saving", "active"),
           )}
           textColor={
             dataSaving ? "var(--pluto-primary-z)" : "var(--pluto-text-disabled)"

@@ -31,6 +31,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
@@ -690,6 +691,121 @@ var _ = Describe("Engine", func() {
 			},
 		)
 
+		Describe("Units", func() {
+			var ch channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				ch = channel.Channel{
+					Name:     "units_" + uuid.New().String()[:8],
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+			})
+			// writeIn writes value to ch at the given second, in unit.
+			writeIn := func(ctx context.Context, second int, value float64, unit string) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(second),
+					ControlSubject: testSubject,
+					Units:          map[channel.Key]string{ch.Key(): unit},
+				}))
+				Expect(MustSucceed(w.Write(timed(
+					w,
+					[]telem.TimeStamp{at(second)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(value)},
+				)))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+
+			It("Should send each stored sample in the unit of its channel", func(
+				ctx SpecContext,
+			) {
+				writeIn(ctx, 1, 150, "kPa")
+				writeIn(ctx, 2, 2, "bar")
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(e.Dropped()).To(BeEmpty())
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(1), 150.0),
+					point(at(2), 200.0),
+				}))
+			})
+
+			It("Should leave out a channel with samples that do not convert, and send "+
+				"the others", func(ctx SpecContext) {
+				kept := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(3)},
+					map[channel.Key]telem.Series{kept.Key(): telem.NewSeriesV(3.0)})
+				writeIn(ctx, 1, 150, "kPa")
+				writeIn(ctx, 2, 5, "V")
+				e := open(ctx, channel.Keys{ch.Key(), kept.Key()})
+				Expect(e.Dropped()).To(HaveExactElements(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"channel %s (%d) has samples in V, which do not convert to kPa",
+						ch.Name, ch.Key(),
+					)),
+				)))
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", kept.Name)).To(Equal([]fake.Point{
+					point(at(3), 3.0),
+				}))
+				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+			})
+
+			It("Should end an upload with no retry on a later sample that does not "+
+				"convert", func(ctx SpecContext) {
+				writeIn(ctx, 1, 150, "kPa")
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeIn(ctx, 2, 5, "V")
+				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
+					"has samples in V, which do not convert to kPa",
+				)))
+				Expect(rec.retryErrors()).To(BeEmpty())
+			})
+
+			It("Should send a whole-number channel with converted samples as decimals",
+				func(ctx SpecContext) {
+					count := channel.Channel{
+						Name:     "units_" + uuid.New().String()[:8],
+						DataType: telem.Int32T,
+						Units: map[channel.UnitKey]string{
+							channel.UnlabeledUnit: "m",
+						},
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &count)
+					})).To(Succeed())
+					for i, unit := range []string{"m", "cm"} {
+						w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+							Keys:           channel.Keys{count.Key()},
+							Start:          at(i + 1),
+							ControlSubject: testSubject,
+							Units:          map[channel.Key]string{count.Key(): unit},
+						}))
+						Expect(MustSucceed(w.Write(timed(
+							w,
+							[]telem.TimeStamp{at(i + 1)},
+							map[channel.Key]telem.Series{
+								count.Key(): telem.NewSeriesV[int32](50),
+							},
+						)))).To(BeTrue())
+						Expect(w.Close()).To(Succeed())
+					}
+					e := open(ctx, channel.Keys{count.Key()})
+					Expect(e.Dropped()).To(BeEmpty())
+					Expect(e.Upload(ctx, all, nil)).To(Succeed())
+					Expect(server.Points("stand", count.Name)).To(Equal([]fake.Point{
+						point(at(1), 50.0),
+						point(at(2), 0.5),
+					}))
+				},
+			)
+		})
+
 		It("Should fail a new engine that leaves out every channel", func(
 			ctx SpecContext,
 		) {
@@ -756,6 +872,33 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Validate", func() {
+		It("Should name the projects of two channels at one path", func(
+			ctx SpecContext,
+		) {
+			keys := make(channel.Keys, 0, 2)
+			stands := make([]string, 0, 2)
+			for range 2 {
+				p := project.Project{
+					Key: uuid.New(), Name: "stand_" + uuid.New().String()[:8],
+				}
+				Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+					To(Succeed())
+				ch := channel.Channel{
+					Name: "pt_01", DataType: telem.Float64T, Project: &p.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				keys = append(keys, ch.Key())
+				stands = append(stands, "pt_01 in project "+p.Name)
+			}
+			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(MatchError(SatisfyAll(
+				ContainSubstring(stands[0]),
+				ContainSubstring(stands[1]),
+				ContainSubstring("have one name"),
+			)))
+		})
+
 		It("Should refuse two channels with one name, by their paths", func(
 			ctx SpecContext,
 		) {
@@ -769,7 +912,7 @@ var _ = Describe("Engine", func() {
 					ContainSubstring(east.Name+".temp"),
 					ContainSubstring(west.Name+".temp"),
 					ContainSubstring("have one name, and Sift would store them as one "+
-						"channel. Rename one of them, or send only one"),
+						"channel. Rename one of them, or send only one."),
 				)),
 			))
 			Expect(ingest.New(ctx, ingest.Config{
@@ -1112,7 +1255,7 @@ var _ = Describe("Engine", func() {
 				stamps[i] = at(s)
 			}
 			for key, s := range data {
-				clock = w.Clocks[key]
+				clock = w.Clocks()[key]
 				s.Clock = uint32(clock)
 				keys, series = append(keys, key), append(series, s)
 			}
@@ -1132,7 +1275,7 @@ var _ = Describe("Engine", func() {
 			east, west := createFolder(ctx), createFolder(ctx)
 			a, b := createIn(ctx, east), createIn(ctx, west)
 			w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-			Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
+			Expect(w.Clocks()[a.Key()]).ToNot(Equal(w.Clocks()[b.Key()]))
 			for _, key := range []channel.Key{a.Key(), b.Key()} {
 				put(w, []int{1}, map[channel.Key]telem.Series{
 					key: telem.NewSeriesV(1.0),
@@ -1165,7 +1308,7 @@ var _ = Describe("Engine", func() {
 					channel.Keys{a.Key(), c.Key()},
 					channel.Keys{b.Key()},
 				)
-				Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
+				Expect(w.Clocks()[a.Key()]).ToNot(Equal(w.Clocks()[b.Key()]))
 				put(w, []int{1, 3}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(1.0, 3.0),
 					c.Key(): telem.NewSeriesV(10.0, 30.0),
@@ -1379,7 +1522,7 @@ var _ = Describe("Engine", func() {
 				Expect(w.Close()).To(Succeed())
 			}
 			w := openGroups(ctx, 1, channel.Keys{ch.Key(), other.Key()})
-			clock := w.Clocks[ch.Key()]
+			clock := w.Clocks()[ch.Key()]
 			send(w, 1, ch, other)
 			// The group of the older channel keeps the clock, so ch moves to a new one.
 			w = openGroups(
@@ -1388,7 +1531,7 @@ var _ = Describe("Engine", func() {
 				channel.Keys{other.Key()},
 				channel.Keys{ch.Key()},
 			)
-			Expect(w.Clocks[ch.Key()]).ToNot(Equal(clock))
+			Expect(w.Clocks()[ch.Key()]).ToNot(Equal(clock))
 			send(w, count+1, ch)
 			sent := newSentConn(conn)
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: sent})
@@ -1511,14 +1654,14 @@ var _ = Describe("Engine", func() {
 			func(ctx SpecContext) {
 				a, b := free(ctx), free(ctx)
 				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
-				first := w.Clocks[b.Key()]
+				first := w.Clocks()[b.Key()]
 				put(w, []int{1, 2, 3}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
 					b.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
 				})
 				Expect(w.Close()).To(Succeed())
 				w = openGroups(ctx, 4, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+				Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
 					ToNot(HaveEach(first))
 				put(w, []int{4, 6}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(4.0, 6.0),
@@ -1628,7 +1771,7 @@ var _ = Describe("Engine", func() {
 				}
 				Expect(timesOf(a)()).To(Equal([]telem.TimeStamp{at(1)}))
 				Expect(timesOf(b)()).To(Equal([]telem.TimeStamp{at(1)}))
-				first := w.Clocks[b.Key()]
+				first := w.Clocks()[b.Key()]
 				put(w, []int{2}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(2.0),
 					b.Key(): telem.NewSeriesV(20.0),
@@ -1637,7 +1780,7 @@ var _ = Describe("Engine", func() {
 				Eventually(timesOf(b)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
 				Expect(w.Close()).To(Succeed())
 				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+				Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
 					ToNot(HaveEach(first))
 				put(w, []int{3, 5}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(3.0, 5.0),
@@ -1665,6 +1808,52 @@ var _ = Describe("Engine", func() {
 					point(at(4), 40.0),
 				}))
 				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send each live sample in the unit of its channel", func(
+				ctx SpecContext,
+			) {
+				ch := channel.Channel{
+					Name:     "units_" + uuid.New().String()[:8],
+					DataType: telem.Float64T,
+					Units: map[channel.UnitKey]string{
+						channel.UnlabeledUnit: "kPa",
+						1:                     "bar",
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				probe, waitLive := openProbe(ctx)
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					Units:            map[channel.Key]string{ch.Key(): "bar"},
+					Start:            at(1),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+				}))
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(2.0),
+				})
+				cfg, sent := liveConfig()
+				stop := stream(
+					ctx,
+					open(ctx, channel.Keys{ch.Key(), probe.Key()}, cfg),
+					ingest.Positions{ch.Key(): at(0), probe.Key(): at(0)},
+				)
+				waitLive(sent)
+				put(w, []int{2}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(3.0),
+				})
+				Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+					Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Expect(w.Close()).To(Succeed())
+				Expect(stop()).To(Succeed())
+				Expect(points(ch)()).To(Equal([]fake.Point{
+					point(at(1), 200.0),
+					point(at(2), 300.0),
+				}))
 			})
 
 			It("Should send the samples that only storage holds before a live one",
@@ -1745,7 +1934,7 @@ var _ = Describe("Engine", func() {
 				func(ctx SpecContext) {
 					a, b := free(ctx), free(ctx)
 					w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
-					first := w.Clocks[b.Key()]
+					first := w.Clocks()[b.Key()]
 					put(w, []int{1, 2}, map[channel.Key]telem.Series{
 						a.Key(): telem.NewSeriesV(1.0, 2.0),
 						b.Key(): telem.NewSeriesV(10.0, 20.0),
@@ -1764,7 +1953,7 @@ var _ = Describe("Engine", func() {
 					}))
 
 					w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-					Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+					Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
 						ToNot(HaveEach(first))
 					put(w, []int{3}, map[channel.Key]telem.Series{
 						a.Key(): telem.NewSeriesV(3.0),
@@ -1851,6 +2040,71 @@ var _ = Describe("Engine", func() {
 					point(at(5), 5.0),
 				}))
 			})
+
+			It("Should send a live sample past the position that an older one follows",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					// Only a writer that stores nothing can send stamps out of order.
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModeStreamOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(4),
+						probe.Key(): at(0),
+					})
+					waitLive(sent)
+					put(w, []int{5, 3}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(5.0, 3.0),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+						Should(Equal([]telem.TimeStamp{at(5)}))
+					Expect(stop()).To(Succeed())
+				})
+
+			DescribeTable(
+				"Should go on after a live series that does not convert and holds",
+				func(ctx SpecContext, seconds []int, text telem.Series) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(10),
+						probe.Key(): at(0),
+					})
+					waitLive(sent)
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Start:          at(2),
+						ControlSubject: testSubject,
+						DataTypes: map[channel.Key]telem.DataType{
+							ch.Key(): telem.StringT,
+						},
+						Sync: new(true),
+					}))
+					put(w, seconds, map[channel.Key]telem.Series{ch.Key(): text})
+					Expect(w.Close()).To(Succeed())
+					w = openGroups(ctx, 11, channel.Keys{ch.Key()})
+					put(w, []int{11}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(11.0),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+						Should(Equal([]telem.TimeStamp{at(11)}))
+					Expect(w.Close()).To(Succeed())
+					Expect(stop()).To(Succeed())
+				},
+				Entry("only a sample before the position",
+					[]int{2}, telem.NewSeriesV("open")),
+				Entry("no sample", nil, telem.Series{DataType: telem.StringT}),
+			)
 
 			It(
 				"Should not read an active channel again from the position of an idle one",

@@ -255,9 +255,9 @@ describe("Panel Client", () => {
       await created;
       expect(await dispatched).toBe(true);
       const cached = expectLive(delayed.panels.watch(key).getCached());
-      expect(panel.findTab(cached.root, tab.key)).toBeDefined();
+      expect(panel.findTab(cached.root, tab.key)).toEqual(tab);
       const stored = await createTestClient().panels.retrieve(key);
-      expect(panel.findTab(stored.root, tab.key)).toBeDefined();
+      expect(panel.findTab(stored.root, tab.key)).toEqual(tab);
     });
   });
 

@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from synnax import lineplot, ranger
+from synnax import lineplot, ranger, text
 from tests.channel import create_stored
 from x import telem
 
@@ -26,7 +26,10 @@ class TestLinePlot:
         assert p.axes.y1.label_direction == "y"
         assert p.axes.x1.label_direction == "x"
         assert p.legend.position.root.x == "left"
-        assert p.title.level == "h4"
+        assert p.title.text_style == text.NamedRef(
+            key=UUID("d0db7361-03b0-458d-9949-a09db6eee12a")
+        )
+        assert p.title.text_color is None
         assert p.channels.x1 is None
         assert p.axes.x1.kind == lineplot.TimeXAxisKind()
         assert p.ranges == []
@@ -98,6 +101,14 @@ class TestLinePlot:
                 {"key": "a", "label": "A", "axis": "z1", "position": 0}
             )
 
+    def test_small_tick_spacing(self) -> None:
+        """Should reject a tick spacing below the least of the axis."""
+        with pytest.raises(ValidationError):
+            lineplot.XAxis(key="x1", tick_spacing=49)
+        with pytest.raises(ValidationError):
+            lineplot.YAxis(key="y1", tick_spacing=14)
+        assert lineplot.YAxis(key="y1", tick_spacing=15).tick_spacing == 15
+
     def test_resource_id(self) -> None:
         """Should build the resource ID of a line plot."""
         key = uuid4()
@@ -109,7 +120,7 @@ class TestLinePlot:
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Line Plot Project")
+    return client.projects.create(name=f"Line Plot Project {uuid4()}")
 
 
 @pytest.mark.lineplot

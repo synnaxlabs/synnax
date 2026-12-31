@@ -17,6 +17,7 @@ import { Table as PlatformTable } from "@/platform/table";
 const CreateCommand = Command.create({
   key: "table_create",
   name: "Create table",
+  aliases: ["new", "grid"],
   icon: <Table.CreateIcon />,
   useOnSelect: PlatformTable.useCreate,
   useVisible: () => Access.useCreateGranted(table.TYPE_RESOURCE_ID),
@@ -26,8 +27,87 @@ const CreateCommand = Command.create({
 const EraseCommand = Command.create({
   key: Table.ERASE_COMMAND,
   name: "Erase selected cells",
+  aliases: ["clear", "delete", "empty"],
   icon: <Icon.Eraser />,
   keys: ["Delete", "Backspace"],
+  job: "Edit",
 });
 
-export const COMMANDS = [CreateCommand, EraseCommand];
+const EditTextCommand = Command.create({
+  key: Table.EDIT_TEXT_COMMAND,
+  name: "Edit cell text",
+  icon: <Icon.Rename />,
+  useVisible: Command.useHidden,
+  keys: ["Enter", "F2"],
+  job: "Edit",
+});
+
+const ClearSelectionCommand = Command.create({
+  key: Table.CLEAR_SELECTION_COMMAND,
+  name: "Clear selection",
+  aliases: ["deselect", "unselect"],
+  icon: <Icon.ClearSelection />,
+  keys: ["Escape"],
+  job: "Selection",
+});
+
+const SelectAllCommand = Command.create({
+  key: Table.SELECT_ALL_COMMAND,
+  name: "Select all cells",
+  icon: <Icon.Selection />,
+  keys: ["Mod+A"],
+  job: "Selection",
+});
+
+const SelectVariantCommand = Command.create({
+  key: Table.SELECT_VARIANT_COMMAND,
+  name: "Select cells of the same type",
+  aliases: ["similar", "kind"],
+  icon: <Icon.Selection />,
+  keys: ["Mod+Alt+A"],
+  job: "Selection",
+});
+
+const BoldCommand = Command.create({
+  key: Table.BOLD_COMMAND,
+  name: "Make text bold",
+  aliases: ["format"],
+  icon: <Icon.Text />,
+  keys: ["Mod+B"],
+  job: "Edit",
+});
+
+/**
+ * Copy the properties of cells and paste them onto the selection. A table in edit mode
+ * provides them, their keys act only while the table has the focus, and the context
+ * menu shows their keys.
+ */
+export const PROPERTIES_COMMANDS = {
+  copy: Command.create({
+    key: "table_copy_properties",
+    name: "Copy cell properties",
+    aliases: ["style", "format"],
+    icon: <Icon.Copy />,
+    keys: ["Mod+Alt+C"],
+    job: "Edit",
+  }),
+  paste: Command.create({
+    key: "table_paste_properties",
+    name: "Paste cell properties",
+    aliases: ["style", "format"],
+    icon: <Icon.Paste />,
+    keys: ["Mod+Alt+V"],
+    job: "Edit",
+  }),
+};
+
+export const COMMANDS = [
+  CreateCommand,
+  EraseCommand,
+  EditTextCommand,
+  SelectAllCommand,
+  ClearSelectionCommand,
+  SelectVariantCommand,
+  BoldCommand,
+  ...Object.values(PROPERTIES_COMMANDS),
+];

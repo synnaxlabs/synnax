@@ -165,16 +165,31 @@ describe("Toolbar", () => {
         },
       });
 
-    it("should show the name of a selected line", async () => {
-      await renderLine("N2 supply");
+    const renderValve = async (name: string) =>
+      await renderSelected(
+        { n1: createValveNode({ label: { text: "VV-2" } }) },
+        { n1: name },
+      );
+
+    const KINDS = [
+      { kind: "line", render: renderLine },
+      { kind: "symbol", render: renderValve },
+    ];
+
+    it.each(KINDS)("should show the name of a selected $kind", async ({ render }) => {
+      await render("N2 supply");
       expect(await screen.findByText("N2 supply")).toBeDefined();
+      expect(screen.queryByText("VV-2")).toBeNull();
     });
 
-    it("should show no name for a selected line that has none", async () => {
-      const { schematic: created } = await renderLine("");
-      await screen.findByText(created.name);
-      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
-    });
+    it.each(KINDS)(
+      "should show no name for a selected $kind that has none",
+      async ({ render }) => {
+        const { schematic: created } = await render("");
+        await screen.findByText(created.name);
+        expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
+      },
+    );
   });
 
   describe("changing symbols", () => {
@@ -184,7 +199,8 @@ describe("Toolbar", () => {
         { n1: createValveNode({ orientation: "top", states: [active] }) },
         { n1: "OX-1" },
       );
-      expect(await screen.findByText("Valve")).toBeDefined();
+      // The Valve section of the properties has the same title.
+      expect(await screen.findByText("Valve", { selector: "p" })).toBeDefined();
       await pickSymbol("Solenoid");
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).n1).toMatchObject({
@@ -350,23 +366,6 @@ describe("Toolbar", () => {
       });
       await screen.findByText("Properties");
       expect(screen.queryByLabelText("Change symbol")).toBeNull();
-    });
-  });
-
-  describe("naming a selected symbol", () => {
-    it("should show the name of a selected symbol, not its label text", async () => {
-      await renderSelected(
-        { n1: createValveNode({ label: { text: "VV-2" } }) },
-        { n1: "Vent valve" },
-      );
-      expect(await screen.findByText("Vent valve")).toBeDefined();
-      expect(screen.queryByText("VV-2")).toBeNull();
-    });
-
-    it("should show no name for a selected symbol that has none", async () => {
-      const { schematic: created } = await renderSelected({ n1: createValveNode() });
-      await screen.findByText(created.name);
-      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
     });
   });
 });

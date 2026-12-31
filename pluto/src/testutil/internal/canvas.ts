@@ -158,7 +158,7 @@ export const mountCanvas = ({
 
 /** A canvas that draws text values, as {@link specTextRedraws} mounts it. */
 export interface MountedText extends MountedCanvas {
-  sources: Array<{ setValue: (value: string) => void }>;
+  sources: Array<{ setValue: (value: number) => void }>;
   hide: () => void;
   remove: () => void;
 }
@@ -199,7 +199,7 @@ export const specTextRedraws = ({
 
   it(`should draw only the changed ${noun} when one ${noun} changes`, () => {
     const m = mount();
-    m.sources[0].setValue("1");
+    m.sources[0].setValue(1);
     m.frame();
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);

@@ -85,6 +85,19 @@ describe("createShortIdentifiers", () => {
     expect(
       strings.createShortIdentifiers("IOLITE GATE LATCH v2.00 BUS1"),
     ).not.toContainEqual(expect.stringMatching(/[^\w]/)));
+
+  it("should create identifiers for a name with a number in parentheses", () =>
+    expect(strings.createShortIdentifiers("IOLITEr 6xSTG (1)")).toEqual([
+      "i61",
+      "i_6_1",
+      "i6xstg1",
+      "i_6xstg_1",
+      "iol6xs1",
+      "iol_6xs_1",
+    ]));
+
+  it("should create no identifiers for a name with only symbols", () =>
+    expect(strings.createShortIdentifiers("(#) !")).toEqual([]));
 });
 
 describe("trimPrefix", () => {
@@ -119,6 +132,26 @@ describe("trimPrefix", () => {
 
   it("should handle numbers in prefix", () =>
     expect(strings.trimPrefix("123abc", "123")).toBe("abc"));
+});
+
+describe("trimSpace", () => {
+  it.each([
+    ["  Hot fire ", "Hot fire"],
+    ["\tHot fire\r\n", "Hot fire"],
+    ["\u00A0Hot fire\u2003", "Hot fire"],
+    ["Hot fire\u0085", "Hot fire"],
+    ["\uFEFFHot fire", "\uFEFFHot fire"],
+    ["Hot  fire", "Hot  fire"],
+    [" \t\u00A0\u0085", ""],
+    ["", ""],
+  ])("should trim %j to %j", (value, expected) =>
+    expect(strings.trimSpace(value)).toBe(expected),
+  );
+
+  it("should keep a long run of tabs before the last letter", () => {
+    const value = `a${"\t".repeat(100_000)}b`;
+    expect(strings.trimSpace(` ${value} `)).toBe(value);
+  });
 });
 
 describe("escapeHTML", () => {
@@ -186,6 +219,37 @@ describe("toProperNoun", () => {
     it(`should convert ${input} to ${expected}`, () => {
       expect(strings.toProperNoun(input)).toBe(expected);
     });
+  });
+});
+
+describe("startSentence", () => {
+  it.each([
+    ["the service did not stop", "The service did not stop"],
+    [" open /etc/synnax: no such file\n", "Open /etc/synnax: no such file"],
+    ["timeout", "Timeout"],
+    ["nginx.exe is another program", "nginx.exe is another program"],
+    ["/etc/synnax is not a folder", "/etc/synnax is not a folder"],
+    ["Access is denied.", "Access is denied."],
+    ["", ""],
+  ])("should start %j as %j", (message, expected) => {
+    expect(strings.startSentence(message)).toBe(expected);
+  });
+});
+
+describe("completeSentence", () => {
+  it.each([
+    ["the service did not stop in time", "The service did not stop in time."],
+    ["Access is denied.", "Access is denied."],
+    ["is the disk full?", "Is the disk full?"],
+    ["open /etc/synnax: no such file", "Open /etc/synnax: no such file."],
+    [
+      "nginx.exe is another program. Close it",
+      "nginx.exe is another program. Close it.",
+    ],
+    ["/etc/synnax is not a folder\n", "/etc/synnax is not a folder."],
+    ["", ""],
+  ])("should complete %j as %j", (message, expected) => {
+    expect(strings.completeSentence(message)).toBe(expected);
   });
 });
 

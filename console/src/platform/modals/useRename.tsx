@@ -13,6 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -35,6 +36,9 @@ export interface RenameParams {
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
+  /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
+   * shows the reason and stays open. */
+  validate?: (name: string) => string | undefined;
 }
 
 const Rename = ({
@@ -45,12 +49,19 @@ const Rename = ({
   initialValue = "",
   icon,
   alternative,
+  validate,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
+  const trimmed = strings.trimSpace(name);
+  const blank = trimmed === "";
   const handleClick = () => {
-    if (name.length > 0) return close(name);
+    if (!blank) {
+      const reason = validate?.(trimmed);
+      if (reason == null) return close(trimmed);
+      return setError(reason);
+    }
     if (allowEmpty) return close();
     setError(`${label} is required`);
   };
@@ -71,7 +82,10 @@ const Rename = ({
             level="h2"
             variant="text"
             value={name}
-            onChange={setName}
+            onChange={(next) => {
+              setName(next);
+              setError(undefined);
+            }}
             selectOnFocus
           />
         </Input.Item>
@@ -94,7 +108,7 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"
-            disabled={!allowEmpty && name.length === 0}
+            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

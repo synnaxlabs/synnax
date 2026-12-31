@@ -66,7 +66,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
@@ -78,7 +78,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Sift CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,
-			Name:      "Sift Production",
+			Name:      "Sift Production " + uuid.New().String(),
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: tlsTransport(nil, nil),
 			APIKey:    new(createSecret(ctx)),
@@ -350,7 +350,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an API key file of another rack", func(ctx SpecContext) {
 			other := createRack(ctx, environment.Integration)
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     other,
 			}}
@@ -376,7 +376,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
 			st := MustSucceed(retrieveStatus(ctx, e.Key))
 			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Name).To(Equal("Sift Production"))
+			Expect(st.Name).To(Equal(e.Name))
 			Expect(st.Message).To(Equal("API key not set"))
 			Expect(st.Description).
 				To(Equal("Set an API key on this environment to connect to Sift."))
@@ -460,7 +460,7 @@ var _ = Describe("Service", func() {
 		createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 			GinkgoHelper()
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     r,
 			}}

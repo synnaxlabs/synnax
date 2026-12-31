@@ -118,6 +118,16 @@ class TestRoundTrip:
         assert isinstance(exc, freighter.Interrupted)
         assert str(exc) == "server stopped"
 
+    def test_receive_overflow(self, registry: Registry) -> None:
+        """Should decode an encoded ReceiveOverflow with its message."""
+        pld = registry.encode(freighter.ReceiveOverflow("too many bytes"))
+        assert pld == ExceptionPayload(
+            type="freighter.receive_overflow", data="too many bytes"
+        )
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.ReceiveOverflow)
+        assert str(exc) == "too many bytes"
+
 
 _COPIED = [
     freighter.Unreachable(target="http://localhost:9090", message="refused"),

@@ -169,6 +169,25 @@ describe("Measure", () => {
     });
   });
 
+  it("should show a zero ΔX for two points at the same time", () => {
+    const recorder = canvasTest.record();
+    const m = create(false, recorder);
+    const one = point({ x: 0.75, y: 0.75 }, { x: 0, y: 0 });
+    const two = point({ x: 0.75, y: 0.25 }, { x: 0, y: 10 });
+    canvasTest.frame(m, {
+      findByXDecimal: (x) => [x > 0.5 ? one : two],
+      findByXValue: () => [one],
+      closedBetween: () => false,
+      region: REGION,
+      canvases: ["upper2d"],
+      pointer: null,
+    });
+    const deltaX = canvasTest
+      .labeledValues(recorder)
+      .find(({ label }) => label.text === "ΔX");
+    expect(deltaX?.value.text).toEqual("0s");
+  });
+
   describe("across a closed break", () => {
     it("should mark the ΔX and show no slope", () => {
       const { texts: t } = mount(false, true);

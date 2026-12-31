@@ -13,6 +13,8 @@ package v1
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
@@ -541,6 +543,12 @@ func (icd ICD) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if icd.Project != nil {
+		w.Bool(true)
+		w.Write((*icd.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -582,6 +590,19 @@ func (icd *ICD) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			icd.Framing = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			icd.Project = &hv
 		}
 	}
 	return nil
@@ -1579,6 +1600,20 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if rb.Scale != nil {
+		w.Bool(true)
+		w.Write((*rb.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
+	if rb.Raw != nil {
+		w.Bool(true)
+		if err := rb.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1611,6 +1646,32 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 			rb.DataType = &hv
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rb.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rb.Raw = &hv
+		}
+	}
 	return nil
 }
 
@@ -1628,6 +1689,15 @@ func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(rm.Bindings)))
 		for i := range rm.Bindings {
 			if err := rm.Bindings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(rm.DisabledBindings != nil)
+	if rm.DisabledBindings != nil {
+		w.Uint32(uint32(len(rm.DisabledBindings)))
+		for i := range rm.DisabledBindings {
+			if err := rm.DisabledBindings[i].EncodeOrc(w); err != nil {
 				return err
 			}
 		}
@@ -1666,6 +1736,24 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 			rm.Bindings = make([]ReadBinding, n)
 			for i := range rm.Bindings {
 				if err = rm.Bindings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rm.DisabledBindings = make([]ReadBinding, n)
+			for i := range rm.DisabledBindings {
+				if err = rm.DisabledBindings[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
@@ -2098,6 +2186,15 @@ func (wm WriteMessage) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(wm.DisabledBindings != nil)
+	if wm.DisabledBindings != nil {
+		w.Uint32(uint32(len(wm.DisabledBindings)))
+		for i := range wm.DisabledBindings {
+			if err := wm.DisabledBindings[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -2119,6 +2216,24 @@ func (wm *WriteMessage) DecodeOrc(r *orc.Reader) error {
 			wm.Bindings = make([]WriteBinding, n)
 			for i := range wm.Bindings {
 				if err = wm.Bindings[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wm.DisabledBindings = make([]WriteBinding, n)
+			for i := range wm.DisabledBindings {
+				if err = wm.DisabledBindings[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}

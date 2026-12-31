@@ -77,11 +77,10 @@ func (s *Service) ExportGroup(
 		claims = imex.NewClaims(manifestFilename)
 	)
 	for _, sym := range symbols {
-		file, err := filename.Sanitize(sym.Name, ext)
+		file, err := claims.File(sym.Name, ext)
 		if err != nil {
 			return nil, nil, err
 		}
-		file = claims.Claim(file, ext)
 		env, err := s.Export(ctx, snap, sym.ResourceID())
 		if err != nil {
 			return nil, nil, err
@@ -131,7 +130,9 @@ func (s *Service) ImportGroup(
 		return group.Group{}, err
 	}
 	g := group.Group{Name: manifest.Name, Scope: resource.TypeSchematicSymbol}
-	if err := s.cfg.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+	if err := s.cfg.Group.NewWriter(tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &g); err != nil {
 		return group.Group{}, err
 	}
 	for _, name := range members {
@@ -175,6 +176,7 @@ func decodeGroupManifest(
 			manifestType, imex.Version(manifest.Version), manifestVersion,
 		)
 	}
+	manifest.Name = strings.TrimSpace(manifest.Name)
 	if manifest.Name == "" {
 		return imex.Manifest{}, nil, errors.Wrapf(
 			validate.ErrValidation, "%s names no group", manifestFilename,

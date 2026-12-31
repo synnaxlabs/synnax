@@ -13,6 +13,7 @@ package service_test
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -68,6 +69,7 @@ var _ = Describe("FormatStatus", func() {
 			{Host: "127.0.0.1", Port: 9090},
 			{Host: "core.local", Port: 9091, Secure: true},
 			{Host: "fe80::1", Port: 9092, Secure: true},
+			{Host: "localhost", NetworkHost: new("test-cell-2"), Port: 9093},
 		}
 		core.Activities = []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -87,16 +89,78 @@ var _ = Describe("FormatStatus", func() {
 			ContainSubstring("Address: 127.0.0.1:9090 (not encrypted)\n"),
 			ContainSubstring("Address: core.local:9091 (encrypted)\n"),
 			ContainSubstring("Address: [fe80::1]:9092 (encrypted)\n"),
+			ContainSubstring("Address: test-cell-2:9093 (not encrypted)\n"),
 			ContainSubstring(
 				"Recording:\n  Task    Fuel pressure\n  Client  Notebook\n",
 			),
 		))
 	})
 
+	Describe("The certificate authority", func() {
+		show := func(left time.Duration) string {
+			core := state(installation.PhaseRunning)
+			core.Ca = &installation.Authority{
+				Fingerprint: "ba7816bf8f01cfea414140de5dae2223" +
+					"b00361a396177a9cb410ff61f20015ad",
+				Expires: telem.NewTimeStamp(time.Now().Add(left)),
+			}
+			return format(
+				service.StatusInfo{Installed: true, ProcessID: 42, Core: core},
+			)
+		}
+		const day = 24 * time.Hour
+
+		It("Should show its code", func() {
+			Expect(show(100 * day)).To(And(
+				ContainSubstring("Certificate code: XJ4B-NP4P-AHH6-UQKB\n"),
+				Not(ContainSubstring("Warning")),
+			))
+		})
+
+		It("Should warn when its dates are wrong", func() {
+			end := time.Now().Add(-day).Format(time.DateOnly)
+			Expect(show(-day)).To(ContainSubstring(
+				"Warning: The CA certificate ended on " + end + ", so no client can",
+			))
+		})
+
+		It("Should say when the fingerprint is not valid", func() {
+			core := state(installation.PhaseRunning)
+			core.Ca = &installation.Authority{Expires: telem.TimeStampMax}
+			Expect(format(
+				service.StatusInfo{Installed: true, ProcessID: 42, Core: core},
+			)).To(ContainSubstring("Certificate code: Not available: "))
+		})
+	})
+
+	It("Should say that a full disk saves nothing, and what to do", func() {
+		core := state(installation.PhaseRunning)
+		core.Data = "/var/lib/synnax"
+		core.DiskFull = true
+		core.Activities = []installation.Activity{{
+			Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: "Notebook"},
+			},
+		}}
+		Expect(format(service.StatusInfo{
+			Installed: true,
+			State:     "Running",
+			ProcessID: 42,
+			Core:      core,
+		})).To(And(
+			ContainSubstring(
+				"Disk:    Full. Data is not being saved. Free space on the "+
+					"disk that holds /var/lib/synnax.\n",
+			),
+			ContainSubstring("Not saved:\n  Client  Notebook\n"),
+			Not(ContainSubstring("Recording")),
+		))
+	})
+
 	It("Should print no control character of a client or a program", func() {
 		core := state(installation.PhaseRunning)
 		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
-			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2J nginx"},
 		}}
 		core.Activities = []installation.Activity{{
 			Variant: installation.WriterActivity{
@@ -108,7 +172,7 @@ var _ = Describe("FormatStatus", func() {
 			ProcessID: 42,
 			Core:      core,
 		})).To(And(
-			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("Cause:   in use by  [2J nginx\n"),
 			ContainSubstring("  Client  Note ]0;x book  \n"),
 		))
 	})
@@ -213,37 +277,87 @@ var _ = Describe("FormatStatus", func() {
 		})
 	})
 
-	Describe("Configuration", func() {
-		It("Should show the settings", func() {
-			Expect(format(service.StatusInfo{
-				ConfigPath: "config.yaml",
-				DataDir:    "data",
-				LogFile:    "synnax.log",
-				CertsDir:   "certs",
-				Listen:     "localhost:9090",
-				Insecure:   true,
-			})).To(And(
-				ContainSubstring("Config file:  config.yaml\n"),
-				ContainSubstring("Data dir:     data\n"),
-				ContainSubstring("Log file:     synnax.log\n"),
-				ContainSubstring("Certs dir:    certs\n"),
-				ContainSubstring("Listen:       localhost:9090\n"),
-				ContainSubstring("Insecure:     true\n"),
+	Describe("Move", func() {
+		var move installation.Move
+		BeforeEach(func() {
+			move = installation.Move{
+				From:   filepath.Join(GinkgoT().TempDir(), "old"),
+				To:     "/new",
+				Copied: 12 * telem.Gigabyte,
+				Total:  48 * telem.Gigabyte,
+			}
+		})
+		show := func(phase installation.MovePhase, moving bool) string {
+			move.Phase = phase
+			return format(service.StatusInfo{
+				Installed: true,
+				Move:      &move,
+				Moving:    moving,
+			})
+		}
+
+		It("Should show how much is copied, and the change of the folder", func() {
+			Expect(show(installation.MovePhaseCopying, true)).To(ContainSubstring(
+				"Move:    Copied 12 GB of 48 GB to /new. `synnax service move --cancel` " +
+					"ends it.\n",
+			))
+			Expect(show(installation.MovePhaseSwitching, true)).To(ContainSubstring(
+				"Move:    The Core changes to the data in /new.\n",
 			))
 		})
 
-		DescribeTable("Files with no settings", func(err error, want string) {
-			Expect(format(service.StatusInfo{ConfigError: err})).
-				To(ContainSubstring(want))
-		},
-			Entry("closed to the user", &fs.PathError{Err: fs.ErrPermission},
-				"(Only an administrator can read it)"),
-			Entry("missing", &fs.PathError{Err: fs.ErrNotExist},
-				"(No config file found)"),
-			Entry("not valid", errors.New("line 3"),
-				"(Error reading config: line 3)"),
-			Entry("empty", nil, "(No settings found)"),
-		)
+		It("Should show no size before the command knows it", func() {
+			move.Copied, move.Total = 0, 0
+			for _, phase := range []installation.MovePhase{
+				installation.MovePhaseWaiting,
+				installation.MovePhaseCopying,
+			} {
+				Expect(show(phase, true)).To(ContainSubstring(
+					"Move:    Getting ready to copy the data to /new.\n",
+				))
+			}
+		})
+
+		It("Should show a move whose process ended too early", func() {
+			for _, phase := range []installation.MovePhase{
+				installation.MovePhaseWaiting,
+				installation.MovePhaseCopying,
+				installation.MovePhaseSwitching,
+			} {
+				Expect(show(phase, false)).To(ContainSubstring(
+					"Move:    The move of the data to /new did not end.\n",
+				))
+			}
+		})
+
+		It("Should show that the data moved when the Core has the new folder", func() {
+			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
+			move.Phase = installation.MovePhaseSwitching
+			info := service.StatusInfo{
+				Installed: true,
+				Move:      &move,
+				DataDir:   move.To,
+			}
+			Expect(format(info)).
+				To(ContainSubstring("Move:    The data moved to /new. Delete the old"))
+		})
+
+		It("Should show why a move failed", func() {
+			move.Error = new("the disk is full")
+			Expect(show(installation.MovePhaseFailed, false)).To(ContainSubstring(
+				"Move:    The data did not move to /new: the disk is full\n",
+			))
+		})
+
+		It("Should name the old folder until a person deletes it", func() {
+			Expect(show(installation.MovePhaseDone, false)).
+				ToNot(ContainSubstring("Move:"))
+			Expect(os.Mkdir(move.From, 0o700)).To(Succeed())
+			Expect(show(installation.MovePhaseDone, false)).To(ContainSubstring(
+				"Move:    The data moved to /new. Delete the old folder " + move.From +
+					" when you no longer need it.\n",
+			))
+		})
 	})
 
 	It("Should show the last errors of a Core that does not run", func() {
@@ -262,5 +376,73 @@ var _ = Describe("FormatStatus", func() {
 		))
 		info.ProcessID = 42
 		Expect(format(info)).ToNot(ContainSubstring("Recent warnings/errors:"))
+	})
+
+	Describe("The copies that each user can read", func() {
+		var info service.StatusInfo
+		write := func(name, content string) string {
+			GinkgoHelper()
+			path := filepath.Join(GinkgoT().TempDir(), name)
+			Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+			return path
+		}
+		BeforeEach(func() {
+			info = service.StatusInfo{
+				Copies: installation.CopyPaths{
+					Config: write("config.yaml", "data: /from/copy\n"),
+				},
+				ConfigPath: "/closed/config.yaml",
+			}
+		})
+
+		It(
+			"Should show the settings to a user who cannot read the config file",
+			func() {
+				info.ConfigError = fs.ErrPermission
+				Expect(format(info)).To(And(
+					ContainSubstring("Config file:  /closed/config.yaml\n"),
+					ContainSubstring("Data dir:     /from/copy\n"),
+					Not(ContainSubstring("Only an administrator")),
+				))
+			},
+		)
+
+		It("Should show the settings of the config file to a user who can", func() {
+			info.DataDir = "/from/file"
+			Expect(format(info)).To(And(
+				ContainSubstring("Data dir:     /from/file\n"),
+				Not(ContainSubstring("/from/copy")),
+			))
+		})
+
+		It("Should not hide an error of the config file", func() {
+			info.ConfigError = errors.New("line 3 is wrong")
+			Expect(format(info)).To(And(
+				ContainSubstring("(Error reading config: line 3 is wrong)\n"),
+				Not(ContainSubstring("/from/copy")),
+			))
+		})
+
+		DescribeTable("Should say who can read the config file without a copy",
+			func(copies installation.CopyPaths) {
+				info.Copies, info.ConfigError = copies, fs.ErrPermission
+				Expect(format(info)).To(ContainSubstring(
+					"(Only an administrator can read it)\n",
+				))
+			},
+			Entry("when the Core makes none", installation.CopyPaths{}),
+			Entry("when it is not there", installation.CopyPaths{Config: "/no/copy"}),
+		)
+
+		It("Should show the last errors from the copy of the log", func() {
+			line := `{"level":"error","ts":2,"msg":"%s"}` + "\n"
+			info.Installed, info.State = true, "Stopped"
+			info.LogFile = write("synnax.log", fmt.Sprintf(line, "from the file"))
+			info.Copies.Log = write("copy.log", fmt.Sprintf(line, "from the copy"))
+			Expect(format(info)).To(And(
+				ContainSubstring("from the copy"),
+				Not(ContainSubstring("from the file")),
+			))
+		})
 	})
 })

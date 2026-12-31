@@ -77,6 +77,7 @@ inline std::pair<::api::status::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::status::pb::OrderField> kMap = {
         {ORDER_FIELD_NAME, ::api::status::pb::ORDER_FIELD_NAME},
+        {ORDER_FIELD_VARIANT, ::api::status::pb::ORDER_FIELD_VARIANT},
         {ORDER_FIELD_TIME, ::api::status::pb::ORDER_FIELD_TIME},
     };
     auto it = kMap.find(cpp);
@@ -90,6 +91,8 @@ order_field_from_pb(::api::status::pb::OrderField pb) {
     switch (pb) {
         case ::api::status::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
+        case ::api::status::pb::ORDER_FIELD_VARIANT:
+            return {ORDER_FIELD_VARIANT, x::errors::NIL};
         case ::api::status::pb::ORDER_FIELD_TIME:
             return {ORDER_FIELD_TIME, x::errors::NIL};
         default:
@@ -358,6 +361,11 @@ inline std::pair<::api::status::pb::Cursor, x::errors::Error> Cursor::to_proto()
     ::api::status::pb::Cursor pb;
     pb.set_key(this->key);
     if (this->name.has_value()) pb.set_name(*this->name);
+    if (this->variant.has_value()) {
+        auto [v, err] = variant_to_pb(*this->variant);
+        if (err) return {{}, err};
+        pb.set_variant(v);
+    }
     if (this->time.has_value()) pb.set_time(this->time->to_proto());
     return {pb, x::errors::NIL};
 }
@@ -367,6 +375,11 @@ Cursor::from_proto(const ::api::status::pb::Cursor &pb) {
     Cursor cpp;
     cpp.key = pb.key();
     if (pb.has_name()) cpp.name = pb.name();
+    if (pb.has_variant()) {
+        auto [v, err] = variant_from_pb(pb.variant());
+        if (err) return {{}, err};
+        cpp.variant = v;
+    }
     if (pb.has_time()) cpp.time = ::x::telem::Timestamp::from_proto(pb.time());
     return {cpp, x::errors::NIL};
 }

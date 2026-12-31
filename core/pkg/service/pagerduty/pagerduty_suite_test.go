@@ -108,7 +108,7 @@ func createTask(ctx context.Context, t task.Task) task.Task {
 func createRoutingKey(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Routing key"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -121,7 +121,7 @@ func createRoutingKey(ctx context.Context, value string) secret.Key {
 func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
-		Base:     secret.Base{Name: "Routing key file"},
+		Base:     secret.Base{Name: uuid.New().String()},
 		Filename: "routing.key",
 		Rack:     r,
 	}}
@@ -267,7 +267,7 @@ func createUnchecked(ctx context.Context, cfg pd.TaskConfig) task.Task {
 	GinkgoHelper()
 	return createTask(ctx, task.Task{
 		Key:    uuid.New(),
-		Name:   "test",
+		Name:   uuid.New().String(),
 		Type:   pd.AlertTaskType,
 		Config: encodeConfig(cfg),
 	})

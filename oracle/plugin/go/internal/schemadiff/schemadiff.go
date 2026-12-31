@@ -124,16 +124,17 @@ func enumsEqual(oldForm, newForm resolution.EnumForm) bool {
 	// — a name that exists in both versions assigned a different integer. Anything else
 	// is purely a source-level / application-semantic change and must not propagate
 	// through field references as a structural type change.
-	if oldForm.IsIntEnum {
-		newByName := make(map[string]int64, len(newForm.Values))
-		for _, v := range newForm.Values {
-			newByName[v.Name] = v.IntValue()
-		}
-		for _, ov := range oldForm.Values {
-			if newVal, exists := newByName[ov.Name]; exists &&
-				newVal != ov.IntValue() {
-				return false
-			}
+	if !oldForm.IsIntEnum {
+		return true
+	}
+	newByName := make(map[string]int64, len(newForm.Values))
+	for _, v := range newForm.Values {
+		newByName[v.Name] = v.IntValue()
+	}
+	for _, ov := range oldForm.Values {
+		if newVal, exists := newByName[ov.Name]; exists &&
+			newVal != ov.IntValue() {
+			return false
 		}
 	}
 	return true
@@ -332,14 +333,10 @@ func diffStruct(
 	oldStruct, oldOk := old.Form.(resolution.StructForm)
 	newStruct, newOk := next.Form.(resolution.StructForm)
 	if !oldOk || !newOk {
-		if !typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
-			result[old.QualifiedName] = TypeDiff{
-				QualifiedName: old.QualifiedName,
-				Kind:          TypeChanged,
-			}
-			return TypeChanged
+		if typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
+			return TypeUnchanged
 		}
-		return TypeUnchanged
+		return record(result, old, TypeChanged)
 	}
 
 	selfChanged := structFieldsChanged(
@@ -371,20 +368,22 @@ func diffStruct(
 	}
 
 	if selfChanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeChanged,
-		}
-		return TypeChanged
+		return record(result, old, TypeChanged)
 	}
 	if hasDescendantChange {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeDescendantChanged,
-		}
-		return TypeDescendantChanged
+		return record(result, old, TypeDescendantChanged)
 	}
 	return TypeUnchanged
+}
+
+// record adds a diff of kind for t to result, and returns kind.
+func record(
+	result map[string]TypeDiff,
+	t resolution.Type,
+	kind TypeChangeKind,
+) TypeChangeKind {
+	result[t.QualifiedName] = TypeDiff{QualifiedName: t.QualifiedName, Kind: kind}
+	return kind
 }
 
 // diffWrapped records old as changed when its type parameters changed, or as
@@ -406,20 +405,12 @@ func diffWrapped(
 		visiting,
 	) != TypeUnchanged
 	if !typeParamsEqual(old, next, oldTable, newTable) {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeChanged,
-		}
-		return TypeChanged
+		return record(result, old, TypeChanged)
 	}
 	if !descendantChanged {
 		return TypeUnchanged
 	}
-	result[old.QualifiedName] = TypeDiff{
-		QualifiedName: old.QualifiedName,
-		Kind:          TypeDescendantChanged,
-	}
-	return TypeDescendantChanged
+	return record(result, old, TypeDescendantChanged)
 }
 
 // diffUnion walks a union's bases and variant payloads, so a type that changed inside
@@ -450,13 +441,10 @@ func diffUnion(
 	} else if hasDescendantChange {
 		kind = TypeDescendantChanged
 	}
-	if kind != TypeUnchanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          kind,
-		}
+	if kind == TypeUnchanged {
+		return kind
 	}
-	return kind
+	return record(result, old, kind)
 }
 
 // unionShapeChanged reports whether a union's own shape changed: its discriminator,

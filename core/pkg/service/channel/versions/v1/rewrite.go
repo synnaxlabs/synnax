@@ -86,9 +86,14 @@ func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error
 	return r.symbol(name, b.key), nil
 }
 
-// ResolveKey implements symbol.Resolver. It finds nothing, since no pass reads a key.
-func (*Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
-	return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+// ResolveKey implements symbol.Resolver. The symbol has the name that the channel has
+// after the upgrade.
+func (r *Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
+	ch, ok := r.channels[Key(key)]
+	if !ok {
+		return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+	}
+	return r.symbol(ch.Name, Key(key)), nil
 }
 
 // symbol returns the channel symbol of key under name.

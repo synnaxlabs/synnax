@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -52,17 +53,28 @@ func (s *Service) hashSlaves(
 }
 
 // hashRead writes to h what the task of c reads from each slave that an enabled channel
-// or a startup parameter of c names.
+// or a startup parameter of c names, and what each scale of an enabled channel does to
+// a reading.
 func (s *Service) hashRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	c *ReadConfig,
 	h *content.Hash,
 ) error {
-	keys := make([]slave.Key, 0, len(c.Channels)+len(c.StartupParameters))
+	var (
+		keys   = make([]slave.Key, 0, len(c.Channels)+len(c.StartupParameters))
+		scales []scale.Key
+	)
 	for _, ch := range c.Channels {
-		if base := ch.Base(); !base.Disabled && base.Device != nil {
+		base := ch.Base()
+		if base.Disabled {
+			continue
+		}
+		if base.Device != nil {
 			keys = append(keys, *base.Device)
+		}
+		if v, ok := ch.Variant.(EntryReadChannel); ok && v.Scale != nil {
+			scales = append(scales, *v.Scale)
 		}
 	}
 	for _, p := range c.StartupParameters {
@@ -70,7 +82,10 @@ func (s *Service) hashRead(
 			keys = append(keys, *p.Device)
 		}
 	}
-	return s.hashSlaves(ctx, snap, h, keys)
+	if err := s.hashSlaves(ctx, snap, h, keys); err != nil {
+		return err
+	}
+	return s.scales.Hash(ctx, snap, h, scales...)
 }
 
 // hashWrite writes to h what the task of c reads from each slave that an enabled

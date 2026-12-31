@@ -73,7 +73,7 @@ func withTLS(trust tls.ServerTrustVariant) func(*mqttbroker.Broker) {
 func createCA(ctx context.Context, caFile string) certificate.Key {
 	GinkgoHelper()
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Broker CA"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -102,7 +102,7 @@ func replaceCA(ctx context.Context, ca certificate.Key, caFile string) {
 func createPassword(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Broker password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -325,7 +325,7 @@ var _ = Describe("Scan task", func() {
 				scan(ctx)
 				// The Core cannot read a file secret of another rack.
 				file := secret.Secret{Variant: secret.FileSecret{
-					Base:     secret.Base{Name: "Broker password file"},
+					Base:     secret.Base{Name: uuid.New().String()},
 					Filename: "password.txt",
 					Rack:     rackKey,
 				}}
@@ -385,7 +385,7 @@ var _ = Describe("Scan task", func() {
 				login := func(password string) func(*mqttbroker.Broker) {
 					GinkgoHelper()
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(password))
@@ -1116,7 +1116,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + missing.String() + " does not exist: validation error",
+				"broker: broker " + missing.String() + " does not exist",
 			))
 		})
 
@@ -1129,7 +1129,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker Test Broker is on another rack: validation error",
+				"broker: broker " + other.Name + " is on another rack",
 			))
 		})
 	})
@@ -1221,7 +1221,7 @@ var _ = Describe("Scan task", func() {
 				},
 				func(ctx context.Context, b *mqttbroker.Broker) {
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("wrong"))
@@ -1232,7 +1232,7 @@ var _ = Describe("Scan task", func() {
 					}}
 				},
 				"Authentication failed",
-				Equal("the broker rejected the username or password: not Authorized. "+
+				Equal("The broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
 			),
 			Entry("a client ID that it rejects",
@@ -1242,7 +1242,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Client ID rejected",
 				SatisfyAll(
-					HavePrefix("the broker rejected the client ID: "),
+					HavePrefix("The broker rejected the client ID: "),
 					HaveSuffix(". Set a client ID that the broker accepts."),
 				),
 			),
@@ -1253,7 +1253,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Broker not available",
 				SatisfyAll(
-					HavePrefix("the broker is not available: "),
+					HavePrefix("The broker is not available: "),
 					HaveSuffix(". Try again later."),
 				),
 			),
@@ -1494,7 +1494,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should reject a sample that repeats a topic", func(ctx SpecContext) {
@@ -1509,7 +1509,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal(`topics: must not repeat "plant/temp": validation error`))
+			).To(Equal(`topics: must not repeat "plant/temp"`))
 		})
 	})
 

@@ -12,10 +12,13 @@ package session_test
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,18 +26,22 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/start/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // The configs start a Core that touches no other Core on the computer.
 const (
 	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-		"password: test-password\n"
+		"password: synnax-password\n"
 	valid = onDisk + "mem: true\n"
 )
 
@@ -92,6 +99,13 @@ var _ = Describe("Run", func() {
 			if other.Ready != nil {
 				cfg.Ready = other.Ready
 			}
+			if other.Restart != nil {
+				cfg.Restart = other.Restart
+			}
+			cfg.Restarts = cmp.Or(other.Restarts, cfg.Restarts)
+			if other.Updater != nil {
+				cfg.Updater = other.Updater
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -136,6 +150,268 @@ var _ = Describe("Run", func() {
 		// Windows deletes no file that is open.
 		Expect(os.Remove(path)).To(Succeed())
 	}, SpecTimeout(2*time.Minute))
+
+	It("Should copy the log and the config file for each user", func(ctx SpecContext) {
+		// The Core has no log file here, and the copy does not need one.
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		Expect(os.ReadFile(copies.Config)).To(And(
+			ContainSubstring("listen: 127.0.0.1:0"),
+			ContainSubstring("password: <removed>"),
+		))
+		log := func() []installation.LogEntry {
+			GinkgoHelper()
+			return installation.ParseLog(MustSucceed(os.ReadFile(copies.Log)))
+		}
+		Expect(log()).ToNot(BeEmpty())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		// Windows deletes no file that is open.
+		Expect(os.Remove(copies.Log)).To(Succeed())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should report the settings of the config file", func(ctx SpecContext) {
+		write(valid + "verbose: true\ndisk-reserve: 2000\n")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		Expect(read().Settings).To(HaveValue(And(
+			HaveField("Listener", HaveValue(HaveField("Networks", "all"))),
+			HaveField("DiskReserve", HaveValue(Equal(2*telem.Gigabyte))),
+			HaveField("Driver", BeFalse()),
+			HaveField("Verbose", BeTrue()),
+		)))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should copy the last crash log for each user", func(ctx SpecContext) {
+		dir := GinkgoT().TempDir()
+		DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+		write(valid + "log-file-path: '" + filepath.Join(dir, "synnax.log") + "'\n")
+		Expect(os.WriteFile(
+			filepath.Join(dir, installation.CrashLogFile),
+			[]byte("panic: synnax-password\n"),
+			0o600,
+		)).To(Succeed())
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		Expect(os.ReadFile(copies.CrashLog)).To(BeEquivalentTo("panic: <removed>\n"))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should restart for a user of the computer, and log a refusal", func(
+		ctx SpecContext,
+	) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		requests, restarts := make(chan struct{}), make(chan struct{}, 2)
+		errs := run(runCtx, session.Config{
+			Restarts: requests,
+			Restart: func() error {
+				restarts <- struct{}{}
+				return errors.New("an update is in progress")
+			},
+		})
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		for range 2 {
+			Eventually(requests).WithContext(ctx).Should(BeSent(struct{}{}))
+			Eventually(restarts).WithContext(ctx).Should(Receive())
+		}
+		Eventually(os.ReadFile).WithContext(ctx).WithArguments(copies.Log).Should(And(
+			ContainSubstring("a user of this computer asks for a restart"),
+			ContainSubstring("an update is in progress"),
+		))
+		Expect(errs).ToNot(Receive())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	Describe("Requests of an administrator", func() {
+		const secret = "synnax-password"
+		logIn := func() testutil.Client {
+			GinkgoHelper()
+			address := read().Addresses[0]
+			return testutil.LogIn(
+				net.JoinHostPort(address.Host, strconv.Itoa(int(address.Port))),
+				secret,
+			)
+		}
+
+		It("Should end with an error for a restart, and report no failure", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			errs := run(ctx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			var err error
+			Eventually(errs).WithContext(ctx).Should(Receive(&err))
+			Expect(err).To(MatchError(start.ErrRestart))
+			// The service manager starts the Core again after this code.
+			Expect(exit.Code(err)).To(Equal(exit.Failure))
+			Expect(read().Phase).To(Equal(installation.PhaseStopped))
+			Expect(read().Cause).To(BeNil())
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should leave a restart to the function that does it", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			restarts := make(chan struct{}, 1)
+			errs := run(runCtx, session.Config{
+				Restart: func() error { restarts <- struct{}{}; return nil },
+			})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			Expect(restarts).To(Receive())
+			Consistently(errs).ShouldNot(Receive())
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should follow the setting for updates from the Console", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx, session.Config{Updater: &installation.Updater{
+				Check:  func() error { return nil },
+				Update: func(string, bool) (uint32, error) { return 0, nil },
+				Resume: func() (uint32, error) { return 0, nil },
+				Cancel: func(context.Context) error { return nil },
+			}})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			started, client := read().Started, logIn()
+			blocks := func() []installation.UpdateBlock {
+				GinkgoHelper()
+				var res struct {
+					Installation installation.Info `json:"installation"`
+				}
+				Expect(json.Unmarshal(
+					client.Post("installation/retrieve", struct{}{}),
+					&res,
+				)).To(Succeed())
+				return res.Installation.UpdateBlocks
+			}
+			shown := func() (bool, error) {
+				state, err := installation.ReadState(state)
+				return err == nil && state != nil && state.ConsoleUpdates, err
+			}
+			Expect(shown()).To(BeFalse())
+			// The plain connection of this client counts in each answer.
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockSettingOff,
+				installation.UpdateBlockNotEncrypted,
+			}))
+			write(valid + "console-updates: true\n")
+			Expect(blocks()).To(Equal([]installation.UpdateBlock{
+				installation.UpdateBlockNotEncrypted,
+			}))
+			Eventually(shown).WithContext(ctx).Should(BeTrue())
+			status, answer := client.Try(
+				"installation/update",
+				map[string]any{"version": "99.0.0"},
+			)
+			Expect(status).ToNot(Equal(http.StatusOK))
+			Expect(string(answer)).To(ContainSubstring("is not encrypted"))
+			write(valid)
+			Eventually(shown).WithContext(ctx).Should(BeFalse())
+			// None of this restarted the Core.
+			Expect(read().Started).To(Equal(started))
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should send a support file with no secret", func(ctx SpecContext) {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write(valid + "log-file-path: '" + path + "'\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			var files zip.Files
+			Expect(zip.Codec.Decode(
+				logIn().Post("installation/support-file", struct{}{}),
+				&files,
+			)).To(Succeed())
+			Expect(files).To(And(
+				HaveKey("summary.json"),
+				HaveKey("config.yaml"),
+				HaveKey("state/core.json"),
+				HaveKey("logs/synnax.log"),
+			))
+			for _, data := range files {
+				Expect(string(data)).ToNot(ContainSubstring(secret))
+			}
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+	})
+
+	DescribeTable("Should keep a secret out of the log and the state",
+		func(ctx SpecContext, content string) {
+			const secret = "hunter2-secret-value"
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write("listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
+				"verbose: true\nlog-file-path: '" + path + "'\n" +
+				strings.ReplaceAll(content, "SECRET", secret) + "\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Or(
+				Equal(installation.PhaseRunning),
+				Equal(installation.PhaseFailed),
+			))
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+			files := MustSucceed(os.ReadDir(state))
+			Expect(files).ToNot(BeEmpty())
+			for _, file := range files {
+				path := filepath.Clean(filepath.Join(state, file.Name()))
+				Expect(os.ReadFile(path)).
+					ToNot(ContainSubstring(secret), file.Name())
+			}
+			log, err := os.ReadFile(filepath.Clean(path))
+			// The Core has no log yet when it cannot read the config file.
+			Expect(errors.Skip(err, os.ErrNotExist)).To(Succeed())
+			Expect(string(log)).ToNot(ContainSubstring(secret))
+		},
+		Entry("a password", "password: SECRET", SpecTimeout(time.Minute)),
+		Entry("a password that YAML reads as an alias", "password: *SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a password that is a list", "password: [SECRET]",
+			SpecTimeout(time.Minute)),
+		Entry("a license key", "password: synnax-password\nlicense-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("an encryption key", "password: synnax-password\nsecrets-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret of a provider with no issuer",
+			"password: synnax-password\noidc-providers: [{client-secret: SECRET}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret that is a list",
+			"password: synnax-password\noidc-providers: [{client-secret: [SECRET]}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret where the list has text",
+			"password: synnax-password\noidc-providers: SECRET",
+			SpecTimeout(time.Minute)),
+	)
 
 	It("Should stop a Core that still starts", func(ctx SpecContext) {
 		write(valid)
@@ -187,6 +463,7 @@ var _ = Describe("Run", func() {
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Step).To(Equal(installation.StepConfig))
 			Expect(read().Data).To(BeEmpty())
+			Expect(read().Settings).To(BeNil())
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 			Expect(read().Cause.Base().Message).To(And(
@@ -199,6 +476,17 @@ var _ = Describe("Run", func() {
 			write(onDisk + "session-idle-timeout: never\ndata: synnax-data\n")
 			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
 			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+		})
+
+		It("Should report no settings that it cannot read", func(ctx SpecContext) {
+			// The Core reads the reserve as 0, so the timeout is what stops the start.
+			write(onDisk + "disk-reserve: plenty\nsession-idle-timeout: never\n" +
+				"data: synnax-data\n")
+			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
+			Expect(read().Settings).To(BeNil())
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 		})
@@ -256,6 +544,28 @@ var _ = Describe("Run", func() {
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should make no data folder while the disk of the data is not there", func(
+		ctx SpecContext,
+	) {
+		disk := filepath.Join(GinkgoT().TempDir(), "disk")
+		data := filepath.Join(disk, "data")
+		write(onDisk + "data: '" + data + "'\n")
+		missing := "the data folder " + data + " is not there"
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		Expect(read().Cause.Variant).To(Equal(installation.DataMissingCause{
+			Message: missing,
+		}))
+		Expect(disk).ToNot(BeAnExistingFile())
+		// Another disk with the same name holds no data of the Core.
+		Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+		Expect(installation.WriteMove(state, installation.Move{
+			From: "/old", To: data, Phase: installation.MovePhaseDone,
+		})).To(Succeed())
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(data).ToNot(BeAnExistingFile())
 	}, SpecTimeout(time.Minute))
 
 	It("Should prepare the service also for a Core that never serves", func(

@@ -19,46 +19,17 @@ describe("resolveIcon", () => {
     expect(Channel.resolveIcon()).toBe(Icon.Channel);
   });
 
-  it("should return Icon.Channel when channel is undefined", () => {
-    expect(Channel.resolveIcon(undefined)).toBe(Icon.Channel);
-  });
-
-  it("should return Icon.Calculation for a calculated channel", () => {
-    const ch: channel.Payload = channel.payloadZ.parse({
-      key: 1,
-      name: "calc",
-      dataType: DataType.FLOAT32,
-      expression: "x + 1",
-      calculated: true,
-      virtual: true,
-    });
-    expect(Channel.resolveIcon(ch)).toBe(Icon.Calculation);
-  });
-
-  it("should return Icon.Decimal for a float channel", () => {
-    const ch: channel.Payload = channel.payloadZ.parse({
-      key: 1,
-      name: "temp",
-      dataType: DataType.FLOAT32,
-    });
-    expect(Channel.resolveIcon(ch)).toBe(Icon.Decimal);
-  });
-
-  it("should return Icon.Binary for an integer channel", () => {
-    const ch: channel.Payload = channel.payloadZ.parse({
-      key: 1,
-      name: "count",
-      dataType: DataType.INT32,
-    });
-    expect(Channel.resolveIcon(ch)).toBe(Icon.Binary);
-  });
-
-  it("should return Icon.Time for a timestamp channel", () => {
-    const ch: channel.Payload = channel.payloadZ.parse({
-      key: 1,
-      name: "time",
-      dataType: DataType.TIMESTAMP,
-    });
-    expect(Channel.resolveIcon(ch)).toBe(Icon.Time);
+  it.each([
+    [
+      "a calculated channel",
+      { dataType: DataType.FLOAT32, calculated: true, virtual: true },
+      Icon.Calculation,
+    ],
+    ["a float channel", { dataType: DataType.FLOAT32 }, Icon.Decimal],
+    ["an integer channel", { dataType: DataType.INT32 }, Icon.Binary],
+    ["a timestamp channel", { dataType: DataType.TIMESTAMP }, Icon.Time],
+  ])("should return the icon of %s", (_, fields, icon) => {
+    const ch = channel.payloadZ.parse({ key: 1, name: "ch", ...fields });
+    expect(Channel.resolveIcon(ch)).toBe(icon);
   });
 });

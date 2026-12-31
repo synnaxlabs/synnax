@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   videos: videoZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ videos: videoZ.array() });
 
@@ -129,33 +130,30 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(video: New, opts?: query.WriteOptions<Video[]>): Promise<Video>;
-  async create(videos: New[], opts?: query.WriteOptions<Video[]>): Promise<Video[]>;
+  async create(video: New, opts?: query.CreateOptions<Video[]>): Promise<Video>;
+  async create(videos: New[], opts?: query.CreateOptions<Video[]>): Promise<Video[]>;
   async create(
     videos: New | New[],
-    opts: query.WriteOptions<Video[]> = {},
+    opts: query.CreateOptions<Video[]> = {},
   ): Promise<Video | Video[]> {
     const isMany = Array.isArray(videos);
     const optimistic = array
       .toArray(videos)
       .map((v) => zod.parse(videoZ, v, { label: "video" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/video/create",
-              { dispatchKey, videos: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.videos);
-    return isMany ? res.videos : res.videos[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/video/create",
+            { dispatchKey, videos: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).videos,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

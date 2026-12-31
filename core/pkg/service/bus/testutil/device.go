@@ -32,7 +32,8 @@ type Devices struct {
 	Services Services
 	// Stores store the configs of the tasks.
 	Stores []config.Store
-	// Create creates a device with the given key on the given rack in tx.
+	// Create creates a device with the given key and a unique name on the given rack in
+	// tx.
 	Create func(ctx context.Context, tx gorp.Tx, key uuid.UUID, rack rack.Key) error
 	// Set applies set to the device with the given key in tx.
 	Set func(ctx context.Context, tx gorp.Tx, key uuid.UUID, set patch.Set) error
@@ -132,9 +133,16 @@ func DescribeDeviceEdits(
 
 		ginkgo.It("Should change the config hash of each task on a device when the "+
 			"device moves to another rack", func(ctx ginkgo.SpecContext) {
-			other := rack.Rack{Name: "Other"}
+			racks := tasks.Services.Rack
+			var embedded rack.Rack
+			gomega.Expect(racks.NewRetrieve().
+				Where(rack.MatchKeys(racks.EmbeddedKey)).
+				Entry(&embedded).
+				Exec(ctx, tasks.Services.DB)).To(gomega.Succeed())
+			// Some devices are refused on a rack that does not run their integration.
+			other := rack.Rack{Name: "Other", Integrations: embedded.Integrations}
 			gomega.Expect(tasks.Services.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return tasks.Services.Rack.NewWriter(tx).Create(ctx, &other)
+				return racks.NewWriter(tx).Create(ctx, &other)
 			})).To(gomega.Succeed())
 			tasks.expectChanged(
 				ctx,
@@ -145,7 +153,10 @@ func DescribeDeviceEdits(
 		ginkgo.It("Should keep the config hash of each task on a device when the name "+
 			"of the device changes", func(ctx ginkgo.SpecContext) {
 			before := tasks.hashes(ctx)
-			tasks.edit(ctx, patch.Set{Path: []string{"name"}, Value: "Renamed"})
+			tasks.edit(ctx, patch.Set{
+				Path:  []string{"name"},
+				Value: "Renamed " + tasks.device.String(),
+			})
 			gomega.Expect(tasks.hashes(ctx)).To(gomega.Equal(before))
 		})
 	})

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -47,5 +48,17 @@ var _ = Describe("The stop of Run", func() {
 		close(after)
 		Eventually(ran).Should(Receive(BeNil()))
 		Expect(s.Settle()).To(MatchError(ContainSubstring("state is closed")))
+	})
+
+	It("Should return its error at once when a step fails the state", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		ctx, cancel := context.WithCancel(context.Background())
+		DeferCleanup(cancel)
+		ran := make(chan error, 1)
+		go func() { ran <- s.Run(ctx) }()
+		Expect(s.Durable(5, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
+		Eventually(ran).Should(Receive(MatchError(
+			ContainSubstring("entry 5 follows entry 9"),
+		)))
 	})
 })

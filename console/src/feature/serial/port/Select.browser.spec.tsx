@@ -33,6 +33,10 @@ describe("Serial.Port.Select", async () => {
     const port = await createPort(client, rack.key);
     await renderWithDeviceForm(<Serial.Port.Select />, { deviceKey: "", client });
     fireEvent.click(await findDialogTrigger());
+    // Every spec file shares the Core, so the list may hold more ports than it shows.
+    fireEvent.change(await screen.findByPlaceholderText("Search devices..."), {
+      target: { value: port.name },
+    });
     await waitFor(() =>
       expect(screen.getAllByText("/dev/ttyUSB0").length).toBeGreaterThan(0),
     );

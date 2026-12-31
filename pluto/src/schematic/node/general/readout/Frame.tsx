@@ -11,15 +11,16 @@ import type { schematic } from "@synnaxlabs/client";
 import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import type { text } from "@/text/aether";
 
 /** The props of each kind of content: a number, text, and the name of an entry. */
 export interface KindProps extends NodeProps<schematic.ReadoutNodeConfig> {
+  /** How the content draws. Its color is absent when the theme picks it. */
+  look: text.Look;
   /** Set while the data type of the channel loads, which leaves the box empty. */
   loading: boolean;
   /** Set when the data type of the channel cannot be read. */
@@ -38,8 +39,9 @@ export interface FrameProps
       | "onConfigChange"
       | "selected"
       | "config"
-      | "deleted"
+      | "look"
     >,
+    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -51,23 +53,20 @@ export interface FrameProps
       | "strip"
       | "contentRef"
     > {
+  /** Whether the channel stopped sending. */
   stale: boolean;
-  /** Set when the content cannot be told. A deleted channel has its own badge. */
-  unknown?: boolean;
+  /** Whether the channel has sent nothing yet. */
+  missing: boolean;
+  /** Whether the value of the channel names no entry. */
+  unmatched?: boolean;
+  /** Whether the client could not load the channel. */
+  unreadable?: boolean;
   children?: ReactNode;
 }
 
 /** Frame is what every kind of content shares: the label, the badges, and the box. */
 export const Frame = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config: { label, places, level, inlineSize, orientation },
-  deleted,
-  stale,
-  unknown = false,
+  look,
   width,
   minWidth,
   names,
@@ -77,7 +76,18 @@ export const Frame = ({
   strip,
   contentRef,
   children,
+  stale,
+  missing,
+  unmatched = false,
+  unreadable = false,
+  ...rest
 }: FrameProps): ReactElement => {
+  const {
+    nodeKey,
+    onConfigChange,
+    config: { channel, inlineSize, orientation },
+    deleted = false,
+  } = rest;
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
   Keepout.useRefit(nodeKey, minWidth == null ? null : (names ?? []).join("\n"));
@@ -88,24 +98,17 @@ export const Frame = ({
     () => reading.current?.offsetWidth ?? inlineSize ?? Primitive.DEFAULT_WIDTH,
   );
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      allowRotate={false}
-      {...resize}
+    <Shell.Shell
+      {...rest}
+      grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [channel] : []}
+      // A deleted channel has its own badge.
+      missing={missing && !deleted ? [channel] : []}
+      unmatched={unmatched && !deleted ? [channel] : []}
+      unreadable={unreadable && !deleted ? [channel] : []}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
-      <Indicator.Corner stale={stale} unknown={unknown && !deleted} />
-      {deleted && <Deleted.Item />}
       <Primitive.Readout
-        level={level}
+        look={look}
         orientation={orientation}
         width={width}
         minWidth={minWidth}
@@ -119,6 +122,6 @@ export const Frame = ({
       >
         {children}
       </Primitive.Readout>
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };

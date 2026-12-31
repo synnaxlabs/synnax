@@ -22,8 +22,6 @@
     "@fontsource/geist-mono": "catalog:",
     "@synnaxlabs/x": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "compromise": "catalog:",
-    "compromise-dates": "catalog:",
     "mathjs": "catalog:",
     "pluralize": "catalog:",
     "react-icons": "catalog:",

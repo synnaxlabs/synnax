@@ -195,6 +195,53 @@ class TestRegistry:
         await process_until(4)
         assert asked == [missing]
 
+    @pytest.mark.asyncio
+    async def test_one_path_in_two_projects(self, fresh_client: sy.Synnax) -> None:
+        """Should read one path in the project of each handler, in the filter and in
+        the function, whether or not the handler registered the path."""
+        folder = random_name()
+        path = f"{folder}.pt_01"
+        values: dict[int, list[SampleValue]] = {1: [], 2: []}
+
+        def register(want: int) -> sy.Channel:
+            stand = fresh_client.projects.create(name=f"stand_{random_name()}")
+            g = fresh_client.groups.create(
+                folder, scope="channel", parent=sy.project.resource_id(stand.key)
+            )
+            ch = fresh_client.channels.create(
+                name="pt_01",
+                data_type=sy.DataType.FLOAT64,
+                virtual=True,
+                group=g.key,
+            )
+
+            @fresh_client.signals.on(
+                path if want == 1 else ch.key,
+                filter_f=lambda state: state[path] == want,
+                project=stand,
+            )
+            def handler(state: Latest) -> None:
+                values[want].append(state[path])
+
+            return ch
+
+        first, second = register(1), register(2)
+        async with processing(fresh_client):
+            await write_until(fresh_client, first, 1, lambda: len(values[1]) > 0)
+            await write_until(fresh_client, second, 2, lambda: len(values[2]) > 0)
+        assert set(values[1]) == {1}
+        assert set(values[2]) == {2}
+
+    def test_missing_project(
+        self, fresh_client: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should refuse a project that no name finds before the handler runs."""
+        name = f"stand_{random_name()}"
+        with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
+            fresh_client.signals.on(
+                virtual_channel.key, filter_f=lambda _: True, project=name
+            )
+
 
 @pytest.mark.signals
 class TestRegistryDispatch:

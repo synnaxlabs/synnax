@@ -78,8 +78,12 @@ const StampMenu = (): ReactElement => {
 const stamped = (text: string): boolean =>
   screen.getByText(text).hasAttribute(Menu.CONTEXT_OPEN_ATTRIBUTE);
 
-const KeyMenu = ({ onKeys }: { onKeys: (keys: string[]) => void }): ReactElement => {
-  const ctx = Menu.useContextMenu();
+interface KeyMenuProps extends Menu.UseContextMenuProps {
+  onKeys: (keys: string[]) => void;
+}
+
+const KeyMenu = ({ onKeys, ...rest }: KeyMenuProps): ReactElement => {
+  const ctx = Menu.useContextMenu(rest);
   return (
     <Menu.ContextMenu menu={({ keys }) => <>{onKeys(keys)}</>} {...ctx}>
       <div
@@ -176,6 +180,30 @@ describe("ContextMenu", () => {
   it("should key a context target by its data-menu-key over its id", () => {
     let captured: string[] = [];
     render(<KeyMenu onKeys={(keys) => (captured = keys)} />);
+    fireEvent.contextMenu(screen.getByText("Right click me"));
+    expect(captured).toEqual(["semantic-key"]);
+  });
+
+  it("should act on every selected key when it opens over one of them", () => {
+    let captured: string[] = [];
+    render(
+      <KeyMenu
+        onKeys={(keys) => (captured = keys)}
+        getSelected={() => ["not-drawn", "semantic-key"]}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByText("Right click me"));
+    expect(captured).toEqual(["not-drawn", "semantic-key"]);
+  });
+
+  it("should act on the item alone when it opens over one that is not selected", () => {
+    let captured: string[] = [];
+    render(
+      <KeyMenu
+        onKeys={(keys) => (captured = keys)}
+        getSelected={() => ["not-drawn"]}
+      />,
+    );
     fireEvent.contextMenu(screen.getByText("Right click me"));
     expect(captured).toEqual(["semantic-key"]);
   });

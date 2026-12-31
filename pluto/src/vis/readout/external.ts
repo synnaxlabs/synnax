@@ -10,3 +10,4 @@
 export * from "@/vis/readout/entry";
 export * from "@/vis/readout/Form";
 export * from "@/vis/readout/kind";
+export * from "@/vis/readout/Placeholder";

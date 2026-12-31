@@ -286,6 +286,15 @@ type Endpoints struct {
 	Upper float64 `json:"upper" msgpack:"upper"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (e Endpoints) Validate() error {
+	v := validate.New()
+	v.Finite("lower", e.Lower)
+	v.Finite("upper", e.Upper)
+	return v.Error()
+}
+
 // ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
 // value space, such as the range of a hardware input. Validation refuses a lower that
 // is not below upper. The TypeScript binding is generic over T; other languages emit a
@@ -301,7 +310,9 @@ type ClosedBounds struct {
 // schema constraints.
 func (c ClosedBounds) Validate() error {
 	v := validate.New()
+	v.Finite("lower", c.Lower)
 	v.Ternary("lower", !(c.Lower < c.Upper), "must be less than upper")
+	v.Finite("upper", c.Upper)
 	return v.Error()
 }
 

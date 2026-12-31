@@ -30,9 +30,11 @@ import (
 
 var _ = Describe("Cmd", func() {
 	It("Should print the version when using the --version flag", func() {
+		cfg := filepath.Join(GinkgoT().TempDir(), "empty.yaml")
+		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
 		var buf bytes.Buffer
 		root := cmd.NewCmd(start.Options{})
-		root.SetArgs([]string{"--version"})
+		root.SetArgs([]string{"--version", "--config", cfg})
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
 		Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))

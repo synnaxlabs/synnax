@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, table } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -75,19 +76,26 @@ type CellConfig = Cell["config"];
 /** readings lays out a header and each reading's label, units, and live value. */
 const readings = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    ...format,
+  });
   const header = {
     key: "header",
     size: HEADER_HEIGHT,
     cells: ["Sensor", "Units", "Value"].map((value) =>
-      add({
-        variant: "text",
-        value,
-        level: "h5",
-        weight: 600,
-        align: "start",
-        fillColor: HEADER_FILL,
-      }),
+      add(
+        {
+          variant: "text",
+          value,
+          textStyle: { type: "fixed", size: 14, weight: 600 },
+        },
+        { align: location.CENTER_LEFT, fillColor: HEADER_FILL },
+      ),
     ),
   };
   const rows = READINGS.map(([label, name, kind]) => {
@@ -98,13 +106,25 @@ const readings = (keys: Map<string, channel.Key>): table.New => {
       key: name,
       size: ROW_HEIGHT,
       cells: [
-        add({ variant: "text", value: label, level: "h4", align: "start" }),
-        add({ variant: "text", value: units, level: "h4", textColor: UNITS_COLOR }),
+        add(
+          {
+            variant: "text",
+            value: label,
+            textStyle: { type: "fixed", size: 16, weight: 400 },
+          },
+          { align: location.CENTER_LEFT },
+        ),
+        add({
+          variant: "text",
+          value: units,
+          textStyle: { type: "fixed", size: 16, weight: 400 },
+          textColor: UNITS_COLOR,
+        }),
         add({
           variant: "readout",
           channel: key,
           precision: 1,
-          level: "h3",
+          textStyle: { type: "fixed", size: 21, weight: 400 },
           redline: { bands: bands.map((b, i) => ({ key: `b${i}`, ...b })) },
         }),
       ],
@@ -140,9 +160,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.searchPalette(session, NAME);
     await session.waitFor(mosaicTab(session, NAME));
     await isolateTab(session, NAME);
-    const surface = page.locator(".console-mosaic .console-table:visible").first();
-    await capture.contextMenu(session, surface, "Center table");
-    session.endZoom();
     await capture.hideBottomToolbar(session);
     await session.settleWall(2000);
     await session.moveTo(capture.PARK);

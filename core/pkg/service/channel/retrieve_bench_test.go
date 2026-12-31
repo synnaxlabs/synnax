@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -20,6 +21,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
@@ -45,9 +47,15 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
+	var svc *channel.Service
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
 		NameRules: channeltestutil.NameRules(),
-		DB:        node.DB,
+		MoveMembers: func(
+			ctx context.Context, tx gorp.Tx, groups []group.Key, top *resource.ID,
+		) error {
+			return svc.MoveGroups(ctx, tx, groups, top)
+		},
+		DB: node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -64,7 +72,7 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	if err != nil {
 		b.Fatalf("failed to open status service: %v", err)
 	}
-	svc, err := channel.OpenService(b.Context(), channel.ServiceConfig{
+	svc, err = channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,

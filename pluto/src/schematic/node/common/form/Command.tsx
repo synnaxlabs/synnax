@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -34,17 +34,17 @@ export interface CommandProps extends FormProps {
 const CommandTelemForm = ({
   stateSection,
 }: Pick<CommandProps, "stateSection">): ReactElement => (
-  <Base.Sections x>
+  <Form.Sections x>
     {stateSection}
-    <Base.Section title="Command">
+    <Form.Section title="Command">
       <BaseCommand.ChannelField />
       <BaseCommand.DelayField />
       <ControlIconField />
-    </Base.Section>
-    <Base.Section title="Staleness">
+    </Form.Section>
+    <Form.Section title="Staleness">
       <Staleness.TimeoutField />
-    </Base.Section>
-  </Base.Sections>
+    </Form.Section>
+  </Form.Sections>
 );
 
 /** The form of a symbol that shows a state and writes a value to a command channel. */
@@ -61,19 +61,19 @@ export const Command = ({
     onTabChange={onTabChange}
   >
     <Tabs.Content itemKey="style">
-      <Base.Sections x>
-        <Base.Section title="Appearance">
+      <Form.Sections x>
+        <Form.Section title="Appearance">
           <FillField fallback={primaryFallback} />
           <SizeField />
-          <Base.NumericField
+          <Form.NumericField
             path={path.inlineSize}
             label="Width"
             padHelpText={false}
             inputProps={VALUE_WIDTH_INPUT_PROPS}
           />
           {appearance}
-        </Base.Section>
-      </Base.Sections>
+        </Form.Section>
+      </Form.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
       <LabelSections places={places} />

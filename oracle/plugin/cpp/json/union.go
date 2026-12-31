@@ -65,41 +65,7 @@ func (p *Plugin) processUnion(
 	serializers := make([]serializerData, 0, len(form.Variants))
 	for _, v := range form.Variants {
 		variantName := cppnaming.VariantTypeName(name, v.Name)
-		s := serializerData{
-			Name:       variantName,
-			HasExtends: true,
-			Fields:     make([]fieldData, 0),
-		}
-		inherited, declared := resolver.VariantBases(form, v, "cpp", data.table)
-		for _, ext := range inherited {
-			if parent, ok := ext.Resolve(data.table); ok {
-				s.ParentTypes = append(s.ParentTypes, parentTypeData{
-					QualifiedName: p.resolveExtendsType(ext, parent, data),
-				})
-			}
-		}
-		if payload, ok := v.Type.Resolve(data.table); ok {
-			if v.Inline {
-				pform := resolution.MustForm[resolution.StructForm](payload)
-				fields := append(slices.Clone(declared), pform.Fields...)
-				for _, f := range fields {
-					s.Fields = append(s.Fields, p.processField(f, payload, data))
-				}
-				checked := variantChecked(form, pform, declared, data)
-				s.Checks = append(
-					lessThans(
-						checked,
-						resolution.UnifiedVariantFields(u, v, data.table),
-						resolution.InheritedFields(inherited, data.table),
-					),
-					ruleChecks(checked, data)...,
-				)
-			} else {
-				s.ParentTypes = append(s.ParentTypes, parentTypeData{
-					QualifiedName: p.resolveExtendsType(v.Type, payload, data),
-				})
-			}
-		}
+		s := p.variantSerializer(u, form, v, variantName, data)
 		s.Fields = append(s.Fields, p.processField(discField, u, data))
 		serializers = append(serializers, s)
 		dispatch.Variants = append(dispatch.Variants, unionDispatchVariant{
@@ -110,6 +76,52 @@ func (p *Plugin) processUnion(
 	return serializers, dispatch
 }
 
+// variantSerializer returns the serializer of variant v of the union u, which has form,
+// under name. It holds no discriminator.
+func (p *Plugin) variantSerializer(
+	u resolution.Type,
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	name string,
+	data *templateData,
+) serializerData {
+	s := serializerData{
+		Name:       name,
+		HasExtends: true,
+		Fields:     make([]fieldData, 0),
+	}
+	inherited, declared := resolver.VariantBases(form, v, "cpp", data.table)
+	for _, ext := range inherited {
+		if parent, ok := ext.Resolve(data.table); ok {
+			s.ParentTypes = append(s.ParentTypes, parentTypeData{
+				QualifiedName: p.resolveExtendsType(ext, parent, data),
+			})
+		}
+	}
+	if payload, ok := v.Type.Resolve(data.table); ok {
+		if v.Inline {
+			pform := resolution.MustForm[resolution.StructForm](payload)
+			for _, f := range slices.Concat(declared, pform.Fields) {
+				s.Fields = append(s.Fields, p.processField(f, payload, data))
+			}
+			checked := variantChecked(form, pform, declared, data)
+			s.Checks = append(
+				lessThans(
+					checked,
+					resolution.UnifiedVariantFields(u, v, data.table),
+					resolution.InheritedFields(inherited, data.table),
+				),
+				ruleChecks(checked, data)...,
+			)
+		} else {
+			s.ParentTypes = append(s.ParentTypes, parentTypeData{
+				QualifiedName: p.resolveExtendsType(v.Type, payload, data),
+			})
+		}
+	}
+	return s
+}
+
 // variantChecked returns the fields that an inline variant checks: the base fields it
 // declares, and its own fields, each restated one with the rules of its base field.
 func variantChecked(
@@ -118,8 +130,10 @@ func variantChecked(
 	declared []resolution.Field,
 	data *templateData,
 ) []resolution.Field {
-	bases := append(slices.Clone(form.Extends), pform.Extends...)
-	parents := resolution.InheritedFields(bases, data.table)
+	parents := resolution.InheritedFields(
+		slices.Concat(form.Extends, pform.Extends),
+		data.table,
+	)
 	checked := slices.Clone(declared)
 	for _, f := range pform.Fields {
 		if pf, ok := parents[f.Name]; ok {

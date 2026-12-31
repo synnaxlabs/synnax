@@ -365,7 +365,11 @@ public:
             };
         }
         if (cfg.node.type == "of")
-            return channels::create_source(std::move(cfg), channels::Emits::Time);
+            return channels::create_source(
+                std::move(cfg),
+                this->channel_state,
+                channels::Emits::Time
+            );
         return {nullptr, x::errors::NOT_FOUND};
     }
 

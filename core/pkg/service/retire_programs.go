@@ -74,7 +74,7 @@ func (p *retirePass) programs(
 	var (
 		found []storedProgram
 		named = make(set.Set[channel.Key])
-		names = resolver.New(p.channels, p.tx)
+		names = resolver.New(p.channels, p.tx, nil)
 		inNFC = lo.SliceToMap(indexes, func(c channel.Channel) (channel.Key, string) {
 			return c.Key(), norm.NFC.String(c.Name)
 		})
@@ -215,7 +215,7 @@ func (p *retirePass) convert(
 	}
 	facts := retired.Facts{
 		Channels: make(map[channel.Key]retired.Channel, len(named)),
-		Names:    resolver.New(p.channels, p.tx),
+		Names:    resolver.New(p.channels, p.tx, nil),
 	}
 	for _, key := range slices.Sorted(maps.Keys(named)) {
 		ch, err := p.retiredChannel(ctx, key)

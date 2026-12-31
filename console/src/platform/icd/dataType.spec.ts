@@ -77,11 +77,9 @@ describe("ICD data types", () => {
   );
 
   it.each(casesOf(table.defaults))(
-    "should give a binding of a $format field $field that names no data type $dataType",
+    "should give the channel of a $format field $field the type $dataType by default",
     ({ format, field, dataType }) => {
-      expect(ICD.bindingDataType({ dataType: "" }, fieldOf(format, field))).toBe(
-        dataType,
-      );
+      expect(ICD.defaultDataType(fieldOf(format, field))).toBe(dataType);
     },
   );
 
@@ -92,13 +90,28 @@ describe("ICD data types", () => {
     },
   );
 
-  it("should keep the data type of a binding that names one", () => {
-    expect(
-      ICD.bindingDataType({ dataType: "float32" }, fieldOf("json", { type: "float" })),
-    ).toBe("float32");
-  });
+  describe("read through a scale", () => {
+    const THROUGH = "0f0a1b0e-6f6f-4b2c-9d5c-6e1f2a3b4c5d";
 
-  it("should give a binding with an absent data type the default of its field", () => {
-    expect(ICD.bindingDataType({}, fieldOf("json", { type: "integer" }))).toBe("int64");
+    it.each([
+      { type: "integer", dataType: "float64", accepted: true },
+      { type: "float", dataType: "int32", accepted: false },
+      { type: "integer", dataType: "int64", accepted: false },
+      { type: "boolean", dataType: "float32", accepted: true },
+      { type: "integer", dataType: "string", accepted: false },
+      { type: "integer", dataType: "timestamp", accepted: false },
+      { type: "string", dataType: "float64", accepted: false },
+    ])(
+      "should report whether a JSON $type converts to $dataType",
+      ({ type, dataType, accepted }) => {
+        expect(ICD.converts(jsonFieldOf({ type }), dataType, THROUGH)).toBe(accepted);
+      },
+    );
+
+    it("should give the channel the type float64 by default", () => {
+      expect(ICD.defaultDataType(jsonFieldOf({ type: "integer" }), THROUGH)).toBe(
+        "float64",
+      );
+    });
   });
 });

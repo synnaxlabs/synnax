@@ -125,6 +125,13 @@ var _ = Describe("Key", func() {
 			Expect(string(c.Encode("abc"))).To(Equal("gorp.widgetabc"))
 		})
 
+		It("Should encode an empty string key with no prefix as an empty key", func() {
+			c := key.NewCodec[string](nil)
+			encoded := c.Encode("")
+			Expect(encoded).ToNot(BeNil())
+			Expect(encoded).To(BeEmpty())
+		})
+
 		It("Should reverse the bytes of a 16-byte key", func() {
 			c := key.NewCodec[[16]byte](prefix)
 			var k [16]byte

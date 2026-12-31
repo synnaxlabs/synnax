@@ -13,11 +13,8 @@ import { type ReactElement, type ReactNode, useId } from "react";
 
 import { CSS } from "@/css";
 import { Part } from "@/schematic/node/common/part";
+import { Cut, EVERYWHERE } from "@/schematic/node/vessels/nozzle/Cut";
 import type { Opening } from "@/schematic/node/vessels/nozzle/nozzle";
-
-/** FAR reaches past any vessel, so a mask or a clip from it holds the whole drawing. */
-const FAR = 1e5;
-const EVERYWHERE = `M${-FAR},${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
 
 /** PAINTS are the classes that fill the rings and the seams of the flanges. */
 const PAINTS = {
@@ -54,7 +51,7 @@ export const Openings = ({
   contents,
   children,
 }: OpeningsProps): ReactElement => {
-  const id = useId().replaceAll(":", "");
+  const outside = `${useId().replaceAll(":", "")}-outside`;
   const covers = Part.join(
     openings.flatMap(({ covers }) => covers.map((c) => ({ paint: "cover", ...c }))),
   );
@@ -77,32 +74,15 @@ export const Openings = ({
           ],
     ),
   );
-  const [cut, outside] = [`${id}-cut`, `${id}-outside`];
   return (
     <>
-      <defs>
-        {children != null && (
-          // A mask's shapes take the stroke of the symbol around it, and a light stroke
-          // in a mask shows the wall along the edge of each cut.
-          <mask
-            id={cut}
-            maskUnits="userSpaceOnUse"
-            x={-FAR}
-            y={-FAR}
-            width={2 * FAR}
-            height={2 * FAR}
-            stroke="none"
-          >
-            <path d={EVERYWHERE} fill="white" />
-            <g fill="black">{paths}</g>
-          </mask>
-        )}
-        {!live && contents != null && (
+      {!live && contents != null && (
+        <defs>
           <clipPath id={outside}>
             <path d={EVERYWHERE + contents} clipRule="evenodd" />
           </clipPath>
-        )}
-      </defs>
+        </defs>
+      )}
       {!live && (
         <g clipPath={contents == null ? undefined : `url(#${outside})`}>
           <g className={CSS.BE("nozzle", "ground")}>{paths}</g>
@@ -114,7 +94,7 @@ export const Openings = ({
         </g>
       )}
       {body}
-      {children != null && <g mask={`url(#${cut})`}>{children}</g>}
+      {children != null && <Cut paths={covers.map(({ d }) => d)}>{children}</Cut>}
       <g className={CSS.B("nozzle")}>
         <path
           className={CSS.BE("nozzle", "fillets")}

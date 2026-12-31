@@ -99,15 +99,7 @@ func runBenchState(b *testing.B) *state.State {
 		b.Fatal(err)
 	}
 	l.s = s
-	ctx, cancel := context.WithCancel(context.Background())
-	ran := make(chan error, 1)
-	go func() { ran <- s.Run(ctx) }()
-	b.Cleanup(func() {
-		cancel()
-		if err := <-ran; err != nil {
-			b.Error(err)
-		}
-	})
+	runBench(b, s)
 	return s
 }
 

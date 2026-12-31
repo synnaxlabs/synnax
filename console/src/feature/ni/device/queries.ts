@@ -161,6 +161,13 @@ export const { useUpdate: useChangeIdentifier } =
     },
   });
 
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement }) =>
+    await client.ni.devices.replace(key, replacement),
+  affected: (_, key) => [ni.device.resourceID(key)],
+});
+
 export type DeleteParams = ni.device.Key | ni.device.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({

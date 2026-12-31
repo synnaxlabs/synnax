@@ -19,7 +19,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/http/server/actions.gen";
-import { healthCheckZ, readZ, type Server, writeZ } from "@/http/server/types.gen";
+import { healthCheckZ, type Server } from "@/http/server/types.gen";
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
@@ -33,9 +33,8 @@ const documentZ = z.object({
   maxConcurrentRequests: z.number(),
   auth: httpAuth.authZ,
   healthCheck: healthCheckZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

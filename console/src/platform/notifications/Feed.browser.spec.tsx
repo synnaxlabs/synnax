@@ -144,10 +144,10 @@ describe("Notifications", () => {
   });
 
   describe("in a modal", () => {
-    const Dismissable: Notifications.Notification = ({ status, silence }) => (
+    const Dismissible: Notifications.Notification = ({ status, silence }) => (
       <button onClick={() => silence(status.key)}>{status.message}</button>
     );
-    Dismissable.match = () => true;
+    Dismissible.match = () => true;
 
     const ModalHarness = (): ReactElement => {
       const add = Status.useAdder();
@@ -160,7 +160,7 @@ describe("Notifications", () => {
             <Dialog.Trigger>Open</Dialog.Trigger>
             <Dialog.Dialog>Modal</Dialog.Dialog>
           </Dialog.Frame>
-          <Notifications.Feed notifications={[Dismissable]} />
+          <Notifications.Feed notifications={[Dismissible]} />
         </>
       );
     };

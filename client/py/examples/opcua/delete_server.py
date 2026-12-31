@@ -27,9 +27,8 @@ Note: You do NOT need the OPC UA test server running to delete the device.
       This script only removes the device registration from Synnax.
 """
 
-import sys
-
 import synnax as sy
+from examples.common import registration
 from examples.opcua import parse_device_name
 
 DEVICE_NAME = parse_device_name("Delete an OPC UA server from Synnax", verb="Delete")
@@ -37,63 +36,22 @@ DEVICE_NAME = parse_device_name("Delete an OPC UA server from Synnax", verb="Del
 # Connect to Synnax
 client = sy.Synnax()
 
-print("=" * 70)
-print("OPC UA Server Deletion Script")
-print("=" * 70)
-print(f"Target Device Name: {DEVICE_NAME}")
-print()
 
-# Check if device exists
-existing = client.opcua.servers.retrieve(name=[DEVICE_NAME])
+def describe(server: sy.opcua.server.Server) -> list[str]:
+    return [
+        f"- Name: {server.name}",
+        f"- Key: {server.key}",
+        f"- Endpoint: {server.connection.endpoint}",
+    ]
 
-if not existing:
-    print("✓ Device not found - nothing to delete.")
-    print()
-    print("The device is already disconnected from Synnax.")
-    print("=" * 70)
-    sys.exit(0)
 
-# Device found - show info and prompt for confirmation
-print("Device found:")
-print(f"- Name: {existing[0].name}")
-print(f"- Key: {existing[0].key}")
-print(f"- Endpoint: {existing[0].connection.endpoint}")
-print()
-print("Are you sure you want to delete this device? [Y/N]: ", end="", flush=True)
-
-try:
-    response = input().strip().lower()
-except (KeyboardInterrupt, EOFError):
-    print("\n")
-    response = "n"
-
-if response in ("y", "yes"):
-    # Delete the device
-    print()
-    print("\nDeleting device...")
-
-    try:
-        client.opcua.servers.delete(existing[0].key)
-
-        print("✓ Device deleted successfully!")
-        print()
-        print("The OPC UA server has been disconnected from Synnax.")
-        print("=" * 70)
-        sys.exit(0)
-
-    except Exception as e:
-        print(f"✗ Failed to delete device: {e}")
-        print()
-        print("Please try deleting manually in the Synnax Console:")
-        print("1. Open Synnax Console")
-        print("2. Go to Resources → Devices")
-        print(f"3. Find '{DEVICE_NAME}' and delete it")
-        print("=" * 70)
-        sys.exit(1)
-
-else:
-    # User cancelled
-    print()
-    print("Deletion cancelled - device preserved.")
-    print("=" * 70)
-    sys.exit(0)
+registration.delete(
+    title="OPC UA Server Deletion Script",
+    noun="device",
+    name=DEVICE_NAME,
+    details=[f"Target Device Name: {DEVICE_NAME}"],
+    find=lambda: next(iter(client.opcua.servers.retrieve(name=[DEVICE_NAME])), None),
+    describe=describe,
+    remove=lambda server: client.opcua.servers.delete(server.key),
+    deleted=["", "The OPC UA server has been disconnected from Synnax."],
+)

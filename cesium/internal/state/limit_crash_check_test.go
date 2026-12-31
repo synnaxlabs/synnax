@@ -13,6 +13,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,52 +22,46 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// imageFS takes a crash image of disk after each write and each sync of a file that it
-// opens.
-type imageFS struct {
-	xfs.FS
-	take func()
-}
+// noNextLog prepares no next log file, so every entry stays in log 1.
+func noNextLog(uint64) error { return errors.New("no next log") }
 
-func (f imageFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return imageFile{File: file, take: f.take}, nil
-}
-
-type imageFile struct {
-	xfs.File
-	take func()
-}
-
-func (f imageFile) WriteAt(p []byte, off int64) (int, error) {
-	defer f.take()
-	return f.File.WriteAt(p, off)
-}
-
-func (f imageFile) Sync() error {
-	defer f.take()
-	return f.File.Sync()
-}
-
-// replay replays the valid frames of log 1 in image into a new state on the head h,
-// and returns the first refusal.
-func replay(image *fault.FS, h *state.Snapshot) error {
+// crashImages returns a disk with log 1 prepared on it, and a function that returns the
+// crash images of that disk so far, one after each write and each sync of a file.
+// runKey picks what each crash keeps.
+func crashImages(runKey uint64) (fs *Interceptor, images func() []xfs.FS) {
 	GinkgoHelper()
-	_, err := replayInto(MustSucceed(state.Open(config(&appended{}), h)), image, 1)
-	return err
+	var (
+		mu    sync.Mutex
+		taken []xfs.FS
+		disk  = MustSucceed(fault.New(fault.Config{}))
+	)
+	Expect(log.Prepare(disk, 1, logSize)).To(Succeed())
+	fs = Intercept(disk)
+	fs.After(On(OpWriteAt, OpSync), func() {
+		mu.Lock()
+		defer mu.Unlock()
+		taken = append(taken, MustSucceed(disk.Crash(fault.CrashConfig{
+			RunKey:            runKey + uint64(len(taken)),
+			EntrySurvivalRate: 0.5,
+			DataSurvivalRate:  0.5,
+		})))
+	})
+	return fs, func() []xfs.FS {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(taken)
+	}
 }
 
 // replayInto replays the valid frames of log 1 in image into s, whose next entry is
 // next. It returns the sequence of the entry after the last that it replayed, and the
 // first refusal.
-func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
+func replayInto(s *state.State, image xfs.FS, next uint64) (uint64, error) {
 	GinkgoHelper()
 	f := MustSucceed(image.Open(log.Name(1), os.O_RDONLY))
 	defer func() { Expect(f.Close()).To(Succeed()) }()
@@ -99,7 +94,7 @@ func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
 				records = append(records, r)
 			}
 			if err := s.Replay(seq, records); err != nil {
-				return next, err
+				return 0, err
 			}
 			off, next = off+n, seq+1
 		}
@@ -127,93 +122,39 @@ func readFrame(f io.ReaderAt, size, at int64) (log.Frame, bool) {
 var _ = Describe("Check: a Reserve at each crash point", func() {
 	It("Should replay with no value above a durable Reserve limit at each crash point",
 		func() {
-			const size = 8 * log.DeleteReserve
 			for runKey := range uint64(4) {
-				disk := MustSucceed(fault.New(fault.Config{}))
-				Expect(log.Prepare(disk, 1, size)).To(Succeed())
-				var (
-					mu     sync.Mutex
-					images []*fault.FS
-					l      *log.Log
-					goExe  = func(f func()) { go f() }
-					errs   hookErrs
-				)
-				take := func() {
-					GinkgoHelper()
-					mu.Lock()
-					defer mu.Unlock()
-					images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
-						RunKey:            runKey + uint64(len(images)),
-						EntrySurvivalRate: 0.5,
-						DataSurvivalRate:  0.5,
-					})))
-				}
-				// The state stops after the log, so the entries that the log writes as
-				// it stops reach the state.
-				logDone := make(chan struct{})
-				cfg := config(&appended{})
-				cfg.After = logDone
-				cfg.Append = func(e *log.Entry) { l.Append(e) }
-				cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
-				st := MustSucceed(state.Open(cfg, head(1, 1)))
-				l = MustSucceed(log.Start(log.Config{
-					FS:       imageFS{FS: disk, take: take},
-					Executor: goExe,
-					OnDurable: func(seq uint64, records []log.Record) {
-						errs.add(st.Durable(seq, records))
-					},
-					OnRefused: func(records []log.Record, err error) {
-						errs.add(st.Refused(records, err))
-					},
-					// No next file, so every entry stays in log 1.
-					Prepare: func(next uint64) {
-						go l.Prepared(next, errors.New("no next log"))
-					},
-					OnSwitched: func(g uint64) { errs.add(st.Switch(g)) },
-					DB:         7,
-					Generation: 1,
-					Sequence:   1,
-				}))
-				ctx, cancel := context.WithCancel(context.Background())
-				var wg sync.WaitGroup
-				wg.Go(func() { errs.add(st.Run(ctx)) })
-				wg.Go(func() {
-					errs.add(l.Run(ctx))
-					close(logDone)
-				})
+				fs, images := crashImages(runKey)
+				st, l, stop := runLogged(fs, noNextLog)
 				// 40 identities cross the first Reserve block of 16 and the next of
 				// 1,024.
-				keys := make([]state.WriterKey, 40)
+				keys := make([]uint32, 40)
 				for i := range keys {
-					keys[i] = state.WriterKey{Key: uint32(5 + i), DataType: 4}
+					keys[i] = uint32(5 + i)
 				}
-				w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
-					Keys: keys, Clock: 5, Start: 10,
-				}))
-				for _, k := range keys {
-					id := MustSucceed(w.NewSegment(k.Key))
-					var e log.Entry
-					e.Add(&log.Create{
-						Segment: id, Key: k.Key, Clock: 5, Version: 1, DataType: 4,
-					})
-					MustSucceed(l.Append(&e).Wait())
+				w := MustSucceed(
+					st.OpenWriter(
+						context.Background(),
+						clockWriter(10, false, keys...),
+					),
+				)
+				for _, key := range keys {
+					id := MustSucceed(w.NewSegment(key))
+					MustSucceed(appendTo(l, create(id, key, 5)).Wait())
 				}
 				Expect(w.Close()).To(Succeed())
-				cancel()
-				wg.Wait()
-				Expect(errs.err()).To(Succeed())
-				mu.Lock()
-				Expect(len(images)).To(BeNumerically(">", 40))
-				for i, image := range images {
-					Expect(replay(image, head(1, 1))).To(
+				stop()
+				taken := images()
+				Expect(len(taken)).To(BeNumerically(">", 40))
+				for i, image := range taken {
+					s := MustSucceed(state.Open(config(&appended{}), head(1, 1)))
+					Expect(replayInto(s, image, 1)).Error().To(
 						Succeed(),
 						"run key %d, crash image %d of %d",
 						runKey,
 						i,
-						len(images),
+						len(taken),
 					)
 				}
-				mu.Unlock()
 			}
 		},
 	)

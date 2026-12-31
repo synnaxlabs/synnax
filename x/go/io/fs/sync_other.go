@@ -13,4 +13,6 @@ package fs
 
 import "os"
 
-func syncFile(f *os.File) error { return f.Sync() }
+type syncer struct{}
+
+func (*syncer) syncFile(f *os.File) error { return f.Sync() }

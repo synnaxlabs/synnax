@@ -214,6 +214,32 @@ var _ = Describe("Go Patch Plugin", func() {
 			},
 		)
 
+		It("Should fit the default of a removed field to its lte rule", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/mode"
+
+				Doc struct {
+					sample_rate float64 = 10 {
+						@patch
+					}
+					stream_rate float64 = 5 {
+						@patch
+						@validate lte sample_rate
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "mode", loader, p)
+			ExpectContent(resp, "patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"d.SampleRate = max(def.SampleRate, d.StreamRate)",
+					"d.StreamRate = min(def.StreamRate, d.SampleRate)",
+				)
+		})
+
 		It(
 			"Should reset a removed field only when its default sets a value",
 			func() {
@@ -346,6 +372,26 @@ var _ = Describe("Go Patch Plugin", func() {
 				ExpectContent(resp, "patch.gen.go").
 					ToContain("func (cv *Cell) Patch(c patch.Cursor) error {")
 			},
+		)
+
+		DescribeTable(
+			"Should not name a receiver after a Go keyword or builtin",
+			func(name, receiver string) {
+				resp := MustGenerate(`
+				@go output "core/pkg/service/cell"
+
+				`+name+` struct {
+					labels string[]
+
+					@patch
+				}
+			`, "cell", loader, p)
+				ExpectContent(resp, "patch.gen.go").
+					ToBeValidGoSource().
+					ToContain("func (" + receiver + " *" + name + ") Patch(")
+			},
+			Entry("a keyword", "GraphOverlay", "goVal"),
+			Entry("a builtin", "LabelEntryName", "lenVal"),
 		)
 
 		It(

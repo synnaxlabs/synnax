@@ -66,6 +66,9 @@ type CreateRequest struct {
 	Enumerations []enumeration.Enumeration `json:"enumerations"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives an enumeration whose name is taken the first free number,
+	// such as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created enumerations.
@@ -120,6 +123,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, req.Enumerations); err != nil {
 		return CreateResponse{}, err
 	}

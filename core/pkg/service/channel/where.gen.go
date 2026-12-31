@@ -150,6 +150,15 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchUsed(*l.Eq))
 		}
 	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
+	}
+	if l := w.Devices; l != nil {
+		fs = append(fs, MatchDevices(l...))
+	}
+	if l := w.Global; l != nil {
+		fs = append(fs, MatchGlobal(*l))
+	}
 	return And(fs...), nil
 }
 

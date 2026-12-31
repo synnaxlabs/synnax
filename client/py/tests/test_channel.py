@@ -20,7 +20,7 @@ import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
-from tests.channel import create_stored
+from tests.channel import assert_eventually_channels_are_found, create_stored
 from tests.conftest import HOST, PORT
 from tests.user import create_user
 from x import control, filter, net, spatial
@@ -216,7 +216,7 @@ class TestChannel:
                 virtual=True,
             )
 
-    def test_create_invalid_nptype(self, client: sy.Synnax) -> None:
+    def test_create_invalid_numpy_type(self, client: sy.Synnax) -> None:
         """Should throw a Validation Error when passing invalid numpy data type"""
         with pytest.raises(TypeError):
             client.channels.create(data_type=np.csingle)
@@ -381,14 +381,14 @@ class TestChannel:
         device = client.modbus.servers.create(
             sy.modbus.server.Server(
                 rack=rack.key,
-                name="plc",
+                name=f"plc {uuid4()}",
                 connection=sy.modbus.server.TCPConnection(
                     address=net.Address(host="127.0.0.1")
                 ),
             )
         )
         task = client.tasks.create(
-            name="read",
+            name=f"read {uuid4()}",
             type="modbus_read",
             rack=rack.key,
             config={
@@ -799,7 +799,7 @@ class TestChannelRetrieveFilters:
 
 
 class TestChannelRetriever:
-    """Tests methods internal to the channel retriever that are not publicly availble
+    """Tests methods internal to the channel retriever that are not publicly available
     through the ChannelClient.
     """
 
@@ -876,16 +876,20 @@ class TestChannelRetrieveAccess:
         role = client.access.roles.create(sy.Role(name=f"retrieve_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="retrieve",
+                name=f"retrieve_{random_name()}",
                 objects=[ch.resource_id],
                 actions=["retrieve"],
                 role=role.key,
             )
         )
         username = str(uuid4())
-        create_user(client, username, "retrieve", role.key)
+        create_user(client, username, "synnax-password", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
+            host=HOST,
+            port=PORT,
+            username=username,
+            password="synnax-password",
+            insecure=True,
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])
@@ -1208,6 +1212,19 @@ class TestChannelUses:
         assert plain.key not in keys
 
 
+class TestChannelLookups:
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse a channel that was not created."""
+        ch = sy.Channel(name="pressure", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'pressure' has no key"):
+            sy.channel.lookups([1048577, ch])
+
+    def test_reads_channel_as_key(self) -> None:
+        """Should read a channel with a key as its key."""
+        ch = sy.Channel(key=1048577, name="pressure", data_type="float32")
+        assert sy.channel.lookups([ch, "stand.pt"]) == [1048577, "stand.pt"]
+
+
 class TestChannelPayload:
     """Tests the conversion of a channel to its payload."""
 
@@ -1220,3 +1237,24 @@ class TestChannelPayload:
             concurrency=control.Concurrency.shared,
         )
         assert ch.to_payload().concurrency == control.Concurrency.shared
+
+
+@pytest.mark.channel
+class TestAssertEventuallyChannelsAreFound:
+    """Tests the helper that waits for channels to reach a Core."""
+
+    def test_fails_for_missing_channel(self, client: sy.Synnax) -> None:
+        """Should fail when a key names no channel."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        client.channels.delete(ch.key)
+        with pytest.raises(AssertionError):
+            assert_eventually_channels_are_found(client, [ch.key], timeout=0.2)
+
+    def test_passes_for_found_channel(self, client: sy.Synnax) -> None:
+        """Should pass when each key names a channel."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert_eventually_channels_are_found(client, [ch.key])

@@ -23,30 +23,33 @@ env:
   GOPROXY: https://proxy.golang.org|direct
 
 jobs:
+  plan:
+    name: Plan the shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Plan the shards
+        id: plan
+        run: |
+          matrix=$(python3 .github/scripts/fuzz_shards.py matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   fuzz:
     name: Fuzz (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # A shard fuzzes a contiguous block of the sorted targets, so a package can
-        # span two shards. Each shard holds about 25 minutes of targets. Core has about
-        # ten times the targets of the other modules, so it takes less time per target.
-        include:
-          - { module: x/go, artifact: x-go, shard: 1, shards: 2, fuzztime: 60s }
-          - { module: x/go, artifact: x-go, shard: 2, shards: 2, fuzztime: 60s }
-          - { module: arc/go, artifact: arc-go, shard: 1, shards: 1, fuzztime: 60s }
-          - { module: core, artifact: core, shard: 1, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 2, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 3, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 4, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 5, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 6, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 7, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 8, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 9, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 10, shards: 10, fuzztime: 20s }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -77,23 +80,16 @@ jobs:
         timeout-minutes: 35
         working-directory: ${{ matrix.module }}
         env:
+          MODULE: ${{ matrix.module }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ matrix.shards }}
           FUZZTIME: ${{ matrix.fuzztime }}
-        # go test -fuzz requires a single package (cannot use ./...), so we discover
-        # the targets via grep and run them one at a time. A shard takes a contiguous
-        # block of the sorted list, which keeps the targets of a package together. A
-        # failed target does not stop the loop, so one run reports every failure.
+        # go test -fuzz takes one package and one target, so the loop runs the targets
+        # one at a time. A failed target does not stop the loop, so one run reports
+        # every failure.
         run: |
-          targets=$(grep -roE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' . \
-            | sed -E 's|^(\./)?|./|; s|/[^/]*:func | |' | sort -u \
-            | awk -v n="$SHARDS" -v s="$SHARD" \
-              '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++)
-                if (int((i - 1) * n / NR) + 1 == s) print l[i] }')
-          if [ -z "$targets" ]; then
-            echo "No fuzz targets found"
-            exit 0
-          fi
+          targets=$(python3 "$GITHUB_WORKSPACE/.github/scripts/fuzz_shards.py" \
+            targets "$MODULE" "$SHARD" "$SHARDS")
           failed=()
           while read -r pkg target; do
             echo "::group::Fuzzing $pkg $target"
@@ -116,7 +112,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [fuzz]
+    needs: [plan, fuzz]
     if:
       always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
     permissions:

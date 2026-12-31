@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import {
   findButton,
   findItemButton,
@@ -35,7 +34,6 @@ describe("LabJack.Device.HARDWARE find view", () => {
         serial: randomSerial(),
         connection: "LJM_ctUSB",
         model: "t7",
-        ports: { model: "t7" },
         identifier,
       });
     const dev = await create();

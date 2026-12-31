@@ -6221,7 +6221,7 @@ func DerivativeF64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6231,7 +6231,7 @@ func DerivativeF64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6240,7 +6240,7 @@ func DerivativeF64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeF32(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeF32(input, inputTime telem.Series, prevVal *float32, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, float32](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6249,7 +6249,7 @@ func DerivativeF32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6259,7 +6259,7 @@ func DerivativeF32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6268,7 +6268,7 @@ func DerivativeF32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeI64(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeI64(input, inputTime telem.Series, prevVal *int64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, int64](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6277,7 +6277,7 @@ func DerivativeI64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6287,7 +6287,7 @@ func DerivativeI64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = diff64(cur, *prevVal) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6296,7 +6296,7 @@ func DerivativeI64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeI32(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeI32(input, inputTime telem.Series, prevVal *int32, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, int32](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6305,7 +6305,7 @@ func DerivativeI32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6315,7 +6315,7 @@ func DerivativeI32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6324,7 +6324,7 @@ func DerivativeI32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeI16(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeI16(input, inputTime telem.Series, prevVal *int16, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, int16](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6333,7 +6333,7 @@ func DerivativeI16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6343,7 +6343,7 @@ func DerivativeI16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6352,7 +6352,7 @@ func DerivativeI16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeI8(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeI8(input, inputTime telem.Series, prevVal *int8, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, int8](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6361,7 +6361,7 @@ func DerivativeI8(input, inputTime telem.Series, prevVal *float64, prevTS *telem
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6371,7 +6371,7 @@ func DerivativeI8(input, inputTime telem.Series, prevVal *float64, prevTS *telem
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6380,7 +6380,7 @@ func DerivativeI8(input, inputTime telem.Series, prevVal *float64, prevTS *telem
 	}
 }
 
-func DerivativeU64(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeU64(input, inputTime telem.Series, prevVal *uint64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, uint64](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6389,7 +6389,7 @@ func DerivativeU64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6399,7 +6399,7 @@ func DerivativeU64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = diff64(cur, *prevVal) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6408,7 +6408,7 @@ func DerivativeU64(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeU32(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeU32(input, inputTime telem.Series, prevVal *uint32, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, uint32](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6417,7 +6417,7 @@ func DerivativeU32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6427,7 +6427,7 @@ func DerivativeU32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6436,7 +6436,7 @@ func DerivativeU32(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeU16(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeU16(input, inputTime telem.Series, prevVal *uint16, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, uint16](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6445,7 +6445,7 @@ func DerivativeU16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6455,7 +6455,7 @@ func DerivativeU16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur
@@ -6464,7 +6464,7 @@ func DerivativeU16(input, inputTime telem.Series, prevVal *float64, prevTS *tele
 	}
 }
 
-func DerivativeU8(input, inputTime telem.Series, prevVal *float64, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
+func DerivativeU8(input, inputTime telem.Series, prevVal *uint8, prevTS *telem.TimeStamp, hasPrev *bool, output, outputTime *telem.Series) {
 	n := input.Len()
 	inData := unsafe.CastSlice[uint8, uint8](input.Data)
 	inTime := unsafe.CastSlice[uint8, telem.TimeStamp](inputTime.Data)
@@ -6473,7 +6473,7 @@ func DerivativeU8(input, inputTime telem.Series, prevVal *float64, prevTS *telem
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 	outTime := unsafe.CastSlice[uint8, telem.TimeStamp](outputTime.Data)
 	for i := int64(0); i < n; i++ {
-		cur := float64(inData[i])
+		cur := inData[i]
 		ts := inTime[i]
 		outTime[i] = ts
 		if !*hasPrev {
@@ -6483,7 +6483,7 @@ func DerivativeU8(input, inputTime telem.Series, prevVal *float64, prevTS *telem
 			if dtSeconds <= 0 {
 				outData[i] = 0
 			} else {
-				outData[i] = (cur - *prevVal) / dtSeconds
+				outData[i] = (float64(cur) - float64(*prevVal)) / dtSeconds
 			}
 		}
 		*prevVal = cur

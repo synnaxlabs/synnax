@@ -206,8 +206,8 @@ public:
     }
 
     [[nodiscard]] x::errors::Error
-    e_write_name(const char *name, const double vlaue) const override {
-        return this->check(this->ljm->e_write_name(dev_handle, name, vlaue));
+    e_write_name(const char *name, const double value) const override {
+        return this->check(this->ljm->e_write_name(dev_handle, name, value));
     }
 
     [[nodiscard]] x::errors::Error e_write_names(

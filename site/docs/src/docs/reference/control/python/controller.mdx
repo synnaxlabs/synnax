@@ -29,7 +29,7 @@ writes raises a `ValidationError` when `write` is empty. A method that reads rai
 
 ```python
 client.control.acquire(
-    name, *, read, write, write_authorities=255
+    name, *, read, write, write_authorities=255, project=None
 ) -> Controller
 ```
 
@@ -61,15 +61,25 @@ value for each channel, in the same order.
 
 </Field.Item>
 
+<Field.Item name="project" type="UUID, str, Project, or None" default="None" id="acquire-project">
+
+The project to find each channel name in, here and in the calls of the controller: its
+key, its name, or the `Project`. Without it, a name that several projects hold fails
+with a `MultipleFoundError`. See
+[channels in a project](/reference/channels#channels-in-a-project).
+
+</Field.Item>
+
 </Field.List>
 
 `acquire` opens a writer on the `write` channels at once, so it can take control of
 them. It returns after the stream on the `read` channels is open.
 
-| Raises            | When                                                                     |
-| ----------------- | ------------------------------------------------------------------------ |
-| `NotFoundError`   | A channel in `write` does not exist.                                     |
-| `ValidationError` | The Core rejects the writer, such as for too many authorities in a list. |
+| Raises               | When                                                                             |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `NotFoundError`      | A channel in `write` does not exist, or the project in `project` does not exist. |
+| `MultipleFoundError` | Several projects hold a channel name, and no `project` is given.                 |
+| `ValidationError`    | The Core rejects the writer, such as for too many authorities in a list.         |
 
 Use the controller in a `with` block. Leaving the block calls [`release`](#release).
 

@@ -28,9 +28,6 @@ import { useTrace } from "@/schematic/node/groupBox/trace";
 import { Symbol } from "@/schematic/symbol";
 import { Backdrop } from "@/vis/backdrop";
 
-/** NO_VALUES reads every state of an outline with no source, so it draws its rest. */
-const NO_VALUES: Custom.StateValues = new Map();
-
 interface Drawn {
   spec?: schematic.symbol.Spec;
   builtin: boolean;
@@ -177,7 +174,7 @@ const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
 export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
   const backed = nodeKey != null && position != null;
   const { spec, builtin, face } = useDrawn(wall, backed);
-  const paints = Custom.usePaints(builtin ? undefined : spec, NO_VALUES);
+  const paints = Custom.usePaints(builtin ? undefined : spec, Custom.NO_READINGS);
   const setDrawing = Custom.useRender({ spec, paints, builtin });
   const theme = Theming.use();
   const svgRef = useRef<SVGSVGElement>(null);

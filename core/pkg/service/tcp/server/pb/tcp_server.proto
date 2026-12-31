@@ -31,7 +31,7 @@ message StatusDetails {
 
 // Server is a TCP server that a rack's Driver connects to.
 message Server {
-  reserved 5, 6;
+  reserved 7;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -41,9 +41,9 @@ message Server {
   // address is the host and port of the server.
   .x.net.pb.Endpoint address = 4;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 5;
   // group is the group the server sits in, if any.
-  optional string group = 8;
+  optional string group = 6;
 }
 message WhereList {
   repeated Where values = 1;
@@ -78,6 +78,7 @@ message GroupKeyList {
 
 // Where is a filter that selects TCP servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

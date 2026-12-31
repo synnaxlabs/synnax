@@ -12,6 +12,7 @@ package state_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,15 +81,16 @@ var _ = Describe("A delete whose load of parts fails", func() {
 
 	It("Should end the delete in Log, so a later delete of its clock begins", func() {
 		d := MustSucceed(
-			s.BeginDelete([]uint32{6}, s.Drops(), 0, 100, 5),
+			beginDelete(s, []uint32{6}, s.Drops(), 0, 100, 5),
 		)
 		failing = true
-		Expect(d.Log(nil)).To(MatchError(errLoad))
+		Expect(d.Log([]*log.Tombstone{{Key: 6, Start: 0, End: 100}})).
+			To(MatchError(errLoad))
 		failing = false
 		begun := make(chan error, 1)
 		go func() {
 			defer GinkgoRecover()
-			d, err := s.BeginDelete([]uint32{5}, s.Drops(), 0, 100)
+			d, err := beginDelete(s, []uint32{5}, s.Drops(), 0, 100)
 			if err == nil {
 				err = d.Release()
 			}

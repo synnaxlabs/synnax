@@ -78,7 +78,7 @@ func (createRequestTranslator) Backward(
 	if err != nil {
 		return slave.CreateRequest{}, common.Invalid(err, "slaves")
 	}
-	return slave.CreateRequest{Slaves: list}, nil
+	return slave.CreateRequest{Slaves: list, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(
