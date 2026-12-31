@@ -1771,7 +1771,7 @@ describe("StreamMultiChannelLog", () => {
     const { retrieve } = client.channels;
     const resolved = vi.fn();
     vi.spyOn(client.channels, "retrieve").mockImplementation(async (key) => {
-      if (key === b) await released;
+      if (Object.is(key, b)) await released;
       const ch = await retrieve(key);
       resolved(key);
       return ch;

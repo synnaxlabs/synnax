@@ -305,6 +305,13 @@ describe("Channel", () => {
         channel.Channel[]
       >();
     });
+    test("infer a list from the overloads of retrieve", () => {
+      type Retrieve = channel.Client["retrieve"];
+      expectTypeOf<Awaited<ReturnType<Retrieve>>>().toEqualTypeOf<channel.Channel[]>();
+      expectTypeOf<{ where: { groups: string[] } }>().toExtend<
+        Parameters<Retrieve>[0]
+      >();
+    });
     test("retrieve by a path as a value or a list", async () => {
       const folder = await client.groups.create({
         name: id.create(),

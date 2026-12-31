@@ -645,23 +645,19 @@ export class Client extends query.Retriever<
   ): Promise<Channel>;
 
   /**
-   * Retrieves multiple channels from the database using the provided keys, the
-   * provided paths, or a request that selects them.
-   * @param params - The keys or the paths of the channels to retrieve, or a request.
+   * Retrieves the channels of a list of keys, paths, or channels.
+   * @param params - The keys or the paths of the channels to retrieve, or the channels.
    * Each string is read as {@link lookUp} reads it, from the cache first, and a path
    * matches exactly, never as a pattern. A key or a path that no channel holds returns
-   * no channel. To match a pattern, pass `{ where: { name: { regex } } }`. An empty
-   * array retrieves no channels. To retrieve every channel, pass `{}`.
-   * @param options - Set `project` to read each path in one project. A request takes
-   * the key of a project as its own `project`.
+   * no channel. An empty array retrieves no channels.
+   * @param options - Set `project` to read each path in one project.
    * @returns For a list of strings, each channel once, at the first string that finds
-   * it. A request that selects by path returns the channels of every project at it.
+   * it.
    * @throws {MultipleFoundError} if a list holds a path at which several projects hold
    * a channel, and no project is given.
-   * @throws {ValidationError} if options set a project beside a request with no key.
    */
   override async retrieve(
-    params: Lookup[] | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
+    params: Lookup[] | Payload[],
     options?: RetrieveOptions,
   ): Promise<Channel[]>;
 
@@ -673,6 +669,23 @@ export class Client extends query.Retriever<
     params: PrimitiveParams,
     options?: RetrieveOptions,
   ): Promise<Channel | Channel[]>;
+
+  // TypeScript infers the types of an overloaded method from its last overload, so the
+  // one that takes a request stays last.
+  /**
+   * Retrieves the channels that a request selects. It also takes a list, as above.
+   * @param params - The request. To match a pattern, pass
+   * `{ where: { name: { regex } } }`. To retrieve every channel, pass `{}`.
+   * @param options - A request takes the key of a project as its own `project`, not as
+   * an option.
+   * @returns The channels. A request that selects by path returns the channels of every
+   * project at it.
+   * @throws {ValidationError} if options set a project beside a request with no key.
+   */
+  override async retrieve(
+    params: Lookup[] | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
+    options?: RetrieveOptions,
+  ): Promise<Channel[]>;
 
   override async retrieve(
     params:
