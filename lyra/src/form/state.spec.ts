@@ -458,6 +458,21 @@ describe("State", () => {
       expect(status.time).toBeInstanceOf(TimeStamp);
     });
 
+    it("should give a full status from validation", () => {
+      const { form } = createBasic({ ...initialValues, name: "" });
+      const before = TimeStamp.now();
+      form.validate();
+      const [status] = form.getStatuses();
+      expect(status).toMatchObject({
+        key: "name",
+        variant: "error",
+        message: "Name is required",
+        name: "",
+        description: "",
+      });
+      expect(status.time.afterEq(before)).toBe(true);
+    });
+
     it("should clear status for a field", () => {
       const { form } = createBasic();
       form.setStatus(basic.name, { key: "name", variant: "error", message: "Error" });
