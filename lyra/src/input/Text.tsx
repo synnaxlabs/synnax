@@ -217,7 +217,14 @@ export const Text = ({
     if (el != null && !area)
       el.classList.toggle(CSS.M("cut"), el.scrollWidth > el.clientWidth);
   };
-  const resizeRef = useResize<HTMLInputElement>((_, el) => measureCut(el));
+  // A resize marks in the next frame. In WebKit the restyle can lay out the scrollbars
+  // of an ancestor again, and a resize inside this callback loops the observer.
+  const cutFrame = useRef(0);
+  const resizeRef = useResize<HTMLInputElement>((_, el) => {
+    cancelAnimationFrame(cutFrame.current);
+    cutFrame.current = requestAnimationFrame(() => measureCut(el));
+  });
+  useLayoutEffect(() => () => cancelAnimationFrame(cutFrame.current), []);
   useLayoutEffect(
     () => measureCut(internalRef.current),
     [value, tempValue, measureCut],
