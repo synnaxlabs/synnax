@@ -164,7 +164,7 @@ describe("Form.OptionalSection", () => {
     const plain = rectOf(getByText("Connection").element());
     const title = rectOf(getByText("Timing", { exact: true }).element());
     expect(title.left).toBeCloseTo(plain.left, 1);
-    const caret = timing.element().querySelector(`.${CSS.B("caret-animated")}`)!;
+    const caret = timing.element().querySelector(`.${CSS.B("caret-disclosure")}`)!;
     expect(rectOf(caret).right).toBeLessThan(title.left);
     expect(computed(caret, "color")).toBe(resolve("var(--pluto-gray-l9)"));
   });
