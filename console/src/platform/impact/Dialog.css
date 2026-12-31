@@ -21,13 +21,23 @@
     overflow-wrap: anywhere;
 }
 
+.console-impact__footer {
+    flex-wrap: wrap;
+    row-gap: 2rem;
+
+    /* each line takes the height of its content, not of the whole footer */
+    &.lyra-navbar.lyra--direction-x > .lyra-navbar__content {
+        height: auto;
+    }
+}
+
 /*
  * a long error wraps in the space that the buttons leave, and a very long one scrolls.
- * The status keeps the space of a message and two description lines while empty, so
- * nothing moves.
+ * In a narrow window, the buttons take the line under it. The status keeps the space of
+ * a message and two description lines while empty, so nothing moves.
  */
 .console-impact__status {
-    flex: 1 1 0;
+    flex: 1 1 45rem;
     min-width: 0;
     padding-right: 3rem;
     -webkit-user-select: text;

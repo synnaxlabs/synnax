@@ -1967,7 +1967,7 @@ const Dialog = ({
           </Text.Text>
         )}
       </Modal.Body>
-      <Modal.Footer>
+      <Modal.Footer className={CSS.BE("impact", "footer")}>
         {/* The status region stays mounted, so a screen reader reads each status. An
             error mounts an alert in its place, which it reads also when the dialog opens
             with the error. */}

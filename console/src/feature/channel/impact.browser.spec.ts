@@ -898,7 +898,7 @@ describe("impact dialog", () => {
       expect(screen.getByRole("dialog")).toHaveFocus();
     });
 
-    it("keeps the buttons whole beside a long error in a narrow window", async () => {
+    it("keeps the buttons whole under a long error in a narrow window", async () => {
       await setViewport(480, 700);
       const ch = await createVirtualChannel(client);
       failRequests(
@@ -913,8 +913,9 @@ describe("impact dialog", () => {
       const cancel = findLastButton("Cancel");
       const del = findLastButton("Delete");
       const error = getBySelector(document, ".console-impact__status");
-      expect(error.getBoundingClientRect().right).toBeLessThanOrEqual(
-        cancel.getBoundingClientRect().left,
+      // The buttons take the line under the error, so its words stay whole.
+      expect(error.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        cancel.getBoundingClientRect().top,
       );
       expect(error.scrollWidth).toBe(error.clientWidth);
       for (const button of [cancel, del]) {
