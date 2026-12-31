@@ -155,12 +155,12 @@ const Calculated = ({
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
+  const units = Form.useFieldValue(path.units, { ctx: form });
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
   });
   const name = Form.useFieldValue(path.name, { ctx: form });
-  const units = Form.useFieldValue(path.units, { ctx: form });
   const folder = Form.useFieldValue(path.group, { optional: true, ctx: form });
   const resource = editorResource(channelKey, folder, open);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
