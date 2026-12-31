@@ -452,10 +452,9 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
     value: number,
     { dataType }: Series,
   ): number {
-    if (!this.props.shortest) return conversion.value(value);
-    return dataType.equals(DataType.FLOAT32)
-      ? conversion.float32Setting(value)
-      : conversion.setting(value);
+    return this.props.shortest
+      ? conversion.storedSetting(value, dataType)
+      : conversion.value(value);
   }
 
   private show(recorded: string): unit.Shown {

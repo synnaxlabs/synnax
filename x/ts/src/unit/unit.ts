@@ -120,6 +120,12 @@ const shorten = (value: number, isSame: (short: number) => boolean): number => {
   return value;
 };
 
+// Returns how a data type rounds a number, or undefined when it keeps every digit.
+const roundingOf = (dataType: DataType): ((value: number) => number) | undefined => {
+  if (dataType.equals(DataType.FLOAT32)) return Math.fround;
+  return dataType.isInteger ? Math.round : undefined;
+};
+
 /** Turns a number in one unit into the same quantity in another. */
 export class Conversion {
   // up and down are the ratio of the two sizes. One number for both would add stray
@@ -172,17 +178,17 @@ export class Conversion {
   }
 
   /**
-   * @returns the setting for a value that a float32 stored: the shortest number in the
-   * new unit that converts back to the same float32. When that takes more than ten
+   * @returns the setting for a value that a channel stored: the shortest number in the
+   * new unit that the channel stores as the same value. When that takes more than ten
    * digits, it is the full number.
+   * @param dataType - The data type of the channel, which rounds what it stores.
    */
-  float32Setting(value: number): number {
-    const sample = Math.fround(value);
+  storedSetting(value: number, dataType: DataType): number {
+    const round = roundingOf(dataType);
+    if (round == null) return this.setting(value);
+    const sample = round(value);
     const back = this.invert();
-    return shorten(
-      this.value(sample),
-      (short) => Math.fround(back.value(short)) === sample,
-    );
+    return shorten(this.value(sample), (short) => round(back.value(short)) === sample);
   }
 
   /** What a step of one in the old unit is in the new unit. */
