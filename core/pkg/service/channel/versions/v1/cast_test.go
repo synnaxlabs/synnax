@@ -10,6 +10,8 @@
 package v1_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl"
@@ -168,6 +170,22 @@ var _ = Describe("Casts", func() {
 				"        cast_out[cast_i] = u32(cast_v)\n"+
 				"    }\n",
 			"if len(a) > 0 and cast_out[0] > 2 { return 1.0 }"),
+		Entry("the value of a stateful variable", "    a series i32 := [3]\n",
+			"s $= series u32(a)",
+			"    cast_in := a\n"+
+				"    cast_out := [u32(0)][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = u32(cast_v)\n"+
+				"    }\n",
+			"s $= cast_out"),
+		Entry("the series of a loop", "    a series i32 := [3]\n    n := u32(0)\n",
+			"for i, v := series u32(a) { n += v }",
+			"    cast_in := a\n"+
+				"    cast_out := [u32(0)][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = u32(cast_v)\n"+
+				"    }\n",
+			"for i, v := cast_out { n += v }"),
 	)
 
 	It("Should write a loop in a calculation", func(ctx SpecContext) {
@@ -244,8 +262,25 @@ var _ = Describe("Casts", func() {
 		})
 		Expect(res.Casts).To(Equal([]v1.Cast{{
 			Text: "series u64 ms(a)", NewText: "u64 ms(u64(cast_v)) for each element",
-			From: "hz", To: "ms", Rate: true, Line: 3, Column: 9,
+			From: "hz", To: "ms", Rate: true, Line: 8, Column: 9,
 		}}))
+	})
+
+	It("Should give each warning the line that its cast has after the loops", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 := [1]\n    r := i64 ms(10hz)\n" +
+				"    b := series u64(a)\n    c := i64 ms(20hz)\n" +
+				"    if len(a) > 0 { d := series u64(a)[0] + u64(u64 ms(30hz)) }\n}",
+		})
+		lines := strings.Split(res.Text, "\n")
+		Expect(res.Casts).To(HaveLen(3))
+		Expect(lines[res.Casts[0].Line-1]).To(Equal("    r := i64 ms(i64(10hz))"))
+		Expect(lines[res.Casts[1].Line-1]).To(Equal("    c := i64 ms(i64(20hz))"))
+		Expect(lines[res.Casts[2].Line-1]).
+			To(Equal("d := cast_out_2[0] + u64(u64 ms(u64(30hz))) }"))
 	})
 
 	It("Should keep a cast of a cast that it must keep in its place", func(
@@ -344,7 +379,7 @@ var _ = Describe("Casts", func() {
 			},
 			"Kept the number of a cast to another unit",
 			"dropped the unit and kept the number, so 10hz became 10ns, not 100ms. "+
-				"The upgrade wrote i64 ns(i64(x)), which gives the same value. To "+
+				"The update wrote i64 ns(i64(x)), which gives the same value. To "+
 				"run a flow at a rate x, use time.interval(x)."),
 		Entry("to another unit",
 			v1.Cast{
@@ -363,7 +398,7 @@ var _ = Describe("Casts", func() {
 			v1.Cast{Text: "series f64(xs)"},
 			"Kept a cast that Arc no longer has",
 			"did not convert the elements: it read their bytes as the other type. "+
-				"Arc no longer does this, and the upgrade has no text with the same "+
+				"Arc no longer does this, and the update has no text with the same "+
 				"value. The Arc does not compile with the cast. Write the value that "+
 				"you need there."),
 	)

@@ -32,7 +32,7 @@ var _ = Describe("Cast upgrade", func() {
 		rewritten = "func f() f64 {\n    return f64(i64 ms(i64(10hz)))\n}"
 		message   = "Kept the number of a cast to another unit"
 		rest      = "The cast dropped the unit and kept the number, so 10hz became " +
-			"10ms, not 100ms. The upgrade wrote i64 ms(i64(10hz)), which gives the " +
+			"10ms, not 100ms. The update wrote i64 ms(i64(10hz)), which gives the " +
 			"same value. To run a flow at a rate x, use time.interval(x)."
 	)
 
@@ -82,8 +82,10 @@ var _ = Describe("Cast upgrade", func() {
     h := series f32([])
     j := series i64(raw)
     k := series u64 ms(raw)
+    m $= series u64 ms(rates)
+    for i, v := series u64(raw) { m[0] = u64 ms(v) }
     return i64(a[1]) + i64(b[0]) + c[0] + i64(d[0]) + i64(e[0]) + i64(g[0]) +
-        len(h) + j[0] + i64(k[1])
+        len(h) + j[0] + i64(k[1]) + i64(m[0])
 }`}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).ToNot(ContainSubstring(":= series"))

@@ -12,8 +12,10 @@ topic: Arc
   a flow at a rate, use `time.interval(10hz)`. Change Arc text that you keep outside
   Synnax.
 - A cast from a series of one number type to another did not convert the elements: it
-  read their bytes as the other type. From signed to unsigned integers of one size, and
-  back, the values were right for the numbers that both types hold, and the Core writes
-  a loop with the same values. For other types, such as `series f64(xs)` of `i64`
-  elements, most values were wrong. The Core keeps such a cast and adds a warning
-  status, and the Arc does not compile until you remove it.
+  read their bytes as the other type. The Core now replaces a cast between signed and
+  unsigned integers of one size, such as `series u64(xs)` of `i64` elements, with a loop
+  that gives the same values. It keeps such a cast in a module, in an Arc that imports a
+  module, in a graph function with a series input, and in a statement where a loop could
+  change the result. It also keeps a cast between other types, such as `series f64(xs)`
+  of `i64` elements, where most values were wrong. For each cast that it keeps, the Core
+  adds a warning status, and the Arc does not compile until you remove the cast.

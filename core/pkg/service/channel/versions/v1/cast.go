@@ -47,7 +47,7 @@ func (c Cast) report(where, at string) (message, description string) {
 		return "Kept a cast that Arc no longer has", fmt.Sprintf(
 			"%s holds %s at %s. The cast did not convert the elements: it read their "+
 				"bytes as the other type. Arc no longer does this, and the "+
-				"upgrade has no text with the same value. The Arc does not compile "+
+				"update has no text with the same value. The Arc does not compile "+
 				"with the cast. Write the value that you need there.",
 			where, c.Text, at,
 		)
@@ -63,7 +63,7 @@ func (c Cast) report(where, at string) (message, description string) {
 	}
 	return "Kept the number of a cast to another unit", fmt.Sprintf(
 		"%s holds %s at %s. The cast dropped the unit and kept the number, so %s. The "+
-			"upgrade wrote %s, which gives the same value.%s",
+			"update wrote %s, which gives the same value.%s",
 		where, c.Text, at, change, c.NewText, advice,
 	)
 }
@@ -73,8 +73,7 @@ func (c Cast) report(where, at string) (message, description string) {
 // a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
 // dropped a unit, and the ones that it cannot replace, which it keeps. It runs after
-// the
-// dash pass.
+// the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -128,6 +127,7 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 			if warned[j].NewText == warned[j].Text {
 				warned[j].NewText = w.within(warned[j], edits[first[j]:])
 			}
+			warned[j] = w.below(warned[j], before)
 		}
 		results[i].Text = text.Rewrite(src.Text, joined(append(before, edits...)))
 		results[i].Casts = warned
@@ -398,6 +398,21 @@ func (w castWriter) warning(cast expression.Cast) *Cast {
 func (w castWriter) at(start int, c Cast) *Cast {
 	c.Line, c.Column = position(w.src, len(string(w.runes[:start])))
 	return &c
+}
+
+// below returns c with the position that it has in the text after loops, the edits that
+// put a loop before a statement.
+func (w castWriter) below(c Cast, loops []text.Edit) Cast {
+	at := w.offset(c.Line, c.Column)
+	start := at
+	for _, e := range loops {
+		if e.Start <= at {
+			start += len([]rune(e.Text))
+		}
+	}
+	after := text.Rewrite(w.src, joined(loops))
+	c.Line, c.Column = position(after, len(string([]rune(after)[:start])))
+	return c
 }
 
 // within returns the text of c after those of edits that are in it.
