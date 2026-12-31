@@ -418,7 +418,10 @@ var _ = Describe("Snapshot", func() {
 					)
 				},
 			)(AuthedCtx(ctx, u), labelQuery{})
-			return filled, err
+			if err != nil {
+				return nil, err
+			}
+			return filled, nil
 		}
 
 		It("Should give each entry the uses that the subject can retrieve", func(
