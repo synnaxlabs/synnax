@@ -377,7 +377,7 @@ const Calculated = ({
               <Channel.SelectSingle
                 value={primaryUnread ? 0 : value}
                 query={primaryQuery}
-                emptyContent={projectLoading ? <></> : NO_READS}
+                emptyContent={projectLoading ? "" : NO_READS}
                 onChange={(v: channel.Key | null) => onChange(v ?? 0)}
                 allowNone
                 full="x"
