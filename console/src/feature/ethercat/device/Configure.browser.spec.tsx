@@ -54,7 +54,7 @@ import {
   fakePickedFile,
   getBySelector,
   interceptFilePicker,
-  setViewport,
+  resizePage,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -1464,7 +1464,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     { width: 1110, columns: "stacked" },
     { width: 1280, columns: "side by side" },
   ])("should fit its columns $columns at $width px", async ({ width, columns }) => {
-    await setViewport(width, 800);
+    await resizePage(width, 800);
     await setup();
     const [first, second] = screen
       .getByRole("dialog")
@@ -1505,7 +1505,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     it.each([1280, 700])(
       "should fit in the width of the other steps of the connect flow at %i px",
       async (width) => {
-        await setViewport(width, 800);
+        await resizePage(width, 800);
         const get = (selector: string): HTMLElement =>
           getBySelector(screen.getByRole("dialog"), selector);
         const { unmount } = await renderModalOpener(useConnectStepModal, []);

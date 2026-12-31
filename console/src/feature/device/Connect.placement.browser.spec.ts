@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { renderModalOpener } from "@/platform/modals/testutil";
-import { getBySelector, setViewport } from "@/testutil";
+import { getBySelector, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -37,7 +37,7 @@ describe("the place of the connect forms", () => {
   it.each(CASES)(
     "should open %s for its tallest state at %i px",
     async (form, height) => {
-      await setViewport(1280, height);
+      await resizePage(1280, height);
       await renderModalOpener(Device.useConnectModal, [{ integration: form }], {
         client,
       });
