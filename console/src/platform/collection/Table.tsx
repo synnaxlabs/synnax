@@ -330,11 +330,8 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
     setRound((r) => r + 1);
   };
   const handleClose = (): void => setCreating((c) => (c == null ? null : "closing"));
-  const present = new Map<record.Key, K>(data.map((k) => [k, k]));
-  const freshShown = fresh.flatMap((k) => {
-    const shown = present.get(k);
-    return shown == null ? [] : [shown];
-  });
+  const listed = new Set<record.Key>(data);
+  const freshShown = fresh.filter((k): k is K => listed.has(k));
   const freshSet = new Set<record.Key>(freshShown);
   const ordered =
     freshShown.length === 0
