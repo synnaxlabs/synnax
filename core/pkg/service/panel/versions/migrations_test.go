@@ -216,8 +216,8 @@ var _ = Describe("Migrations", func() {
 				Migrations: []gorp.Migration{v0.Migration},
 			}))
 			docs := v2.ViewTab{
-				TabBase: v2.TabBase{Key: uuid.New()},
-				View:    v2.View{Type: "docs"},
+				Key:  uuid.New(),
+				Type: "docs",
 			}
 			stored := v2.Panel{
 				Key:  uuid.New(),
