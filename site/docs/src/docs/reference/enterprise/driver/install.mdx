@@ -318,3 +318,40 @@ sudo synnax-driver status
 
 The Driver shows in the devices toolbar under the host name of its computer. To connect
 devices to it, see [Devices](/reference/hardware/devices).
+
+<Divider.Divider x />
+
+## Update or restart the Driver
+
+After you update the Core, update each standalone Driver from the Console. The Driver
+gets the release that matches its Core.
+
+1. In the devices toolbar, right-click the Driver and select **Update or restart**.
+2. Read which tasks run now, and whether each one starts again or stays stopped.
+3. Click **Update and restart**. To keep the release, click **Restart only**. A Driver
+   that already matches the Core shows only **Restart**.
+
+The Driver downloads and checks the release while its tasks run. Then it stops its tasks
+and starts again. The dialog ends with "Driver runs" and the new version, and lists the
+tasks that ran before and do not run now.
+
+A task starts again by itself only when its **Auto start** is on. When another task
+started after you opened the dialog, the Driver refuses, so no task stops that you did
+not see.
+
+You need permission to change the Driver. The Owner and Engineer roles have it.
+
+### Update a Driver at its computer
+
+Update a Driver at its computer when the dialog says one of these:
+
+- **Driver does not check for updates** -> the Driver is stopped, logs in with a
+  password, or runs a release before v0.64. Start it, or install the new release as in
+  [step 1](#install-the-driver) and restart it.
+- **Driver cannot update or restart itself** -> the Driver does not run as a service.
+  Run `synnax-driver install` with admin rights.
+
+### Read the log of the Driver
+
+In the devices toolbar, right-click the Driver and select **Show log**. If the Driver
+cannot reach the Core, run `synnax-driver logs` at its computer.
