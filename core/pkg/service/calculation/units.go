@@ -79,8 +79,8 @@ func (s *Service) AdoptUnits(
 // gives the same results, and one that writes it gives the same numbers in the old
 // unit, which each reader converts. It returns an error wrapping validate.ErrValidation
 // when a calculation writes the channel in a unit that does not convert to the new one,
-// or writes whole numbers, which the new unit makes fractions.
-// A calculation that keep accepts does not change, and nil keep accepts none.
+// or writes whole numbers, which the new unit makes fractions. A calculation that keep
+// accepts does not change, and nil keep accepts none.
 func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -226,7 +226,7 @@ func (s *Service) MoveChanges(
 	allowed func(resource.ID) bool,
 ) (effects []channel.UnitEffect, hidden int, err error) {
 	next, move, err := channel.MoveUnit(ch, text)
-	if err != nil || move.Old == move.New {
+	if err != nil || next.Unit == ch.Unit {
 		return nil, 0, err
 	}
 	return s.unitEffects(ctx, snap, ch.Key(), allowed, func(

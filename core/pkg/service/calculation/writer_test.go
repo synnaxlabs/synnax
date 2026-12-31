@@ -1036,6 +1036,35 @@ var _ = Describe("Writer", func() {
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			})
 
+			It("Should name a calculation that keeps another unit than the first one",
+				func(ctx SpecContext) {
+					back := createChannel(ctx, channel.Channel{
+						Name:     "back",
+						DataType: telem.Float32T,
+						Virtual:  true,
+						Unit:     1,
+						Units:    map[channel.UnitKey]string{0: "psi", 1: "V"},
+					})
+					MustSucceed(output(ctx, "kept", "return back"))
+					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.KeepUnits(ctx, tx, back.Key(), channel.UnitMove{
+							Key: 1, Old: "V",
+						}, nil)
+					})).To(Succeed())
+					back.Unit = 2
+					back.Units = map[channel.UnitKey]string{0: "psi", 1: "V", 2: ""}
+					effects, _ := MustSucceed2(svc.MoveChanges(
+						ctx, node.DB, back, "psi",
+						func(resource.ID) bool { return true },
+					))
+					Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
+						channel.UnitChange{
+							Message: "skips each new sample, since psi " +
+								"does not convert to V",
+						},
+					))))
+				})
+
 			It("Should leave out a calculation that only writes the channel", func(
 				ctx SpecContext,
 			) {

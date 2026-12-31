@@ -387,7 +387,7 @@ func (s *Service) MoveChanges(
 	text string,
 ) ([]channel.UnitEffect, error) {
 	next, move, err := channel.MoveUnit(ch, text)
-	if err != nil || move.Old == move.New {
+	if err != nil || next.Unit == ch.Unit {
 		return nil, err
 	}
 	arcs, err := s.users(ctx, s.cfg.DB, ch.Key())

@@ -37,8 +37,8 @@ interface Choice {
   confirm: string;
   edit: Pick<Channel.EditParams, "unit" | "unitLabels">;
   /**
-   * The query for the programs that the choice changes. Null for a first unit, since
-   * the programs from before it go on as they are.
+   * The query for the programs that the choice changes. Null for a unit of samples that
+   * have none, since the programs from before a first unit go on as they are.
    */
   query: arc.UnitChangesParams | null;
 }
@@ -82,6 +82,8 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
         label: labels.new,
         note: `The ${stored} stay as they are.`,
         edit: { unit: next },
+        // The numbers of a program can still be in a unit that the channel had.
+        query: hadUnit ? { channel: channelKey, unit: next } : null,
       },
       { ...all, note: `The ${stored} are in ${next} too. The numbers stay the same.` },
     ];

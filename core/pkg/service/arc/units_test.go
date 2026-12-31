@@ -1586,6 +1586,25 @@ var _ = Describe("Units", func() {
 			Expect(svc.MoveChanges(ctx, next, "A")).To(BeEmpty())
 		})
 
+		It("Should name an Arc that keeps another unit than the first one", func(
+			ctx SpecContext,
+		) {
+			chs := []channel.Channel{{
+				Name:     "mc_back",
+				Virtual:  true,
+				DataType: telem.Float64T,
+				Unit:     2,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "V", 2: ""},
+			}}
+			createChannels(ctx, chs)
+			b := pipeBase("mc_graph", chs[0].Key(), plain.Key())
+			b.Units = []channel.UnitUse{{Channel: chs[0].Key(), Unit: 1}}
+			createDeleted(ctx, newAutomation(b))
+			Expect(svc.MoveChanges(ctx, chs[0], "psi")).To(changes(channel.UnitChange{
+				Message: "skips each new sample, since psi does not convert to V",
+			}))
+		})
+
 		It("Should compile a module and its importer in the unit that each keeps", func(
 			ctx SpecContext,
 		) {

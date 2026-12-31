@@ -866,6 +866,16 @@ describe("Channel.Overview", () => {
       await screen.findByText("skips each new sample, since V does not convert to psi");
     });
 
+    it("should list the automations that skip samples after a stretch with no unit", async () => {
+      const ch = await createWithUnit({ unit: "psi", virtual: false });
+      await createReader(ch);
+      await client.channels.dispatch(ch.key, [channel.setUnit({ unit: "" })]);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "V");
+      await pick("New samples are in V");
+      await screen.findByText("skips each new sample, since V does not convert to psi");
+    });
+
     it("should list an automation from after the unit was last typed", async () => {
       const ch = await createWithUnit({ unit: "psi" });
       await createReader(ch);
