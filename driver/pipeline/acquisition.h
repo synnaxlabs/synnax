@@ -161,7 +161,8 @@ public:
     /// @param on_commit runs once the Core confirms every frame written before this
     /// call, also when the writer lacked control of a channel. It runs on the thread of
     /// wait(), or before a call to the writer returns, and must not call the writer. It
-    /// never runs when the commit fails or the stream ends first.
+    /// never runs when the commit fails or the stream ends first. unsaved() does not
+    /// cover this commit, so a caller that needs it uses commit.
     [[nodiscard]] virtual x::errors::Error
     start_commit(const std::function<void()> &on_commit) {
         if (auto err = this->commit(); err && !err.matches(x::errors::UNAUTHORIZED))
