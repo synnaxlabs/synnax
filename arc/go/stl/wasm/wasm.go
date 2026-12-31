@@ -65,12 +65,7 @@ type Module struct {
 // error when Strings, Series, or Channels is nil or one sample of the node does not fit
 // BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
-	v := validate.New()
-	v.NotNil("strings", w.Strings)
-	v.NotNil("series", w.Series)
-	v.NotNil("channels", w.Channels)
-	v.Positive("batch_capacity", w.BatchCapacity)
-	if err := v.Error(); err != nil {
+	if err := w.validate(); err != nil {
 		return nil, err
 	}
 	irFn, fn, err := w.function(cfg)
@@ -129,6 +124,16 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		return nil, err
 	}
 	return n, nil
+}
+
+// validate returns a validation error when w lacks a value that each node needs.
+func (w *Module) validate() error {
+	v := validate.New()
+	v.NotNil("strings", w.Strings)
+	v.NotNil("series", w.Series)
+	v.NotNil("channels", w.Channels)
+	v.Positive("batch_capacity", w.BatchCapacity)
+	return v.Error()
 }
 
 // function returns the function that cfg names, in the program and in the module. It

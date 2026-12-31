@@ -21,6 +21,7 @@ import { specZ, type Symbol } from "@/schematic/symbol/types.gen";
 
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   data: specZ,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(project.keyZ),
@@ -32,8 +33,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a symbol in order. Path actions edit only the symbol's name, data,
- * group, and project.
+ * Applies actions to a symbol in order. Path actions edit only the symbol's name,
+ * handle, data, group, and project.
  * @throws {Error} if the symbol cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

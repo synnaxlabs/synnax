@@ -54,12 +54,24 @@ class UnitReader {
         return out;
     }
 
+    /// @brief gives a reader from before its channel had a unit the first unit of the
+    /// channel, which says what the numbers of the reader already were.
+    static void
+    settle(synnax::channel::Unit &reader, const synnax::channel::Unit &written) {
+        if (reader.key != 0 || !reader.text.empty()) return;
+        if (written.first_text.empty()) return;
+        reader.key = written.first_key;
+        reader.text = written.first_text;
+    }
+
 public:
     explicit UnitReader(synnax::framer::Units units): units(std::move(units)) {}
 
     /// @brief converts each series of frame that its writer wrote in another unit than
-    /// the reader reads, into a new buffer, since the readers of the bus share one.
-    /// Samples that do not convert stay as they are, with the key of their own unit.
+    /// the reader reads, into a new buffer, since the readers of the bus share one. A
+    /// reader from before the channel had a unit reads in the first unit of the
+    /// channel. Samples that do not convert stay as they are, with the key of their own
+    /// unit.
     /// @param written the units that the writer of frame names.
     void convert(x::telem::Frame &frame, const synnax::framer::Units &written) {
         if (this->units.empty()) return;
@@ -68,7 +80,9 @@ public:
             const auto to = this->units.find(channel);
             if (to == this->units.end()) continue;
             const auto from = written.find(channel);
-            if (from == written.end() || from->second.key == to->second.key) continue;
+            if (from == written.end()) continue;
+            settle(to->second, from->second);
+            if (from->second.key == to->second.key) continue;
             auto &series = frame.series->at(i);
             if (!x::unit::measures(series.data_type())) continue;
             auto known = this->steps.find(channel);
