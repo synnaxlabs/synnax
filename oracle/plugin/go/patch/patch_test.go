@@ -56,19 +56,12 @@ var _ = Describe("Go Patch Plugin", func() {
 		p = patch.New(patch.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/patch"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		patch.New(patch.DefaultOptions()),
+		"go/patch",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		const document = `
@@ -213,6 +206,32 @@ var _ = Describe("Go Patch Plugin", func() {
 					)
 			},
 		)
+
+		It("Should fit the default of a removed field to its lte rule", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/mode"
+
+				Doc struct {
+					sample_rate float64 = 10 {
+						@patch
+					}
+					stream_rate float64 = 5 {
+						@patch
+						@validate lte sample_rate
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "mode", loader, p)
+			ExpectContent(resp, "patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"d.SampleRate = max(def.SampleRate, d.StreamRate)",
+					"d.StreamRate = min(def.StreamRate, d.SampleRate)",
+				)
+		})
 
 		It(
 			"Should reset a removed field only when its default sets a value",

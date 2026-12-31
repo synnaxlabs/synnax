@@ -29,6 +29,24 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
+; Why the last install or uninstall failed. A silent one shows no message.
+!define FAILURE "$INSTDIR\setup-error.txt"
+
+; Writes text to the file of the failure.
+!macro Report text
+    FileOpen $9 "${FAILURE}" w
+    FileWrite $9 "${text}$\r$\n"
+    FileClose $9
+!macroend
+
+; Ends the install or the uninstall with an error that says text.
+!macro Fail text
+    !insertmacro Report "${text}"
+    MessageBox MB_ICONSTOP "${text}" /SD IDOK
+    SetErrorLevel 2
+    Abort
+!macroend
+
 ; The entry in the list of installed programs of Windows. The Console installs for one
 ; user with the key up to 0.62, and Windows lists only one program for a key.
 !define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
@@ -153,9 +171,7 @@ FunctionEnd
             ; The Core and its uninstaller stay, so a person can uninstall again.
             ${If} ${FileExists} "${TOOL}"
             ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
-                MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
-                SetErrorLevel 2
-                Abort
+                !insertmacro Fail "Synnax is still on this computer.$\r$\n$\r$\n$1"
             ${EndIf}
         ${EndIf}
     ${EndIf}
@@ -173,8 +189,7 @@ FunctionEnd
         ${AndIf} $0 != 1060
         ${AndIf} $0 != 1072
             DetailPrint "$1"
-            MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
-            Abort
+            !insertmacro Fail "Windows did not remove the Synnax service.$\r$\n$\r$\n$1"
         ${EndIf}
 
         ${If} $3 == "error"
@@ -207,8 +222,7 @@ FunctionEnd
             ${ExitDo}
         ${EndIf}
         ${If} $0 >= 30000
-            MessageBox MB_ICONSTOP "$INSTDIR\synnax-server.exe is in use. Close the programs that use it, then try again." /SD IDOK
-            Abort
+            !insertmacro Fail "$INSTDIR\synnax-server.exe is in use. Close the programs that use it, then try again."
         ${EndIf}
         Sleep 250
         IntOp $0 $0 + 250
@@ -238,6 +252,46 @@ Function InstallWebView2
         DetailPrint "Warning: The WebView2 install returned: $0"
     ${EndIf}
     SetOutPath "$INSTDIR"
+FunctionEnd
+
+; Runs the Core program at $2 with the arguments $3. The details show each step as it
+; comes. Returns the exit code in $0, and in $1 what the program wrote as its error.
+Function RunCore
+    InitPluginsDir
+    nsExec::ExecToLog '"$SYSDIR\cmd.exe" /s /c ""$2" $3 2>"$PLUGINSDIR\error.txt""'
+    Pop $0
+    StrCpy $1 ""
+    FileOpen $2 "$PLUGINSDIR\error.txt" r
+    ${Do}
+        ClearErrors
+        FileRead $2 $3
+        ${If} ${Errors}
+            ${Break}
+        ${EndIf}
+        StrCpy $1 "$1$3"
+    ${Loop}
+    FileClose $2
+    StrCpy $2 $1 7
+    ${If} $2 == "Error: "
+        StrCpy $1 $1 "" 7
+    ${ElseIf} $1 == ""
+    ${AndIf} $0 != 0
+        StrCpy $1 "The Synnax Core returned: $0"
+    ${EndIf}
+    ${If} $1 != ""
+        DetailPrint "$1"
+    ${EndIf}
+FunctionEnd
+
+; Starts the service. A start that fails does not undo the install.
+Function StartCore
+    StrCpy $2 "$INSTDIR\synnax-server.exe"
+    StrCpy $3 "service start"
+    Call RunCore
+    ${If} $0 != 0
+        !insertmacro Report "The Synnax service did not start.$\r$\n$\r$\n$1"
+        SetErrorLevel 2
+    ${EndIf}
 FunctionEnd
 
 ; Opens the management tool as the person clicks Finish. This installer has the rights of
@@ -277,6 +331,7 @@ Section "MainSection" SEC01
             StrCpy $1 $1 -1
         ${EndIf}
         ${GetParent} $1 $INSTDIR
+        Delete "${FAILURE}"
         ; An update that lost power between its two renames leaves a service with no Core.
         ${IfNot} ${FileExists} "$1"
             SetOutPath "$INSTDIR"
@@ -286,41 +341,18 @@ Section "MainSection" SEC01
         InitPluginsDir
         SetOutPath "$PLUGINSDIR"
         File /oname=synnax-update.exe "synnax-server.exe"
-        ; The details show each step as it comes. The error goes to a file for the box.
-        nsExec::ExecToLog '"$SYSDIR\cmd.exe" /s /c ""$PLUGINSDIR\synnax-update.exe" update --file "$PLUGINSDIR\synnax-update.exe" 2>"$PLUGINSDIR\error.txt""'
-        Pop $0
+        StrCpy $2 "$PLUGINSDIR\synnax-update.exe"
+        StrCpy $3 'update --file "$2"'
+        Call RunCore
         ${If} $0 != 0
-            StrCpy $1 ""
-            FileOpen $2 "$PLUGINSDIR\error.txt" r
-            ${Do}
-                ClearErrors
-                FileRead $2 $3
-                ${If} ${Errors}
-                    ${Break}
-                ${EndIf}
-                StrCpy $1 "$1$3"
-            ${Loop}
-            FileClose $2
-            StrCpy $2 $1 7
-            ${If} $2 == "Error: "
-                StrCpy $1 $1 "" 7
-            ${ElseIf} $1 == ""
-                StrCpy $1 "The update returned: $0"
-            ${EndIf}
-            DetailPrint "$1"
-            MessageBox MB_ICONSTOP "The Synnax Core is not updated.$\r$\n$\r$\n$1" /SD IDOK
-            Abort
+            !insertmacro Fail "The Synnax Core is not updated.$\r$\n$\r$\n$1"
         ${EndIf}
         SetOutPath "$INSTDIR"
 
         ; An update to the same version does not start a service that is stopped.
-        nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service start'
-        Pop $0
-        ${If} $0 != 0
-            DetailPrint "Warning: Service start returned: $0"
-            SetErrorLevel 2
-        ${EndIf}
+        Call StartCore
     ${Else}
+        Delete "${FAILURE}"
         !insertmacro RemoveCore
 
         SetOutPath "$INSTDIR"
@@ -343,15 +375,12 @@ Section "MainSection" SEC01
                 DetailPrint "Service installed successfully"
 
                 DetailPrint "Starting Synnax service..."
-                nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service start'
-                Pop $0
+                Call StartCore
             ${Else}
                 DetailPrint "Warning: Service installation returned: $0"
+                !insertmacro Report "The Synnax service is not installed.$\r$\n$\r$\n$1"
                 ; The output says what to do. The details show each line cut off.
                 MessageBox MB_ICONEXCLAMATION "The Synnax service is not installed.$\r$\n$\r$\n$1" /SD IDOK
-            ${EndIf}
-            ${If} $0 != 0
-                ; The exit code is all that a silent install reports.
                 SetErrorLevel 2
             ${EndIf}
         ${EndIf}
@@ -414,6 +443,7 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\Manager"
     RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
+    Delete "${FAILURE}"
     Delete "$INSTDIR\uninstall.exe"
     ; Core 0.40 to 0.43 made a shortcut with the name that the Console uses.
     nsExec::ExecToStack '"$SYSDIR\findstr.exe" /m /i /c:"synnax-server.exe" "$DESKTOP\Synnax.lnk"'

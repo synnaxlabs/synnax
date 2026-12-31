@@ -204,6 +204,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Format", func() {
+		It("Should link the routing key to its secret", func() {
+			Expect(svc.Alert.Format().Links).To(ContainElement(
+				imex.Link{Path: "routing_key", Type: resource.TypeSecret},
+			))
+		})
+	})
+
 	Describe("Prepare", func() {
 		It("Should store a decoded alert config under the given key", func(
 			ctx SpecContext,

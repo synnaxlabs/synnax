@@ -166,7 +166,7 @@
     flex-basis: auto;
 }
 
-/* Wide enough for the icon and the start of the name beside a badge. */
+/* Wide enough for the icon and the start of the name. */
 .lyra-tabs__selector--sizing-fixed {
     --pluto-tabs-tab-min-width: 20rem;
 }

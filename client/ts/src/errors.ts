@@ -207,6 +207,9 @@ export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 export class InvalidCredentialsError
   extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
 
+/** Raised when a right proof belongs to a user that an administrator disabled. */
+export class UserDisabledError extends /* @__PURE__ */ AuthError.sub("user_disabled") {}
+
 /** Raised when another user already holds a username. */
 export class RepeatedUsernameError extends AuthError.sub("repeated-username") {}
 
@@ -254,7 +257,7 @@ export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_den
   toStatus() {
     return {
       message: "You do not have permission to do that",
-      description: this.message,
+      description: strings.startSentence(this.message),
     };
   }
 }
@@ -503,6 +506,8 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type === UserDisabledError.TYPE)
+      return new UserDisabledError(payload.data);
     if (payload.type.startsWith(RepeatedUsernameError.TYPE))
       return new RepeatedUsernameError(payload.data);
     if (payload.type.startsWith(PasswordExistsError.TYPE))

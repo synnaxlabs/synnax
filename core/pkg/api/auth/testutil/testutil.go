@@ -110,6 +110,7 @@ func (s Services) OpenAuth(
 				APIKey:   s.APIKey,
 				OIDC:     oidc,
 			},
+			Disabled: s.User.Disabled,
 		}}, cfgs...)...,
 	))
 }

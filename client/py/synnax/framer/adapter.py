@@ -39,6 +39,7 @@ from synnax.telem import (
     Reduction,
     Series,
 )
+from synnax.util import key_of
 from x.telem import JSON_SAMPLE_TYPES, is_crude_series
 
 
@@ -503,7 +504,7 @@ class WriteFrameAdapter:
         if isinstance(ch, channel.Key):
             return ch
         if isinstance(ch, channel.Payload):
-            return ch.key
+            return key_of("channel", ch)
         key = self._adapter.get(ch)
         if key is None:
             key = self.retriever.look_up(ch)[0].key
@@ -764,7 +765,12 @@ class WriteFrameAdapter:
         if data_type not in (DataType.JSON, DataType.VIDEO) or isinstance(
             data, (Series, MultiSeries, bytes)
         ):
-            return Series(data)
+            try:
+                return Series(data)
+            except OverflowError:
+                # Only uint64 holds an integer that int64 cannot.
+                if data_type != DataType.UINT64:
+                    raise
         return Series(data, data_type=data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:
