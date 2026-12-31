@@ -104,8 +104,8 @@ class SpeedCase:
 
 
 SPEED_CASES = [
-    SpeedCase("NaN", NAN, "lost"),
     SpeedCase("Slow", 10, "slow"),
+    SpeedCase("NaN", NAN, "lost"),
     SpeedCase("Infinity", INF, "lost"),
     # Both transitions are true, and the first in line order acts.
     SpeedCase("NegativeInfinity", -INF, "slow"),
@@ -137,10 +137,11 @@ class NotFinite(ArcCase):
 
     def _verify_transitions(self) -> None:
         self.wait_for_eq("nf_log", "run")
-        self.log("[Fast] Writing 20: the stage must keep running")
-        self.writer.write("nf_speed", 20)
-        self.wait_for_eq("nf_speed_seen", 20)
-        self.wait_for_eq("nf_log", "run")
+        # Only the run stage gives nf_speed_seen, so it gives 21 only if 20 did not end it.
+        for speed in (20, 21):
+            self.log(f"[Fast] Writing {speed}: the stage must keep running")
+            self.writer.write("nf_speed", speed)
+            self.wait_for_eq("nf_speed_seen", speed)
         for case in SPEED_CASES:
             self.log(f"[{case.label}] Writing {case.value} to nf_speed")
             self.writer.write("nf_speed", case.value)
