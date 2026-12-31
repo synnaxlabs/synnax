@@ -22,7 +22,7 @@ import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
-import { findDialogTriggerByText, setViewport } from "@/testutil";
+import { findDialogTriggerByText, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -195,7 +195,7 @@ describe("Serial.Port.useConnectModal", () => {
   });
 
   it("should put the baud rate with the data bits, and the parity with the stop bits", async () => {
-    await setViewport(1280, 1000);
+    await resizePage(1280, 1000);
     await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
     await screen.findByLabelText(/^Serial port/);
     const label = (text: string) => screen.getByText(text).getBoundingClientRect();

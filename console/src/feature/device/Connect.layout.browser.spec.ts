@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { renderModalOpener } from "@/platform/modals/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
-import { getBySelector, getInputItem, setViewport } from "@/testutil";
+import { getBySelector, getInputItem, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -37,7 +37,7 @@ const overlap = (a: DOMRect, b: DOMRect): boolean =>
 
 describe("the layout of the connect forms", () => {
   it.each(FORMS)("should show all of %s with no scroll when it opens", async (key) => {
-    await setViewport(1280, 800);
+    await resizePage(1280, 800);
     const body = await open(key);
     expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
   });
@@ -64,7 +64,7 @@ describe("the layout of the connect forms", () => {
 
   describe.each([1280, 900, 480])("in a window %i px wide", (width) => {
     it.each(FORMS)("should fit every field of %s in the width", async (integration) => {
-      await setViewport(width, 800);
+      await resizePage(width, 800);
       const body = await open(integration);
       openSections(body);
       expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
@@ -117,7 +117,7 @@ describe("the layout of the connect forms", () => {
     "should move no field of %s sideways when its closed sections open",
     async (integration) => {
       // Tall enough for every section, because a scroll bar narrows the fields.
-      await setViewport(1280, 2000);
+      await resizePage(1280, 2000);
       const body = await open(integration);
       const inputs = [...body.querySelectorAll("input, .lyra-select-btns")];
       const place = () => inputs.map((el) => el.getBoundingClientRect().left);
@@ -137,7 +137,7 @@ describe("the layout of the connect forms", () => {
     "should keep the host and the port of %s in place on each choice",
     async (integration) => {
       // Tall enough for every choice, because a scroll bar narrows the fields.
-      await setViewport(1280, 2000);
+      await resizePage(1280, 2000);
       const body = await open(integration);
       const anchor = screen.getByText("Connect from");
       const place = () => {
@@ -172,7 +172,7 @@ describe("the layout of the connect forms", () => {
   ])(
     "should leave equal room above and below %s with every choice shown",
     async (integration, login) => {
-      await setViewport(1280, 700);
+      await resizePage(1280, 700);
       await open(integration);
       fireEvent.click(screen.getByRole("button", { name: login }));
       fireEvent.click(screen.getByRole("button", { name: "TLS" }));

@@ -190,6 +190,34 @@ var _ = Describe("Dependencies", Ordered, func() {
 			}))
 		})
 
+		It("Should name the unit of the program after it lost its text", func(
+			ctx SpecContext,
+		) {
+			erased := func(name string, units map[channel.UnitKey]string) channel.Key {
+				GinkgoHelper()
+				return create(ctx, channel.Channel{
+					Name:     name,
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Units:    units,
+				}).Key()
+			}
+			moved := erased(
+				"deps_erased", map[channel.UnitKey]string{0: "", 1: "bar"},
+			)
+			never := erased("deps_erased_only", map[channel.UnitKey]string{0: ""})
+			prog := program("node", "on", types.Channels{Write: map[uint32]string{
+				uint32(moved): "deps_erased", uint32(never): "deps_erased_only",
+			}})
+			deps := MustSucceed(runtime.NewDependencies(
+				ctx, db, channelSvc, prog,
+				channel.UnitUse{Channel: moved, Unit: 0},
+				channel.UnitUse{Channel: never, Unit: 0},
+			))
+			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{moved: 0}))
+			Expect(deps.LaterUnits).To(Equal(map[channel.Key]uint16{moved: 0}))
+		})
+
 		It("Should add channels from write nodes to writes set", func(ctx SpecContext) {
 			ch := createVirtual(ctx, "actuator_1", telem.Float64T)
 

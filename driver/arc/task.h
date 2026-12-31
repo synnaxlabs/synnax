@@ -1382,7 +1382,7 @@ public:
                 },
             };
             use_units(channels, cfg.units);
-            common::name_units(writer_cfg, channels);
+            name_units(writer_cfg, channels, cfg.units);
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
                 std::move(writer_cfg),

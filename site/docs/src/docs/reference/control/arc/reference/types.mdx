@@ -324,7 +324,8 @@ only `period` of `time.interval` takes a rate. A time span does not convert to a
 
 Arc uses the [unit of a channel](/reference/channels/reference). With `p_psi` in psi and
 `p_bar` in bar, `p_bar > 50psi` compares `p_bar` with 3.447 bar. A write converts to the
-unit of the channel.
+unit of the channel. A write of a whole series does not convert yet, and does not
+compile when the units differ.
 
 | Code                                   | Result                                                  |
 | -------------------------------------- | ------------------------------------------------------- |
@@ -338,8 +339,9 @@ unit of the channel.
 
 An automation from before a channel got its first unit ignores that unit: its numbers
 mean what they meant before. The editor marks each number that the unit would change,
-such as `50psi is 3.44738 bar`. Click **Redeploy** to use the units or to keep the
-numbers. When the unit changes no number, the automation uses it on its own.
+such as `50psi is 3.44738 bar`. To use the units, start the automation and click
+**Redeploy**. A dialog lists what changes, and **Cancel** keeps the numbers. When the
+unit changes no number, the automation uses it on its own.
 
 An automation keeps the unit that it was written in when the channel gets another one.
 With `p > 50` on a channel that changes from psi to bar, `50` stays 50 psi, and Arc

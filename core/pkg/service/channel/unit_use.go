@@ -23,14 +23,14 @@ import (
 // the unit that uses names for it, or else the unit of c, as UnitTexts gives it. A
 // program from before c had a unit ignores the unit, so it gets no text, and the key of
 // the first unit, which says what the numbers already were. A channel with no unit
-// gives UnlabeledUnit and no text.
+// gives UnlabeledUnit and no text. A unit that lost its text keeps its key.
 func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	for _, u := range uses {
 		if u.Channel != c.Key() {
 			continue
 		}
 		text, ok := c.Units[u.Unit]
-		if !ok || (text == "" && u.Unit == UnlabeledUnit) {
+		if !ok {
 			return channel.FirstUnit(c.Units), ""
 		}
 		return u.Unit, text

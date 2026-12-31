@@ -93,7 +93,7 @@ const createStored = async (
   return c;
 };
 
-const schema = z.object({ certificate: z.string() });
+const schema = z.object({ certificate: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -101,7 +101,7 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
   privateKeyRequired?: boolean;
@@ -138,7 +138,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   statuses: Status.NotificationSpec[];
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
@@ -165,7 +165,7 @@ const renderField = async (
   }: RenderOptions = {},
 ): Promise<RenderedField> => {
   const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const statuses: Status.NotificationSpec[] = [];
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
@@ -217,7 +217,7 @@ const typeInto = (label: string, value: string): void => {
 
 // Saves the create dialog and returns the stored certificate that the field selected.
 const saveCreated = async (
-  onChange: Mock<(key: string) => void>,
+  onChange: Mock<(key?: string) => void>,
 ): Promise<certificate.StoredCertificate> => {
   fireEvent.click(findButton("Create"));
   const key = await waitFor(() => {
@@ -398,7 +398,7 @@ describe("Certificate.Field", () => {
     const c = await createStored();
     const { onChange } = await renderField(c.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(c.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {

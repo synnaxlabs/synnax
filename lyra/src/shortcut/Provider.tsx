@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, runtime, TimeSpan } from "@synnaxlabs/x";
+import { type destructor, map, runtime, TimeSpan } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -249,7 +249,7 @@ const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
-      byBinding.set(text, [...(byBinding.get(text) ?? []), command]);
+      map.getOrInsert(byBinding, text, () => []).push(command);
     }
   }
   return { byCommand, byBinding };

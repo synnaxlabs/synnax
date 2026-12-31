@@ -55,10 +55,7 @@ const SecurityFields = (): ReactElement => {
   const rack = Form.useFieldValue(formPath.rack);
   const auth = Form.useFieldValue(formPath.auth.type);
   const handleAuth = (type: rtsp.camera.AuthType) =>
-    set(
-      formPath.auth,
-      type === "none" ? { type } : { type, username: "", password: "" },
-    );
+    set(formPath.auth, type === "none" ? { type } : { type, username: "" });
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>

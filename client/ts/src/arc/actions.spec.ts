@@ -655,3 +655,24 @@ describe("arc path actions", () => {
     );
   });
 });
+
+describe("kindOf", () => {
+  const move = arc.setNodePosition({ key: "n1", position: { x: 1, y: 2 } });
+  const remove = arc.removeNode({ key: "n1" });
+
+  it("should return default for no actions", () => {
+    expect(arc.kindOf([])).toBe("default");
+  });
+
+  it("should return move when every action moves a node", () => {
+    expect(arc.kindOf([move, move])).toBe("move");
+  });
+
+  it("should return the type of a single action that is not a move", () => {
+    expect(arc.kindOf([remove])).toBe(remove.type);
+  });
+
+  it("should return transaction for several actions that are not all moves", () => {
+    expect(arc.kindOf([move, remove])).toBe("transaction");
+  });
+});

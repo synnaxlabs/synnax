@@ -304,11 +304,12 @@ const AuthFields = () => {
         )}
       </Form.Field>
       {type === "username" && (
-        <Secret.OptionalPasswordLoginField
+        <Secret.LoginField
           username={USERNAME.username}
           password={USERNAME.password}
           name={name}
           rack={rack}
+          allowNone
         />
       )}
       {type === "certificate" && (

@@ -16,6 +16,7 @@
 
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -93,6 +94,51 @@ TEST(UseUnits, ClearsTheTextOfAUnitWithNone) {
     use_units(channels, {{.channel = 5, .unit = 0}});
     EXPECT_EQ(channels[0].unit_key, 0);
     EXPECT_EQ(channels[0].unit, "");
+}
+
+/// @brief it should name a unit of the program that lost its text, since its samples
+/// are not in the unit that the channel has now.
+TEST(NameUnits, NamesAUnitOfTheProgramWithNoText) {
+    std::vector channels{in_bar(5), in_bar(6)};
+    const UnitUses uses{{.channel = 5, .unit = 7}};
+    use_units(channels, uses);
+    synnax::framer::WriterConfig cfg{.channels = {5, 6}};
+    name_units(cfg, channels, uses);
+    EXPECT_EQ(cfg.units.at(5).key, 7);
+    EXPECT_EQ(cfg.units.at(5).text, "");
+    EXPECT_EQ(cfg.units.at(6).key, 1);
+}
+
+/// @brief it should name the unit of the oldest samples when only its text is gone, and
+/// not when the channel has no unit at all.
+TEST(NameUnits, NamesTheUnitOfTheOldestSamplesWithNoText) {
+    std::vector channels{in_bar(5), in_bar(6), in_bar(7)};
+    channels[0].units = {{0, ""}, {1, "bar"}};
+    channels[1].units = {{0, ""}};
+    channels[2].units = {{1, "bar"}};
+    const UnitUses uses{
+        {.channel = 5, .unit = 0},
+        {.channel = 6, .unit = 0},
+        {.channel = 7, .unit = 0},
+    };
+    use_units(channels, uses);
+    synnax::framer::WriterConfig cfg{.channels = {5, 6, 7}};
+    name_units(cfg, channels, uses);
+    ASSERT_EQ(cfg.units.size(), 1U);
+    EXPECT_EQ(cfg.units.at(5).key, 0);
+    EXPECT_EQ(cfg.units.at(5).text, "");
+}
+
+/// @brief it should not name the unit of a channel that never had one, so that the Core
+/// refuses a first unit while the writer has the channel open.
+TEST(NameUnits, SkipsAChannelThatNeverHadAUnit) {
+    std::vector channels{in_bar(5)};
+    channels[0].units.reset();
+    const UnitUses uses{{.channel = 5, .unit = 0}};
+    use_units(channels, uses);
+    synnax::framer::WriterConfig cfg{.channels = {5}};
+    name_units(cfg, channels, uses);
+    EXPECT_TRUE(cfg.units.empty());
 }
 
 /// @brief it should name the units of the Arc before those of its calculations.
