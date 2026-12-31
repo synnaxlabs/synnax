@@ -566,6 +566,33 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     expect(openWriter).toHaveBeenCalledTimes(2);
   });
 
+  it("should replay the write when the lost writer also fails to close", async () => {
+    const openWriter = loseFirst(() => new StreamClosed());
+    const { controller, ch, stored } = await setupHeld(openWriter);
+    await controller.set({ [ch.key]: [1] });
+    expect(openWriter).toHaveBeenCalledTimes(2);
+    await expect.poll(stored).toEqual([1]);
+  });
+
+  it("should propagate another error from the close of a lost writer", async () => {
+    const openWriter = loseFirst(() => new Error("close failed"));
+    const { controller, ch } = await setupHeld(openWriter);
+    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("close failed");
+    expect(openWriter).toHaveBeenCalledOnce();
+  });
+
+  it("should propagate a write error that is not retryable", async () => {
+    const { openWriter, write } = countWriters(
+      vi.fn(() => {
+        throw new ValidationError("bad frame");
+      }),
+    );
+    const { controller, ch } = await setupHeld(openWriter);
+    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("bad frame");
+    expect(write).toHaveBeenCalledOnce();
+    expect(openWriter).toHaveBeenCalledOnce();
+  });
+
   describe("when the Core ends the stream of the writer during a command", () => {
     const ENDS: [string, () => Error][] = [
       ["no call waits", () => new framer.WriterClosedError()],
@@ -651,33 +678,6 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(openWriter).toHaveBeenCalledOnce();
     },
   );
-
-  it("should replay the write when the lost writer also fails to close", async () => {
-    const openWriter = loseFirst(() => new StreamClosed());
-    const { controller, ch, stored } = await setupHeld(openWriter);
-    await controller.set({ [ch.key]: [1] });
-    expect(openWriter).toHaveBeenCalledTimes(2);
-    await expect.poll(stored).toEqual([1]);
-  });
-
-  it("should propagate another error from the close of a lost writer", async () => {
-    const openWriter = loseFirst(() => new Error("close failed"));
-    const { controller, ch } = await setupHeld(openWriter);
-    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("close failed");
-    expect(openWriter).toHaveBeenCalledOnce();
-  });
-
-  it("should propagate a write error that is not retryable", async () => {
-    const { openWriter, write } = countWriters(
-      vi.fn(() => {
-        throw new ValidationError("bad frame");
-      }),
-    );
-    const { controller, ch } = await setupHeld(openWriter);
-    await expect(controller.set({ [ch.key]: [1] })).rejects.toThrow("bad frame");
-    expect(write).toHaveBeenCalledOnce();
-    expect(openWriter).toHaveBeenCalledOnce();
-  });
 
   describe("when the writer ends with no release", () => {
     it("should report a refused write once and act on the next command", async () => {
