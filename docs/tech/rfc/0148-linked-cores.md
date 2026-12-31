@@ -195,7 +195,7 @@ Source struct {
   never mixes two sources in one channel. Open: the default place is the project of the
   same name, at the same path.
 - **One writer for each field**: The Core that made a channel writes its name, data
-  type, and description. The task follows changes while it works, about each 5 s.
+  type, description, and units. The task follows changes while it works, about each 5 s.
 - **Live first**: New samples go as this Core commits them, in one writer. What a cut or
   a slow line held back becomes a late span, and a second writer sends it behind the
   live samples. A live sample waits 2 s at most.

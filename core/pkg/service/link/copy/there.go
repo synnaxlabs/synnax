@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -469,25 +470,26 @@ func (t *there) update(
 }
 
 // mirrorUnits gives the copy of each of channels its units, so that it can hold samples
-// in each of them. A copy that has them gets no call. An error says that a copy cannot
-// hold the samples.
+// in each of them. A copy that has them gets no call.
 func (t *there) mirrorUnits(
 	ctx context.Context,
 	channels []channel.Channel,
 	copies map[channel.Key]thereChannel,
 ) error {
+	edits, ctx := errgroup.WithContext(ctx)
+	edits.SetLimit(engine.MaxAsks)
 	for _, ch := range channels {
 		held, ok := copies[ch.Key()]
 		if !ok || held.mirrors(ch) {
 			continue
 		}
-		if err := t.edit(ctx, held.Key, channel.NewMirrorUnitsAction(
-			channel.MirrorUnitsPayload{Unit: ch.Unit, Units: ch.Units},
-		)); err != nil {
-			return err
-		}
+		edits.Go(func() error {
+			return t.edit(ctx, held.Key, channel.NewMirrorUnitsAction(
+				channel.MirrorUnitsPayload{Unit: ch.Unit, Units: ch.Units},
+			))
+		})
 	}
-	return nil
+	return edits.Wait()
 }
 
 func (t *there) edit(

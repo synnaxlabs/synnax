@@ -160,7 +160,8 @@ func MirrorUnits(
 	}
 	if _, ok := units[current]; !ok && current != UnlabeledUnit {
 		return Channel{}, validate.PathedError(
-			validate.Errorf("the origin of %q has no unit %d", c.Name, current), "unit",
+			validate.Errorf("must have an entry for the current unit %d", current),
+			"units",
 		)
 	}
 	for _, key := range slices.Sorted(maps.Keys(units)) {

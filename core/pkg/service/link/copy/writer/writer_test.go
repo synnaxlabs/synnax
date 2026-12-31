@@ -441,6 +441,46 @@ var _ = Describe("Writer", func() {
 			To(Equal([]channel.UnitKey{0, 1, channel.UnitKey(telem.UnknownUnit)}))
 	})
 
+	It("Should open again once for the older unit of channels with other clocks", func(
+		ctx SpecContext,
+	) {
+		var (
+			opens  int
+			stream = cfg.Stream
+			fr     framer.Frame
+		)
+		cfg.Stream = func(
+			ctx context.Context,
+			path string,
+			codec xhttp.Codec,
+		) (freighter.ClientStream[writer.Request, writer.Response], error) {
+			opens++
+			return stream(ctx, path, codec)
+		}
+		cfg.Groups = []channel.Keys{{1}, {2}}
+		for i, key := range here {
+			other.ApplyTo(ctx, copies[i], channel.NewSetUnitAction(
+				channel.SetUnitPayload{Unit: "psi"},
+			))
+			c := copyTo(copies[i], 1)
+			c.Unit = 1
+			cfg.Copies[key] = c
+			own := frame(clock+uint32(i), 4, 0, channel.Keys{key}, 10, 11)
+			for j, held := range own.RawKeys() {
+				fr = fr.Append(held, own.RawSeriesAt(j))
+			}
+		}
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, fr)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(opens).To(Equal(2))
+		for _, key := range copies {
+			Expect(other.Stored(ctx, key)).To(Equal([]int64{10, 11}))
+			Expect(other.Channel.StoredUnits(ctx, key, telem.TimeRangeMax)).
+				To(Equal([]channel.UnitKey{channel.UnlabeledUnit}))
+		}
+	})
+
 	It("Should let the other Core give a channel a unit while it is open", func(
 		ctx SpecContext,
 	) {

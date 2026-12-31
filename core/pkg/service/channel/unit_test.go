@@ -162,7 +162,7 @@ var _ = Describe("Unit", func() {
 			Entry("a channel that is no copy", nil, channel.UnitKey(0),
 				units{0: "psi"}, "units", `channel "pt_1" is no copy`),
 			Entry("a unit with no entry", copied.Origin, channel.UnitKey(2),
-				units{1: "psi"}, "unit", `the origin of "pt_1" has no unit 2`),
+				units{1: "psi"}, "units", "must have an entry for the current unit 2"),
 			Entry("a key that no entry can have", copied.Origin, channel.UnitKey(0),
 				units{math.MaxUint16: "psi"}, "units", "must not have the key 65535"),
 			Entry("text that is not one short line", copied.Origin, channel.UnitKey(0),
