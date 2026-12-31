@@ -44,7 +44,5 @@ const { name, count, note, share } = Astro.props;
             </Text.Text>
         )}
     </Flex.Box>
-    <Text.Text level="h4" variant="code">
-        {count.toLocaleString("en-US")}
-    </Text.Text>
+    <Text.Text level="h4">{count.toLocaleString("en-US")}</Text.Text>
 </Flex.Box>
