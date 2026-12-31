@@ -20,7 +20,7 @@ Run = dict[str, Any]
 Job = dict[str, Any]
 
 # The jq filter that prints each job of a run as failed and passed read it.
-JOBS = """.jobs[] | {name, conclusion, runner_id, completed_at,
+JOBS = """.jobs[] | {id, name, conclusion, runner_id, completed_at,
   steps: [.steps[]? | {name, conclusion}]} | tojson"""
 # The steps that run a check, by the workflow that holds them. A step that also tests is
 # not here, since a rerun can fix it. An earlier step installs the tools of a check, but

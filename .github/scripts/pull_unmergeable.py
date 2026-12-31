@@ -63,6 +63,8 @@ WAIT = timedelta(minutes=10)
 # A CI run attempt of a merge group ends well within this time.
 STACK_WAIT = timedelta(hours=7)
 FAILED = ("failure", "timed_out")
+# The annotation on a job that reached its timeout.
+TIMED_OUT = "exceeded the maximum execution time"
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
 NOT_CHECKS = ("OK", "Wake the shepherd")
 # Jobs that run no check, so their failure is a fault of the CI system. A job name is
@@ -291,11 +293,11 @@ def choose(
     return None
 
 
-def failed_jobs(jobs: list[Job]) -> list[str]:
+def failed_jobs(jobs: list[Job], notes_of: Callable[[int], str]) -> list[str]:
     """Returns the jobs that failed the run: each failed or timed out job. A job at its
     timeout can end as cancelled, and the runner fleet controller then cancels the other
-    jobs, so a run with no failed job returns the cancelled job that ended first. When
-    that job had no runner, no job failed."""
+    jobs, so a run with no failed job returns the cancelled job that ended first, when
+    GitHub notes that it timed out. notes_of returns the annotations of a job."""
     jobs = [j for j in jobs if j["name"] not in NOT_CHECKS]
     failed = [j["name"] for j in jobs if j["conclusion"] in FAILED]
     cancelled = [
@@ -304,7 +306,7 @@ def failed_jobs(jobs: list[Job]) -> list[str]:
     if failed or not cancelled:
         return failed
     first = min(cancelled, key=lambda j: datetime.fromisoformat(j["completed_at"]))
-    return [first["name"]] if first["runner_id"] else []
+    return [first["name"]] if TIMED_OUT in notes_of(first["id"]) else []
 
 
 def infra_only(failed: list[str]) -> bool:
@@ -420,6 +422,12 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
         )
         return [json.loads(j) for j in out.split("\n") if j]
 
+    def notes_of(job_id: int) -> str:
+        return read(
+            f"repos/{repo}/check-runs/{job_id}/annotations?per_page=100",
+            *("--paginate", "--jq", ".[].message"),
+        )
+
     stack = stalled_stack(entries, run_of, now)
     if stack is not None:
         entry, orphan = stack
@@ -440,7 +448,7 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
     failed: list[str] = []
     checks: list[Check] = []
     if run is not None and run["conclusion"] != "success":
-        failed = failed_jobs(jobs_of(run["id"]))
+        failed = failed_jobs(jobs_of(run["id"]), notes_of)
         checks = stable_checks.failed(jobs_of(run["id"]))
         if infra_only(failed) and run["run_attempt"] < MAX_ATTEMPTS:
             rerun(

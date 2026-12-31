@@ -492,7 +492,7 @@ class TestSweep:
         assert [(f.job["id"], f.category) for f in result.failures] == [(6, "infra")]
         assert result.reruns == {1: "rerun"}
 
-    def test_should_drop_a_merge_group_job_that_fail_fast_cancelled(self) -> None:
+    def test_should_drop_a_merge_group_job_that_did_not_time_out(self) -> None:
         jobs = [{**job(5, "core / Test", "cancelled"), "completed_at": "15:05"}]
         fake = api([run()], jobs, "##[error]The operation was canceled.")
         _, result = run_sweep(fake)

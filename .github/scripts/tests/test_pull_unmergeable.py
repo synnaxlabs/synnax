@@ -269,8 +269,10 @@ def job(
     at: str | None,
     runner: int | None = 7,
     steps: list[tuple[str, str | None]] | None = None,
+    id: int = 1,
 ) -> dict[str, Any]:
     return {
+        "id": id,
         "name": name,
         "conclusion": conclusion,
         "runner_id": runner,
@@ -287,21 +289,27 @@ JOBS = [
 ]
 
 
+TIMEOUT = "The job has exceeded the maximum execution time of 30m0s\n"
+CANCELED = "The run was canceled by @someone.\nThe operation was canceled.\n"
+
+
 class TestFailedJobs:
     """Tests the jobs that the comment names."""
 
     def test_should_name_a_failed_job_but_not_one_cancelled_after_it(self) -> None:
-        assert failed_jobs(JOBS) == ["Console / Test (ubuntu-latest, 2/3)"]
+        assert failed_jobs(JOBS, lambda _: "") == [CONSOLE]
 
     def test_should_name_a_job_that_timed_out_as_cancelled(self) -> None:
-        timeout = job("Integration / driver", "cancelled", "2026-12-07T06:19:00Z")
-        assert failed_jobs([*JOBS[1:], timeout]) == ["Integration / driver"]
+        timeout = job("Integration / driver", "cancelled", "2026-12-07T06:19:00Z", id=2)
+        notes = {2: TIMEOUT}
+        assert failed_jobs([*JOBS[1:], timeout], notes.__getitem__) == [
+            "Integration / driver"
+        ]
 
-    def test_should_name_no_job_when_the_first_cancelled_one_had_no_runner(
-        self,
-    ) -> None:
-        queued = job("Driver / Test", "cancelled", "2026-12-07T06:19:00Z", None)
-        assert failed_jobs([*JOBS[1:], queued]) == []
+    def test_should_name_no_job_of_a_run_that_a_person_cancelled(self) -> None:
+        first = job("Windows / Test", "cancelled", "2026-12-07T06:19:00Z", id=2)
+        notes = {2: CANCELED}
+        assert failed_jobs([*JOBS[1:], first], notes.__getitem__) == []
 
 
 class TestInfraOnly:
@@ -331,7 +339,7 @@ TURN = "Integration / Wait for turn"
 
 class FakeAPI:
     """Answers the `gh api` calls of a sweep and records the writes. Each run has the
-    jobs in jobs, or JOBS."""
+    jobs in jobs, or JOBS, and each job has the annotations in notes."""
 
     def __init__(
         self,
@@ -348,6 +356,7 @@ class FakeAPI:
         self.comments: list[str] = []
         self.gates: dict[str, dict[str, Any]] = {}
         self.gate_reads: list[str] = []
+        self.notes = ""
 
     def read(self, *args: str) -> str:
         path = args[0]
@@ -373,6 +382,8 @@ class FakeAPI:
             run_id = int(path.split("/runs/")[1].split("/")[0])
             jobs = self.jobs.get(run_id, JOBS)
             return "".join(json.dumps(j) + "\n" for j in jobs)
+        if "/annotations?" in path:
+            return self.notes
         raise AssertionError(f"unexpected read: {args}")
 
     def write(self, *args: str) -> str:
@@ -718,6 +729,27 @@ class TestSweep:
             (f"repos/{REPO}/actions/runs/7/rerun-failed-jobs", "-X", "POST")
         ]
         assert api.gate_reads == ["sha4"]
+
+    @pytest.mark.parametrize(
+        ("notes", "start"),
+        [
+            (TIMEOUT, f"Reran the failed jobs of #10004: `{TURN}` failed."),
+            (CANCELED, "Removed #10004: CI ended `cancelled`."),
+        ],
+        ids=["timeout", "person"],
+    )
+    def test_should_rerun_a_cancelled_infrastructure_job_only_after_a_timeout(
+        self, notes: str, start: str
+    ) -> None:
+        api = FakeAPI(
+            [entry(4, "UNMERGEABLE")],
+            {"sha4": run(id=7, conclusion="cancelled")},
+            {7: [job(TURN, "cancelled", OLD)]},
+        )
+        api.notes = notes
+        line = sweep(api.read, api.write, api.write, REPO, NOW)
+        assert line is not None
+        assert line.text.startswith(start)
 
     def test_should_remove_after_the_last_infrastructure_rerun(self) -> None:
         jobs = [job(TURN, "failure", OLD)]
