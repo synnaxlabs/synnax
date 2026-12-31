@@ -74,12 +74,14 @@ public:
     /// @brief true once the wait has returned.
     std::atomic<bool> woke_up = false;
 
+    /// @brief starts a thread that waits once on loop.
     explicit Waiter(Loop &loop):
         thread([this, &loop] {
             loop.wait(this->breaker);
             this->woke_up = true;
         }) {}
 
+    /// @brief blocks until the wait has returned.
     void join() { this->thread.join(); }
 
 private:
