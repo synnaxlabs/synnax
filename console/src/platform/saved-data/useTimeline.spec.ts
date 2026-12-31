@@ -135,4 +135,15 @@ describe("useTimeline", () => {
     await finishZoom();
     expect(result.current.layout.view).toEqual(SavedData.viewFor(other));
   });
+
+  it("should keep what it drew when the pointer moves", () => {
+    const { result } = renderTimeline({});
+    const { layout, ranges, drawn, bars } = result.current;
+    act(() => result.current.setPointer({ x: 10, y: 10 }));
+    expect(result.current.pointer).toEqual({ x: 10, y: 10 });
+    expect(result.current.layout).toBe(layout);
+    expect(result.current.ranges).toBe(ranges);
+    expect(result.current.drawn).toBe(drawn);
+    expect(result.current.bars).toBe(bars);
+  });
 });

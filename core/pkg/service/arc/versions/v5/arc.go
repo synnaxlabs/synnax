@@ -11,13 +11,27 @@ package v5
 
 import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 )
 
 var _ imex.BodyExporter = Arc{}
 
-// ExportBody implements imex.BodyExporter with the body of v4. The channel lists are
-// compile records that hold the keys of this Core, so no file carries them.
+// FileUnits are the units in the file of an Arc.
+type FileUnits struct {
+	// Units holds at most one unit for each channel, or nil for none.
+	Units []channel.FileUnit `json:"units,omitzero"`
+}
+
+// unitsBody is the body of v4 with the units of the Arc.
+type unitsBody struct {
+	v4.FileBody
+	FileUnits
+}
+
+// ExportBody implements imex.BodyExporter with the body of v4, and each channel whose
+// unit the Arc is older than. The channel lists are compile records that hold the keys
+// of this Core, so no file carries them.
 func (a Arc) ExportBody() any {
 	b := a.Base()
 	base := v4.Base{Key: b.Key, Name: b.Name, Source: b.Source, Directory: b.Folder}
@@ -25,5 +39,8 @@ func (a Arc) ExportBody() any {
 	if _, ok := a.Variant.(ModuleArc); ok {
 		old.Variant = v4.ModuleArc{Base: base}
 	}
-	return old.ExportBody()
+	return unitsBody{
+		FileBody:  old.FileBody(),
+		FileUnits: FileUnits{Units: channel.FileUnitsOf(b.Units)},
+	}
 }

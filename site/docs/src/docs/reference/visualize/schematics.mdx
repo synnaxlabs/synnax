@@ -199,6 +199,28 @@ stale, see the [Telemetry tab](#telemetry-tab).
 
 <Divider.Divider x />
 
+## Show a value in another unit
+
+A symbol shows the [unit](/reference/channels/reference) of its channel. To show another
+one, such as bar for a channel in psi:
+
+1. Turn on editing, and select one or more symbols.
+2. Right-click a selected symbol, point at **Units**, and click the unit.
+
+The number converts, and so do the redline and the range of the symbol. A setpoint takes
+the number that you type in its unit, and sends it in the unit that the device takes.
+Only the selected symbols change. The channel and its stored samples keep their unit.
+
+The menu shows only the units that the channel converts to. Gauge pressure, such as
+psig, does not convert to absolute pressure, such as psia. With **Auto**, a symbol
+follows the unit of its channel.
+
+**Units** is also in the properties of a symbol. When the channel has no unit, or one
+that Synnax does not know, it is a text field. Its text shows after the number and
+converts nothing.
+
+<Divider.Divider x />
+
 ## See the channels and last sample of a symbol
 
 With editing off, move the pointer over a symbol to show its tooltip. The tooltip lists
@@ -415,9 +437,9 @@ While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid st
 
 To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
 **Control** under **Paste properties**. A paste does not copy names, label text,
-channels, or the position, and skips each property that a symbol does not have. One undo
-reverses it. **Copy** and **Paste** keep their own clipboard, so copied properties do
-not replace copied symbols.
+channels, or the position, and skips each property that a symbol does not have. A copied
+redline converts to the unit of the symbol. One undo reverses it. **Copy** and **Paste**
+keep their own clipboard, so copied properties do not replace copied symbols.
 
 <Divider.Divider x />
 
@@ -567,7 +589,7 @@ drawn line, a text box, and a group have **Name** beside their other fields.
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
 | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
-| Format    | Units            | The text after the value, such as `psi`.                                              |
+| Format    | Units            | The [unit](#show-a-value-in-another-unit) of the value, such as `psi`.                |
 | Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
 
 **Timeout** is 30 seconds by default, and 1 second at least. A number with no unit is in

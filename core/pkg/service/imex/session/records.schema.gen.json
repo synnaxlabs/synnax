@@ -91,6 +91,14 @@
         "type": {
           "const": "automation"
         },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
+        },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
           "type": "array",
@@ -140,6 +148,14 @@
         },
         "type": {
           "const": "module"
+        },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
         },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
@@ -430,6 +446,14 @@
               "string",
               "integer"
             ]
+          }
+        },
+        "units": {
+          "description": "units are the units that the numbers of the expression are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads with none here has the unit of its new samples. The result converts to the unit of the output, except with 65535 for the output.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
           }
         }
       },
@@ -812,6 +836,26 @@
         "name",
         "data_type"
       ],
+      "additionalProperties": false
+    },
+    "channel.UnitUse": {
+      "description": "UnitUse is the unit that a program reads and writes a channel in.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "channel is the channel.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "unit": {
+          "description": "unit is the unit, as its key in the units of the channel.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
       "additionalProperties": false
     },
     "color.Band": {
@@ -6083,6 +6127,11 @@
           "type": "number",
           "default": 75,
           "minimum": 50
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -6211,6 +6260,11 @@
           "type": "number",
           "default": 75,
           "minimum": 15
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -18794,7 +18848,7 @@
           "type": "string"
         },
         "scale": {
-          "description": "scale is the scale factor relative to SI base units.",
+          "description": "scale is the scale factor relative to SI base units, or zero for a unit that converts to no other, such as °C.",
           "type": "number"
         }
       },
