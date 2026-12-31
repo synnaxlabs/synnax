@@ -66,6 +66,15 @@ const feedback = (node: Root | Element): Element[] =>
   elements(node).filter(({ properties }) => properties.dataIsland === "feedback");
 
 describe("Reference", () => {
+  it("should let a reader skip the header and the sidebar", async () => {
+    const page = await render();
+    const { href } = only(page, "skip-link").properties;
+    const target = elements(page).find(({ properties: { id } }) => href === `#${id}`);
+    expect(target?.tagName).toBe("article");
+    const first = elements(page).find(({ tagName }) => tagName === "a");
+    expect(first).toBe(only(page, "skip-link"));
+  });
+
   it("should show a breadcrumb", async () => {
     expect(await breadcrumbs(false)).not.toEqual([]);
   });

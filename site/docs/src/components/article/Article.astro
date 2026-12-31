@@ -32,7 +32,7 @@ const {
 const visibleTitleLength = String(title ?? "").replace(/`/g, "").length;
 ---
 
-<article class="docs-article" data-edition={edition}>
+<article id="article-content" class="docs-article" data-edition={edition}>
     <div class="article-top">
         {showBreadcrumb && url.split("/").length > 2 && (
             <Breadcrumb url={url} title={title} />

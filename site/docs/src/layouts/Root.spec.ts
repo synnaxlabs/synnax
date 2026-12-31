@@ -63,6 +63,13 @@ const feeds = (nodes: Element[]): unknown[] =>
     .map(({ properties: { href } }) => href);
 
 describe("Root", () => {
+  it("should let a reader skip the header", async () => {
+    const nodes = await render(null);
+    expect(hrefs(nodes, "Skip to content")).toEqual(["#main-content"]);
+    const target = nodes.find(({ properties: { id } }) => id === "main-content");
+    expect(target?.tagName).toBe("main");
+  });
+
   describe.each([
     ["an unversioned build", null],
     ["the newest train", resolve("0.61", TRAINS, "0.61.0")],
