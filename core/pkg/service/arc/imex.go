@@ -221,10 +221,12 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// upgradeText rewrites, in the texts of a, each name with a '-' that channels resolve
-// (channelv1.Dashes) and then each line of a function that is only a value
-// (channelv1.LoneValues). It writes a warning status for each place that a rewrite kept
-// or read in one of two ways.
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
+// name
+// with a '-' that channels resolve (channelv1.Dashes), and then each line of a function
+// that is only a value (channelv1.LoneValues). It writes a warning status for each
+// place
+// that a rewrite kept or read in one of two ways.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -240,17 +242,12 @@ func (s *Service) upgradeText(
 	if err != nil {
 		return err
 	}
-	b := a.Base()
-	ambient := standardSymbols()
-	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
-	if err != nil {
-		return err
-	}
+	name, ambient := a.Base().Name, standardSymbols()
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
-			message, description := site.Report(b.Name)
+			message, description := site.Report(name)
 			st := status.Status[any]{
-				Name:        b.Name,
+				Name:        name,
 				Variant:     status.VariantWarning,
 				Message:     message,
 				Description: description,
@@ -260,6 +257,21 @@ func (s *Service) upgradeText(
 			}
 		}
 		return nil
+	}
+	structName, err := channelv1.StructName(tx)
+	if err != nil {
+		return err
+	}
+	structs := channelv1.NewFileStructs(
+		renames, ambient, Texts(a.Type(), a.Base().Source), structName,
+	)
+	if _, err = NameStructs(ctx, structs, a, report); err != nil {
+		return err
+	}
+	b := a.Base()
+	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
+	if err != nil {
+		return err
 	}
 	for _, w := range []channelv1.TextRewriter{
 		dashes,

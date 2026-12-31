@@ -212,7 +212,8 @@ func (w *loneValueRewrite) stageValue(
 		return types.Type{}, false, false
 	}
 	t = fn.Type.Outputs[0].Type
-	return t, len(fn.Channels.Read) > 0, t.Kind != types.KindFunction
+	ok = t.Kind != types.KindFunction && t.Unwrap().Kind != types.KindInvalid
+	return t, len(fn.Channels.Read) > 0, ok
 }
 
 func (w *loneValueRewrite) wrap(start, end int, before, after string) {

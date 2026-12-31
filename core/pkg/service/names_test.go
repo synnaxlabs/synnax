@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	folderv0 "github.com/synnaxlabs/synnax/pkg/service/arc/folder/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -48,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -223,6 +226,53 @@ func storeNamedArcV062(
 	}}}
 	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key
+}
+
+// foldersV062 is the prefix of each row of the Arc folder table of a v0.62 Core, which
+// named a folder a directory.
+const foldersV062 = "gorp.Directory"
+
+// storeFoldersV062 stores folders under the table name that a v0.62 Core gave them.
+func storeFoldersV062(
+	ctx context.Context,
+	n testutil.Node,
+	folders ...folderv0.Directory,
+) {
+	GinkgoHelper()
+	Expect(gorp.WrapWriter[folderv0.Key, *folderv0.Directory](n.DB).
+		Set(ctx, lo.ToSlicePtr(folders)...)).To(Succeed())
+	const from = "gorp.Folder"
+	stored := rowsOf(ctx, n.DB, from)
+	Expect(stored).To(HaveLen(len(folders)))
+	Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		for k, v := range stored {
+			if err := tx.Delete(ctx, []byte(from+k)); err != nil {
+				return err
+			}
+			if err := tx.Set(ctx, []byte(foldersV062+k), v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
+}
+
+// rowsOf returns the value of each row of db whose key starts with prefix, by the rest
+// of its key.
+func rowsOf(ctx context.Context, db *gorp.DB, prefix string) map[string][]byte {
+	GinkgoHelper()
+	rows := make(map[string][]byte)
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		itr, err := tx.OpenIterator(kv.IterPrefix([]byte(prefix)))
+		if err != nil {
+			return err
+		}
+		for itr.First(); itr.Valid(); itr.Next() {
+			rows[string(itr.Key()[len(prefix):])] = bytes.Clone(itr.Value())
+		}
+		return itr.Close()
+	})).To(Succeed())
+	return rows
 }
 
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with

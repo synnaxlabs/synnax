@@ -270,6 +270,7 @@ var _ = Describe("LoneValues", func() {
 		Entry("with a call in parentheses", "(bump())", "f64", v1.UnusedKept),
 		Entry("with a call and a channel", "bump() * f64(pt)", "f64", v1.UnusedSampled),
 		Entry("with a division", "10 / i64(pt)", "i64", v1.UnusedSampled),
+		Entry("with a division of numbers", "10 / 5", "i64", v1.UnusedKept),
 	)
 
 	It("Should report the same effect for a value that reads a channel only through "+

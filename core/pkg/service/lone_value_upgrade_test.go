@@ -80,13 +80,11 @@ var _ = Describe("Lone value upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
 		const one = "func one() f64 {\n    return 1.0\n}\n"
-		arcs := storeArcs(ctx, n, []string{
-			one + "s := stage {\n    one(), -raw\n}\n",
-		}, nil)
+		key := storeArcV062(ctx, n, one+"s := stage {\n    one(), -raw\n}\n")
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, arcs[0])).
+		Expect(sourceOf(ctx, n, key)).
 			To(Equal(one + "s := stage {\n    one()\n    /* -raw */\n}\n"))
-		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		MustSucceed(l.Arc.CompileProgram(ctx, key))
 	})
 
 	It(
