@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, NotFoundError, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, failRequests, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  requestsTo,
+  spyOnSend,
+} from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -113,9 +118,7 @@ describe("the reads of the channels of a list", () => {
     await renderList(client, channels);
     for (const { name } of channels) await screen.findByText(name);
     const keys = new Set(channels.map(({ key }) => key));
-    const reads = send.mock.calls.filter(
-      ([target, req]) => target === RETRIEVE && hasKey(req, keys),
-    );
+    const reads = requestsTo(send, RETRIEVE).filter((req) => hasKey(req, keys));
     expect(reads).toHaveLength(1);
   });
 
@@ -168,13 +171,15 @@ describe("the reads of the channels of a list", () => {
     await waitFor(() => expect(failed()).toBe(2));
     act(() => form.current?.set(disabled, true));
     failing.delete(channels[1].key);
-    const send = spyOnSend(client);
+    // The spy is the one of failRequests, so it also holds the calls so far.
+    const send = spyOnSend(client).mockClear();
     act(() => form.current?.set(disabled, false));
     await screen.findByText(channels[1].name);
     expect(screen.getByText(/^port0 channel: /)).toBeTruthy();
-    const reads = send.mock.calls.filter(([target]) => target === RETRIEVE);
+    const keys = channels.map(({ key }) => key);
+    const reads = requestsTo(send, RETRIEVE).filter((req) => hasKey(req, keys));
     expect(reads).toHaveLength(1);
-    expect(JSON.stringify(reads[0][1])).not.toContain(String(channels[0].key));
+    expect(hasKey(reads[0], [channels[0].key])).toBe(false);
   });
 
   it("should not call a channel that is gone a failed read", async () => {
