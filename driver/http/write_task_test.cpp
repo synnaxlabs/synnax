@@ -2403,6 +2403,7 @@ TEST(HTTPWriteTask, SkipsLaterMessageThatHoldsRefusedCommand) {
             R"({"heater":4,"pump":7})",
         })
     );
+    EXPECT_EQ(t.warning(), "Dropped commands");
 }
 
 /// @brief a refused message should also drop the command that waited in it for a retry.

@@ -138,7 +138,6 @@ static void BM_CommandLogLine(benchmark::State &state) {
         benchmark::DoNotOptimize(
             driver::common::CommandLog::write_line(
                 log.describe(frame),
-                true,
                 x::errors::NIL,
                 {},
                 answers

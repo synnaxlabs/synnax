@@ -167,16 +167,15 @@ public:
         return text;
     }
 
-    /// @returns the line for one write: the commands that describe() returned, whether
-    /// the write sent them, the result of the write, and each answer of the device.
+    /// @returns the line for one write: the commands that describe() returned, the
+    /// result of the write, and each answer of the device.
     [[nodiscard]] static std::string write_line(
         const std::string &commands,
-        const bool sent,
         const x::errors::Error &err,
         const Warning &warning,
         const std::vector<std::string> &answers
     ) {
-        auto line = (sent ? "sent " : "did not send ") + commands;
+        auto line = "sent " + commands;
         if (err)
             line += ": failed: " + err.message();
         else if (!warning.empty())

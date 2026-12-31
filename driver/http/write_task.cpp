@@ -82,6 +82,12 @@ answer_of(const Request &req, const Response &resp, const x::errors::Error &req_
     return text;
 }
 
+/// @returns the sentences that are not empty, joined into one text.
+std::string join_sentences(std::vector<std::string> &sentences) {
+    std::erase_if(sentences, &std::string::empty);
+    return x::strings::join(sentences, " ");
+}
+
 /// @returns err with a note that the device may have run the command, which is not
 /// safe to send twice.
 x::errors::Error not_resent(const x::errors::Error &err) {
@@ -91,6 +97,26 @@ x::errors::Error not_resent(const x::errors::Error &err) {
             " The device may have run the command, and the endpoint is not idempotent."
     };
 }
+}
+
+bool WriteTaskSink::skip_refused(
+    std::deque<Message> &messages,
+    std::set<synnax::channel::Key> &channels
+) {
+    auto held = channels;
+    // The commands of the dropped messages, which the next message holds too.
+    std::set<synnax::channel::Key> carried;
+    for (; !messages.empty(); messages.pop_front()) {
+        auto &newer = messages.front().channels;
+        std::erase_if(held, [&](const auto channel) {
+            return newer.contains(channel);
+        });
+        newer.merge(carried);
+        if (held.empty()) return true;
+        carried = std::move(newer);
+    }
+    channels.merge(carried);
+    return false;
 }
 
 std::pair<WriteTaskConfig, x::errors::Error>
@@ -145,7 +171,6 @@ x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &
         this->endpoints[i].request = std::move(requests.at(i));
         this->endpoints[i].dropped.clear();
     }
-    this->held_err = x::errors::NIL;
     return x::errors::NIL;
 }
 
@@ -170,7 +195,7 @@ void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
 x::errors::Error WriteTaskSink::flush() {
     std::unique_lock lock(this->mu);
     this->drop_retries(lock);
-    return std::exchange(this->held_err, x::errors::NIL);
+    return x::errors::NIL;
 }
 
 x::errors::Error WriteTaskSink::stop() {
@@ -181,11 +206,6 @@ x::errors::Error WriteTaskSink::stop() {
 
 common::Warning WriteTaskSink::held_warning() {
     std::lock_guard lock(this->mu);
-    if (this->held_err)
-        return {
-            .message = "Failed to write commands",
-            .description = common::error_sentence(this->held_err),
-        };
     std::vector<std::string> dropped;
     std::set<synnax::channel::Key> channels;
     std::vector<std::string> waiting;
@@ -260,21 +280,19 @@ void WriteTaskSink::run_retries() {
         lock.lock();
         this->retrying = nullptr;
         this->cv.notify_all();
-        if (err.matches(errors::TEMPORARY_ERROR)) {
-            const auto now = Clock::now();
+        if (err) {
             retry.err = err;
-            retry.next = now + retry.wait.chrono();
+            retry.next = Clock::now() + retry.wait.chrono();
             retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
-            if (resend && retry.next < retry.deadline) continue;
+            if (err.matches(errors::TEMPORARY_ERROR) && resend &&
+                retry.next < retry.deadline)
+                continue;
             due->drop();
+            this->log_command("dropped a command: " + err.message());
         } else {
-            if (err)
-                this->held_err = err;
-            else
-                due->writer.restore(std::move(retry.message.fields));
+            due->writer.restore(std::move(retry.message.fields));
             due->retry.reset();
         }
-        if (err) this->log_command("dropped a command: " + err.message());
         lock.unlock();
         this->warning_changed();
         lock.lock();
@@ -283,13 +301,10 @@ void WriteTaskSink::run_retries() {
 
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::unique_lock lock(this->mu);
-    if (this->held_err) {
-        this->unsent();
-        return std::exchange(this->held_err, x::errors::NIL);
-    }
     // The messages of an endpoint in sample order. Each round sends the front of each
-    // queue, so an endpoint gets its commands in order. A failed message ends its
-    // queue, so an endpoint never repeats or holds back another.
+    // queue, so an endpoint gets its commands in order. A message that fails with a
+    // temporary error ends its queue, so an endpoint never repeats or holds back
+    // another.
     struct Queue {
         Endpoint *endpoint;
         std::deque<Message> messages;
@@ -297,9 +312,9 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
         driver::icd::Writer::Fields accepted;
     };
     std::deque<Queue> queues;
-    std::vector<std::string> refused;
-    std::vector<std::string> error_msgs;
-    std::string first_error_type;
+    std::vector<std::string> invalid;
+    std::vector<std::string> replaced;
+    bool refused = false;
     const auto build = [&](Endpoint &e) {
         if (e.retry && Clock::now() >= e.retry->deadline) e.drop();
         auto &q = queues
@@ -325,17 +340,14 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             e.retry->message.fields = e.writer.fields();
             e.writer.restore(std::move(q.accepted));
         }
-        if (result.refused)
-            refused.push_back(
-                "Dropped a command for " + e.request.describe() + ": " +
-                result.refused.data() + "."
-            );
+        for (const auto &err: {result.refused, result.error})
+            if (err)
+                invalid.push_back(
+                    "Dropped a command for " + e.request.describe() + ": " +
+                    err.data() + "."
+                );
         for (const auto channel: result.refused_channels)
             this->refuse(channel);
-        if (result.error) {
-            if (first_error_type.empty()) first_error_type = result.error.type();
-            error_msgs.push_back(e.request.describe() + ": " + result.error.data());
-        }
     };
     // A retry that is on the wire would land after the newer command, and its end
     // decides which commands the newer message holds. So its endpoint joins late.
@@ -383,14 +395,27 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 e->retry.reset();
                 continue;
             }
-            error_msgs.push_back(err.data());
-            e->writer.restore(std::move(accepted));
             if (!err.matches(errors::TEMPORARY_ERROR)) {
-                if (first_error_type.empty()) first_error_type = err.type();
+                auto channels = std::move(messages.front().channels);
+                if (e->retry) channels.merge(e->retry->message.channels);
                 e->retry.reset();
-                messages.clear();
+                messages.pop_front();
+                if (skip_refused(messages, channels)) {
+                    replaced.push_back(
+                        common::error_sentence(err) +
+                        " The task dropped the command and sent the next one."
+                    );
+                    continue;
+                }
+                e->writer.restore(std::move(accepted));
+                for (const auto channel: channels)
+                    this->refuse(channel);
+                e->dropped.merge(channels);
+                e->drop_err = err;
+                refused = true;
                 continue;
             }
+            e->writer.restore(std::move(accepted));
             if (!resendable(e->idempotent, resp)) {
                 // The device may have run the message, and each later message repeats
                 // its commands, so none of them goes out again.
@@ -431,14 +456,21 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     this->cv.notify_all();
     if (sent) this->set_state();
 
-    if (!refused.empty())
-        this->warn({
-            .message = "Skipped invalid command",
-            .description = x::strings::join(refused, " "),
-        });
-
-    if (first_error_type.empty()) return x::errors::NIL;
-    return {first_error_type, x::strings::join(error_msgs, "; ")};
+    // The next write without a warning shows held_warning() again.
+    common::Warning warning;
+    if (refused || !replaced.empty()) warning = this->held_warning();
+    if (!replaced.empty()) {
+        warning.message = "Dropped command";
+        replaced.push_back(std::move(warning.description));
+        warning.description = join_sentences(replaced);
+    }
+    if (!invalid.empty()) {
+        if (warning.empty()) warning.message = "Skipped invalid command";
+        invalid.push_back(std::move(warning.description));
+        warning.description = join_sentences(invalid);
+    }
+    if (!warning.empty()) this->warn(std::move(warning));
+    return x::errors::NIL;
 }
 
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(

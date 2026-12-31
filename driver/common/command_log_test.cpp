@@ -108,17 +108,11 @@ TEST(CommandLog, DescribeShowsSeveralCommandsOfAChannel) {
 /// device.
 TEST(CommandLog, WriteLineOfAGoodWrite) {
     EXPECT_EQ(
-        CommandLog::write_line("valve=1", true, x::errors::NIL, {}, {}),
+        CommandLog::write_line("valve=1", x::errors::NIL, {}, {}),
         "sent valve=1: ok"
     );
     EXPECT_EQ(
-        CommandLog::write_line(
-            "valve=1",
-            true,
-            x::errors::NIL,
-            {},
-            {"POST /a 200 ok", "x"}
-        ),
+        CommandLog::write_line("valve=1", x::errors::NIL, {}, {"POST /a 200 ok", "x"}),
         "sent valve=1: ok; device answered: POST /a 200 ok; x"
     );
 }
@@ -127,17 +121,8 @@ TEST(CommandLog, WriteLineOfAGoodWrite) {
 TEST(CommandLog, WriteLineOfAFailedWrite) {
     const x::errors::Error err(errors::CRITICAL_HARDWARE_ERROR, "device lost");
     EXPECT_EQ(
-        CommandLog::write_line("valve=1", true, err, {}, {}),
+        CommandLog::write_line("valve=1", err, {}, {}),
         "sent valve=1: failed: " + err.message()
-    );
-}
-
-/// @brief it should say that a write sent nothing when the sink marked it unsent.
-TEST(CommandLog, WriteLineOfAnUnsentWrite) {
-    const x::errors::Error err(errors::CRITICAL_HARDWARE_ERROR, "earlier retry failed");
-    EXPECT_EQ(
-        CommandLog::write_line("valve=1", false, err, {}, {}),
-        "did not send valve=1: failed: " + err.message()
     );
 }
 
@@ -146,7 +131,6 @@ TEST(CommandLog, WriteLineOfAWriteThatWarned) {
     EXPECT_EQ(
         CommandLog::write_line(
             "valve=1",
-            true,
             x::errors::NIL,
             {.message = "Failed to write commands", .description = "Bad node."},
             {}
