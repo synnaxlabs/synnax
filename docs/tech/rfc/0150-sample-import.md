@@ -218,8 +218,8 @@ Only rights that exist, each checked by the Core as today:
 - `create` on the samples (`framer`) of each target channel, as every write needs.
 - `create` on `channel` and on `range`, only when the import makes one. Without the
   right on `range`, it makes none and does not fail.
-- `retrieve` on the samples of the targets, for the check of stored data. Without it,
-  the dialog says so, and the Core refuses an overlap.
+- `retrieve` on the samples of each target, since the check and Continue need the newest
+  stored sample. Without it, the channel shows an error, and Import waits.
 
 ## 5 Prior art
 
@@ -236,16 +236,18 @@ Only rights that exist, each checked by the Core as today:
 ## 6 Measurement
 
 A worker read a 200 MB file of one time and 10 number columns as §4.1 sets, and
-converted it to nanoseconds and `float64`. Medians of three runs on a busy Apple M3 Max:
+converted it to nanoseconds and `float64`. A second run also wrote it with the writer of
+§4.5 to a local Core that stores in memory. Medians of three runs on an Apple M3 Max:
 
-| Time in the file | Chromium         | WebKit           |
-| ---------------- | ---------------- | ---------------- |
-| Unix nanoseconds | 0.96 s, 208 MB/s | 1.69 s, 118 MB/s |
-| ISO 8601         | 1.46 s, 137 MB/s | 2.08 s, 96 MB/s  |
+| Browser  | Time in the file | Read             | Read and write   |
+| -------- | ---------------- | ---------------- | ---------------- |
+| Chromium | Unix nanoseconds | 1.04 s, 192 MB/s | 1.92 s, 104 MB/s |
+| Chromium | ISO 8601         | 1.49 s, 134 MB/s | 2.37 s, 84 MB/s  |
+| WebKit   | Unix nanoseconds | 1.03 s, 194 MB/s | 2.10 s, 95 MB/s  |
+| WebKit   | ISO 8601         | 2.16 s, 93 MB/s  | 2.47 s, 81 MB/s  |
 
-At these rates, one read of a 5 GB file takes 24 to 52 seconds. The parser would move to
-WebAssembly or the Core only under 10 MB/s, so it stays in the worker. The write to a
-Core has not run yet, and Phase 5 waits for it.
+At these rates, a 5 GB file takes under a minute to check and about a minute to import.
+A network or a disk can be slower. The parser stays in the worker.
 
 ## 7 Alternatives
 
@@ -253,12 +255,10 @@ Core has not run yet, and Phase 5 waits for it.
   upload route, room for a copy of several GB, a stored job, and a text parser in the
   process that must stay up. The source model leaves this open.
 - **Import only in Python**: It is the script that this RFC spares the user.
-- **One commit at the end**: A connection lost at 95% of a large file would lose all of
-  it, with nothing to continue.
+- **One commit at the end**: A connection lost at 95% of a large file would lose it all.
 - **Write while checking**: It saves one read, but finds a bad row late, after most rows
   are stored, and the time groups are not known at open.
-- **Replace stored data**: A wrong delete is costly and needs the `delete` right. The
-  Delete data dialog does it with a clear question.
+- **Replace stored data**: A wrong delete is costly and needs the `delete` right.
 
 ## 8 Implementation phases
 
