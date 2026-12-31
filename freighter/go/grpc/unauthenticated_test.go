@@ -16,7 +16,6 @@ import (
 	"io"
 	"net"
 	"strings"
-	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"golang.org/x/net/http2"
@@ -46,12 +46,16 @@ type partialClient struct {
 	headers *hpack.Encoder
 }
 
-// beClosed matches the error of a client whose connection the server closed.
+// beClosed matches the error of a client whose connection the server closed. The code
+// of
+// a reset depends on the platform, so it matches each socket error but a timeout.
 func beClosed() types.GomegaMatcher {
 	return Or(
 		MatchError(io.EOF),
-		MatchError(syscall.ECONNRESET),
-		MatchError(syscall.EPIPE),
+		Satisfy(func(err error) bool {
+			op, ok := errors.AsType[*net.OpError](err)
+			return ok && !op.Timeout()
+		}),
 	)
 }
 
