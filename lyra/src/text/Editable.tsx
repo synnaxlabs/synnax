@@ -11,6 +11,7 @@ import "@/text/Editable.css";
 
 import { strings } from "@synnaxlabs/x";
 import {
+  type InputEvent,
   type KeyboardEvent,
   type ReactElement,
   type SyntheticEvent,
@@ -27,8 +28,10 @@ import { Text, type TextProps } from "@/text/Text";
 import { isComposing, triggerReflow } from "@/util";
 
 /** Props for {@link Editable}. */
-export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
+export type EditableProps = Omit<TextProps<"p">, "children" | "onChange" | "el"> &
   Omit<Input.Control<string>, "onChange"> & {
+    /** Defaults to p. A span takes the font of the text around it. */
+    el?: "p" | "span";
     /** Receives the committed text. Return false to reject it, reverting the field to
      * the last pending commit, or to value when none is pending; the field otherwise
      * holds the committed text until value catches up. Return a promise to decide
@@ -379,7 +382,7 @@ export const Editable = ({
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
       onClick={isolate}
-      onInput={(e) => {
+      onInput={(e: InputEvent<HTMLParagraphElement>) => {
         if (maxLength != null && !e.nativeEvent.isComposing)
           dropOverflow(e.currentTarget, maxLength);
         onInput?.(e);

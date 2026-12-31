@@ -40,7 +40,7 @@ const onRename = vi.fn();
 
 const useProps = () => {
   const [entries, setEntries] = useState(TEST_DATA);
-  const { data, getItem, search, subscribe } = List.useStaticData<string, TestEntry>({
+  const { data, getItem, search } = List.useStaticData<string, TestEntry>({
     data: entries,
   });
   const menu: RenderMenu = ({ keys: [key], editName }) => (
@@ -63,7 +63,6 @@ const useProps = () => {
   return {
     data,
     getItem,
-    subscribe,
     onSearch: search,
     resourceName: "item",
     triggerProps: { menu },
@@ -240,7 +239,9 @@ describe("Select rename", () => {
   describe("a chosen item of a multiple select", () => {
     it("should edit the name in its tag", async () => {
       render(<Multiple />, { wrapper: Shortcut.Provider });
-      await rename(screen.getByText("Second Item"));
+      const { fontSize } = getComputedStyle(screen.getByText("Second Item"));
+      const name = await rename(screen.getByText("Second Item"));
+      expect(getComputedStyle(name).fontSize).toEqual(fontSize);
       expect(selected()).toEqual("Second Item");
       await userEvent.keyboard("Main  valve{Backspace} 2");
       expect(screen.queryByRole("dialog")).toBeNull();
