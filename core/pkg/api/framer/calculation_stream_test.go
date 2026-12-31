@@ -31,7 +31,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation change stream breaker", func() {
+var _ = Describe("Calculation change stream", func() {
 	var client streamerClient
 	find := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()

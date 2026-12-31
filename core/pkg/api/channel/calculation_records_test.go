@@ -28,7 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation records breaker", func() {
+var _ = Describe("Calculation records", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, layer)

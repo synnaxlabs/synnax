@@ -31,7 +31,7 @@ import (
 )
 
 var _ = Describe(
-	"Bare paths in a calculation (breaker)",
+	"Bare paths in a calculation",
 	Ordered,
 	ContinueOnFailure,
 	func() {
@@ -97,7 +97,8 @@ var _ = Describe(
 			})).To(Succeed())
 		})
 
-		DescribeTable("C4 computes each sample of a calculation that reads a bare path",
+		DescribeTable(
+			"Should compute each sample of a calculation that reads a bare path",
 			func(ctx SpecContext, name, ref string, in *channel.Channel) {
 				out := MustSucceed(creator.Create(
 					ctx,
@@ -125,7 +126,7 @@ var _ = Describe(
 			Entry("a bare path", "by_path", dir+".path_base", &base),
 		)
 
-		It("C5 compiles a calculation that reads a path that a module member shares",
+		It("Should compile a calculation that reads a path that a module member shares",
 			func(ctx SpecContext) {
 				g := group.Group{Name: "math", Scope: resource.TypeChannel}
 				Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {

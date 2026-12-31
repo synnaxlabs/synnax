@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-var _ = Describe("Calculation access breaker", func() {
+var _ = Describe("Expression access", func() {
 	It(
 		"Should refuse a create whose expression reads a channel the subject cannot "+
 			"retrieve",

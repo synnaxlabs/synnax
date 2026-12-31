@@ -24,7 +24,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Deployed lists breaker 2", func() {
+var _ = Describe("Deployed lists", func() {
 	It("Should keep the deployed lists of a task when a rack that does not run the "+
 		"task takes the program of its automation", func(ctx SpecContext) {
 		in := channel.Channel{Name: "bk2_in", DataType: telem.Float64T, Virtual: true}

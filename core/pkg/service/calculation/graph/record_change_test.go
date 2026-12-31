@@ -51,7 +51,7 @@ func statusesNamed(ctx context.Context, name string) []calculation.Status {
 	return named
 }
 
-var _ = Describe("Graph breaker", func() {
+var _ = Describe("Graph after a record change", func() {
 	It(
 		"Should delete the status of a calculation when its record is deleted",
 		func(ctx SpecContext) {

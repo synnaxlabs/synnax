@@ -34,7 +34,7 @@ import (
 // loopMarker marks the context of the compiles that a write races on every try.
 type loopMarker struct{}
 
-var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
+var _ = Describe("DeployProgram", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	newChannel := func(ctx context.Context, name string) channel.Channel {
 		GinkgoHelper()
