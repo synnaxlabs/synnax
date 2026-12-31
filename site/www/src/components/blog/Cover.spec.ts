@@ -76,6 +76,13 @@ describe("Cover", () => {
     expect(text(time)).toBe("December 14, 2026");
   });
 
+  it("should serve the author photo near the size it shows at", async () => {
+    const root = await render(PROPS);
+    const photo = one(root, "blog-author__photo");
+    expect(photo.properties.width).toBe(150);
+    expect(photo.properties.src).not.toBe(PROPS.authorImage);
+  });
+
   it("should load the photo first, unthemed, with its credit", async () => {
     const root = await render(PROPS);
     const photo = one(root, "blog-cover__photo");

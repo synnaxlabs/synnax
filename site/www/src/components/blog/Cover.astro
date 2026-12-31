@@ -12,6 +12,8 @@ import type { CollectionEntry } from "astro:content";
 
 import Image from "@synnaxlabs/site-common/media/Image.astro";
 
+import AuthorPhoto from "@/components/blog/AuthorPhoto.astro";
+
 type Props = NonNullable<CollectionEntry<"blog">["data"]["cover"]> & {
     description: string;
     published: string;
@@ -54,7 +56,7 @@ const label = new Date(published).toLocaleDateString("en-US", {
                 <p class="blog-cover__desc">{description}</p>
                 <div class="blog-cover__byline">
                     {author != null && authorImage != null && (
-                        <img class="blog-author__photo" src={authorImage} alt="" />
+                        <AuthorPhoto src={authorImage} alt="" />
                     )}
                     <div>
                         {author != null && (
@@ -185,7 +187,7 @@ const label = new Date(published).toLocaleDateString("en-US", {
         line-height: 1.35;
     }
 
-    .blog-cover__byline .blog-author__photo {
+    .blog-cover__byline :global(.blog-author__photo) {
         width: 34px;
         height: 34px;
         margin: 0;

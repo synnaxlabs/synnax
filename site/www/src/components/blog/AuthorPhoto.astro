@@ -1,0 +1,36 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { image } from "@synnaxlabs/site-common/image";
+import { Picture } from "astro:assets";
+
+interface Props {
+    /** The URL of the photo on the CDN. */
+    src: string;
+    alt: string;
+}
+
+const { src, alt } = Astro.props;
+// Three pixels per CSS pixel at the 50 px the photo shows at.
+const WIDTH = 150;
+const size = image.size(src);
+const height = Math.round((size.height * WIDTH) / size.width);
+---
+
+<Picture
+    class="blog-author__photo"
+    src={src}
+    alt={alt}
+    width={WIDTH}
+    height={height}
+    formats={["avif"]}
+    fallbackFormat="webp"
+    loading="eager"
+/>
