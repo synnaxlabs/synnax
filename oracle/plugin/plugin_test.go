@@ -70,8 +70,7 @@ var _ = Describe("Render", func() {
 
 	It("Should return no output when the template fails", func() {
 		t := template.Must(template.New("t").Parse("type {{.Name}} struct{}"))
-		out, err := plugin.Render(t, struct{}{})
-		Expect(err).To(MatchError(ContainSubstring("can't evaluate field Name")))
-		Expect(out).To(BeNil())
+		Expect(plugin.Render(t, struct{}{})).Error().
+			To(MatchError(ContainSubstring("can't evaluate field Name")))
 	})
 })
