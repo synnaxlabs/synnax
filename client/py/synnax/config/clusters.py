@@ -7,10 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from keyring.errors import InitError, KeyringLocked, NoKeyringError, PasswordDeleteError
+from pydantic import ValidationError as PydanticValidationError
 
 from synnax.config.file import File
 from synnax.exceptions import ConfigurationError
@@ -75,7 +76,8 @@ class Clusters:
     address and the rest in the config file. Never saves a key anywhere else, and
     deletes the password that a CLI before 0.61 saved.
 
-    Methods raise ConfigurationError when this session has no usable keychain.
+    Methods raise ConfigurationError when this session has no usable keychain, or when
+    the config file does not hold saved logins in the shape that Synnax writes.
     """
 
     internal: File
@@ -89,36 +91,59 @@ class Clusters:
         """Returns the saved options. Their API key is empty when a CLI before 0.61
         saved them.
         """
-        c = self.internal.get(f"clusters.{key}")
-        if c is None:
+        stored = self._stored(key)
+        if stored is None:
             return None
-        opts = c["options"]
+        opts = stored.options
         try:
-            return self._get(key, c)
+            api_key = self.keyring.get_password(
+                _API_KEY_SERVICE, _api_key_entry(key, opts.host, opts.port)
+            )
         except Exception as e:
             if not _unavailable(e):
                 raise
-            address = host_port(opts["host"], opts["port"])
+            address = host_port(opts.host, opts.port)
             raise ConfigurationError(
                 f"Cannot read the login saved for {address}. "
                 + KEYCHAIN_UNAVAILABLE_MSG
             ) from e
-
-    def _get(self, key: str, stored: dict[str, Any]) -> Cluster:
-        opts = from_stored(stored["options"])
-        api_key = self.keyring.get_password(
-            _API_KEY_SERVICE, _api_key_entry(key, opts["host"], opts["port"])
-        )
         return Cluster(
             options=Options(
-                host=opts["host"],
-                port=opts["port"],
-                insecure=opts["insecure"],
-                ca_cert=opts.get("ca_cert"),
+                host=opts.host,
+                port=opts.port,
+                insecure=opts.insecure,
+                ca_cert=opts.ca_cert,
                 api_key=api_key or "",
             ),
-            created_api_key_id=stored.get("created_api_key_id"),
+            created_api_key_id=stored.created_api_key_id,
         )
+
+    def _stored(self, key: str) -> Cluster | None:
+        """Returns the login in the config file, without its API key."""
+        clusters = self.internal.config.get("clusters", {})
+        if not isinstance(clusters, dict):
+            raise self.internal.invalid("saved logins")
+        stored = clusters.get(key)
+        if stored is None:
+            return None
+        try:
+            opts = from_stored(stored["options"])
+            return Cluster(
+                options=Options(
+                    host=opts["host"],
+                    port=opts["port"],
+                    insecure=opts["insecure"],
+                    ca_cert=opts.get("ca_cert"),
+                ),
+                created_api_key_id=stored.get("created_api_key_id"),
+            )
+        except (
+            AttributeError,
+            KeyError,
+            TypeError,
+            PydanticValidationError,
+        ) as e:
+            raise self.internal.invalid("a valid saved login") from e
 
     def set(self, c: Cluster, *, key: str = "default") -> None:
         """Saves the options and their API key, and deletes any saved password. A
@@ -132,7 +157,7 @@ class Clusters:
             raise ConfigurationError(KEYCHAIN_UNAVAILABLE_MSG) from e
 
     def _set(self, c: Cluster, key: str) -> None:
-        prev = self.internal.get(f"clusters.{key}.options")
+        prev = self._stored(key)
         p = c.model_dump(mode="json", exclude={"options": {"username", "password"}})
         # For readers of Synnax 0.62, which read only secure. Drop it with 0.62 support.
         p["options"]["secure"] = not c.options.insecure
@@ -149,7 +174,7 @@ class Clusters:
             raise
         stale = [(_PASSWORD_SERVICE, key)]
         if prev is not None:
-            prev_entry = _api_key_entry(key, prev["host"], prev["port"])
+            prev_entry = _api_key_entry(key, prev.options.host, prev.options.port)
             if prev_entry != entry:
                 stale.append((_API_KEY_SERVICE, prev_entry))
         for service, username in stale:
@@ -164,10 +189,11 @@ class Clusters:
 
         :returns: The address of the deleted Core, or None when none was saved.
         """
-        opts = self.internal.get(f"clusters.{key}.options")
-        if opts is None:
+        stored = self._stored(key)
+        if stored is None:
             return None
-        address = host_port(opts["host"], opts["port"])
+        opts = stored.options
+        address = host_port(opts.host, opts.port)
         try:
             self._delete(key, opts)
         except Exception as e:
@@ -180,8 +206,8 @@ class Clusters:
             ) from e
         return address
 
-    def _delete(self, key: str, opts: dict[str, Any]) -> None:
-        entry = _api_key_entry(key, opts["host"], opts["port"])
+    def _delete(self, key: str, opts: Options) -> None:
+        entry = _api_key_entry(key, opts.host, opts.port)
         api_key = self.keyring.get_password(_API_KEY_SERVICE, entry)
         if api_key is not None:
             self.keyring.delete_password(_API_KEY_SERVICE, entry)

@@ -61,6 +61,8 @@ class File:
     config_file: pathlib.Path
     legacy_file: pathlib.Path | None
     config: dict[str, Any]
+    # The file that holds config.
+    _source: pathlib.Path
 
     def __init__(
         self,
@@ -72,6 +74,7 @@ class File:
         self.config_file = config_dir / filename
         self.legacy_file = None if legacy_dir is None else legacy_dir / filename
         self.config = {}
+        self._source = self.config_file
         self.load()
 
     def load(self) -> None:
@@ -96,13 +99,18 @@ class File:
                     f"{path} is not valid JSON: {e}. Delete it, then log in again "
                     "with `sy login`."
                 ) from e
+            self._source = path
             if not isinstance(self.config, dict):
-                raise ConfigurationError(
-                    f"{path} does not hold a JSON object. Delete it, then log in again "
-                    "with `sy login`."
-                )
+                raise self.invalid("a JSON object")
             return
         self.config = {}
+
+    def invalid(self, expected: str) -> ConfigurationError:
+        """Returns the error for a file that does not hold what is expected."""
+        return ConfigurationError(
+            f"{self._source} does not hold {expected}. Delete it, then log in again "
+            "with `sy login`."
+        )
 
     def save(self) -> None:
         """Saves the config file to disk."""
@@ -113,6 +121,7 @@ class File:
         try:
             temp, path = _stage(self.config_file, config, temps)
             _replace(temp, path)
+            self._source = self.config_file
         finally:
             for temp in temps:
                 with contextlib.suppress(OSError):
