@@ -86,6 +86,9 @@ const createDraft = async (
     renameIfTaken: true,
   });
 
+const readConfig = async (key: task.Key) =>
+  (await client.tasks.retrieve({ key, schemas: LabJack.Task.READ_SCHEMAS })).config;
+
 describe("Read", () => {
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createLabJackDevice(client);
@@ -132,7 +135,11 @@ describe("Read", () => {
     const draft = await createDraft(client, createConfig(dev.key, channels));
     await renderRead({ client, taskKey: draft.key });
     for (const name of ["alpha", "bravo", "charlie"])
-      await waitFor(() => expect(screen.getAllByText(name)).toHaveLength(1));
+      await waitFor(() =>
+        expect(screen.getAllByRole("option", { name: new RegExp(name) })).toHaveLength(
+          1,
+        ),
+      );
   });
 
   it("should render channel ports using their model aliases when available", async () => {
@@ -463,11 +470,8 @@ describe("Read ports", () => {
   };
 
   const savedPorts = async (key: string) => {
-    const saved = await client.tasks.retrieve({
-      key,
-      schemas: LabJack.Task.READ_SCHEMAS,
-    });
-    return saved.config.channels.map(({ type, port }) => [type, port]);
+    const { channels } = await readConfig(key);
+    return channels.map(({ type, port }) => [type, port]);
   };
 
   const cell = (name: string, group: string) =>
@@ -590,6 +594,26 @@ describe("Read ports", () => {
       ]),
     );
     expect(cell("FIO5", "Digital inputs").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should put the channel of a free port in the folder of the selected one", async () => {
+    const { draft } = await renderWith([
+      createAnalogReadChannel("AIN0", { name: "engine.fuel" }),
+      createAnalogReadChannel("AIN1", { name: "thrust.load" }),
+    ]);
+    await openPorts();
+    fireEvent.click(cell("AIN0", "Analog inputs"));
+    await waitFor(() =>
+      expect(cell("AIN0", "Analog inputs").getAttribute("aria-pressed")).toBe("true"),
+    );
+    fireEvent.click(cell("AIN2", "Analog inputs"));
+    await waitFor(async () =>
+      expect((await readConfig(draft.key)).channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "thrust.load",
+        "engine.",
+      ]),
+    );
   });
 
   it("should select the channel on a used port", async () => {
@@ -1022,9 +1046,6 @@ describe("Read channel field", () => {
   const nameOf = async (key: channel.Key): Promise<string> =>
     (await client.channels.retrieve(key)).name;
 
-  const readConfig = async (key: task.Key) =>
-    (await client.tasks.retrieve({ key, schemas: LabJack.Task.READ_SCHEMAS })).config;
-
   const createFloat = async (): Promise<channel.Channel> =>
     await client.channels.create({ name: uniqueName("lj_pick"), dataType: "float32" });
 
@@ -1184,12 +1205,14 @@ describe("Read channel field", () => {
     const good = uniqueName("lj_good");
     const { draft, container } = await openField([
       createAnalogReadChannel("AIN0", { name: good }),
-      createAnalogReadChannel("AIN1", { name: "tank.pressure" }),
+      createAnalogReadChannel("AIN1", { name: "tank..pressure" }),
     ]);
     await clickFailedDeploy(container);
     fireEvent.click(await findChannelListItem("AIN1"));
     expect(
-      await within(await findDetailsPane()).findByText(/must hold a visible character/),
+      await within(await findDetailsPane()).findByText(
+        "a folder in 'tank..' has no name",
+      ),
     ).toBeTruthy();
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
       0, 0,

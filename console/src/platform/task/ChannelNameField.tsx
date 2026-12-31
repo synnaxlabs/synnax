@@ -42,17 +42,20 @@ interface StoredProps extends Omit<ChannelNameFieldProps, "channel" | "label"> {
 }
 
 /** The name that the Core plans for a channel that is new or missing. */
-const Stored = ({ label, path, startContent }: StoredProps) => (
-  <Input.Item label={label} padHelpText={false}>
-    <Input.Text
-      value={usePlannedChannelName(path) ?? ""}
-      onChange={NO_CHANGE}
-      placeholder="Channel name"
-      startContent={startContent}
-      disabled
-    />
-  </Input.Item>
-);
+const Stored = ({ label, path, startContent }: StoredProps) => {
+  const planned = usePlannedChannelName(path);
+  return (
+    <Input.Item label={label} padHelpText={false}>
+      <Input.Text
+        value={planned ?? ""}
+        onChange={NO_CHANGE}
+        placeholder={planned ?? "Channel name"}
+        startContent={startContent}
+        disabled
+      />
+    </Input.Item>
+  );
+};
 
 const NO_CHANGE = () => {};
 
