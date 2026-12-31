@@ -21,7 +21,7 @@ import {
 
 import { Flux } from "@/flux";
 
-/** @returns the filter that matches the ranges `getStage` puts in `stage` at an instant. */
+/** @returns the filter that matches the ranges `getStage` puts in `stage` at a time. */
 export const stageWhere = (
   stage: ranger.Stage,
   crudeNow: CrudeTimeStamp,
