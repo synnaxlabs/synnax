@@ -526,9 +526,8 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	r.workersMu.Lock()
 	defer r.workersMu.Unlock()
 	defer r.look()
-	p, ok := r.progress.of(key)
-	there := uuid.Nil()
-	if ok {
+	var there uuid.UUID
+	if p, ok := r.progress.of(key); ok {
 		there = p.core()
 	} else {
 		var err error

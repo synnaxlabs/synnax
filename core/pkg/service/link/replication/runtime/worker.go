@@ -151,12 +151,10 @@ func (w *worker) close() {
 // once something changes here, and from time to time.
 func (w *worker) run(ctx context.Context) error {
 	for ctx.Err() == nil {
-		err := w.copy(ctx)
-		if ctx.Err() != nil {
-			return nil
+		if err := w.copy(ctx); ctx.Err() == nil {
+			w.reporter.fail(ctx, err)
+			w.waitForChange(ctx)
 		}
-		w.reporter.fail(ctx, err)
-		w.waitForChange(ctx)
 	}
 	return nil
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -505,7 +504,7 @@ var _ = Describe("Read back", func() {
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to))
 		here.arrive(ctx, other, keys, 1, 2)
-		here.apply(ctx, policies{Destination: replication.Destination{Link: to}})
+		here.apply(ctx, policies{Link: to})
 		here.loseStatus(ctx, to)
 		here.lose(ctx, keys)
 		here.store(ctx, keys, 5)

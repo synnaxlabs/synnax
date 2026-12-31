@@ -101,15 +101,15 @@ func wholeCore(to link.Key) policies {
 // wholeCoreAs returns the policies that copy samples of every channel.
 func wholeCoreAs(to link.Key, samples replication.Samples) policies {
 	return policies{
-		Destination: replication.Destination{Link: to},
-		rules:       []replication.Rule{{Link: to, Samples: samples}},
+		Link:  to,
+		rules: []replication.Rule{{Link: to, Samples: samples}},
 	}
 }
 
 // only returns the policies that copy only the given parts, each with a policy of its
 // own.
 func only(to link.Key, parts ...resource.ID) policies {
-	p := policies{Destination: replication.Destination{Link: to}}
+	p := policies{Link: to}
 	for _, part := range parts {
 		p = p.with(part, replication.Samples{Variant: replication.AllSamples{}})
 	}
@@ -1150,7 +1150,7 @@ var _ = Describe("Copy", func() {
 		It("Should stay deleted when the policies are made again", func(
 			ctx SpecContext,
 		) {
-			here.apply(ctx, policies{Destination: replication.Destination{Link: line}})
+			here.apply(ctx, policies{Link: line})
 			here.loseStatus(ctx, line)
 			here.apply(ctx, everything())
 			here.store(ctx, keys, 5)
@@ -1220,7 +1220,7 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys, 1)
 			// No policy starts a new progress then.
-			here.apply(ctx, policies{Destination: replication.Destination{Link: line}})
+			here.apply(ctx, policies{Link: line})
 			here.loseStatus(ctx, line)
 			const saves = 8
 			done := make(chan error, saves+1)
