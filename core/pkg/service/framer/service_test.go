@@ -733,7 +733,10 @@ var _ = Describe("Service", func() {
 				To(Equal([]float32{1, 2, 3, 4, 5, 6, 1, 2, 3, 1, 2, 3}))
 		})
 
-		Describe("Of more than DeleteSize channels", func() {
+		Describe("Of more than 500 channels", func() {
+			// size is the most channels that a delete takes from at once.
+			const size = 500
+
 			// createMany creates count channels that hold no samples.
 			createMany := func(
 				ctx SpecContext,
@@ -769,16 +772,16 @@ var _ = Describe("Service", func() {
 				MustCommit(w)
 			}
 
-			It("Should delete from DeleteSize channels at a time", func(
+			It("Should delete from 500 channels at a time", func(
 				ctx SpecContext,
 			) {
 				n := testutil.NewNode(ctx)
 				cfg := newFramerConfig(ctx, n)
 				svc := MustOpen(framer.OpenService(ctx, cfg))
 				keys := channel.KeysFromChannels(
-					createMany(ctx, n.DB, cfg.Channel, framer.DeleteSize+1),
+					createMany(ctx, n.DB, cfg.Channel, size+1),
 				)
-				ends := channel.Keys{keys[0], keys[framer.DeleteSize]}
+				ends := channel.Keys{keys[0], keys[size]}
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Start: telem.SecondTS, Keys: ends, ControlSubject: testSubject,
 				}))
@@ -794,14 +797,30 @@ var _ = Describe("Service", func() {
 				Expect(usage.Channels[uint32(ends[1])].Size).To(BeZero())
 			})
 
+			It("Should delete nothing when one of the channels does not exist", func(
+				ctx SpecContext,
+			) {
+				chs := createMany(ctx, node.DB, channelSvc, size+2)
+				keys := channel.KeysFromChannels(chs)
+				write(ctx, chs[0], 1)
+				gone := chs[size+1].Key()
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
+				})).To(Succeed())
+				err := framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)
+				Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+				Expect(MustBeOK(channel.ErrorKey(err))).To(Equal(gone))
+				Expect(stored(ctx, chs[0])).To(Equal([]float32{1, 2, 3}))
+			})
+
 			It(
 				"Should stop at a channel that refuses, and delete the rest in the same "+
 					"call again",
 				func(ctx SpecContext) {
-					chs := createMany(ctx, node.DB, channelSvc, 2*framer.DeleteSize+1)
+					chs := createMany(ctx, node.DB, channelSvc, 2*size+1)
 					keys := channel.KeysFromChannels(chs)
-					first, held := chs[0], chs[framer.DeleteSize]
-					last := chs[2*framer.DeleteSize]
+					first, held := chs[0], chs[size]
+					last := chs[2*size]
 					for _, ch := range []channel.Channel{first, held, last} {
 						write(ctx, ch, 20)
 					}
@@ -837,6 +856,8 @@ var _ = Describe("Service", func() {
 			Expect(framerSvc.PreviewDelete(
 				ctx, keys, tr, []telem.TimeRange{keep}, nil,
 			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(framerSvc.DeleteTimeRange(ctx, nil, tr)).
+				To(MatchError(validate.ErrValidation))
 		})
 	})
 

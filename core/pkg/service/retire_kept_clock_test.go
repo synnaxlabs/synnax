@@ -187,10 +187,12 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 		}),
 	)
 
-	Describe("In a delete of more than DeleteSize channels", func() {
+	Describe("In a delete of more than 500 channels", func() {
+		// size is the most channels that a delete takes from at once.
+		const size = 500
 		var others channel.Keys
 		BeforeEach(func(ctx SpecContext) {
-			chs := make([]channel.Channel, framer.DeleteSize)
+			chs := make([]channel.Channel, size)
 			for i := range chs {
 				chs[i] = channel.Channel{
 					Name: fmt.Sprintf("other_%d", i), DataType: telem.Float32T,
@@ -235,7 +237,7 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			)))
 			// The channels that are no clock leave room for one key in the first chunk.
 			keys := slices.Concat(
-				data, others[:framer.DeleteSize-1-len(data)], channel.Keys{kept, lone},
+				data, others[:size-1-len(data)], channel.Keys{kept, lone},
 			)
 			Expect(l.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
 				To(Succeed())

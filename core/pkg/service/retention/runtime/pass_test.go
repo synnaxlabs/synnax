@@ -965,7 +965,8 @@ var _ = Describe("Run", func() {
 
 	It("Should delete from a time channel of v0.62 with the many channels of its rule",
 		func(ctx SpecContext) {
-			chs := make([]channel.Channel, framer.DeleteSize+1)
+			// A delete takes from at most 500 channels at once.
+			chs := make([]channel.Channel, 501)
 			for i := range chs {
 				chs[i] = channel.Channel{
 					Name: UniqueChannelName(), DataType: telem.Int64T,
@@ -975,7 +976,7 @@ var _ = Describe("Run", func() {
 			f.write(ctx, func(tx gorp.Tx) error {
 				return f.services.Channel.NewWriter(tx).CreateMany(ctx, &chs)
 			})
-			clock, data := chs[0], chs[framer.DeleteSize]
+			clock, data := chs[0], chs[500]
 			f.write(ctx, func(tx gorp.Tx) error {
 				return gorp.WrapWriter[channel.Key, *channel.RetiredClock](tx).
 					Set(ctx, &channel.RetiredClock{

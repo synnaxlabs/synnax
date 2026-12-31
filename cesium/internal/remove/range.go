@@ -195,9 +195,10 @@ func unusedClocks(
 
 // clocksOf returns, in rising order, each of asked that the segments of another key of
 // keys name as their clock in tr, or at any time when tr is zero. A part that reaches
-// tr adds each clock that its records of keys name, also those outside tr. It reads
-// parts only while a key of asked is not found. With the error of each part that it
-// cannot read, it returns the clocks of the others. The caller holds a registered
+// tr adds each clock that its records of keys name, also those outside tr. It loads
+// keys at once, because a switch can move a record to a part between two loads. It
+// reads parts only while a key of asked is not found. With the error of each part that
+// it cannot read, it returns the clocks of the others. The caller holds a registered
 // count.
 func clocksOf(
 	e *store.Engine,
@@ -205,38 +206,37 @@ func clocksOf(
 	tr telem.TimeRange,
 	asked set.Set[channel.Key],
 ) (_ []channel.Key, err error) {
+	keys = lo.Uniq(keys)
 	var (
 		clocks = set.New[channel.Key]()
-		parted []*state.Channel
+		chs    = make([]*state.Channel, len(keys))
+		parts  []state.Part
 	)
-	for _, key := range lo.Uniq(keys) {
-		// A published Channel holds the part range that a snapshot leaves out.
-		ch := e.LoadChannel(key)
+	// A published Channel holds the part range that a snapshot leaves out.
+	e.State.Load(keys, chs)
+	for i, ch := range chs {
 		if ch == nil {
 			continue
 		}
 		for clock := range read.MemoryClocks(ch, tr) {
-			if clock != key && asked.Contains(clock) {
+			if clock != keys[i] && asked.Contains(clock) {
 				clocks.Add(clock)
 			}
 		}
 		if ch.Oldest != 0 {
-			parted = append(parted, ch)
+			parts = ch.Parts
 		}
 	}
 	if tr.IsZero() {
 		tr = telem.TimeRangeMax
 	}
-	for _, p := range e.State.Parts() {
+	for _, p := range parts {
 		if len(clocks) == len(asked) {
 			break
 		}
-		inPart := lo.FilterMap(
-			parted,
-			func(ch *state.Channel, _ int) (channel.Key, bool) {
-				return ch.Key, ch.MayHold(p.ID)
-			},
-		)
+		inPart := lo.Filter(keys, func(_ channel.Key, i int) bool {
+			return chs[i].MayHold(p.ID)
+		})
 		if len(inPart) == 0 {
 			continue
 		}
