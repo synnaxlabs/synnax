@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
-import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -51,7 +50,7 @@ describe("Where", () => {
               virtual: ch.virtual,
             })),
           );
-          kept.forEach(([, ch], i) => keys.set(ch.key, mustAt(created, i).key));
+          kept.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
           return {
             keys: new Map(
               kept.map(([alias, ch]): [string, number] => [
