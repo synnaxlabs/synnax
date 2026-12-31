@@ -86,6 +86,9 @@ export const Symbol = ({
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...handlers}
+        // The guard comes before the confirm, so a person never answers one that cannot
+        // send.
+        canAsk={() => !editable && guard(() => {})()}
         {...rest}
         disabled={deleted || (unset && !editable)}
       />

@@ -52,6 +52,31 @@ describe("ButtonForm", () => {
   });
 });
 
+describe("ButtonForm confirm", () => {
+  const renderControl = (
+    config: Partial<schematic.ButtonNodeConfig> = {},
+  ): RenderFormResult =>
+    renderForm(
+      <Button.spec.Form tab="control" onTabChange={vi.fn()} />,
+      Node.createConfig({ variant: "button", ...config }),
+      schematic.buttonNodeConfigZ,
+      createSynnaxWrapper({ client: null }),
+    );
+
+  it("should be off until a user turns it on", async () => {
+    const { getByLabelText, value } = renderControl();
+    expect(value(path.confirmRequired)).toBe(false);
+    fireEvent.click(getByLabelText("Confirm"));
+    await waitFor(() => expect(value(path.confirmRequired)).toBe(true));
+  });
+
+  it("should not offer it for a momentary button", () => {
+    const { queryByText } = renderControl({ mode: "momentary" });
+    expect(queryByText("Mode")).not.toBeNull();
+    expect(queryByText("Confirm")).toBeNull();
+  });
+});
+
 describe("ButtonForm size", () => {
   const renderStyle = (config: schematic.ButtonNodeConfig): RenderFormResult =>
     renderForm(

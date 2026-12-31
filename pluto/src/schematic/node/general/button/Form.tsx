@@ -40,9 +40,14 @@ const ButtonTelemForm = (): ReactElement => {
             <Button.SelectMode value={value} onChange={onChange} />
           )}
         </Base.Field>
-        {/* The delay gates single-shot actuation (fire, pulse). Momentary's
-            hold is the actuation, so the field is hidden there. */}
-        {mode !== "momentary" && <Command.DelayField />}
+        {/* The delay and the confirm gate single-shot actuation (fire, pulse).
+            Momentary's hold is the actuation, so the fields are hidden there. */}
+        {mode !== "momentary" && (
+          <>
+            <Command.DelayField />
+            <Command.ConfirmField />
+          </>
+        )}
       </Base.Section>
     </Base.Sections>
   );

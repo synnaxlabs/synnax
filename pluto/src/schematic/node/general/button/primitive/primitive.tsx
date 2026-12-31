@@ -20,9 +20,15 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 import { Button as BaseButton } from "@/vis/button";
 
-interface ButtonProps extends Partial<
-  Pick<schematic.ButtonNodeConfig, "orientation" | "size" | "mode" | "onClickDelay">
-> {
+interface ButtonProps
+  extends
+    Pick<BaseButton.ButtonProps, "canAsk">,
+    Partial<
+      Pick<
+        schematic.ButtonNodeConfig,
+        "orientation" | "size" | "mode" | "onClickDelay" | "confirmRequired"
+      >
+    > {
   label?: schematic.ButtonNodeConfig["label"];
   /** text is what the button reads. */
   text?: string;
@@ -45,6 +51,8 @@ export const Button = ({
   size = "medium",
   mode = "fire",
   onClickDelay,
+  confirmRequired,
+  canAsk,
   disabled,
 }: ButtonProps): ReactElement => {
   const style: CSSProperties = {
@@ -59,6 +67,9 @@ export const Button = ({
         fillColor={fillColor}
         mode={mode}
         onClickDelay={onClickDelay}
+        confirmRequired={confirmRequired}
+        name={text}
+        canAsk={canAsk}
         onClick={onClick}
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
