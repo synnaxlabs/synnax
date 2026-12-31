@@ -96,6 +96,10 @@ keeps the select.
 - An error message is a sentence about its field ("Name is required"), never a raw
   schema message. One sentence has no period at its end. In a message of two or more
   sentences, each one ends with a period, the last too.
+- A field with an error under it also has a red border, and a warning has an amber one.
+  The value keeps its color, and a control with no border, such as a title, stays as it
+  is. While the field has the focus, it looks like any other focused field. When the
+  focus leaves, the red or amber border comes back.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A

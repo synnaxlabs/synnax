@@ -46,12 +46,6 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 const createChild = async (parent: ranger.Range): Promise<ranger.Range> =>
   await createTestRange(client, { name: uniqueName("child"), parent: parent.key });
 
-/** @returns the text of the tooltip that a hover on the element shows. */
-const hoverTip = async (el: HTMLElement): Promise<string> => {
-  fireEvent.pointerOver(el, { pointerType: "mouse" });
-  return (await screen.findByRole("tooltip")).textContent;
-};
-
 /** Creates a range under the parent that starts at the start and runs one second. */
 const createChildAt = async (
   parent: ranger.Range,
@@ -321,9 +315,41 @@ describe("range/overview", () => {
       fireEvent.change(value, { target: { value: "ada" } });
       fireEvent.keyDown(value, { key: "Enter" });
       const key = screen.getByPlaceholderText("Key");
-      await waitFor(() => expect(key.getAttribute("aria-invalid")).toBe("true"));
-      expect(await hoverTip(key)).toBe("Key is required");
+      await screen.findByText("Key is required");
+      expect(key.getAttribute("aria-invalid")).toBe("true");
       expect(await rng.metadata.list()).toEqual({});
+    });
+
+    it("should say under the key that it exists until it changes", async () => {
+      const rng = await createTestRange(client);
+      await rng.metadata.create("operator", "ada");
+      await renderOverview(rng.key);
+      await screen.findByDisplayValue("ada");
+      fireEvent.click(screen.getByRole("button", { name: "Add metadata" }));
+      const key = await screen.findByPlaceholderText("Key");
+      const controls = [
+        key,
+        ...screen.getAllByPlaceholderText("Value").slice(-1),
+        screen.getByRole("button", { name: "Save" }),
+      ];
+      const centers = (): number[] =>
+        controls.map((el) => {
+          const { top, height } = el.getBoundingClientRect();
+          return top + height / 2;
+        });
+      const before = centers();
+      for (const center of before) expect(center).toBeCloseTo(before[0], 0);
+      fireEvent.change(key, { target: { value: "operator" } });
+      fireEvent.keyDown(key, { key: "Enter" });
+      const text = "operator already exists";
+      const help = await screen.findByText(text);
+      expect(key.getAttribute("aria-invalid")).toBe("true");
+      expect(key.getAttribute("aria-describedby")).toBe(help.id);
+      expect(help.closest("[aria-live=polite]")).not.toBeNull();
+      expect(centers()).toEqual(before);
+      expect(await rng.metadata.list()).toEqual({ operator: "ada" });
+      fireEvent.change(key, { target: { value: "pilot" } });
+      expect(screen.queryByText(text)).toBeNull();
     });
 
     it("should save an edited value", async () => {

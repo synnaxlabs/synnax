@@ -390,11 +390,11 @@ export interface ControllerParams<
    *  of network concerns. Omit it for documents that take no dispatches. */
   send?: SendDispatch<Key, Action>;
   /**
-   * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc. For a path action, the doc holds what the
-   * actions before it do. Undo and redo send actions that are already in that form.
+   * Converts the actions that a caller dispatches or adds to a transaction into the
+   * form the Core stores, against the cached doc. Undo and redo send actions that are
+   * already in that form. Defaults to no change.
    */
-  encode?: (state: State, action: Action) => Action;
+  encode?: (state: State, actions: Action[]) => Action[];
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
@@ -565,10 +565,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
+    Pick<ControllerParams<Key, State, Action>, "send">;
   /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
   private readonly reads = new Map<Key, Read[]>();
   /**
@@ -619,7 +619,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
-      encode: opts.encode,
+      encode: opts.encode ?? ((_, actions) => actions),
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
       compact: opts.compact ?? ((actions) => actions),
@@ -1354,7 +1354,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
-      actions: this.encodeOn(
+      actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
@@ -1378,25 +1378,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   encode(key: Key, actions: Action[]): Action[] {
-    return this.encodeOn(this.cached(key), actions);
-  }
-
-  /** Encodes each action against the doc. Only a path action needs the doc to hold the
-   * actions before it, so they reduce together there, not one at a time. */
-  private encodeOn(state: State, actions: Action[]): Action[] {
-    const { encode, reduce } = this.params;
-    if (encode == null) return actions;
-    let doc = state;
-    let waiting: Action[] = [];
-    return actions.map((action) => {
-      if (waiting.length > 0 && isPathAction(action)) {
-        doc = reduce(doc, waiting).next;
-        waiting = [];
-      }
-      const encoded = encode(doc, action);
-      waiting.push(encoded);
-      return encoded;
-    });
+    return this.params.encode(this.cached(key), actions);
   }
 
   /**
@@ -1606,7 +1588,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encodeOn(current, array.toArray(actions));
+        const arr = this.params.encode(current, array.toArray(actions));
         if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
