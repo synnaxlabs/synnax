@@ -13,17 +13,28 @@ import { describe, expect, it } from "vitest";
 import { Task } from "@/platform/task";
 
 describe("Task.Views.ItemLabel", () => {
-  it.each(["JSON", "TEXT", "BINARY", "Topic", "SpB", "GET", "POST", "PUT", "PATCH"])(
-    "should fit the colored kind %s in its column",
-    async (kind) => {
-      const { getByText } = await renderThemed(
-        <Task.Views.ItemLabel kind={kind} kindColor={9}>
-          plant/pump
-        </Task.Views.ItemLabel>,
-      );
-      await document.fonts.load('600 1em "Inter Variable"');
-      const el = getByText(kind, { exact: true }).element();
-      expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
-    },
-  );
+  it.each([
+    "JSON",
+    "TEXT",
+    "BINARY",
+    "Topic",
+    "SpB",
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "DELETE",
+    "PATCH",
+    "OPTIONS",
+    "QUERY",
+  ])("should fit the colored kind %s in its column", async (kind) => {
+    const { getByText } = await renderThemed(
+      <Task.Views.ItemLabel kind={kind} kindColor={9}>
+        plant/pump
+      </Task.Views.ItemLabel>,
+    );
+    await document.fonts.load('600 1em "Inter Variable"');
+    const el = getByText(kind, { exact: true }).element();
+    expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+  });
 });

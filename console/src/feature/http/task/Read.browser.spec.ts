@@ -743,6 +743,18 @@ describe("Read", () => {
     });
   });
 
+  it("should name a QUERY endpoint in the color of a GET endpoint", async () => {
+    await renderWithServer([
+      await createEndpoint({ key: "ep1", path: "/data" }),
+      await createEndpoint({ key: "ep2", path: "/search", method: "QUERY" }),
+    ]);
+    const colorOf = async (path: string, method: string) => {
+      const item = await screen.findByRole("treeitem", { name: new RegExp(path) });
+      return getComputedStyle(await within(item).findByText(method)).color;
+    };
+    expect(await colorOf("/search", "QUERY")).toBe(await colorOf("/data", "GET"));
+  });
+
   it("should keep the request body when the method switches between POST and QUERY", async () => {
     const ep = await createEndpoint({
       key: "ep1",
