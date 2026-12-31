@@ -39,35 +39,6 @@ class ProjectPair(BaseModel):
     there: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
 
 
-class Position(BaseModel):
-    """Is how far a copy has reached on some channels.
-
-    Attributes:
-        sent: Is the time before which the other Core has every sample to copy, except
-            those of the fills.
-        channels: Are the channels on this Core that are copied this far.
-    """
-
-    sent: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-
-
-class Span(BaseModel):
-    """Is a span of time of some channels.
-
-    Attributes:
-        channels: Are the channels on this Core.
-        time_range: Holds every sample of the span.
-    """
-
-    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-    time_range: telem.TimeRange
-
-
 class ReadBackArgs(BaseModel):
     """Are the arguments of the command that brings back the samples that the other Core
     holds and this Core does not.
@@ -143,44 +114,26 @@ Item = Annotated[
 
 
 class Details(BaseModel):
-    """Is the progress of all copies to one other Core, held in the details of a status.
+    """Are the details of the status that tells a person how far the copy to another
+    Core is. The Core never reads them back.
 
     Attributes:
         task: Is the key of the task that copies to the other Core.
         link: Is the key of the link by which the task reached that Core.
-        store: Is the key of the store that held the samples of the other Core. That
-            Core has a new one, without the samples of the progress, after it was
-            rebuilt from a backup.
-        start: Is the time from which on every sample to copy is sent or in the fills.
-        positions: Holds how far each channel is copied. A channel that the task no
-            longer copies stays until it is deleted.
+        newest: Is the time before which the other Core has the samples of the channel
+            that is copied the furthest. Absent before the first sample.
         projects: Are the projects on the other Core that the task found by name or
-            created. A pair stays when a project gets another name.
-        fills: Holds the stored samples that the other Core has not got yet: those from
-            before the copy, from a cut, from a slow line, and those written late.
-        deleted: Are the channels on this Core whose copy was deleted on the other Core.
-            The task does not copy them.
-        lost: Are the channels on this Core that the other Core lost when it was rebuilt
-            from a backup, and whose copy the task has not made again.
-        deletes: Holds the deletes that the other Core has not made, oldest first.
+            created.
         read_back: Holds the samples that a person asked to read back from the other
             Core. Absent when they are back.
     """
 
     task: task_.Key
     link: types_gen.Key
-    store: str
-    start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-    positions: list[Position] = Field(default_factory=list)
+    newest: telem.Timestamp | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
     projects: list[ProjectPair] = Field(default_factory=list)
-    fills: list[Span] = Field(default_factory=list)
-    deleted: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-    lost: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-    deletes: list[Span] = Field(default_factory=list)
     read_back: telem.TimeRange | None = None
 
 

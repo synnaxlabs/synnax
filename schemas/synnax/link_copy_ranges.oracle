@@ -13,10 +13,12 @@ import "schemas/synnax/task"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/link/copy/ranges"
-@py output "client/py/synnax/link/copy/ranges"
-@ts output "client/ts/src/link/copy/ranges"
 
-Details struct {
+Memory struct {
+    core    uuid            {
+        @doc value "is the cluster key of the other Core."
+        @key
+    }
     task    task.Key        {
         @doc value "is the key of the task that copies to the other Core."
     }
@@ -58,8 +60,11 @@ Details struct {
         """
     }
 
-    @doc value """
-        is the progress of the ranges to one other Core, held in the details of a
-        status.
+    @doc value  """
+        is what this Core knows of its ranges on one other Core. Only the Core writes
+        it, and it goes with its task. Without it, the copy sends each range again, also
+        those that a person deleted there.
     """
+    @go entry   "link_copy_ranges_memory"
+    @go marshal
 }

@@ -162,6 +162,275 @@ func (iv *Item) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (mv Memory) EncodeOrc(w *orc.Writer) error {
+	w.Write(mv.Core[:])
+	w.Write(mv.Task[:])
+	w.Write(mv.Link[:])
+	w.String(mv.Store)
+	w.Int64(int64(mv.Start))
+	w.Bool(mv.Positions != nil)
+	if mv.Positions != nil {
+		w.Uint32(uint32(len(mv.Positions)))
+		for i := range mv.Positions {
+			if err := mv.Positions[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(mv.Projects != nil)
+	if mv.Projects != nil {
+		w.Uint32(uint32(len(mv.Projects)))
+		for i := range mv.Projects {
+			if err := mv.Projects[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(mv.Fills != nil)
+	if mv.Fills != nil {
+		w.Uint32(uint32(len(mv.Fills)))
+		for i := range mv.Fills {
+			if err := mv.Fills[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(mv.Deleted != nil)
+	if mv.Deleted != nil {
+		w.Uint32(uint32(len(mv.Deleted)))
+		for i := range mv.Deleted {
+			w.Uint32(uint32(mv.Deleted[i]))
+		}
+	}
+	w.Bool(mv.Lost != nil)
+	if mv.Lost != nil {
+		w.Uint32(uint32(len(mv.Lost)))
+		for i := range mv.Lost {
+			w.Uint32(uint32(mv.Lost[i]))
+		}
+	}
+	w.Bool(mv.Deletes != nil)
+	if mv.Deletes != nil {
+		w.Uint32(uint32(len(mv.Deletes)))
+		for i := range mv.Deletes {
+			if err := mv.Deletes[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if mv.ReadBack != nil {
+		w.Bool(true)
+		if err := mv.ReadBack.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (mv *Memory) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(mv.Core[:]); err != nil {
+		return err
+	}
+	if _, err := r.Read(mv.Task[:]); err != nil {
+		return err
+	}
+	if _, err := r.Read(mv.Link[:]); err != nil {
+		return err
+	}
+	if mv.Store, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		mv.Start = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Positions = make([]Position, n)
+			for i := range mv.Positions {
+				if err = mv.Positions[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Projects = make([]ProjectPair, n)
+			for i := range mv.Projects {
+				if err = mv.Projects[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Fills = make([]Span, n)
+			for i := range mv.Fills {
+				if err = mv.Fills[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Deleted = make([]channel.Key, n)
+			for i := range mv.Deleted {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					mv.Deleted[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Lost = make([]channel.Key, n)
+			for i := range mv.Lost {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					mv.Lost[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Deletes = make([]Span, n)
+			for i := range mv.Deletes {
+				if err = mv.Deletes[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeRange
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			mv.ReadBack = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (p Position) EncodeOrc(w *orc.Writer) error {
+	w.Int64(int64(p.Sent))
+	w.Bool(p.Channels != nil)
+	if p.Channels != nil {
+		w.Uint32(uint32(len(p.Channels)))
+		for i := range p.Channels {
+			w.Uint32(uint32(p.Channels[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (p *Position) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		p.Sent = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			p.Channels = make([]channel.Key, n)
+			for i := range p.Channels {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					p.Channels[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (pp ProjectPair) EncodeOrc(w *orc.Writer) error {
 	if pp.Project != nil {
 		w.Bool(true)
@@ -237,6 +506,52 @@ func (s *Source) DecodeOrc(r *orc.Reader) error {
 		s.Aggregation = telem.Aggregation(rawV)
 	}
 	if s.Excluded, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (s Span) EncodeOrc(w *orc.Writer) error {
+	w.Bool(s.Channels != nil)
+	if s.Channels != nil {
+		w.Uint32(uint32(len(s.Channels)))
+		for i := range s.Channels {
+			w.Uint32(uint32(s.Channels[i]))
+		}
+	}
+	if err := s.TimeRange.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (s *Span) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Channels = make([]channel.Key, n)
+			for i := range s.Channels {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					s.Channels[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	if err = s.TimeRange.DecodeOrc(r); err != nil {
 		return err
 	}
 	return nil

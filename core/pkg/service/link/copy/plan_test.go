@@ -225,7 +225,7 @@ var _ = Describe("Plan", func() {
 		)))
 	})
 
-	It("Should plan from nothing once a person deleted the progress", func(
+	It("Should plan from nothing once a person deleted the task", func(
 		ctx SpecContext,
 	) {
 		cfg := wholeCore(line)
@@ -240,11 +240,11 @@ var _ = Describe("Plan", func() {
 			return other.Project.NewWriter(tx).Delete(ctx, *held.Project)
 		})).To(Succeed())
 		Expect(here.factory.Plan(ctx, cfg)).ToNot(Equal(first))
-		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return here.Status.NewWriter(tx).Delete(ctx, progressKey(other))
-		})).To(Succeed())
-		Expect(here.factory.Plan(ctx, cfg)).To(Equal(first))
-		DeferCleanup(here.start(ctx, t))
+		here.deleteTask(ctx, t)
+		Eventually(here.factory.Plan).WithArguments(ctx, cfg).
+			WithTimeout(10 * time.Second).
+			Should(Equal(first))
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 		Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Tanks.p_01"))
 	})
