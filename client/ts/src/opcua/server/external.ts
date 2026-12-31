@@ -9,7 +9,14 @@
 
 export * from "@/opcua/server/actions";
 export * from "@/opcua/server/actions.gen";
-export type { BrowseParams, BrowseResult, Node } from "@/opcua/server/browse";
+export type {
+  BrowseParams,
+  BrowseResult,
+  BrowseVariablesParams,
+  BrowseVariablesResult,
+  Node,
+  Variable,
+} from "@/opcua/server/browse";
 export * from "@/opcua/server/client";
 export * from "@/opcua/server/types.gen";
 export type { WhereInput } from "@/opcua/server/where.gen";

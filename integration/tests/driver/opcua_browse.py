@@ -29,6 +29,8 @@ class OPCUABrowse(SimulatorCase):
         2. Children - MyObject holds the simulator variables with their data types.
         3. By key - a browse by server key gives the same nodes as by server.
         4. Bad node ID - the browse raises an error with the reason of the Driver.
+        5. Variables - a search under MyObject finds the simulator variables with
+           their paths.
     """
 
     sim_classes = [OPCUASim]
@@ -42,6 +44,7 @@ class OPCUABrowse(SimulatorCase):
         self.test_children(my_object)
         self.test_by_key(my_object)
         self.test_bad_node_id()
+        self.test_variables(my_object)
 
     def test_root(self) -> sy.opcua.server.Node:
         self.log("Testing: Browse the root")
@@ -85,3 +88,17 @@ class OPCUABrowse(SimulatorCase):
             assert str(e).startswith("Failed to browse nodes"), e
             return
         raise AssertionError("browse of a missing node did not raise")
+
+    def test_variables(self, my_object: sy.opcua.server.Node) -> None:
+        self.log("Testing: Find the variables under MyObject")
+        result = self.client.opcua.servers.browse_variables(
+            self.server, node_id=my_object.node_id, timeout=TIMEOUT
+        )
+        variables = {v.name: v for v in result.variables}
+        assert set(OPCUASim.channel_names) <= set(variables), sorted(variables)
+        assert not result.truncated
+        assert result.skipped == [], result.skipped
+        assert all(v.node_class == "Variable" for v in result.variables)
+        assert variables["my_float_0"].path == ["my_float_0"]
+        assert variables["my_float_0"].data_type == sy.DataType.FLOAT32
+        assert variables["my_array_0"].is_array
