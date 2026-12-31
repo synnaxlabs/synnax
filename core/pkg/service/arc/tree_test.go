@@ -194,8 +194,8 @@ var _ = Describe("Files of a tree", func() {
 				chs := []channel.Channel{{Name: "tree_a"}, {Name: "tree_b"}}
 				for i := range chs {
 					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
+					Expect(channelSvc.NewWriter(tx).Create(ctx, &chs[i])).To(Succeed())
 				}
-				createChannels(ctx, chs)
 				a, b = chs[0].Key(), chs[1].Key()
 			})
 			// content returns a file that ignores the unit of each channel of keys.
