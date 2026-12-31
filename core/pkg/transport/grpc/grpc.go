@@ -164,10 +164,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 
 	// DEVICE REPLACE
-	t.NIDeviceReplace = noop.UnaryServer[apinidevice.ReplaceRequest, struct{}]{}
+	t.NIDeviceReplace = noop.UnaryServer[
+		apinidevice.ReplaceRequest,
+		apinidevice.ReplaceResponse,
+	]{}
 	t.LabJackDeviceReplace = noop.UnaryServer[
 		apilabjackdevice.ReplaceRequest,
-		struct{},
+		apilabjackdevice.ReplaceResponse,
 	]{}
 	t.EtherCATSlaveReplace = noop.UnaryServer[
 		apiethercatslave.ReplaceRequest,
