@@ -834,6 +834,13 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
 				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
 				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
+				Expect(d.set(ctx, tx, "project", stand3)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp(
+						`handle: an? .+ with the handle \S+ already exists$`,
+					)),
+				))
+				Expect(d.set(ctx, tx, "handle", "fridge_b")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(Succeed())
 				Expect(d.set(ctx, tx, "name", name)).To(taken(name, ""))
 			},
