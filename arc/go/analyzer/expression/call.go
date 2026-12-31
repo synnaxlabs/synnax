@@ -209,8 +209,10 @@ func checkArgType[T antlr.ParserRuleContext](
 		).WithNote("signature: " + signature))
 		return
 	}
-	// Lowering warns for a flow variable, which can be a constant.
-	if paramType.Unwrap().Kind != types.KindVariable {
+	// Lowering warns for a flow variable, which can be a constant. A channel parameter
+	// takes the channel and not a value, so nothing converts.
+	if paramType.Kind != types.KindChan &&
+		paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{
 			AST:           arg.AST,
 			Expr:          arg.Expr,

@@ -41,6 +41,7 @@ export const CellMenu = (): ReactElement => (
     <MergeItems />
     <Table.Menu.EditTextItem />
     <ChangeVariantItem />
+    <Table.Menu.UnitsItem />
     <Table.Menu.SelectSameTypeItem />
     <Menu.Divider />
     <Table.Menu.HistoryItems />

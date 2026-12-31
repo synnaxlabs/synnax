@@ -198,8 +198,7 @@ describe("Table cell types", () => {
     });
     await startChange();
     fireEvent.click(await itemOf("Setpoint"));
-    const { minWidth } = PTable.Cell.REGISTRY.setpoint;
-    assertDefined(minWidth);
+    const minWidth = PTable.Cell.minWidthOf(PTable.Cell.defaultConfig("setpoint"));
     await waitFor(async () => {
       const { columns } = await client.tables.retrieve(key);
       expect(columns.map(({ size }) => size)).toEqual([minWidth, wide]);

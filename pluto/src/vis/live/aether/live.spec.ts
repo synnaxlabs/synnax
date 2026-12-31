@@ -154,6 +154,18 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     expect(frames()).toEqual([DATA_FRAME]);
   });
 
+  it("should ask for a frame when only the unit of an equal value changes", () => {
+    const { source, frames } = setup(part);
+    source.setValue(first);
+    frames();
+    source.setShown({ unit: "psi" });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([DATA_FRAME]);
+    source.setShown({ unit: "psi", converted: true });
+    expect(frames()).toEqual([]);
+  });
+
   it("should report each staleness transition and draw it", () => {
     const { part: leaf, source, frames } = setup(part);
     source.setValue(first);

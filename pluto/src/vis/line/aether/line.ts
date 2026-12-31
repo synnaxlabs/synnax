@@ -17,13 +17,15 @@ import {
   DataType,
   deep,
   type destructor,
-  type MultiSeries,
+  map,
+  MultiSeries,
   POINTS_PER_GROUP,
   scale,
   type Series,
   type SeriesDigest,
   TimeSpan,
   TimeStamp,
+  type unit,
   xy,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -33,12 +35,14 @@ import { alamos } from "@/alamos/aether";
 import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
+import { convert } from "@/vis/line/aether/convert";
 import {
   bridgeVertices,
   buildDrawOperations,
   DEFAULT_OVERLAP_THRESHOLD,
   type DrawOperation,
   finiteRuns,
+  valueAt,
 } from "@/vis/line/aether/draw";
 import FRAG_SHADER from "@/vis/line/aether/frag.glsl?raw";
 import { pair } from "@/vis/line/aether/pair";
@@ -72,6 +76,13 @@ export const stateZ = z.object({
       y: telem.numberSourceSpecZ.optional(),
     })
     .default({}),
+  /**
+   * The unit that each axis draws in. Samples in another unit convert to it, and the
+   * line breaks where they cannot. Empty draws the samples as they were recorded.
+   */
+  units: z
+    .object({ x: z.string().default(""), y: z.string().default("") })
+    .default({ x: "", y: "" }),
   /** What the line lost, which the worker sets. */
   lost: lostZ.default(NOT_LOST),
   label: z.string().optional(),
@@ -151,7 +162,10 @@ export interface FindResult {
   label?: string;
   tooltipGroup?: string;
   tooltipLabel?: string;
-  units?: string;
+  /** The unit of the y value. Empty when nobody knows it. */
+  units: string;
+  /** The label of the y axis of the line. */
+  axisLabel?: string;
   bounds: bounds.Bounds;
 }
 
@@ -409,6 +423,11 @@ interface InternalState {
   // xBounds, layout, yBounds, and findByXValue share the hold. A source serves one
   // snapshot at a time, so the calls of a frame get the series that the first one held.
   hold: pair.Hold;
+  xConverter: convert.Converter;
+  yConverter: convert.Converter;
+  // xConversion turns the recorded x values into the unit of the x axis. xBounds, the
+  // first read of a frame, sets it.
+  xConversion?: unit.Conversion;
   // drawn is the layout of the last frame that drew the line.
   drawn: Omit<Layout, "props">;
   // settleTimer runs until the zoom of drawn has held for ZOOM_SETTLE.
@@ -455,6 +474,12 @@ export class Line
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer(i.lineCtx.renderCtx.glData);
     i.hold ??= new pair.Hold();
+    const { units } = this.state;
+    if (i.xConverter?.units !== units.x) {
+      i.xConverter = new convert.Converter(units.x);
+      i.xConversion = undefined;
+    }
+    if (i.yConverter?.units !== units.y) i.yConverter = new convert.Converter(units.y);
     i.stopListeningXTelem?.();
     i.stopListeningYTelem?.();
     i.stopListeningXTelem = i.xTelem.onChange(() => i.requestRender("data"));
@@ -495,15 +520,15 @@ export class Line
    * nothing.
    */
   findLost(now: TimeStamp): Lost | null {
-    const { xTelem, yTelem, xWatch, yWatch } = this.internal;
-    const y = this.state.visible ? yTelem.value() : null;
+    const { xWatch, yWatch } = this.internal;
+    const y = this.state.visible ? this.readY() : null;
     if (y?.streaming !== true) {
       xWatch?.close();
       yWatch?.close();
       return null;
     }
     return {
-      x: xWatch?.check(xTelem.value(), now) ?? null,
+      x: xWatch?.check(this.readX(), now) ?? null,
       y: yWatch?.check(y, now) ?? null,
     };
   }
@@ -525,18 +550,104 @@ export class Line
     return zero == null ? 0 : Number(zero.valueOf());
   }
 
+  // toAxis returns the axis value of a recorded x value.
+  private toAxis(x: number): number {
+    return convert.value(x, this.internal.xConversion) - this.shift;
+  }
+
+  // toRecorded returns the bounds of x values that show in the bounds b of the axis.
+  private toRecorded(b: bounds.Bounds): bounds.Bounds {
+    const { shift } = this;
+    const back = this.internal.xConversion?.invert();
+    return {
+      lower: convert.value(b.lower + shift, back),
+      upper: convert.value(b.upper + shift, back),
+    };
+  }
+
   // absolute returns props whose scale maps the x value of a sample instead of its axis
-  // value, so the line reads and draws its sources as if its axis had no shift.
+  // value, so the line reads and draws its sources as if its axis had no shift and no
+  // unit of its own.
   private absolute(props: LineProps): LineProps {
     const { shift } = this;
-    if (shift === 0) return props;
+    const { xConversion } = this.internal;
+    if (shift === 0 && xConversion == null) return props;
     const s = props.dataToDecimalScale;
-    const span = props.span ?? bounds.INFINITE;
     return {
       ...props,
-      dataToDecimalScale: s.translate(s.x.dim(-shift), 0),
-      span: { lower: span.lower + shift, upper: span.upper + shift },
+      dataToDecimalScale:
+        xConversion == null
+          ? s.translate(s.x.dim(-shift), 0)
+          : new scale.XY(convert.scale(s.x, xConversion), s.y),
+      span: this.toRecorded(props.span ?? bounds.INFINITE),
     };
+  }
+
+  // drawsX and drawsY return true when the samples of a series can show on the axis.
+  // All x samples of a frame convert alike, because one scale reads and draws them.
+  private drawsX(s: Series): boolean {
+    const { xConverter, xConversion } = this.internal;
+    const { mismatched, conversion } = xConverter.of(s);
+    return !mismatched && conversion === xConversion;
+  }
+
+  private drawsY(s: Series): boolean {
+    return !this.internal.yConverter.of(s).mismatched;
+  }
+
+  // shownX returns x with only the samples that can show on the axis.
+  private shownX(x: Result): Result {
+    const { data, time, lookBack } = x;
+    const shows = (s: Series) => this.drawsX(s);
+    if (data[1].series.every(shows) && lookBack?.data.series.every(shows) !== false)
+      return x;
+    const pick = (from: MultiSeries, by: MultiSeries): MultiSeries =>
+      new MultiSeries(from.series.filter((_, i) => shows(by.series[i])));
+    const shown = pick(data[1], data[1]);
+    return {
+      ...x,
+      data: [shown.bounds, shown],
+      time: time && pick(time, data[1]),
+      lookBack: lookBack && {
+        ...lookBack,
+        data: pick(lookBack.data, lookBack.data),
+        time: pick(lookBack.time, lookBack.data),
+      },
+    };
+  }
+
+  // yGroups returns the series of y that can show, one group for each conversion. A
+  // source with bounds and no samples keeps its bounds.
+  private yGroups(y: MultiSeries): [MultiSeries, unit.Conversion | undefined][] {
+    if (y.series.length === 0) return [[y, undefined]];
+    const { yConverter } = this.internal;
+    const first = yConverter.of(y.series[0]);
+    if (!first.mismatched && y.series.every((s) => yConverter.of(s) === first))
+      return [[y, first.conversion]];
+    const groups = new Map<unit.Conversion | undefined, Series[]>();
+    for (const s of y.series) {
+      const { mismatched, conversion } = yConverter.of(s);
+      if (!mismatched) map.getOrInsert(groups, conversion, () => []).push(s);
+    }
+    return Array.from(groups, ([conversion, series]) => [
+      series.length === y.series.length ? y : new MultiSeries(series),
+      conversion,
+    ]);
+  }
+
+  // readX and readY read a source, and keep the units that its samples convert from.
+  private readX(props?: telem.ValueProps): Result {
+    const { xTelem, xConverter } = this.internal;
+    const x = xTelem.value(props);
+    xConverter.labels = x.labels;
+    return x;
+  }
+
+  private readY(props?: telem.ValueProps): Result {
+    const { yTelem, yConverter } = this.internal;
+    const y = yTelem.value(props);
+    yConverter.labels = y.labels;
+    return y;
   }
 
   // Asks x for its look-back while the last frame that drew held x.
@@ -549,17 +660,21 @@ export class Line
    * samples hold.
    */
   xBounds(): DataBounds {
-    const { xTelem, yTelem, hold, drawn } = this.internal;
-    const x = xTelem.value(this.xProps({}));
-    let b = x.data[0];
+    const { hold, drawn, xConverter } = this.internal;
+    const recorded = this.readX(this.xProps({}));
+    const newest = recorded.data[1].series.findLast(
+      (s) => !xConverter.of(s).mismatched,
+    );
+    this.internal.xConversion = newest && xConverter.of(newest).conversion;
+    const x = this.shownX(recorded);
+    let [b] = x.data;
     if (drawn.held) {
       // widen reads the hold's last call, so the hold takes this frame's data first.
-      pairedX(hold, x, yTelem.value());
+      pairedX(hold, x, this.readY());
       b = hold.widen(b);
     }
-    const { shift } = this;
     return {
-      bounds: { lower: b.lower - shift, upper: b.upper - shift },
+      bounds: { lower: this.toAxis(b.lower), upper: this.toAxis(b.upper) },
       loading: isLoading(x),
       edge: x.edge,
     };
@@ -572,49 +687,58 @@ export class Line
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem, hold } = this.internal;
-    const { shift } = this;
-    const xWindow = {
-      lower: axisWindow.lower + shift,
-      upper: axisWindow.upper + shift,
-    };
+    const { hold } = this.internal;
+    const xWindow = this.toRecorded(axisWindow);
     const valueProps = { extremesKept: true, bounds: xWindow };
-    const y = yTelem.value(valueProps);
+    const y = this.readY(valueProps);
     const [b, yData] = y.data;
-    if (!bounds.isFinite(xWindow)) return { bounds: b, loading: isLoading(y) };
-    const x = xTelem.value(this.xProps(valueProps));
-    return {
-      bounds: pair.windowBounds(
-        pairedX(hold, x, y),
-        yData,
-        xWindow,
-        DEFAULT_OVERLAP_THRESHOLD,
-        b,
+    const groups = this.yGroups(yData);
+    const all = bounds.union(
+      groups.map(([g, conversion]) =>
+        convert.bounds(g === yData ? b : g.bounds, conversion),
       ),
+    );
+    if (!bounds.isFinite(xWindow)) return { bounds: all, loading: isLoading(y) };
+    const x = this.shownX(this.readX(this.xProps(valueProps)));
+    const xs = pairedX(hold, x, y);
+    const shown = bounds.union(
+      groups.map(([g, conversion]) =>
+        convert.bounds(
+          pair.windowBounds(xs, g, xWindow, DEFAULT_OVERLAP_THRESHOLD, bounds.INVALID),
+          conversion,
+        ),
+      ),
+    );
+    return {
+      bounds: bounds.isFinite(shown) ? shown : all,
       loading: isLoading(x) || isLoading(y),
     };
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem, hold } = this.internal;
-    const { shift } = this;
-    const target = axisTarget + shift;
+    const { hold, yConverter } = this.internal;
+    const target = this.toRecorded(bounds.construct(axisTarget, axisTarget)).lower;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const valueProps = this.read(view(absolute), span);
-    const xResult = xTelem.value(this.xProps(valueProps));
-    const yResult = yTelem.value(valueProps);
+    const xResult = this.shownX(this.readX(this.xProps(valueProps)));
+    const yResult = this.readY(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const found = pick(pairedX(hold, xResult, yResult).series, yData.series, target);
+    const found = pick(
+      pairedX(hold, xResult, yResult).series,
+      yData.series.filter((s) => this.drawsY(s)),
+      target,
+    );
     const { key } = this;
-    const { color, label, tooltipGroup, tooltipLabel } = this.state;
+    const { color, label, tooltipGroup, tooltipLabel, units } = this.state;
     const result = {
       key,
       color,
       label,
       tooltipGroup,
       tooltipLabel,
+      units: units.y,
       position: { x: 0, y: 0 },
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
@@ -624,11 +748,12 @@ export class Line
     const { x, ySeries, alignment } = found;
     if (!bounds.contains(span, x) || !reaches(absolute, xBounds, target, x))
       return result;
-    result.value.x = x - shift;
-
-    result.value.y = Number(ySeries.atAlignment(alignment, true));
-
-    result.bounds = { ...ySeries.bounds };
+    const { conversion } = yConverter.of(ySeries);
+    result.value = {
+      x: this.toAxis(x),
+      y: convert.value(Number(ySeries.atAlignment(alignment, true)), conversion),
+    };
+    result.bounds = { ...convert.bounds(ySeries.bounds, conversion) };
 
     result.position = {
       x: props.dataToDecimalScale.x.pos(result.value.x),
@@ -644,31 +769,34 @@ export class Line
    * every point drawn. The value of a point the line reduced has float32 precision.
    */
   findDrawnByXValue(props: LineProps, axisTarget: number, layout?: Layout): FindResult {
-    const { key, shift } = this;
-    const { color, label, tooltipGroup, tooltipLabel, visible } = this.state;
+    const { key } = this;
+    const { color, label, tooltipGroup, tooltipLabel, units, visible } = this.state;
     const result: FindResult = {
       key,
       color,
       label,
       tooltipGroup,
       tooltipLabel,
+      units: units.y,
       position: { x: 0, y: 0 },
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
     };
     const { ops: drawn, xBounds } = layout ?? this.internal.drawn;
-    const target = axisTarget + shift;
+    const target = this.toRecorded(bounds.construct(axisTarget, axisTarget)).lower;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const found =
       visible && bounds.contains(span, target) ? nearest(drawn, target, span) : null;
     if (found == null) return result;
-    const [{ x, y, xOffset, yOffset }, i] = found;
-    const foundX = Number(x.at(xOffset + i, true));
+    const [op, i] = found;
+    const foundX = Number(op.x.at(op.xOffset + i, true));
     if (!reaches(absolute, xBounds, target, foundX)) return result;
-    result.value = { x: foundX - shift, y: Number(y.at(yOffset + i, true)) };
+    result.value = { x: this.toAxis(foundX), y: valueAt(op, i) };
     result.bounds = bounds.union(
-      drawn.map((op) => op.y.boundsFor(op.yOffset, op.yOffset + op.count)),
+      drawn.map(({ y, yOffset, count, conversion }) =>
+        convert.bounds(y.boundsFor(yOffset, yOffset + count), conversion),
+      ),
     );
     result.position = props.dataToDecimalScale.pos(result.value);
     return result;
@@ -692,7 +820,7 @@ export class Line
    * draws. The reads can start a fetch.
    */
   layout(ctx: LayoutContext): Layout {
-    const { drawn, xTelem, yTelem, reducer, hold } = this.internal;
+    const { drawn, reducer, hold, yConverter } = this.internal;
     const props = this.absolute(ctx);
     const span = props.span ?? bounds.INFINITE;
     if (!this.state.visible) return { ...drawn, props, ops: [], loadingState: "none" };
@@ -700,8 +828,8 @@ export class Line
     const v = view(props);
     const zoom = zoomOf(v.bounds);
     const valueProps = this.read(v, span);
-    const x = xTelem.value(this.xProps(valueProps));
-    const y = yTelem.value(valueProps);
+    const x = this.shownX(this.readX(this.xProps(valueProps)));
+    const y = this.readY(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
     if (!(span.lower < span.upper))
@@ -711,12 +839,15 @@ export class Line
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
     const paired = pairedX(hold, x, y);
-    const full = buildDrawOperations(
+    let full = buildDrawOperations(
       paired,
       y.data[1],
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,
     );
+    if (!y.data[1].series.every((s) => this.drawsY(s)))
+      full = full.filter((op) => this.drawsY(op.y));
+    for (const op of full) op.conversion = yConverter.of(op.y).conversion;
     const groupSize = reduce.groupSize(
       full,
       v,
@@ -945,11 +1076,16 @@ const reaches = (
   return pixels <= HOVER_DISTANCE;
 };
 
-const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>
-  scale.translate(
-    scale.x.dim(Number(render.glOffset(op.x))),
-    scale.y.dim(Number(render.glOffset(op.y))),
+// offsetScale returns the scale of the GL samples of op.
+const offsetScale = (axis: scale.XY, op: DrawOperation): scale.XY => {
+  const { x, y: axisY } = axis;
+  const y = convert.scale(axisY, op.conversion);
+  const recorded = y === axisY ? axis : new scale.XY(x, y);
+  return recorded.translate(
+    x.dim(Number(render.glOffset(op.x))),
+    y.dim(Number(render.glOffset(op.y))),
   );
+};
 
 export const REGISTRY: aether.ComponentRegistry = { [Line.TYPE]: Line };
 

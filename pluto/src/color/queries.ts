@@ -115,6 +115,7 @@ export const createFormSchema = color.namedZ
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
 const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   light: xcolor.construct("#000000"),
 };

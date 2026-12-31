@@ -36,6 +36,7 @@ export const CanvasMenu = (): ReactElement => {
       <Schematic.Menu.ContainerItems />
       <Schematic.Menu.LockItems />
       <SymbolMenuItems />
+      <Schematic.Menu.UnitsItem />
       <Schematic.Menu.LineItems />
       <Schematic.Menu.SelectConnectedItem />
       <Schematic.Menu.SelectSameKindItem />

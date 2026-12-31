@@ -857,7 +857,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/delete",
 		),
-		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, nidevice.ReplaceResponse](
 			router,
 			"/api/v1/ni/device/replace",
 		),
@@ -985,7 +985,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
-		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, labjackdevice.ReplaceResponse](
 			router,
 			"/api/v1/labjack/device/replace",
 		),
@@ -1248,6 +1248,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ArcUpdateTask: unary[arc.UpdateTaskRequest, arc.UpdateTaskResponse](
 			router,
 			"/api/v1/arc/update-task",
+		),
+		ArcUnitChanges: unary[arc.UnitChangesRequest, arc.UnitChangesResponse](
+			router,
+			"/api/v1/arc/unit-changes",
 		),
 		ArcRetrieveFolder: unary[
 			arcfolder.RetrieveRequest,
