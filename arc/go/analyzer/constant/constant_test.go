@@ -14,9 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -28,6 +30,13 @@ import (
 var channels = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 	{Name: "ich", Kind: symbol.KindChannel, Type: types.Chan(types.I32()), ID: 11},
+	{Name: "sch", Kind: symbol.KindChannel, Type: chanIn("s"), ID: 12},
+	{Name: "pch", Kind: symbol.KindChannel, Type: chanIn("pK"), ID: 13},
+}
+
+// chanIn returns an i8 channel in the unit name.
+func chanIn(name string) types.Type {
+	return types.Chan(types.WithUnit(types.I8(), lo.Must(units.Resolve(name))))
 }
 
 func analyze(bCtx SpecContext, source string) diagnostics.Diagnostics {
@@ -253,8 +262,6 @@ ch -> g(a=%s)`),
 		Entry("a sum of two units", "x i8 s := 1min + 100s", "160 s overflows i8"),
 		Entry("a sum of one unit", "x i8 s := 100s + 100s", "200 s overflows i8"),
 		Entry("a sum below the minimum", "x i8 s := 1s - 3min", "-179 s overflows i8"),
-		Entry("a sum that meets in the smaller unit", "x i64 d := 200000d + 1ns",
-			"17280000000000000001 ns overflows i64"),
 		Entry("a negated value", "x i8 s := -(100s + 100s)", "200 s overflows i8"),
 		Entry("a product with a number", "x i8 s := 2 * 100s", "200 s overflows i8"),
 		Entry("a quotient of two units", "x i8 := 3min / 1s", "180 overflows i8"),
@@ -276,6 +283,48 @@ ch -> g(a=%s)`),
 		Entry("a value that is not known, by a factor above the maximum",
 			"y i8 K := 1\ny = 2\nx i8 pK := y",
 			"each value in K except 0 overflows i8 in pK"),
+		Entry("a write to a channel", "y i8 min := 3\nsch = y",
+			"3 min is 180 s, which overflows i8"),
+		Entry("a write to a channel of a value that is not known",
+			"y i8 K := 1\ny = 2\npch = y",
+			"each value in K except 0 overflows i8 in pK"),
+	)
+
+	It("Should warn for a sum that meets in the smaller unit", func(bCtx SpecContext) {
+		// The write to the larger unit also truncates.
+		Expect(analyze(bCtx, inFunc("x i64 d := 200000d + 1ns"))).To(
+			ContainElement(HaveField("Message",
+				"unit precision loss: 17280000000000000001 ns overflows i64",
+			)),
+		)
+	})
+
+	It("Should report a negated literal only as an error", func(bCtx SpecContext) {
+		diags := analyze(bCtx, inFunc("x i8 s := -3min"))
+		Expect(diags).To(HaveLen(1), diags.String())
+		Expect(diags.Ok()).To(BeFalse())
+	})
+
+	DescribeTable("each element of a series that fails",
+		func(bCtx SpecContext, body string, messages ...string) {
+			diags := analyze(bCtx, inFunc(body))
+			Expect(lo.Map(diags, func(d diagnostics.Diagnostic, _ int) string {
+				return d.Message
+			})).To(ConsistOf(messages), diags.String())
+		},
+		Entry("two conversions", "x series i8 s := [1min + 2min, 2min + 1min]",
+			"unit precision loss: 3 min is 180 s, which overflows i8",
+			"unit precision loss: 3 min is 180 s, which overflows i8"),
+		Entry("a conversion and a division by zero",
+			"x series i8 s := [1min + 2min, 1 / 0]",
+			"unit precision loss: 3 min is 180 s, which overflows i8",
+			"integer division by zero"),
+		Entry("a conversion before a value that is not known",
+			"y i8 s := 1s\ny = 2s\nx series i8 s := [1min + 2min, y]",
+			"unit precision loss: 3 min is 180 s, which overflows i8"),
+		Entry("two sums", "x series i8 := [100 + 28, 100 + 29]",
+			"constant overflow: 128 overflows i8",
+			"constant overflow: 129 overflows i8"),
 	)
 
 	It("Should warn for an argument", func(bCtx SpecContext) {
@@ -304,6 +353,12 @@ ch -> g(a=%s)`),
 		Entry("a variable that fits", "y i8 min := 2\nx i8 s := y"),
 		Entry("a variable that an assignment writes",
 			"y i8 min := 3\ny = 1\nx i8 s := y"),
+		Entry("a variable that a compound assignment writes",
+			"y i8 min := 3\ny += 1min\nx i8 s := y"),
+		Entry("a remainder by a larger unit",
+			"a i8 min := 3\nb i8 s := 100\nb %= a"),
+		Entry("a remainder of an element by a larger unit",
+			"a i8 min := 3\nb series i8 s := [100]\nb[0] %= a"),
 		Entry("a stateful variable", "y i8 min $= 3\nx i8 s := y"),
 		Entry("a factor above the maximum on zero", "y i8 K := 0\nx i8 pK := y"),
 		Entry("a variable with no unit", "y i8 := 100\nx := y + 100"),

@@ -1,6 +1,5 @@
 ---
 section: minor
-topic: Arc
 ---
 
 - Arc now warns when a value that it knows does not fit its type in its unit, as in

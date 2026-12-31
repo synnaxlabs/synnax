@@ -1897,14 +1897,15 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 		}
 		expression.ReportConversion(ctx, expr, source, target)
 	}
-	_, ok := checkUnits(
-		ctx,
-		varScope.Name,
-		declaration,
-		expr,
-		compoundSource(op, source, target),
-		target,
-	)
+	_, ok := expression.CheckUnits(ctx, expression.Write{
+		AST:         ctx.AST,
+		Expr:        expr,
+		Source:      compoundSource(op, source, target),
+		Target:      target,
+		Subject:     "'" + varScope.Name + "'",
+		Declaration: declaration,
+		Operand:     true,
+	})
 	return ok
 }
 

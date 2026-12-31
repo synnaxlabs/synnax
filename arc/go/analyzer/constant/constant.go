@@ -91,7 +91,7 @@ func (w walker) walk(node antlr.Tree) {
 func (w walker) checkWrite(write context.UnitWrite) {
 	source, target := write.Source.Unwrap(), write.Target.Unwrap()
 	// Analysis reports a literal that does not fit as an error.
-	if !isInteger(target) || write.Expr != nil && parser.IsLiteral(write.Expr) {
+	if !isInteger(target) || write.Expr != nil && isSignedLiteral(write.Expr) {
 		return
 	}
 	if write.Expr != nil {
@@ -523,11 +523,11 @@ func (e evaluator) variable(node parser.IPrimaryExpressionContext) result {
 	if !ok || e.values.Assigned.Contains(sym) || !isInteger(sym.Type) {
 		return result{}
 	}
-	expr := sym.AST.(parser.ILocalVariableContext).Expression()
-	if expr == nil {
+	decl, ok := sym.AST.(parser.ILocalVariableContext)
+	if !ok || decl.Expression() == nil {
 		return result{}
 	}
-	r := e.eval(expr)
+	r := e.eval(decl.Expression())
 	if !r.scalar() {
 		return result{}
 	}
@@ -538,7 +538,10 @@ func (e evaluator) variable(node parser.IPrimaryExpressionContext) result {
 	return r
 }
 
-// series evaluates a series literal whose elements are all constants.
+// series evaluates a series literal whose elements are all constants. An element that
+// does not fit in the unit of the series keeps its own diagnostic, so the walker
+// reports
+// each of them.
 func (e evaluator) series(node parser.ISeriesLiteralContext) result {
 	t, ok := e.typeMap[node]
 	if t = t.Unwrap(); !ok || !isInteger(t) || node.ExpressionList() == nil {
@@ -546,27 +549,37 @@ func (e evaluator) series(node parser.ISeriesLiteralContext) result {
 	}
 	elems := node.ExpressionList().AllExpression()
 	out := result{values: make([]*big.Int, len(elems)), series: true, typ: t}
-	failed := false
+	failed, known := false, true
 	for i, elem := range elems {
 		r := e.eval(elem)
 		if r.scalar() && types.UnitsConvertible(r.typ.Unit, t.Unit) {
-			r = in(node, r, t)
+			// Analysis reports a literal that does not fit as an error.
+			if r = in(elem, r, t); r.failed && !isSignedLiteral(elem) {
+				e.results[elem] = r
+			}
 		}
-		if r.diag != nil && !parser.IsLiteral(elem) {
-			return r
-		}
-		failed = failed || r.failed
-		if r.scalar() {
+		switch {
+		case r.failed:
+			failed = true
+		case r.scalar():
 			out.values[i] = r.values[0]
 			out = out.with(r)
-		} else if !r.failed {
-			return result{}
+		default:
+			known = false
 		}
 	}
 	if failed {
 		return propagated
 	}
+	if !known {
+		return result{}
+	}
 	return out
+}
+
+// isSignedLiteral reports whether expr is a literal, with or without a minus sign.
+func isSignedLiteral(expr parser.IExpressionContext) bool {
+	return parser.IsLiteral(expr) || parser.IsNegatedLiteral(expr)
 }
 
 // cast passes an inner constant through a cast only when the target type holds it
