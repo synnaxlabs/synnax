@@ -119,7 +119,7 @@ const Scroller = ({ onResize }: { onResize: UseResizeHandler }): ReactElement =>
       <div
         data-testid="box"
         ref={ref}
-        style={{ ...BOX, border: "3px solid", overflow: "auto" }}
+        style={{ width: 100.5, height: 50, border: "3px solid", overflow: "auto" }}
       >
         <div style={{ height }} />
       </div>
@@ -172,11 +172,14 @@ describe("useResize", () => {
       await renderThemed(<Scroller onResize={onResize} />);
       const el = byTestId("box");
       const inner = (): box.Box => {
-        const { left, top } = el.getBoundingClientRect();
-        const { clientWidth, clientHeight } = el;
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const { offsetWidth, offsetHeight, clientWidth, clientHeight } = el;
         return box.construct(
           { x: left + 3, y: top + 3 },
-          { width: clientWidth, height: clientHeight },
+          {
+            width: width - (offsetWidth - clientWidth),
+            height: height - (offsetHeight - clientHeight),
+          },
         );
       };
       await expectReports(onResize, 1);

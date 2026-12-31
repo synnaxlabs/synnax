@@ -41,6 +41,8 @@ export interface UseResizeOpts {
  */
 export type UseResizeHandler = <E extends HTMLElement>(box: box.Box, el: E) => void;
 
+// The offset and client sizes are whole px, so a box with a part of a px takes only
+// their difference.
 const innerBox = (el: HTMLElement): box.Box => {
   const outer = box.construct(el);
   return box.construct(
