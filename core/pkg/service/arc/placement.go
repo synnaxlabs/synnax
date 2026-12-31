@@ -309,12 +309,12 @@ func (w Writer) neighbors(
 		Exec(ctx, w.tx); err != nil {
 		return neighbors{}, err
 	}
-	beside := make([]entry, 0, len(arcs)+len(dirs))
+	beside := make([]entry, 0, len(arcs)+len(folders))
 	for _, a := range arcs {
 		beside = append(beside, arcEntry(a))
 	}
-	for _, d := range dirs {
-		beside = append(beside, folderEntry(d))
+	for _, f := range folders {
+		beside = append(beside, folderEntry(f))
 	}
 	return w.neighborsAmong(at, beside, id), nil
 }
