@@ -39,7 +39,7 @@ Chassis struct extends v0.Chassis {
             devices of its project.
         """
     }
-    name    resource.Name {
+    name          resource.Name {
         @doc value           "is a human-readable name for the chassis."
         @validate min_length 1
     }

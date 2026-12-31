@@ -53,7 +53,7 @@ Base struct extends v4.Base {
             is the project that holds the Arc. Absent when the Arc is global.
         """
     }
-    name    resource.Name {
+    name    resource.Name     {
         @doc value           "is a human-readable name for the module."
         @validate min_length 1
     }
