@@ -509,6 +509,17 @@ describe("Input.DateTime", () => {
       expect(edit("9999999999999999999").readings).toEqual([]);
     });
 
+    it("should read nothing in a time that no timestamp holds", () => {
+      for (const text of [
+        "9999-01-01",
+        "9999-01-01 14:00",
+        "dec 1 9999",
+        "99999999 days",
+        "+99999999 days",
+      ])
+        expect(edit(text).readings, text).toEqual([]);
+    });
+
     it("should commit a typed epoch to the nanosecond", () => {
       expect(edit("86400000001600").committed).toBe("86400000001600");
     });

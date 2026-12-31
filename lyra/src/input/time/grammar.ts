@@ -105,8 +105,8 @@ const parseAbsolute = (text: string, now: TimeStamp): ParsedTimeStamp | null => 
   return { value, kind: ZONE_RE.test(text) ? "iso" : "local" };
 };
 
-// A timestamp is 64 bits, so it holds no time more than 292 years from the epoch.
-const isHeld = (value: TimeStamp): boolean =>
+/** A timestamp is 64 bits, so it holds no time more than 292 years from the epoch. */
+export const isHeld = (value: TimeStamp): boolean =>
   !new TimeSpan(value.valueOf()).abs().greaterThan(TimeSpan.MAX);
 
 /** Why a typed expression did not resolve. */
