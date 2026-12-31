@@ -103,7 +103,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "gateway.local", port: 502 },
+      address: { host: "gateway.local" },
       unitId: 12,
     });
   });
@@ -278,7 +278,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(cmd.args).toMatchObject({
       serverConnection: {
         transport: "tcp",
-        address: { host: "tested.local", port: 502 },
+        address: { host: "tested.local" },
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
@@ -288,7 +288,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "tested.local", port: 502 },
+      address: { host: "tested.local" },
     });
   });
 

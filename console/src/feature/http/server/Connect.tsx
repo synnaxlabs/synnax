@@ -8,17 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
-import { HealthCheckSection } from "@/feature/http/server/HealthCheck";
+import { HealthCheckFields } from "@/feature/http/server/HealthCheck";
 import {
   formPath,
   type formSchema,
@@ -28,20 +26,40 @@ import {
 } from "@/feature/http/server/queries";
 import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { HTTP } from "@/platform/http";
-import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: Device.INTEGRATION_KEY,
+  name: "HTTP",
+  initialValues: INITIAL_VALUES,
+});
+
+const AddressField = (): ReactElement => {
+  const transport = Form.useFieldValue(formPath.transport.type);
+  return (
+    <Address.Field
+      path={formPath.address}
+      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
+    />
+  );
+};
+
+const SecurityFields = (): ReactElement => {
+  const name = Form.useFieldValue(formPath.name) || TITLE;
+  const rack = Form.useFieldValue(formPath.rack);
+  return (
+    <>
+      <HTTP.AuthenticationField path={formPath.auth} rack={rack} name={name} />
+      <TLS.EncryptionField path={formPath.transport} rack={rack} name={name} />
+    </>
+  );
+};
+
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
   const addStatus = Status.useAdder();
   // A failed test does not block the save: the server can be down, or not yet
   // reachable from the Driver. A warning shows the failure after the form closes.
@@ -66,112 +84,62 @@ const Connect = ({
     });
     return true;
   };
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeSave: warnOnFailedTest,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const name = Form.useFieldValue(formPath.name, { ctx: form }) || NETWORK_TITLE;
-  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
-    name: "HTTP",
-    rack,
-  });
-  const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
-
+  const result = useConnectForm({ ...props, beforeSave: warnOnFailedTest });
   return (
-    <PlatformDevice.ConnectFrame fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}>
-      <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <Address.Field
-                path={formPath.address}
-                defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-              />
-              <Form.TextField
-                path={formPath.basePath}
-                label="Base path"
-                padHelpText={false}
-                inputProps={BASE_PATH_INPUT_PROPS}
-              />
-              <TLS.TransportButtonsField
-                path={formPath.transport}
-                rack={rack}
-                name={name}
-              />
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Authentication">
-              <HTTP.AuthField path={formPath.auth} rack={rack} name={name} />
-            </Form.Section>
-            <HealthCheckSection />
-            <Form.Section title="Requests">
-              <Flex.Box x>
-                <Form.Field<number>
-                  path={formPath.timeout}
-                  label="Timeout"
-                  padHelpText={false}
-                >
-                  {(p) => (
-                    <Input.TimeSpan
-                      {...p}
-                      inline
-                      unit={TimeSpan.SECOND}
-                      precision={TimeSpan.NANOSECOND}
-                      check={checkTimeout}
-                    />
-                  )}
-                </Form.Field>
-                <Form.NumericField
-                  path={formPath.maxConcurrentRequests}
-                  label="Max concurrent requests"
-                  padHelpText={false}
-                  inputProps={MAX_CONCURRENT_INPUT_PROPS}
-                />
-              </Flex.Box>
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <PlatformDevice.ConnectForm
+      fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
+      {...result}
+      icon={<Icon.Logo.HTTP />}
+      title={TITLE}
+      namePlaceholder="Server name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Connection">
+        <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+        <AddressField />
+        <Form.TextField
+          path={formPath.basePath}
+          label="Base path"
+          padHelpText={false}
+          inputProps={BASE_PATH_INPUT_PROPS}
+        />
+        <HealthCheckFields />
+      </Form.Section>
+      <Form.Section title="Security">
+        <SecurityFields />
+      </Form.Section>
+      <Form.Section title="Timing">
+        <Form.Field<number> path={formPath.timeout} label="Timeout" padHelpText={false}>
+          {(p) => (
+            <Input.TimeSpan
+              {...p}
+              inline
+              unit={TimeSpan.SECOND}
+              precision={TimeSpan.NANOSECOND}
+              check={checkTimeout}
+            />
+          )}
+        </Form.Field>
+      </Form.Section>
+      <Form.Section title="Requests">
+        <Form.NumericField
+          path={formPath.maxConcurrentRequests}
+          label="Max concurrent"
+          padHelpText={false}
+          inputProps={MAX_CONCURRENT_INPUT_PROPS}
+        />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
-const NETWORK_TITLE = "HTTP server";
-
-const HEADER = ["Device", "Connect", NETWORK_TITLE];
+const TITLE = "HTTP server";
 
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "HTTP",
-  title: NETWORK_TITLE,
+  title: TITLE,
   description: "Poll and send messages to an HTTP API.",
   icon: <Icon.Logo.HTTP />,
   make: Device.MAKE,
@@ -184,14 +152,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
 );
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Server name",
-  "aria-label": "Name",
-} as const;
 
 const PLAINTEXT_PORT = 80;
 

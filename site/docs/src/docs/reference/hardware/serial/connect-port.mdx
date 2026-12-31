@@ -45,13 +45,12 @@ and the [write task](/reference/hardware/serial/write-task) add the messages.
 2. Enter a name for the device.
 3. In **Connect from**, select the Driver on the computer that has the port. If only one
    running Driver has serial enabled, the Console selects it for you.
-4. In **Port**, click <Icon.Search /> (**Find ports**), then select a port that the
-   Driver found. You can also type the port, such as `/dev/ttyUSB0` on Linux,
+4. In **Serial port**, click <Icon.Search /> (**Find ports**), then select a port that
+   the Driver found. You can also type the port, such as `/dev/ttyUSB0` on Linux,
    `/dev/cu.usbserial-10` on macOS, or `COM3` on Windows.
-5. Set the **Baud rate**. The default is `9600`.
-6. Under **Line**, set the **Data bits**, **Parity**, **Stop bits**, and **Flow
-   control** of the device.
-7. Click **Connect**.
+5. Under **Line**, set the **Baud rate**, **Data bits**, **Parity**, **Stop bits**, and
+   **Flow control** of the device. The default baud rate is `9600`.
+6. Click **Connect**.
 
 On Linux, the list shows a USB adapter by its `/dev/serial/by-id` name when it has one.
 When <Icon.Search /> is off, hover over it for the reason.
@@ -102,15 +101,15 @@ The client does not open the port. The Driver opens it when a task starts.
 
 ## Line settings
 
-| Field               | Default  | Notes                                                                            |
-| ------------------- | -------- | -------------------------------------------------------------------------------- |
-| `path`              |          | **Port** in the Console. The path of the port, such as `/dev/ttyUSB0` or `COM3`. |
-| `line.baud_rate`    | `9600`   | The speed of the port, in bits per second.                                       |
-| `rack`              |          | **Connect from** in the Console. The Driver that opens the port.                 |
-| `line.data_bits`    | `8`      | From 5 to 8.                                                                     |
-| `line.parity`       | `"none"` | `"none"`, `"even"`, `"odd"`, `"mark"`, or `"space"`.                             |
-| `line.stop_bits`    | `"1"`    | `"1"`, `"1.5"`, or `"2"`.                                                        |
-| `line.flow_control` | `"none"` | `"none"`, `"hardware"` (**RTS/CTS**), or `"software"` (**XON/XOFF**).            |
+| Field               | Default  | Notes                                                                       |
+| ------------------- | -------- | --------------------------------------------------------------------------- |
+| `path`              |          | **Serial port** in the Console. Its path, such as `/dev/ttyUSB0` or `COM3`. |
+| `line.baud_rate`    | `9600`   | The speed of the port, in bits per second.                                  |
+| `rack`              |          | **Connect from** in the Console. The Driver that opens the port.            |
+| `line.data_bits`    | `8`      | From 5 to 8.                                                                |
+| `line.parity`       | `"none"` | `"none"`, `"even"`, `"odd"`, `"mark"`, or `"space"`.                        |
+| `line.stop_bits`    | `"1"`    | `"1"`, `"1.5"`, or `"2"`.                                                   |
+| `line.flow_control` | `"none"` | `"none"`, `"hardware"` (**RTS/CTS**), or `"software"` (**XON/XOFF**).       |
 
 The client needs `line`. `Line()` in Python or `{}` in TypeScript takes the defaults.
 

@@ -46,8 +46,8 @@ The IDs cannot hold `/`, `+`, or `#`.
 
 The **Sparkplug B** settings of the broker control the host application:
 
-- **Sparkplug mode** -> **Passive**, the default, makes Synnax a host that publishes
-  nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
+- **Role** -> **Passive**, the default, makes Synnax a host that publishes nothing.
+  **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
   connection to the broker.
 - **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with

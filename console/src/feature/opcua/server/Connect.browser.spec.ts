@@ -18,8 +18,7 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { page, server as browser } from "vitest/browser";
+import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -46,6 +45,7 @@ import {
   getInputItem,
   isPlutoDisabled,
   pickOption,
+  setViewport,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -340,6 +340,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should lay out the login under the buttons, equally wide on one line", async () => {
+    await setViewport(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Username"));
     const passwordSelect = await findDialogTriggerByText("No secret");
@@ -348,10 +349,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     const username = getInputBounds(screen.getByLabelText(/^Username/));
     const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
     const label = screen.getByText("Password").getBoundingClientRect();
-    const login = screen
-      .getByRole("button", { name: "Anonymous" })
+    const authentication = within(getInputItem("Authentication"))
+      .getByRole("button", { name: "None" })
       .getBoundingClientRect();
-    const rack = getBySelector(
+    const driver = getBySelector(
       getInputItem("Connect from"),
       "button",
     ).getBoundingClientRect();
@@ -361,7 +362,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(password.right).toBeCloseTo(endpoint.right, 0);
     expect(label.left).toBeGreaterThan(username.right);
     expect(label.right).toBeLessThan(password.left);
-    expect(username.top - login.bottom).toBeCloseTo(rack.top - endpoint.bottom, 0);
+    expect(username.top - authentication.bottom).toBeCloseTo(
+      endpoint.top - driver.bottom,
+      0,
+    );
   });
 
   it("should lay out the user certificate as its own field under the login", async () => {
@@ -605,10 +609,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should put the server certificate note under the trust control", async () => {
-    const { width, height } = browser.config.browser.viewport;
-    onTestFinished(async () => await page.viewport(width, height));
-    // The connect dialog is wider than the default viewport.
-    await page.viewport(1200, 1000);
+    await setViewport(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));
     const note = (
@@ -979,7 +980,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should remove the security of a stored pinned server", async () => {
     const old = await createServerCertificate();
     const opened = await openStored(async () => pinned(old.key));
-    fireEvent.click(await screen.findByText("None"));
+    fireEvent.click(within(getInputItem("Mode")).getByText("None"));
     expect(await saveSecurity(opened)).toEqual({ mode: "none" });
   });
 
