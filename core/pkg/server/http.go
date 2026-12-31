@@ -14,7 +14,6 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"strings"
 	"time"
 
@@ -92,9 +91,6 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	if b.Fallback != nil {
 		mux.Handle("/", b.Fallback)
 	}
-	if ctx.Debug {
-		bindPprof(mux)
-	}
 	b.handler = allowAnyOrigin(mux)
 	// The TLS multiplexer hands net/http a decrypted connection, so it serves HTTP/2 on
 	// TLS as unencrypted HTTP/2.
@@ -128,14 +124,6 @@ func (b *SecureHTTPBranch) Stop(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(b.ShutdownTimeout, shutdownTimeout))
 	defer cancel()
 	b.servers.shutdown(ctx, b.ins)
-}
-
-func bindPprof(mux *http.ServeMux) {
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 }
 
 // corsMethods are the methods that a preflight request may ask for.

@@ -9,12 +9,21 @@
 
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, server, userEvent } from "vitest/browser";
+import { cleanup } from "vitest-browser-react";
 
 import { Dialog } from "@/dialog";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
-import { computed, height, placed, renderThemed, resolve } from "@/styletest";
+import {
+  computed,
+  height,
+  placed,
+  renderThemed,
+  resolve,
+  sideGaps,
+  withScrollbars,
+} from "@/styletest";
 
 const openMenu = async (): Promise<HTMLElement> => {
   await renderThemed(
@@ -146,6 +155,38 @@ describe("Menu.Dialog", () => {
       const body = dialog.querySelector(".lyra-select__body") as HTMLElement;
       expect(computed(body, "border-top-width")).toBe("0px");
       expect(computed(body, "border-top-left-radius")).toBe("0px");
+    });
+
+    describe("scroll bar", () => {
+      const measure = async (count: number) => {
+        const data = Array.from({ length: count }, (_, i) => `Label ${i}`);
+        const dialog = await openSelect({ data });
+        const list = dialog.querySelector(".lyra-list__scroll") as HTMLElement;
+        return {
+          ...sideGaps(page.getByRole("option").first().element(), dialog),
+          scrolls: list.scrollHeight > list.clientHeight,
+          overflows: list.scrollWidth > list.clientWidth,
+        };
+      };
+
+      it("should keep the place of its options in a list that scrolls", async () => {
+        await withScrollbars(async () => {
+          const short = await measure(2);
+          expect(short).toMatchObject({ scrolls: false, overflows: false });
+          await cleanup();
+          expect(await measure(60)).toEqual({ ...short, scrolls: true });
+        });
+      });
+
+      it.runIf(server.browser === "webkit")(
+        "should inset its options by the same room on both sides",
+        async () => {
+          await withScrollbars(async () => {
+            const { left, right } = await measure(60);
+            expect(right).toBe(left);
+          });
+        },
+      );
     });
 
     it("should give an empty list the height of one item", async () => {

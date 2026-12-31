@@ -126,6 +126,18 @@ var _ = Describe("Reveal", func() {
 		data := "comment\n" + string(key) + pemText
 		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
 	})
+	It("Should keep each certificate that follows a byte order mark", func(
+		ctx SpecContext,
+	) {
+		data := "\uFEFF" + pemText + "\uFEFF" + pemText
+		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText + pemText)))
+	})
+	It("Should keep the whole certificates of a file that also holds a cut one", func(
+		ctx SpecContext,
+	) {
+		data := pemText[:200] + "\n" + pemText
+		Expect(chainOf(ctx, holding([]byte(data)))).To(Equal([]byte(pemText)))
+	})
 	// failures returns the entries of the log about files that Reveal cannot read.
 	failures := func() []observer.LoggedEntry {
 		return logs.FilterMessage("failed to read a file of a certificate").All()
@@ -176,7 +188,18 @@ var _ = Describe("Reveal", func() {
 		}, MatchError(fs.ErrPermission)),
 		Entry("a file with no certificate", func() string {
 			return fileOf(holding([]byte("not a certificate"))).Path
-		}, MatchError(ContainSubstring("holds no certificate"))),
+		}, MatchError(HaveSuffix(" must be a certificate in PEM or DER format"))),
+		Entry("a file with a cut PEM certificate", func() string {
+			return fileOf(holding([]byte(pemText[:200]))).Path
+		}, MatchError(HaveSuffix(
+			" is damaged or incomplete. Copy the whole certificate again.",
+		))),
+		Entry("a file with a cut DER certificate", func() string {
+			block, _ := pem.Decode([]byte(pemText))
+			return fileOf(holding(block.Bytes[:len(block.Bytes)-16])).Path
+		}, MatchError(HaveSuffix(
+			" is damaged or incomplete. Copy the whole certificate again.",
+		))),
 		Entry("a file larger than 1 MiB", func() string {
 			data := append([]byte(pemText), make([]byte, 1<<20)...)
 			return fileOf(holding(data)).Path
@@ -228,7 +251,7 @@ var _ = Describe("Reveal", func() {
 				failure(fileOf(c).Path, MatchError(fs.ErrNotExist)),
 				failure(
 					fileOf(c).Path,
-					MatchError(ContainSubstring("holds no certificate")),
+					MatchError(ContainSubstring("must be a certificate in PEM")),
 				),
 			))
 		})

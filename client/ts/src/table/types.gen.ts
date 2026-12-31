@@ -315,7 +315,7 @@ const cellZSchema = z.object({
   /**
    * merge is the same for each cell of a merged cell. The cells that share it show as
    * one cell when they fill a rectangle and only the first one has content. Else each
-   * one shows on its own.
+   * one shows on its own. A cell added among them needs the same value to join them.
    */
   merge: zod.nullToUndefined(z.string().min(1, "Merge is required")),
 });
