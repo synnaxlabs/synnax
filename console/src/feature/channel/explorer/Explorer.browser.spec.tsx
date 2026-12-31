@@ -293,7 +293,7 @@ describe("channel explorer", () => {
     it("should line up a heading with the lines below it", async () => {
       const { outer, inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createViewOf("folder", [zulu, alpha]));
-      const name = `${outer.name}.${inner.name}`;
+      const name = `${outer.handle}.${inner.handle}`;
       const heading = await findHeading(name, 2);
       const line = await findLine(alpha);
       expectNear(centerOf(getCaret(heading)), centerOf(await checkboxOf(alpha)));
