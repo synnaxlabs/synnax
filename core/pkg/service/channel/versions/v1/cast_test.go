@@ -387,13 +387,13 @@ var _ = Describe("Casts", func() {
 				From: "s", To: "ms",
 			},
 			"Kept the number of a cast to another unit",
-			"dropped the unit and kept the number, so 1s became 1ms. The upgrade "+
+			"dropped the unit and kept the number, so 1s became 1ms. The update "+
 				"wrote (xs / 1s * 1ms), which gives the same value."),
 		Entry("to no unit",
 			v1.Cast{Text: "series i64(xs)", NewText: "(xs / 1s)", From: "s"},
 			"Kept the number of a cast to another unit",
 			"dropped the unit and kept the number, so 1s became 1 with no unit. The "+
-				"upgrade wrote (xs / 1s), which gives the same value."),
+				"update wrote (xs / 1s), which gives the same value."),
 		Entry("that no text replaces",
 			v1.Cast{Text: "series f64(xs)"},
 			"Kept a cast that Arc no longer has",
