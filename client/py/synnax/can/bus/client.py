@@ -98,6 +98,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -114,6 +115,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -130,6 +132,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Bus: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -147,6 +167,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         keys: list[Key] | None = ...,
@@ -175,11 +196,12 @@ class Client:
     ) -> Bus | list[Bus]:
         """Retrieves buses. With no arguments, retrieves every bus.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        bus must match every field. A plain ``key``, by position or by keyword, or a
-        plain ``name`` returns one bus.
+        Each filter field takes a value, a list of values, or an operator, and a bus
+        must match every field. A plain ``key``, by position or by keyword, or a plain
+        ``handle`` or ``name`` returns one bus.
 
         :param key: Keeps buses with this key.
+        :param handle: Keeps buses with this handle.
         :param name: Keeps buses with this name.
         :param rack: Keeps buses on this rack.
         :param and_: Keeps buses that match every filter in the list.
@@ -194,8 +216,8 @@ class Client:
             name.
         :param include_status: Whether to fill the status of each bus.
         :param one: Returns one bus for any filter.
-        :returns: One bus for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of buses.
+        :returns: One bus for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of buses.
         :raises NotFoundError: If one bus is wanted and none matches.
         :raises MultipleFoundError: If one bus is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one bus is wanted

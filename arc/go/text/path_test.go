@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
@@ -222,12 +223,9 @@ stand.trig -> f()
 				nil,
 				symbol.WithChannelNamesHidden(true),
 			)
-			_, diagnostics := text.Analyze(
-				ctx,
-				MustSucceed(text.Parse(text.Text{Raw: source})),
-				root,
-			)
-			return diagnostics.String()
+			_, err := arc.CompileText(ctx, text.Text{Raw: source}, root)
+			Expect(err).To(MatchError(ContainSubstring("q.pt_01")))
+			return err.Error()
 		}
 
 		DescribeTable("Should offer quotes around the path as the text spells it",

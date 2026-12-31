@@ -91,7 +91,8 @@ func builtinKeys() []Key {
 }
 
 // Builtins returns the named colors that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Named {
 	named := make([]Named, len(series))
 	for i, s := range series {

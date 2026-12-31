@@ -11,6 +11,7 @@ import "schemas/synnax/color"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @go output "core/pkg/service/text"
@@ -25,6 +26,15 @@ Style struct {
     key     Key = create {
         @doc value "is the key of the text style."
         @key
+    }
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the text style in files, links, and scripts. It is unique in its
+            project.
+        """
+        @index sibling project
+        @patch
+        @search
     }
     name    string         {
         @doc value     "is the name of the text style."
@@ -93,6 +103,7 @@ Style struct {
 
 Where filter Style {
     key
+    handle
     name
     projects project.Key[] {
         @doc value "matches the text styles in any of the given projects."
