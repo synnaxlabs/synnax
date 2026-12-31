@@ -850,15 +850,17 @@ var _ = Describe("Read back", func() {
 		) {
 			keys, cfg := copied(ctx)
 			next := here.linkTo(ctx, other, "Lab again")
+			here.apply(ctx, wholeCore(next))
+			says(ctx, next, HaveField(
+				"Message", "Another link already copies to the same Core",
+			))
 			here.cut(cfg.Link)
 			here.readBack(ctx, cfg.Link, all)
 			says(ctx, cfg.Link, waits)
-			// The look that this starts leaves the worker open for a second more.
+			// The look that this starts leaves the worker open for a second more, in
+			// which the next link takes its place.
 			here.readBack(ctx, cfg.Link, all)
 			here.deleteLink(ctx, cfg.Link)
-			// This forgets the link that is gone.
-			Expect(here.runtime.CopyAgain(ctx, next)).To(Succeed())
-			here.apply(ctx, wholeCore(next))
 			here.store(ctx, keys, 4)
 			here.arrive(ctx, other, keys, 1, 2, 3, 4)
 			says(ctx, next, SatisfyAll(

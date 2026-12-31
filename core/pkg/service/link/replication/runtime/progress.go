@@ -471,8 +471,7 @@ func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
 }
 
 // forgetLocked makes the progress hold nothing but its Core, and ends the read-back
-// that
-// works. p.mu must be held.
+// that works. p.mu must be held.
 func (p *progress) forgetLocked() {
 	p.dropCopiesLocked(Memory{Core: p.memory.Core})
 	p.back = backState{}
