@@ -706,8 +706,10 @@ type Layer struct {
 	ImEx            *imex.Service
 	Batch           *batch.Service
 	binder          *bind.Service
-	namer           *channel.Namer
-	config          config.LayerConfig
+	// large holds the routes that take larger requests, from each BindTo.
+	large  []bind.LargeRoute
+	namer  *channel.Namer
+	config config.LayerConfig
 
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
@@ -725,6 +727,15 @@ func (l *Layer) Errors() *errors.Codec { return l.config.Errors }
 
 // BindTo binds the API layer to the provided Transport implementation.
 func (l *Layer) BindTo(t Transport) {
+	l.large = append(l.large, bind.LargeRoutes(
+		t.ArcDispatch,
+		t.LinePlotDispatch,
+		t.LogDispatch,
+		t.PanelDispatch,
+		t.SchematicDispatch,
+		t.TableDispatch,
+		t.VideoDispatch,
+	)...)
 	var (
 		tk              = auth.Middleware(l.config.Service.Auth)
 		instrumentation = lo.Must(
@@ -1951,6 +1962,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Identity:   cfg.Distribution.Identity,
 		License:    cfg.Service.License,
 		Replayable: l.binder.Replayable,
+		Large:      func() []bind.LargeRoute { return l.large },
 	}); err != nil {
 		return nil, err
 	}
