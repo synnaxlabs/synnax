@@ -227,7 +227,10 @@ var _ = Describe("Units on screens", func() {
 			channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
 		)
 	}
-	setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+	set := func(text string) channel.Action {
+		return channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text})
+	}
+	setPSI := set("psi")
 
 	DescribeTable("Should keep each number when its channel gets its first unit",
 		func(ctx SpecContext, act channel.Action, unit string) {
@@ -277,12 +280,15 @@ var _ = Describe("Units on screens", func() {
 		})).To(Succeed())
 	})
 
-	It("Should keep what each program does when its channel gets its first unit", func(
+	DescribeTable("Should keep what each program does when its channel gets", func(
 		ctx SpecContext,
+		before []channel.Action,
+		act channel.Action,
+		unit channel.UnitKey,
 	) {
-		ignored := []channel.UnitUse{{
-			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
-		}}
+		if len(before) > 0 {
+			Expect(dispatch(ctx, before...)).To(Succeed())
+		}
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: "over",
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
@@ -323,16 +329,40 @@ var _ = Describe("Units on screens", func() {
 		Eventually(func() []channel.Key { return automation().Reads }).
 			WithTimeout(10 * time.Second).
 			Should(ConsistOf(key))
-		before := hash()
-		Expect(dispatch(ctx, label("K"))).To(Succeed())
-		Expect(automation().Units).To(Equal(ignored))
-		Expect(hash()).To(Equal(before))
+		old := hash()
+		Expect(dispatch(ctx, act)).To(Succeed())
+		kept := []channel.UnitUse{{Channel: key, Unit: unit}}
+		Expect(automation().Units).To(Equal(kept))
+		Expect(hash()).To(Equal(old))
 		Expect(l.Calculation.NewRetrieve().
 			Where(calculation.MatchKeys(calc.Key)).
 			Entry(&calc).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(calc.Units).To(Equal(ignored))
-	})
+		Expect(calc.Units).To(Equal(kept))
+	},
+		Entry("its first unit", nil, label("K"), channel.UnitKey(telem.UnknownUnit)),
+		Entry("another unit", []channel.Action{label("psi")}, set("bar"),
+			channel.UnlabeledUnit),
+		Entry("a unit of another quantity", []channel.Action{label("psi")}, set("V"),
+			channel.UnlabeledUnit),
+	)
+
+	DescribeTable("Should keep each number when its channel gets another unit",
+		func(ctx SpecContext, picked, expected string, acts ...channel.Action) {
+			Expect(dispatch(ctx, label("psi"))).To(Succeed())
+			setAxisUnits(ctx, picked)
+			Expect(dispatch(ctx, acts...)).To(Succeed())
+			expectScreens(ctx, expected)
+			expectAxis(ctx, expected)
+		},
+		Entry("that converts", "psi", "psi", set("bar")),
+		Entry("on a plot that names no unit", "", "psi", set("bar")),
+		Entry("of another quantity", "psi", "psi", set("V")),
+		Entry("and then none", "psi", "psi", set("bar"), set("")),
+		Entry("and the old one back", "", "psi", set("bar"), set("psi")),
+		Entry("after a corrected label in one change", "psi", "kPa",
+			label("kPa"), set("bar")),
+	)
 
 	It("Should change neither the channel nor the screens when the change fails", func(
 		ctx SpecContext,
