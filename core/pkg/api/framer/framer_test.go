@@ -142,7 +142,7 @@ var _ = Describe("Framer", func() {
 		return SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(fmt.Sprintf(
-				"%s cannot retrieve a record that it cannot retrieve: %s",
+				"subject %s cannot retrieve a record that it cannot retrieve: %s",
 				subject,
 				access.ErrDenied,
 			)),

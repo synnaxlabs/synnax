@@ -125,7 +125,7 @@ const setup = async (initial: ViewProps, viewer: Synnax = client) => {
                   missing: [],
                   unmatched: [],
                   unreadable: [],
-                  deleted: false,
+                  deleted: [],
                   ...report,
                 },
           ),
@@ -191,15 +191,15 @@ describe("problems of a cell", () => {
     const { channel, config } = await create(name);
     await client.channels.delete(channel);
     const s = await setup({ config });
-    await s.expectReport({ deleted: true });
-    expect(s.seen.every((r) => r == null || r.deleted)).toBe(true);
+    await s.expectReport({ deleted: [channel] });
+    expect(s.seen.every((r) => r == null || r.deleted.length > 0)).toBe(true);
   });
 
   it("should report the deleted command of a button", async () => {
     const commandChannel = await createChannel();
     await client.channels.delete(commandChannel);
     const s = await setup({ config: { variant: "button", commandChannel } });
-    await s.expectReport({ deleted: true });
+    await s.expectReport({ deleted: [commandChannel] });
   });
 
   it.each(["a name", "a switch", "a select"])(
@@ -240,7 +240,7 @@ describe("problems of a cell", () => {
     const deleted = await createChannel();
     await client.channels.delete(deleted);
     const s = await setup({ config: { ...config, channel: deleted } as Config });
-    await s.expectReport({ deleted: true });
+    await s.expectReport({ deleted: [deleted] });
     s.show({ config });
     await s.send(channel, 1);
     await s.expectReport(null);

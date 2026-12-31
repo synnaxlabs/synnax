@@ -697,7 +697,9 @@ func (s *Service) keysOf(
 			return nil, err
 		}
 		if !exists || !snap.Allowed(channel.ResourceID(l.key)) {
-			return nil, query.Newf(query.ErrNotFound, "%s does not exist", l.key)
+			return nil, query.Newf(
+				query.ErrNotFound, "channel %s does not exist", l.key,
+			)
 		}
 		keys = append(keys, l.key)
 	}

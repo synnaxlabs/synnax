@@ -10,6 +10,7 @@
 import { channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
@@ -76,7 +77,8 @@ const Entry = ({
       <span className={CSS.BE("channel-overview", "entry-end")}>{children}</span>
     </>
   );
-  const className = CSS.BE("channel-overview", "entry");
+  // A target with no key, so a right click opens no channel menu here.
+  const className = CSS.cls(CSS.BE("channel-overview", "entry"), Menu.CONTEXT_TARGET);
   if (!Item.selectable) return <div className={className}>{content}</div>;
   return (
     <Item.OnSelect>

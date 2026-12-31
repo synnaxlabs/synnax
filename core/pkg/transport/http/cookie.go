@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -47,6 +48,29 @@ const apiBase = "/api/v1"
 type route[RQ, RS freighter.Payload] struct {
 	freighter.UnaryServer[RQ, RS]
 	path string
+}
+
+// largeRoute is a route that takes requests over the limit of the router.
+type largeRoute[RQ, RS freighter.Payload] struct {
+	freighter.UnaryServer[RQ, RS]
+	route bind.LargeRoute
+}
+
+// LargeRoute returns the path of the route below apiBase and its size limit.
+func (r *largeRoute[RQ, RS]) LargeRoute() bind.LargeRoute { return r.route }
+
+func largeUnary[RQ, RS freighter.Payload](
+	router *http.Router,
+	path string,
+	large *http.LargeRequests,
+) freighter.UnaryServer[RQ, RS] {
+	return &largeRoute[RQ, RS]{
+		UnaryServer: unary[RQ, RS](router, path, http.WithLargeRequests(large)),
+		route: bind.LargeRoute{
+			Path:      strings.TrimPrefix(path, apiBase),
+			SizeLimit: large.SizeLimit(),
+		},
+	}
 }
 
 // Route returns the path of the route below apiBase.

@@ -74,6 +74,11 @@ in a color picker has no "+".
   place (`Crop.Crop`). The frame has the corners of the result.
 - A person with no picture shows their initials on a color, never a generic person icon,
   so a list of people stays easy to scan.
+- Each program has its own name and its own tile color, with the same Synnax mark.
+  Synnax Console is a dark tile, and Synnax Desktop is a blue gradient. Synnax Core is a
+  white tile with a blue gradient mark, and Synnax Core Manager uses it too. Synnax
+  Driver is a green tile. No name holds the word "Enterprise". Rejected: a tile shape or
+  a picture for each program.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
@@ -128,6 +133,8 @@ in a color picker has no "+".
 - A button label at the p or small level is weight 450. Inputs, switches, list items,
   menu items, tabs, and select triggers keep the weight of their text. Do not change any
   other weight, and do not change font smoothing.
+- A message that can take three or more lines is left-aligned, over the full width of
+  its column. A shorter one can be centered. Never justify text.
 - DOM text is Inter, and its `Text` variant sets the treatment. Canvas text has its own
   rules.
 
@@ -143,8 +150,8 @@ When unsure, use `prose`.
 
 - Code inside a sentence, such as a flag, a command, a path, or a variable, is a
   `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
-  takes its size and moves to the next line whole. Only a token longer than the line
-  breaks.
+  takes its size and baseline and moves to the next line whole. Only a token longer than
+  the line breaks.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.
