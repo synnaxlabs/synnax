@@ -12,24 +12,31 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
+	"slices"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -163,69 +170,6 @@ var _ = Describe("Units", func() {
 		})
 	})
 
-	Describe("NewLSP", func() {
-		// open opens raw as the document at doc, and returns the errors that it shows.
-		open := func(
-			ctx SpecContext, doc uri.URI, raw string,
-		) []protocol.Diagnostic {
-			GinkgoHelper()
-			server := MustSucceed(svc.NewLSP(lspConfig))
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(server.Shutdown(ctx)).To(Succeed())
-			})
-			client := &MockClient{}
-			server.SetClient(client)
-			OpenArcDocument(server, ctx, doc, raw)
-			return client.Diagnostics()
-		}
-		// document returns the URI of an editor of kind for the record with id.
-		document := func(kind string, id resource.ID) uri.URI {
-			escaped := strings.ReplaceAll(id.String(), ":", "%3A")
-			return uri.URI("arc://" + kind + "/" + escaped + "/" + rand.Text())
-		}
-		refused := ContainElement(SatisfyAll(
-			HaveField("Severity", protocol.DiagnosticSeverityError),
-			WithTransform(DiagnosticMessage, ContainSubstring("incompatible")),
-		))
-
-		It("Should show no error for an Arc from before the unit of its channel", func(
-			ctx SpecContext,
-		) {
-			const raw = "ed_late > 50psi -> au_out"
-			ch := late(ctx, "ed_late")
-			key := create(ctx, arc.TypeAutomation, "ed_late_arc", raw)
-			used(ctx, key, ch.Key())
-			label(ctx, &ch, "K")
-			doc := document("text", arc.ResourceID(key))
-			Expect(open(ctx, doc, raw)).To(refused)
-			adopt(ctx, first(ch), nil)
-			Expect(open(ctx, doc, raw)).ToNot(refused)
-			By("Refusing the same text in a document of no record")
-			Expect(open(ctx, "arc://text/new", raw)).To(refused)
-		})
-
-		It("Should show no error for a calculation from before the unit", func(
-			ctx SpecContext,
-		) {
-			const raw = "return ed_calc + 1psi"
-			ch := late(ctx, "ed_calc")
-			calculations := calctestutil.Creator{
-				DB: db, Channel: channelSvc, Calculation: calculationSvc,
-			}
-			output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-				Name: "ed_calc_out", Expression: raw,
-			}))
-			label(ctx, &ch, "K")
-			// The fragment says that the document is the body of a function.
-			doc := document("block", output.ResourceID()) + "#eyJpc19ibG9jayI6dHJ1ZX0"
-			Expect(open(ctx, doc, raw)).To(refused)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return calculationSvc.AdoptUnits(ctx, tx, first(ch), nil)
-			})).To(Succeed())
-			Expect(open(ctx, doc, raw)).ToNot(refused)
-		})
-	})
-
 	DescribeTable("Should make a module that gives a name to a channel ignore its unit",
 		func(ctx SpecContext, declaration, name string) {
 			ch := late(ctx, "au_named")
@@ -244,6 +188,29 @@ var _ = Describe("Units", func() {
 		Entry("in a struct", "export struct tank { pt chan f64 bar, }\n"+
 			"export ox := tank{pt = au_named}", "ox.pt"),
 	)
+
+	It("Should read a channel that a module gives a name in the unit of the importer",
+		func(ctx SpecContext) {
+			ch := late(ctx, "au_named")
+			module := create(
+				ctx, arc.TypeModule, "au_names", "export limit := au_named",
+			)
+			used(ctx, module, ch.Key())
+			label(ctx, &ch, "psi")
+			wasm := func(name, raw string) []byte {
+				GinkgoHelper()
+				key := create(ctx, arc.TypeAutomation, name, raw)
+				return MustSucceed(svc.CompileProgram(ctx, key)).Program.WASM
+			}
+			const imported = "import au_names\n\nau_names.limit > "
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.AdoptUnits(ctx, tx, first(ch), nil)
+			})).To(Succeed())
+			Expect(wasm("au_importer_bar", imported+"50bar -> au_out")).
+				To(Equal(wasm("au_own_bar", "au_named > 50bar -> au_out")))
+			Expect(wasm("au_importer_psi", imported+"50psi -> au_out")).
+				To(Equal(wasm("au_own_psi", "au_named > 50psi -> au_out")))
+		})
 
 	Describe("AdoptUnits", func() {
 		var (
@@ -276,12 +243,18 @@ var _ = Describe("Units", func() {
 
 		It("Should make an automation ignore the first unit of a channel it writes",
 			func(ctx SpecContext) {
-				adopt(ctx, map[channel.Key]channel.UnitLabel{
-					out.Key(): {New: "psi"},
-				}, nil)
-				Expect(units(ctx, key)).To(ConsistOf(
-					channel.UnitUse{Channel: out.Key(), Unit: ignored},
-				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					Expect(svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+						out.Key(): {New: "psi"},
+					}, nil)).To(Succeed())
+					var a arc.Arc
+					Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).
+						Exec(ctx, tx)).To(Succeed())
+					Expect(a.Base().Units).To(ConsistOf(
+						channel.UnitUse{Channel: out.Key(), Unit: ignored},
+					))
+					return nil
+				})).To(Succeed())
 			})
 
 		It("Should make a graph ignore the first units of the channels of its nodes",
@@ -309,9 +282,7 @@ var _ = Describe("Units", func() {
 					}),
 				})).To(Succeed())
 				Eventually(func() []channel.UnitUse { return units(ctx, graph) }).
-					Should(ConsistOf(
-						channel.UnitUse{Channel: sink.Key(), Unit: ignored},
-					))
+					Should(BeEmpty())
 			})
 
 		It("Should name each channel once", func(ctx SpecContext) {
@@ -364,6 +335,65 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("Resync", func() {
+		// settled creates an Arc that reads a channel, makes it ignore the first unit
+		// of the channel, psi, and returns its entries after a resync that began later:
+		// the one that stores the read of au_plain, which the edit adds.
+		settled := func(ctx SpecContext, t arc.Type, raw string) []channel.UnitUse {
+			GinkgoHelper()
+			ch := late(ctx, "au_first")
+			create(ctx, arc.TypeModule, "au_naming", "export limit := au_first")
+			key := create(ctx, t, "au_settled", raw)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "psi")
+			adopt(ctx, first(ch), nil)
+			line := "\nau_plain -> au_first"
+			if t == arc.TypeModule {
+				line = "\nfunc other() f64 { return au_plain }"
+			}
+			replaceText(ctx, retrieveArc(ctx, key).Base(), 901, "au", raw+line)
+			used(ctx, key, ch.Key(), plain.Key())
+			return units(ctx, key)
+		}
+		DescribeTable("Should follow a unit that changes nothing",
+			func(ctx SpecContext, t arc.Type, raw string) {
+				Expect(settled(ctx, t, raw)).To(BeEmpty())
+			},
+			Entry("beside a number", arc.TypeAutomation, "au_first > 50 -> au_out"),
+			Entry("beside a number in the same unit", arc.TypeAutomation,
+				"au_first > 50psi -> au_out"),
+			Entry("in a function of a module", arc.TypeModule,
+				"export func hot() bool { return au_first > 50 }"),
+			Entry("in a name that a module gives a channel", arc.TypeModule,
+				"export limit := au_first"),
+		)
+		DescribeTable("Should keep ignoring a unit that changes a number",
+			func(ctx SpecContext, t arc.Type, raw string) {
+				Expect(settled(ctx, t, raw)).To(HaveLen(1))
+			},
+			Entry("beside a number in another unit", arc.TypeAutomation,
+				"au_first > 50bar -> au_out"),
+			Entry("on its way to a channel in another unit", arc.TypeAutomation,
+				"au_first -> au_bar"),
+			Entry("where the text does not compile with the unit", arc.TypeAutomation,
+				"au_first > 50K -> au_out"),
+			Entry("in a function of a module", arc.TypeModule,
+				"export func hot() bool { return au_first > 50bar }"),
+			Entry("beside a call in a module", arc.TypeModule,
+				"import math\nexport func hot() bool { "+
+					"return math.abs(au_first) > 50bar }"),
+			Entry("in a value that a module exports", arc.TypeModule,
+				"export gain := au_first * 2.0"),
+			Entry("in a struct that a module exports", arc.TypeModule,
+				"export struct tank { pt chan f64, }\n"+
+					"export ox := tank{pt = au_first}"),
+			Entry("where a module does not compile with the unit", arc.TypeModule,
+				"export func hot() bool { return au_first > 50K }"),
+			Entry("in the name that a module gives a channel", arc.TypeAutomation,
+				"import au_naming\n\nau_naming.limit > 50bar -> au_out"),
+		)
+	})
+
 	Describe("Create", func() {
 		It("Should keep the units of a restored Arc", func(ctx SpecContext) {
 			kept := channel.UnitUse{Channel: bar.Key(), Unit: ignored}
@@ -413,6 +443,432 @@ var _ = Describe("Units", func() {
 			})).To(Succeed())
 			Expect(units(ctx, MustSucceed(uuid.Parse(id.Key)))).
 				To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
+		})
+	})
+
+	// labeled returns ch with text as its unit, as a person proposes it.
+	labeled := func(ch channel.Channel, text string) channel.Channel {
+		GinkgoHelper()
+		return MustSucceed(channel.LabelUnit(ch, ch.Unit, text))
+	}
+
+	// ignoring creates an Arc of source that ignores the unit bar of its channel,
+	// which source names %s.
+	ignoring := func(
+		ctx SpecContext, t arc.Type, name, source string,
+	) (arc.Key, channel.Channel) {
+		GinkgoHelper()
+		ch := late(ctx, name)
+		key := create(ctx, t, name+"_arc", strings.ReplaceAll(source, "%s", name))
+		Eventually(func() []channel.Key {
+			b := retrieveArc(ctx, key).Base()
+			return slices.Concat(b.Reads, b.Writes)
+		}).Should(ContainElement(ch.Key()))
+		label(ctx, &ch, "bar")
+		adopt(ctx, first(ch), nil)
+		return key, ch
+	}
+
+	Describe("BuildWithUnits", func() {
+		// redeploy updates the task of the Arc with key with a build that uses units.
+		redeploy := func(ctx SpecContext, key arc.Key) *task.Task {
+			GinkgoHelper()
+			b := MustSucceed(svc.BuildWithUnits(ctx, key))
+			var tsk *task.Task
+			Expect(write(ctx, func(w arc.Writer) (err error) {
+				tsk, err = w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
+				)
+				return err
+			})).To(Succeed())
+			return tsk
+		}
+
+		It("Should make the Arc read its channels in their units", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "bu_uses", "%s > 50psi -> au_out",
+			)
+			before := MustSucceed(svc.CompileProgram(ctx, key)).Program.WASM
+			tsk := redeploy(ctx, key)
+			Expect(units(ctx, key)).To(BeEmpty())
+			after := MustSucceed(svc.CompileProgram(ctx, key)).Program
+			Expect(after.WASM).ToNot(Equal(before))
+			By("Building the Arc again, now that it reads the units")
+			var again *task.Task
+			build := MustSucceed(svc.Build(ctx, key))
+			Expect(write(ctx, func(w arc.Writer) (err error) {
+				again, err = w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: build},
+				)
+				return err
+			})).To(Succeed())
+			Expect(again.ConfigHash).To(Equal(tsk.ConfigHash))
+		})
+
+		It("Should keep ignoring a unit that a channel gets after the build", func(
+			ctx SpecContext,
+		) {
+			later := late(ctx, "bu_later")
+			key, ch := ignoring(ctx, arc.TypeAutomation, "bu_race",
+				"%s > 50psi or bu_later > 50psi -> au_out")
+			used(ctx, key, ch.Key(), later.Key())
+			b := MustSucceed(svc.BuildWithUnits(ctx, key))
+			label(ctx, &later, "bar")
+			adopt(ctx, first(later), nil)
+			Expect(write(ctx, func(w arc.Writer) error {
+				_, err := w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
+				)
+				return err
+			})).To(Succeed())
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: later.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should refuse an Arc that does not compile with the units", func(
+			ctx SpecContext,
+		) {
+			key, ch := ignoring(
+				ctx, arc.TypeAutomation, "bu_refused", "%s > 50s -> au_out",
+			)
+			Expect(svc.BuildWithUnits(ctx, key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("incompatible dimensions")),
+			))
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: ch.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
+			Expect(svc.BuildWithUnits(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("NewLSP", func() {
+		// open opens raw as the document at doc.
+		open := func(
+			ctx SpecContext, doc uri.URI, raw string,
+		) (*lsp.Server, *MockClient) {
+			GinkgoHelper()
+			server := MustSucceed(svc.NewLSP(lspConfig))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenArcDocument(server, ctx, doc, raw)
+			return server, client
+		}
+		// document returns the URI of an editor of kind for the record with id.
+		document := func(kind string, id resource.ID) uri.URI {
+			escaped := strings.ReplaceAll(id.String(), ":", "%3A")
+			return uri.URI("arc://" + kind + "/" + escaped + "/" + rand.Text())
+		}
+		// edit opens raw as the text of the Arc with key.
+		edit := func(
+			ctx SpecContext, key arc.Key, raw string,
+		) (*lsp.Server, *MockClient, uri.URI) {
+			GinkgoHelper()
+			doc := document("text", arc.ResourceID(key))
+			server, client := open(ctx, doc, raw)
+			return server, client, doc
+		}
+		warning := func(message string) types.GomegaMatcher {
+			return SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				WithTransform(DiagnosticMessage, Equal(message)),
+			)
+		}
+
+		It("Should warn of each number that the units of the channels change", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "ed_warn", "%s > 50psi -> au_out",
+			)
+			server, client, doc := edit(ctx, key, "ed_warn > 60psi -> au_out")
+			Expect(client.Diagnostics()).To(ConsistOf(
+				warning("with the units of the channels, 60psi is 4.13685 bar"),
+			))
+			By("Offering to keep the number, or to convert it")
+			actions := MustSucceed(server.CodeAction(ctx, &protocol.CodeActionParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
+				Context: protocol.CodeActionContext{
+					Diagnostics: client.Diagnostics(),
+				},
+			}))
+			Expect(actions).To(HaveLen(2))
+		})
+
+		It("Should warn of a line that does not compile with the units", func(
+			ctx SpecContext,
+		) {
+			const raw = "ed_refused > 50s -> au_out"
+			key, _ := ignoring(ctx, arc.TypeAutomation, "ed_refused", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				WithTransform(DiagnosticMessage, SatisfyAll(
+					HavePrefix("with the units of the channels, "),
+					ContainSubstring("incompatible dimensions"),
+				)),
+			)))
+		})
+
+		It("Should stop warning once the Arc uses the units", func(ctx SpecContext) {
+			const raw = "ed_used > 50psi -> au_out"
+			key, _ := ignoring(ctx, arc.TypeAutomation, "ed_used", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			build := MustSucceed(svc.BuildWithUnits(ctx, key))
+			Expect(write(ctx, func(w arc.Writer) error {
+				_, err := w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: build},
+				)
+				return err
+			})).To(Succeed())
+			Eventually(client.Diagnostics).Should(BeEmpty())
+		})
+
+		It("Should warn once the Arc starts to ignore a unit", func(ctx SpecContext) {
+			const raw = "ed_late > 50psi -> au_out"
+			ch := late(ctx, "ed_late")
+			key := create(ctx, arc.TypeAutomation, "ed_late_arc", raw)
+			used(ctx, key, ch.Key())
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(BeEmpty())
+			label(ctx, &ch, "bar")
+			adopt(ctx, first(ch), nil)
+			Eventually(client.Diagnostics).Should(ConsistOf(
+				warning("with the units of the channels, 50psi is 3.44738 bar"),
+			))
+		})
+
+		It("Should warn in the editor of a calculation", func(ctx SpecContext) {
+			ch := late(ctx, "ed_calc")
+			calculations := calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calculationSvc,
+			}
+			const raw = "return ed_calc + 1psi"
+			output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
+				Name: "ed_calc_out", Expression: raw,
+			}))
+			label(ctx, &ch, "bar")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return calculationSvc.AdoptUnits(ctx, tx, first(ch), nil)
+			})).To(Succeed())
+			// The fragment says that the document is the body of a function.
+			doc := document("block", output.ResourceID()) + "#eyJpc19ibG9jayI6dHJ1ZX0"
+			_, client := open(ctx, doc, raw)
+			Expect(client.Diagnostics()).To(ConsistOf(
+				warning("with the units of the channels, 1psi is 0.0689476 bar"),
+			))
+			By("Dropping the warning once the calculation follows the unit")
+			calc := MustSucceed(calculations.CalculationOf(ctx, output.Key()))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := calculationSvc.NewWriter(tx).Apply(
+					ctx,
+					calc.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return ed_calc * 2",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Eventually(client.Diagnostics).Should(BeEmpty())
+		})
+
+		It("Should show an error only while the record uses the unit", func(
+			ctx SpecContext,
+		) {
+			const raw = "ed_error > 50psi -> au_out"
+			refused := ContainElement(SatisfyAll(
+				HaveField("Severity", protocol.DiagnosticSeverityError),
+				WithTransform(DiagnosticMessage, ContainSubstring("incompatible")),
+			))
+			ch := late(ctx, "ed_error")
+			key := create(ctx, arc.TypeAutomation, "ed_error_arc", raw)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "K")
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(refused)
+			adopt(ctx, first(ch), nil)
+			Eventually(client.Diagnostics).ShouldNot(refused)
+			By("Refusing the same text in a document of no record")
+			_, client = open(ctx, "arc://text/new", raw)
+			Expect(client.Diagnostics()).To(refused)
+		})
+
+		It("Should not warn for an Arc that follows its channels", func(
+			ctx SpecContext,
+		) {
+			const raw = "au_bar > 50psi -> au_out"
+			key := create(ctx, arc.TypeAutomation, "ed_follows", raw)
+			_, client, _ := edit(ctx, key, raw)
+			Expect(client.Diagnostics()).To(BeEmpty())
+		})
+	})
+
+	Describe("UnitChanges", func() {
+		It("Should name each number that changes, with its line", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(ctx, arc.TypeAutomation, "uc_lines",
+				"uc_lines > 50psi -> au_out\n\nuc_lines * 2 -> au_bar\n"+
+					"uc_lines + 1psi -> au_plain")
+			Expect(svc.UnitChanges(ctx, key)).To(Equal([]channel.UnitEffect{{
+				Record: arc.ResourceID(key),
+				Name:   "uc_lines_arc",
+				Changes: []channel.UnitChange{
+					{Line: 1, Message: "50psi is 3.44738 bar"},
+					{Line: 4, Message: "1psi is 0.0689476 bar"},
+				},
+			}}))
+		})
+
+		It("Should name each number that changes in a module", func(ctx SpecContext) {
+			key, _ := ignoring(ctx, arc.TypeModule, "uc_module",
+				"export func hot() bool { return %s > 50psi }")
+			Expect(svc.UnitChanges(ctx, key)).To(ConsistOf(HaveField(
+				"Changes",
+				ConsistOf(channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"}),
+			)))
+		})
+
+		It("Should tell that the program does not compile with the unit", func(
+			ctx SpecContext,
+		) {
+			key, _ := ignoring(
+				ctx, arc.TypeAutomation, "uc_refused", "%s > 50s -> au_out",
+			)
+			Expect(svc.UnitChanges(ctx, key)).To(ConsistOf(HaveField(
+				"Changes",
+				ConsistOf(SatisfyAll(
+					HaveField("Line", BeEquivalentTo(1)),
+					HaveField("Refused", BeTrue()),
+					HaveField("Message", ContainSubstring("incompatible")),
+				)),
+			)))
+		})
+
+		It("Should return nothing for an Arc that ignores no unit", func(
+			ctx SpecContext,
+		) {
+			key := create(
+				ctx, arc.TypeAutomation, "uc_follows", "au_bar > 50psi -> au_out",
+			)
+			Expect(svc.UnitChanges(ctx, key)).To(BeEmpty())
+		})
+
+		It("Should fail for an Arc that does not exist", func(ctx SpecContext) {
+			Expect(svc.UnitChanges(ctx, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("LabelChanges", func() {
+		DescribeTable("Should name what the new label changes",
+			func(ctx SpecContext, source, text string, matcher types.GomegaMatcher) {
+				ch := late(ctx, "lc_input")
+				label(ctx, &ch, "psi")
+				key := create(ctx, arc.TypeAutomation, "lc_arc", source)
+				used(ctx, key, ch.Key())
+				effects := MustSucceed(svc.LabelChanges(ctx, labeled(ch, text)))
+				Expect(effects).To(matcher)
+			},
+			Entry("a number in a unit", "lc_input > 50psi -> au_out", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				)))),
+			Entry("a number that a line holds twice",
+				"(lc_input > 50psi) and not (lc_input > 50psi) -> au_out", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				)))),
+			Entry("a write", "lc_input -> au_bar", "kPa",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{
+						Line: 1, Message: "lc_input converts from kPa to bar",
+					},
+				)))),
+			Entry("a conversion that is gone", "lc_input -> au_bar", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{
+						Line:    1,
+						Message: "lc_input converts from psi to bar until this change",
+					},
+				)))),
+			Entry("a number with no unit", "lc_input > 50 -> au_out", "bar", BeEmpty()),
+			Entry("the text that the unit has", "lc_input > 50psi -> au_out", "psi",
+				BeEmpty()),
+		)
+
+		It("Should find a change in a module that the program imports", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_shared")
+			label(ctx, &ch, "psi")
+			module := create(ctx, arc.TypeModule, "lc_module",
+				"export func hot() bool { return lc_shared > 50psi }")
+			used(ctx, module, ch.Key())
+			key := create(ctx, arc.TypeAutomation, "lc_importer",
+				"import time\nimport lc_module\n\n"+
+					"time.interval(1s) -> lc_module.hot() -> au_out")
+			used(ctx, key, ch.Key())
+			Expect(svc.LabelChanges(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.UnitEffect{
+					Record: arc.ResourceID(module),
+					Name:   "lc_module",
+					Changes: []channel.UnitChange{
+						{Line: 1, Message: "50psi is 3.44738 bar"},
+					},
+				},
+				channel.UnitEffect{
+					Record: arc.ResourceID(key),
+					Name:   "lc_importer",
+					Changes: []channel.UnitChange{{
+						Message: "the program, or a module that it imports, " +
+							"converts other numbers",
+					}},
+				},
+			))
+		})
+
+		It("Should name a module that exports a number in the unit", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_exported")
+			label(ctx, &ch, "psi")
+			module := create(
+				ctx, arc.TypeModule, "lc_exporter", "export gain := lc_exported * 2.0",
+			)
+			used(ctx, module, ch.Key())
+			Expect(svc.LabelChanges(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.UnitEffect{
+					Record: arc.ResourceID(module),
+					Name:   "lc_exporter",
+					Changes: []channel.UnitChange{{
+						Message: "the module converts other numbers, or exports one " +
+							"in another unit",
+					}},
+				},
+			))
+		})
+
+		It("Should leave out an Arc that ignores the unit", func(ctx SpecContext) {
+			ch := late(ctx, "lc_ignored")
+			key := create(
+				ctx, arc.TypeAutomation, "lc_ignoring", "lc_ignored > 50psi -> au_out",
+			)
+			used(ctx, key, ch.Key())
+			label(ctx, &ch, "bar")
+			adopt(ctx, first(ch), nil)
+			Expect(svc.LabelChanges(ctx, labeled(ch, "kPa"))).To(BeEmpty())
 		})
 	})
 })

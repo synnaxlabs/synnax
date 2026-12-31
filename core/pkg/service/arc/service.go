@@ -20,6 +20,7 @@ import (
 	"sync"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
@@ -50,6 +51,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/debounce"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -265,15 +267,24 @@ func (s *Service) checkedRoot(
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	base Base,
+	view unitView,
 ) (*symbol.Symbol, *resolver.BareGuard, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
+		r := resolver.NewChecked(
+			s.cfg.Channel, snap, base.Project, lookups, units...,
+		)
+		if view.relabeled != nil {
+			r = resolver.Relabeled(r, *view.relabeled, units...)
+		}
 		return readOnlyTimes{
-			Resolver: resolver.NewChecked(
-				s.cfg.Channel, snap, base.Project, lookups, units...,
-			),
+			Resolver:     r,
 			calculations: s.cfg.Calculation,
 			snap:         snap,
 		}
+	}
+	var opts []symbol.RootOption
+	if view.reported {
+		opts = append(opts, symbol.WithConversionsReported())
 	}
 	guard, err := resolver.NewBareGuard(
 		ctx,
@@ -292,6 +303,7 @@ func (s *Service) checkedRoot(
 		s.checkedModuleSource(snap, lookups, base.Project, channels),
 		nil,
 		true,
+		opts...,
 	)
 	guard.Bind(root)
 	return root, guard, nil
@@ -306,6 +318,7 @@ func (s *Service) newRoot(
 	source func(context.Context, string) (arctext.Module, error),
 	paths func(context.Context) ([]string, error),
 	hidden bool,
+	opts ...symbol.RootOption,
 ) *symbol.Symbol {
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
@@ -313,13 +326,11 @@ func (s *Service) newRoot(
 		Ambient:            standardSymbols,
 		ChannelNamesHidden: hidden,
 	})
-	return symbol.NewRoot(
-		channels,
-		standardSymbols(),
+	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
 		symbol.WithModules(loader),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
-	)
+	}, opts...)...)
 }
 
 func standardSymbols() []*symbol.Symbol {
@@ -406,6 +417,10 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 				Observable: s.cfg.DB.Observe(),
 				Translate:  projectChanged,
 			},
+			observe.Translator[gorp.Commit, struct{}]{
+				Observable: s.cfg.DB.Observe(),
+				Translate:  unitsChanged,
+			},
 		),
 	})
 }
@@ -433,6 +448,23 @@ func moduleChanged(_ context.Context, r gorp.TxReader[Key, *Arc]) (struct{}, boo
 		}
 	}
 	return struct{}{}, false
+}
+
+// unitsChanged reports whether c makes an Arc or a calculation ignore the unit of a
+// channel, or stop ignoring it.
+func unitsChanged(_ context.Context, c gorp.Commit) (struct{}, bool) {
+	// The links to the channels that a program reads and writes have a tag.
+	isUnit := func(l gorp.Link) bool {
+		return l.Target.Table == string(resource.TypeChannel) && l.Tag == 0
+	}
+	changed := slices.ContainsFunc(c.Changes, func(chg gorp.Change) bool {
+		return (chg.Record.Table == tableName ||
+			chg.Record.Table == string(resource.TypeCalculation)) &&
+			chg.Kind == gorp.ChangeUpdate &&
+			(slices.ContainsFunc(chg.Added, isUnit) ||
+				slices.ContainsFunc(chg.Removed, isUnit))
+	})
+	return struct{}{}, changed
 }
 
 // projectChanged reports whether c moves an Arc into or out of a project, which changes
@@ -482,20 +514,23 @@ func (s *Service) lspRoot(
 	channels symbol.Resolver,
 	modules unitChannels,
 	reader *project.Key,
+	opts ...symbol.RootOption,
 ) *symbol.Symbol {
 	return s.newRoot(
 		channels,
 		s.moduleSource(s.cfg.DB, reader, modules, access.readable()),
 		s.modulePaths(reader, access.allows),
 		false,
+		opts...,
 	)
 }
 
 // newDocumentRoot builds the root and the check of each analysis of the document at
 // doc. When doc names a stored Arc, or the output channel of a calculation, that the
 // subject can retrieve, the check refuses what the stored compile refuses
-// (resolver.BareGuard), and the root sees the channels and modules that the record
-// sees. When doc names a project or a channel folder that the subject can retrieve, the
+// (resolver.BareGuard) and warns of each place that the units it ignores would change,
+// and the root sees the channels and modules that the record sees. When doc names a
+// project or a channel folder that the subject can retrieve, the
 // root sees what a new record there sees. Any other document gets the root of
 // newLSPRoot and no check.
 func (s *Service) newDocumentRoot(
@@ -511,6 +546,15 @@ func (s *Service) newDocumentRoot(
 	channels := s.lspChannels(access, edited.project)
 	if !ok {
 		return s.lspRoot(access, channels(nil), channels, nil), nil, nil
+	}
+	reported := func(units []channel.UnitUse) *symbol.Symbol {
+		return s.lspRoot(
+			access,
+			channels(units),
+			channels,
+			edited.project,
+			symbol.WithConversionsReported(),
+		)
 	}
 	predicate, err := access.predicate(ctx)
 	if err != nil {
@@ -530,7 +574,17 @@ func (s *Service) newDocumentRoot(
 	}
 	root := s.lspRoot(access, guard, channels, edited.project)
 	guard.Bind(root)
-	return root, guard.Check, nil
+	return root, func(ctx context.Context, a lsp.Analysis) error {
+		if err := guard.Check(ctx, a.Locate); err != nil {
+			return err
+		}
+		return unitWarnings(
+			edited.units,
+			func(units []channel.UnitUse) diagnostics.Diagnostics {
+				return a.Analyze(reported(units))
+			},
+		)
+	}, nil
 }
 
 // edited is what the analysis of a document reads from the stored record that the
@@ -861,6 +915,10 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
+	// followed holds the entries of units that the Arc must drop, so that it stops
+	// ignoring those units: a resync found that they change nothing, or the build is
+	// from BuildWithUnits.
+	followed []channel.UnitUse
 	// entry is the Arc that the build compiled.
 	entry Arc
 	// lookups holds each read that the compile made, the read of the Arc included.
@@ -872,16 +930,58 @@ type Build struct {
 // is not an error, since the Build holds the failure. Build returns query.ErrNotFound
 // when no Arc has key, and resolver.ErrLookupsChanged as CompileConsistent does.
 func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
+	return s.build(ctx, key, nil)
+}
+
+// build is Build, and calls inspect with each build that passed, before it checks the
+// lookups of the build. A nil inspect does nothing.
+func (s *Service) build(
+	ctx context.Context,
+	key Key,
+	inspect func(context.Context, gorp.Snapshot, *Build) error,
+) (Build, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
 	) (Build, error) {
 		b, err := s.buildIn(ctx, snap, lookups, key)
-		if err != nil || b.err == nil {
+		if err != nil {
 			return b, err
 		}
-		err = s.buildFailed(ctx, snap, &b)
+		if b.err != nil {
+			err = s.buildFailed(ctx, snap, &b)
+		} else if inspect != nil {
+			err = inspect(ctx, snap, &b)
+		}
 		return b, err
+	})
+}
+
+// BuildWithUnits builds the Arc with key as Build does, but as if it read each channel
+// in the unit of the channel. Writer.UpdateTask with the build makes the Arc do so from
+// then on. BuildWithUnits returns an error wrapping validate.ErrValidation when the Arc
+// does not compile with the units, and one wrapping query.ErrNotFound when it does not
+// exist.
+func (s *Service) BuildWithUnits(ctx context.Context, key Key) (Build, error) {
+	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
+		snap gorp.Snapshot,
+		lookups *resolver.Lookups,
+	) (Build, error) {
+		b, err := s.buildArc(ctx, snap, lookups, key, true)
+		if err != nil {
+			return Build{}, err
+		}
+		if b.err == nil {
+			return b, nil
+		}
+		if err = s.buildFailed(ctx, snap, &b); err != nil {
+			return Build{}, err
+		}
+		return Build{}, errors.Wrapf(
+			validate.ErrValidation,
+			"does not compile with the units of its channels: %s",
+			b.err.Error(),
+		)
 	})
 }
 
@@ -893,14 +993,33 @@ func (s *Service) buildIn(
 	lookups *resolver.Lookups,
 	key Key,
 ) (Build, error) {
+	return s.buildArc(ctx, snap, lookups, key, false)
+}
+
+// buildArc builds the Arc with key as buildIn does. With followed, it builds the Arc as
+// if it ignored no unit.
+func (s *Service) buildArc(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	key Key,
+	followed bool,
+) (Build, error) {
 	a, hash, err := s.retrieveHashed(ctx, snap, key)
 	if err != nil {
 		return Build{}, err
 	}
 	base := a.Base()
 	s.recordArc(lookups, key, hash, base)
-	b := Build{lookups: lookups, entry: a}
-	root, guard, err := s.checkedRoot(ctx, snap, lookups, base)
+	b := Build{lookups: lookups}
+	if followed {
+		units := channel.FollowUnits(base.Units)
+		b.followed = lo.Without(base.Units, units...)
+		base.Units = units
+		a.SetBase(base)
+	}
+	b.entry = a
+	root, guard, err := s.checkedRoot(ctx, snap, lookups, base, unitView{})
 	if err != nil {
 		return Build{}, err
 	}

@@ -124,8 +124,14 @@ var _ = Describe("Units of channels", func() {
 		func(ctx SpecContext, g graph.Graph, message string) {
 			Expect(compile(ctx, g)).To(MatchError(ContainSubstring(message)))
 		},
-		Entry("a comparison in two units", compare(1, 2), "bar"),
-		Entry("a write in another unit", direct(1, 2), "bar"),
-		Entry("a write in a unit of another kind", direct(3, 5), "°C"),
+		Entry("a comparison in two units", compare(1, 2),
+			"f64 bar is not compatible with f64 psi in edge from "+
+				"'on' output 'output' to 'gt' input 'b'"),
+		Entry("a write in another unit", direct(1, 2),
+			"f64 psi is not compatible with f64 bar in edge from "+
+				"'on' output 'output' to 'write' input 'input'"),
+		Entry("a write in a unit of another kind", direct(3, 5),
+			"f64 °C is not compatible with f64 psi in edge from "+
+				"'on' output 'output' to 'write' input 'input'"),
 	)
 })

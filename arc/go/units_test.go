@@ -10,12 +10,19 @@
 package arc_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Units of channels", func() {
@@ -82,4 +89,53 @@ var _ = Describe("Units of channels", func() {
 			"sequence main() {\nstage s {\np_psi -> out_bar\n}\n}\np_psi => main()",
 			bar),
 	)
+})
+
+var _ = Describe("CompileModule", func() {
+	// compile compiles source, a module that reads the channel p in unit.
+	compile := func(ctx SpecContext, source, unit string) arc.Program {
+		GinkgoHelper()
+		return MustSucceed(arc.CompileModule(
+			ctx,
+			arc.Text{Raw: source},
+			symbol.NewRoot(StaticResolver{{
+				Name: "p",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(units.In(types.F64(), unit)),
+				ID:   100,
+			}}, stl.NewSymbols()),
+		))
+	}
+
+	DescribeTable("Should compile a body that nothing calls",
+		func(ctx SpecContext, source string, same bool) {
+			psi, bar := compile(ctx, source, "psi"), compile(ctx, source, "bar")
+			Expect(slices.Equal(psi.WASM, bar.WASM)).To(Equal(same))
+		},
+		Entry("that converts no number",
+			"export func f() bool { return p > 50 }", true),
+		Entry("that converts a number",
+			"export func f() bool { return p > 50psi }", false),
+	)
+
+	DescribeTable("Should give the exports that an importer reads",
+		func(ctx SpecContext, source string, same bool) {
+			psi, bar := compile(ctx, source, "psi"), compile(ctx, source, "bar")
+			Expect(symbol.SameExports(psi.Symbols, bar.Symbols)).To(Equal(same))
+		},
+		Entry("a name for a channel", "export limit := p", true),
+		Entry("a function", "export func f() f64 { return 1.0 }", true),
+		Entry("a value in the unit", "export gain := p * 2.0", false),
+		Entry("a value in the unit that stays in the module", "gain := p * 2.0", true),
+		Entry("a struct with a channel",
+			"export struct tank { pt chan f64, }\nexport ox := tank{pt = p}", false),
+	)
+
+	It("Should return the errors of a module", func(ctx SpecContext) {
+		Expect(arc.CompileModule(
+			ctx,
+			arc.Text{Raw: "export func f() f64 { return missing }"},
+			symbol.NewRoot(nil, stl.NewSymbols()),
+		)).Error().To(MatchError(ContainSubstring("undefined symbol: missing")))
+	})
 })

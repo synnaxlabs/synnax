@@ -62,6 +62,51 @@ UnitUse struct {
     @go output  "core/pkg/service/channel"
 }
 
+UnitChange struct {
+    line    uint32 = 0 {
+        @doc value """
+            is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+            calculation, or the program as a whole.
+        """
+    }
+    message string {
+        @doc value "is what changes, such as that 50psi is 3.44738 bar."
+    }
+    refused bool = false {
+        @doc value "is true when the program does not compile with the change."
+    }
+
+    @cpp omit
+    @doc value """
+        is one place where a program takes other numbers when the unit of a channel
+        changes.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
+UnitEffect struct {
+    record  resource.ID  {
+        @doc value "is the Arc, or the channel that the calculation writes."
+    }
+    name    string       {
+        @doc value "is the name of the record."
+    }
+    changes UnitChange[] {
+        @doc value """
+            is each change in the program of the record, in the order of its text.
+        """
+    }
+
+    @cpp omit
+    @doc value """
+        is a record whose program takes other numbers when the unit of a channel
+        changes.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
 Name = string {
     @doc value """
         is a human-readable name for a channel. It can hold any visible text, but no '.'

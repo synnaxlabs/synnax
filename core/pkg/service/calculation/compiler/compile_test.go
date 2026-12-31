@@ -168,6 +168,31 @@ var _ = Describe("Compile", func() {
 			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
 	)
 
+	It("Should read a relabeled channel in its new unit", func(ctx SpecContext) {
+		base := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "psi"},
+		}
+		Create(ctx, db, channelSvc, &base)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: "return " + base.Name + " + 50psi",
+		}))
+		cfg := compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+			Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+		}
+		before := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		cfg.Relabeled = new(MustSucceed(channel.LabelUnit(base, 0, "bar")))
+		after := MustSucceed(compiler.CompileIn(ctx, db, cfg))
+		Expect(after.SameCode(before)).To(BeFalse())
+		Expect(after.Functions[0].Inputs[0].Type.Unit).
+			To(HaveValue(HaveField("Name", "bar")))
+	})
+
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
@@ -795,6 +820,68 @@ var _ = Describe("HasDerivative", func() {
 			{Variant: calculation.MaxOperation{Window: window}},
 			{Variant: calculation.DerivativeOperation{}},
 		}, true),
+	)
+})
+
+var _ = Describe("CompileIn", func() {
+	// compile compiles expression over in and other, which name their units with uses,
+	// and gives its result to a channel with no unit.
+	var in, other, out channel.Channel
+	BeforeEach(func(ctx SpecContext) {
+		in, other = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "bar"},
+		}, channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, db, channelSvc, &in)
+		Create(ctx, db, channelSvc, &other)
+		out = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return 1.0",
+		}))
+	})
+	compile := func(
+		ctx SpecContext,
+		expression string,
+		uses ...channel.UnitUse,
+	) (compiler.Module, error) {
+		return compiler.CompileIn(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation: calculation.Calculation{
+				Output:     out.Key(),
+				Expression: expression,
+				Units:      uses,
+			},
+		})
+	}
+
+	It("Should refuse an expression that does not compile", func(ctx SpecContext) {
+		Expect(compile(ctx, "return "+in.Name+" + 5K")).Error().
+			To(MatchError(ContainSubstring("incompatible dimensions")))
+	})
+
+	DescribeTable("Should tell whether a unit changes the code of",
+		func(ctx SpecContext, format string, same bool) {
+			expression := strings.NewReplacer("in", in.Name, "other", other.Name).
+				Replace(format)
+			before := MustSucceed(compile(ctx, expression, channel.UnitUse{
+				Channel: in.Key(),
+				Unit:    channel.UnitKey(telem.UnknownUnit),
+			}))
+			after := MustSucceed(compile(ctx, expression))
+			Expect(before.SameCode(after)).To(Equal(same))
+			Expect(after.SameCode(after)).To(BeTrue())
+		},
+		Entry("a product with a plain number", "return in * 2.0", true),
+		Entry("a sum with a channel with no unit", "return in + other", true),
+		Entry("a sum with a number with a unit", "return in + 50psi", false),
 	)
 })
 

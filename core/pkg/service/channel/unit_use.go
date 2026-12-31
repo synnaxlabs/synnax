@@ -54,6 +54,14 @@ func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse 
 	return uses
 }
 
+// FollowUnits returns uses without the entries that ignore the unit of a channel. A
+// program with these uses reads each of those channels in the unit that it has.
+func FollowUnits(uses []UnitUse) []UnitUse {
+	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
+		return u.Unit == UnitKey(telem.UnknownUnit)
+	})
+}
+
 // KeepUnits returns the entries of uses whose channel is in used.
 func KeepUnits(uses []UnitUse, used []Key) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {

@@ -202,6 +202,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		}
 
 		var ok bool
+		meets := firstType
 		if firstType, ok = checkOperand(
 			ctx,
 			opName,
@@ -213,6 +214,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		); !ok {
 			return
 		}
+		reportOperands(ctx, items[0], items[i], meets, nextType)
 	}
 	checkSeriesLengths(ctx)
 }
@@ -456,6 +458,7 @@ func checkMixedModulo(
 			if !units.ValidateBinaryOp(ctx, "%", left, right) {
 				return
 			}
+			reportOperands(ctx, unaries[0], unaries[i], left, right)
 			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
 		case parser.ArcLexerSLASH:
 			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
@@ -967,6 +970,7 @@ func analyzeLiteral(
 		for _, element := range series.ExpressionList().AllExpression() {
 			Analyze(ctx.Child(element))
 		}
+		reportElements(ctx, series.ExpressionList().AllExpression())
 	}
 }
 
@@ -1004,6 +1008,7 @@ func analyzeTypeCast(
 		)
 		return
 	}
+	ReportConversion(ctx, expr, sourceType, targetType)
 	if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
 		ctx.Diagnostics.Add(codes.InvalidCast.Atf(
 			ctx.AST,

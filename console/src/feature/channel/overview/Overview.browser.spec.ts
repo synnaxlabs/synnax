@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel,
   DataType,
   PathError,
@@ -764,6 +765,72 @@ describe("Channel.Overview", () => {
       await waitFor(async () =>
         expect((await read(ch.key)).units).toEqual({ 0: "bar", 1: "bar" }),
       );
+    });
+
+    /** Creates an automation that compares the channel with 50psi. */
+    const createReader = async (ch: channel.Channel): Promise<arc.Arc> => {
+      const high = await client.channels.create({
+        name: uniqueName("high"),
+        dataType: DataType.BOOLEAN,
+        virtual: true,
+      });
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${high.name}` } },
+      });
+      // The Core stores the channels of an automation a moment after the create.
+      await expect
+        .poll(async () => (await client.arcs.retrieve(a.key)).reads)
+        .toEqual([ch.key]);
+      return a;
+    };
+
+    it("should list the automations that a correction changes", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const a = await createReader(ch);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await screen.findByText(/These automations and calculations change:$/);
+      await screen.findByText(a.name);
+      await screen.findByText("Line 1: 50psi is 3.44738 bar");
+    });
+
+    it("should list an automation from after the unit was last typed", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      await createReader(ch);
+      await renderOverview(ch.key);
+      await fill(await findUnit(), "bar");
+      await screen.findByText("Line 1: 50psi is 3.44738 bar");
+      await choose("Cancel");
+      await createReader(ch);
+      await fill(await findUnit(), "bar");
+      await waitFor(() =>
+        expect(screen.getAllByText("Line 1: 50psi is 3.44738 bar")).toHaveLength(2),
+      );
+    });
+
+    it("should count the automations that the user cannot open", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const a = await createReader(ch);
+      const as = await createChannelUser("retrieve", "update");
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "bar");
+      await screen.findByText("1 that you cannot open");
+      expect(screen.queryByText(a.name)).toBeNull();
+    });
+
+    it("should say that it did not find the automations, and still save", async () => {
+      const ch = await createWithUnit({ unit: "psi" });
+      const as = createTestClient();
+      vi.spyOn(as.arcs, "retrieveUnitChanges").mockRejectedValue(
+        new Error("no answer"),
+      );
+      await renderOverview(ch.key, { as });
+      await fill(await findUnit(), "bar");
+      await screen.findByText(/could not find the automations and calculations/);
+      await choose("Correct unit");
+      await waitFor(async () => expect((await read(ch.key)).unit).toEqual("bar"));
     });
 
     it("should leave samples in another unit out of a first unit", async () => {

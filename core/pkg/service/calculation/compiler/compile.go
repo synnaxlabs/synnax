@@ -12,6 +12,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -74,6 +75,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
+	// Relabeled is a channel with other texts of its units than the store has. The
+	// calculation compiles as if the store had them.
+	//
+	// [OPTIONAL]
+	Relabeled *channel.Channel
 }
 
 var _ config.Config[Config] = Config{}
@@ -83,6 +89,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
 	c.Clocks = override.Nil(c.Clocks, other.Clocks)
+	c.Relabeled = override.Nil(c.Relabeled, other.Relabeled)
 	return c
 }
 
@@ -138,20 +145,7 @@ func Check(
 	if err != nil {
 		return err
 	}
-	_, err = compileAnalyzed(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(
-			resolver.New(
-				cfg.ChannelService,
-				snap,
-				cfg.Channel.Project,
-				cfg.Calculation.Units...,
-			),
-		),
-		result,
-	)
+	_, err = compileAnalyzed(ctx, snap, cfg, consistentSymbols(snap, cfg), result)
 	return err
 }
 
@@ -182,6 +176,45 @@ type Module struct {
 	Primary channel.Key
 }
 
+// SameCode reports whether m and other compute the same values from the same samples.
+// The names of their channels can differ.
+func (m Module) SameCode(other Module) bool { return bytes.Equal(m.WASM, other.WASM) }
+
+// CompileIn compiles the calculation of cfg against snap, as Compile does without its
+// retries.
+func CompileIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfgs ...Config,
+) (Module, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Module{}, err
+	}
+	return compile(ctx, snap, cfg, consistentSymbols(snap, cfg), nil)
+}
+
+// consistentSymbols returns the resolver of the channels that the calculation of cfg
+// reads through snap.
+func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
+	return resolver.NewConsistent(
+		cfg.relabel(resolver.New(
+			cfg.ChannelService,
+			snap,
+			cfg.Channel.Project,
+			cfg.Calculation.Units...,
+		)),
+	)
+}
+
+// relabel returns symbols with the units of c.Relabeled.
+func (c Config) relabel(symbols arc.SymbolResolver) arc.SymbolResolver {
+	if c.Relabeled == nil {
+		return symbols
+	}
+	return resolver.Relabeled(symbols, *c.Relabeled, c.Calculation.Units...)
+}
+
 // Compile builds a full execution Module for the given calculated channel. The module
 // includes WASM bytecode, an execution graph with operation nodes, and the channel
 // dependencies the calculation reads from and writes to. It reads db as
@@ -199,13 +232,13 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			resolver.NewChecked(
+			cfg.relabel(resolver.NewChecked(
 				cfg.ChannelService,
 				snap,
 				cfg.Channel.Project,
 				lookups,
 				cfg.Calculation.Units...,
-			),
+			)),
 			lookups,
 		)
 	})

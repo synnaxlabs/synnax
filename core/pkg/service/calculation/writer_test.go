@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -773,6 +774,77 @@ var _ = Describe("Writer", func() {
 			})
 		}
 
+		Describe("LabelChanges", func() {
+			// changes returns what changes once the unit of ch has the label text.
+			changes := func(
+				ctx SpecContext, ch channel.Key, text string,
+			) []channel.UnitEffect {
+				GinkgoHelper()
+				var stored channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(ch)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				effects, hidden := MustSucceed2(svc.LabelChanges(
+					ctx,
+					node.DB,
+					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
+					func(resource.ID) bool { return true },
+				))
+				Expect(hidden).To(BeZero())
+				return effects
+			}
+			effect := func(name string, matcher types.GomegaMatcher) types.GomegaMatcher {
+				return ConsistOf(SatisfyAll(
+					HaveField("Name", name),
+					HaveField("Changes", ConsistOf(matcher)),
+				))
+			}
+			otherNumbers := Equal(channel.UnitChange{
+				Message: "the calculation gives other numbers",
+			})
+
+			It("Should name a calculation that gives other numbers", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "converts", "return in + 50psi"))
+				MustSucceed(output(ctx, "plain", "return in * 2.0"))
+				effects := changes(ctx, in.Key(), "bar")
+				Expect(effects).To(effect("converts", otherNumbers))
+				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
+			})
+
+			It("Should name a calculation that does not compile with the label", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "refused", "return in + 50psi"))
+				Expect(changes(ctx, in.Key(), "K")).To(effect("refused", SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Message", ContainSubstring("incompatible dimensions")),
+				)))
+			})
+
+			It("Should name the calculation that writes the channel", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "written", "return in"))
+				Expect(
+					changes(ctx, c.Output, "bar"),
+				).To(effect("written", otherNumbers))
+			})
+
+			It("Should leave out a calculation that ignores the unit", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
+				label(ctx, in, "", "bar", nil)
+				Expect(changes(ctx, in.Key(), "kPa")).To(BeEmpty())
+			})
+		})
+
 		It("Should read a channel in its unit", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)
 			MustSucceed(output(ctx, "fits", "return in + 5K"))
@@ -836,6 +908,65 @@ var _ = Describe("Writer", func() {
 				To(MatchError(ContainSubstring("incompatible dimensions")))
 		})
 
+		DescribeTable("Should follow the first unit of a channel that it read before",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				Expect(output(ctx, "refused", "return in + 5K")).Error().
+					To(MatchError(ContainSubstring("incompatible dimensions")))
+			},
+			Entry("in a number with no unit", "return in * 2.0"),
+			Entry("in a comparison with a number with no unit",
+				"if in > 50 { return 1.0 } return 0.0"),
+			Entry("in a sum with a channel with no unit", "return in + other"),
+		)
+
+		DescribeTable("Should ignore the first unit of a channel that changes a number",
+			func(ctx SpecContext, expression string) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				c := MustSucceed(output(ctx, "calc", expression))
+				label(ctx, in, "", "bar", nil)
+				Expect(stored(ctx, c.Key).Units).
+					To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+				By("Taking the number that the unit changes out of the expression")
+				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			},
+			Entry("in a comparison", "if in > 50psi { return 1.0 } return 0.0"),
+			Entry("in a sum with a number", "return in + 50psi"),
+			Entry("in a sum with a channel", "return in + tank"),
+		)
+
+		It("Should ignore a first unit that converts into the unit of the output", func(
+			ctx SpecContext,
+		) {
+			c := MustSucceed(output(ctx, "out", "return in * 2.0"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "psi", nil)
+			label(ctx, in, "", "bar", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+		})
+
+		It("Should ignore each first unit while one of them changes a number", func(
+			ctx SpecContext,
+		) {
+			other := createVirtual(ctx, "second")
+			c := MustSucceed(output(ctx, "calc", "return in + 50psi + second * 2.0"))
+			label(ctx, in, "", "bar", nil)
+			label(ctx, other, "", "psi", nil)
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+				channel.UnitUse{Channel: in.Key(), Unit: ignored},
+				channel.UnitUse{Channel: other.Key(), Unit: ignored},
+			))
+		})
+
 		It("Should keep the results of a calculation whose output gets its first unit",
 			func(ctx SpecContext) {
 				label(ctx, in, "", "K", nil)
@@ -851,6 +982,25 @@ var _ = Describe("Writer", func() {
 				By("Compiling the expression again")
 				Expect(edit(ctx, c.Key, "return in * 3.0")).To(Succeed())
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(kept))
+			})
+
+		It("Should convert to the unit of an output whose first label was corrected",
+			func(ctx SpecContext) {
+				label(ctx, in, "", "K", nil)
+				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				var out channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(c.Output)).
+					Entry(&out).
+					Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).ToNot(BeEmpty())
+				By("Naming the unit that the results are in")
+				label(ctx, out, "°R", "K", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+				By("Asking for another unit")
+				label(ctx, out, "K", "°R", nil)
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			})
 
 		DescribeTable("Should change no calculation",

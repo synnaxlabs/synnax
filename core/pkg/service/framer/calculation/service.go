@@ -12,7 +12,6 @@
 package calculation
 
 import (
-	"bytes"
 	"context"
 	"reflect"
 	"slices"
@@ -592,13 +591,14 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 	)
 }
 
-// sameModule reports whether a and b run the same calculation on channels of the same
-// types, clocks, and units. The names of the channels can differ.
+// sameModule reports whether a and b run the same calculation, with the same code, on
+// channels of the same types, clocks, and units. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
 		a.Channel.Unit == b.Channel.Unit &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
+		a.SameCode(b) &&
 		// A primary with no stamps of its own is not in the Primary of the module.
 		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
 		slices.EqualFunc(
@@ -608,9 +608,7 @@ func sameModule(a, b compiler.Module) bool {
 		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
-		digests(a).Equal(digests(b)) &&
-		// The code holds each conversion, so it differs after a label of a unit.
-		bytes.Equal(a.WASM, b.WASM)
+		digests(a).Equal(digests(b))
 }
 
 // digests returns the digest of each channel that m touches, without its name.

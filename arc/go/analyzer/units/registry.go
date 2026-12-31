@@ -14,7 +14,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 )
 
@@ -129,7 +128,7 @@ const plainNanoseconds = "nsec"
 // size Arc cannot hold, such as °C or psig, has no scale, so it converts to no other
 // unit.
 func In(t types.Type, text string) types.Type {
-	if isTimestamp(t) {
+	if types.IsTimestamp(t) {
 		return t
 	}
 	shared, ok := unit.Find(text)
@@ -137,7 +136,7 @@ func In(t types.Type, text string) types.Type {
 		return types.WithUnit(t, nil)
 	}
 	u := bySymbol[shared.Symbol]
-	if isTimestamp(types.WithUnit(t, &u)) {
+	if types.IsTimestamp(types.WithUnit(t, &u)) {
 		u.Name = plainNanoseconds
 	}
 	return types.WithUnit(t, &u)
@@ -146,13 +145,8 @@ func In(t types.Type, text string) types.Type {
 // InUnitOf returns the type t in the unit of the type of. A timestamp stays one, and
 // gives no unit.
 func InUnitOf(t, of types.Type) types.Type {
-	if of.Unit == nil || isTimestamp(of) {
+	if of.Unit == nil || types.IsTimestamp(of) {
 		return In(t, "")
 	}
 	return In(t, of.Unit.Name)
-}
-
-func isTimestamp(t types.Type) bool {
-	dt, ok := t.ToTelem()
-	return ok && dt == telem.TimestampT
 }

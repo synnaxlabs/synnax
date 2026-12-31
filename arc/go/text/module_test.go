@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -378,6 +380,68 @@ export waiter := starter(` + argument + `)
 				))
 			})
 		})
+	})
+
+	DescribeTable(
+		"Should read a module's name for a channel in the unit of the importer",
+		func(ctx SpecContext, program, message string) {
+			pressure := func(unit string) symbol.Resolver {
+				return StaticResolver{
+					{
+						Name: "p",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(units.In(types.F64(), unit)),
+						ID:   105,
+					},
+					chans[0],
+				}
+			}
+			loader := text.NewLoader(text.LoaderConfig{
+				Source: func(context.Context, string) (text.Module, error) {
+					return text.Module{
+						Text:     text.Text{Raw: "export limit := p"},
+						Channels: pressure("psi"),
+					}, nil
+				},
+			})
+			_, diag := text.Analyze(ctx, parse("import m\n"+program), symbol.NewRoot(
+				pressure("K"), stl.NewSymbols(), symbol.WithModules(loader),
+			))
+			if message == "" {
+				Expect(diag).To(HaveNoDiagnostics())
+				return
+			}
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("in a comparison that fits", "func f() bool { return m.limit > 5K }", ""),
+		Entry(
+			"in a comparison that fits only the module",
+			"func f() bool { return m.limit > 5psi }",
+			"incompatible dimensions",
+		),
+	)
+
+	It("Should let editor requests resolve a module's name for a channel at once", func(
+		ctx SpecContext,
+	) {
+		sources["m"] = "export limit := trig\nexport fire := trig"
+		i, diag := analyzeIR(ctx, "import m\nfunc f() u8 { return m.fire }")
+		Expect(diag).To(HaveNoDiagnostics())
+		var requests sync.WaitGroup
+		for range 8 {
+			requests.Go(func() {
+				defer GinkgoRecover()
+				for range 100 {
+					limit := MustSucceed(i.Symbols.ResolveName(
+						ctx,
+						parser.Name{Head: "m", Tail: "limit"},
+						symbol.WithoutUsageTracking,
+					))
+					Expect(limit.Name).To(Equal("limit"))
+				}
+			})
+		}
+		requests.Wait()
 	})
 
 	DescribeTable("Should give the hint of a member that a module does not hold",
