@@ -105,7 +105,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			first := x.folder(ctx, name, parent)
 			second := MustSucceed(x.tryFolder(ctx, UniqueChannelName(), parent))
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
-				return w.Rename(ctx, second.Key, name)
+				return w.Apply(ctx, second.Key, group.NewSetAction(group.SetPayload{
+					Path: []string{"name"}, Value: name,
+				}))
 			})).To(Succeed())
 			ch := x.createIn(ctx, UniqueChannelName(), parent)
 			Expect(x.apply(ctx, ch.Key(), channel.NewRenameAction(

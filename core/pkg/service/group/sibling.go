@@ -333,35 +333,11 @@ func (s *Service) NumberDuplicateNames(
 	return renames, nil
 }
 
-// CheckRename returns the error that Writer.Rename of the group key to name returns for
-// a name that a group beside the group holds, as seen by snap. It returns nil for a
-// name whose holder allowed refuses, so that its answer names no record that the caller
-// cannot see. A nil allowed accepts each record.
-func (s *Service) CheckRename(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-	name string,
-	allowed func(resource.ID) (bool, error),
-) error {
-	var g Group
-	if err := s.NewRetrieve().
-		Where(MatchKeys(key)).
-		Entry(&g).
-		Exec(ctx, snap); err != nil {
-		return err
-	}
-	if name == g.Name {
-		return nil
-	}
-	g.Name = name
-	return SiblingError(s.CheckArrivals(ctx, snap, ArrivalsOf(g), nil, allowed))
-}
-
 // CheckHandle returns the error that Writer.ChangeHandle of the group key to next
 // returns for a handle that breaks the format, or one that a member or a group beside
-// the group holds, as seen by snap. It passes over a handle whose holder allowed
-// refuses, as CheckRename does. A nil allowed accepts each record.
+// the group holds, as seen by snap. It returns nil for a handle whose holder allowed
+// refuses, so that its answer names no record that the caller cannot see. A nil allowed
+// accepts each record.
 func (s *Service) CheckHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -393,7 +369,7 @@ func (s *Service) CheckHandle(
 // CheckMove returns the error that Writer.SetParent of the groups keys to the group
 // parent, or for nil to the TopParent of each, returns for a name that a member or a
 // group there holds, or that two of the groups share, as seen by snap. It passes over a
-// name whose holder allowed refuses, as CheckRename does. A nil allowed accepts each
+// name whose holder allowed refuses, as CheckHandle does. A nil allowed accepts each
 // record.
 func (s *Service) CheckMove(
 	ctx context.Context,

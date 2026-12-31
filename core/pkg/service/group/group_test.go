@@ -429,7 +429,7 @@ var _ = Describe("Group", Ordered, func() {
 		It("Should rename a group", func(ctx SpecContext) {
 			created := create(ctx, "original-name", nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, created.Key, "renamed")
+				return setName(ctx, svc.NewWriter(tx), created.Key, "renamed")
 			})).To(Succeed())
 			Expect(retrieve(ctx, created.Key).Name).To(Equal("renamed"))
 		})
@@ -437,7 +437,7 @@ var _ = Describe("Group", Ordered, func() {
 		It("Should reject an empty name", func(ctx SpecContext) {
 			created := create(ctx, "keep-name", nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, created.Key, "")
+				return setName(ctx, svc.NewWriter(tx), created.Key, "")
 			})).
 				To(MatchError(ContainSubstring("name: required")))
 		})

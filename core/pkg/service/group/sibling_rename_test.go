@@ -18,8 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -79,7 +77,9 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		g := MustSucceed(create(ctx, unique("live"), resource.TypeColor, nil))
 		refused := MatchError("name: a palette named " + held.Name + " already exists")
 		Expect(createErr(ctx, held.Name, resource.TypeColor)).To(refused)
-		Expect(svc.CheckRename(ctx, db, g.Key, held.Name, nil)).To(refused)
+		Expect(write(ctx, func(w group.Writer) error {
+			return setName(ctx, w, g.Key, held.Name)
+		})).To(refused)
 	})
 
 	It("Should keep a folder writable when it is renamed to its own name", func(
@@ -87,18 +87,18 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 	) {
 		g := MustSucceed(create(ctx, unique("self"), resource.TypeDevice, nil))
 		Expect(write(ctx, func(w group.Writer) error {
-			return w.Rename(ctx, g.Key, g.Name)
+			return setName(ctx, w, g.Key, g.Name)
 		})).To(Succeed())
 	})
 
-	Describe("CheckRename", func() {
+	Describe("Rename", func() {
 		rename := func(ctx context.Context, key group.Key, name string) error {
 			return write(ctx, func(w group.Writer) error {
-				return w.Rename(ctx, key, name)
+				return setName(ctx, w, key, name)
 			})
 		}
 
-		DescribeTable("Should return the error of the rename for a taken name",
+		DescribeTable("Should refuse a taken name",
 			func(ctx SpecContext, inFolder bool, where string) {
 				var parent *group.Group
 				if inFolder {
@@ -115,7 +115,6 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 				refused := MatchError(
 					"name: a group named " + other.Name + " already exists" + where,
 				)
-				Expect(svc.CheckRename(ctx, db, g.Key, other.Name, nil)).To(refused)
 				Expect(rename(ctx, g.Key, other.Name)).To(refused)
 			},
 			Entry("at the top", false, ""),
@@ -126,8 +125,8 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 			ctx SpecContext,
 		) {
 			g := MustSucceed(create(ctx, unique("free"), resource.TypeDevice, nil))
-			Expect(svc.CheckRename(ctx, db, g.Key, unique("free"), nil)).To(Succeed())
-			Expect(svc.CheckRename(ctx, db, g.Key, g.Name, nil)).To(Succeed())
+			Expect(rename(ctx, g.Key, g.Name)).To(Succeed())
+			Expect(rename(ctx, g.Key, unique("free"))).To(Succeed())
 		})
 
 		It("Should accept a name that a group of a scope with no namespace shares",
@@ -135,41 +134,9 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 				name := unique("shared")
 				MustSucceed(create(ctx, name, resource.TypeRange, nil))
 				g := MustSucceed(create(ctx, unique("range"), resource.TypeRange, nil))
-				Expect(svc.CheckRename(ctx, db, g.Key, name, nil)).To(Succeed())
 				Expect(rename(ctx, g.Key, name)).To(Succeed())
 			},
 		)
-
-		It("Should ask allowed for the holder, and accept a hidden one", func(
-			ctx SpecContext,
-		) {
-			other := MustSucceed(create(ctx, unique("o"), resource.TypeDevice, nil))
-			g := MustSucceed(create(ctx, unique("live"), resource.TypeDevice, nil))
-			var asked []resource.ID
-			Expect(svc.CheckRename(ctx, db, g.Key, other.Name, func(
-				id resource.ID,
-			) (bool, error) {
-				asked = append(asked, id)
-				return false, nil
-			})).To(Succeed())
-			Expect(asked).To(Equal([]resource.ID{other.ResourceID()}))
-		})
-
-		It("Should return the error of allowed", func(ctx SpecContext) {
-			other := MustSucceed(create(ctx, unique("o"), resource.TypeDevice, nil))
-			g := MustSucceed(create(ctx, unique("live"), resource.TypeDevice, nil))
-			failed := errors.New("access check failed")
-			Expect(svc.CheckRename(ctx, db, g.Key, other.Name, func(
-				resource.ID,
-			) (bool, error) {
-				return false, failed
-			})).To(MatchError(failed))
-		})
-
-		It("Should fail for a group that does not exist", func(ctx SpecContext) {
-			Expect(svc.CheckRename(ctx, db, uuid.New(), unique("free"), nil)).
-				To(MatchError(query.ErrNotFound))
-		})
 	})
 
 	It(
@@ -216,13 +183,13 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		a := MustSucceed(create(ctx, unique("a"), resource.TypeDevice, nil))
 		b := MustSucceed(create(ctx, unique("b"), resource.TypeDevice, nil))
 		Expect(write(ctx, func(w group.Writer) error {
-			if err := w.Rename(ctx, a.Key, unique("tmp")); err != nil {
+			if err := setName(ctx, w, a.Key, unique("tmp")); err != nil {
 				return err
 			}
-			if err := w.Rename(ctx, b.Key, a.Name); err != nil {
+			if err := setName(ctx, w, b.Key, a.Name); err != nil {
 				return err
 			}
-			return w.Rename(ctx, a.Key, b.Name)
+			return setName(ctx, w, a.Key, b.Name)
 		})).To(Succeed())
 	})
 

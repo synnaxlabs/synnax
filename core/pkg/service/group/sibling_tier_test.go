@@ -78,7 +78,7 @@ var _ = Describe("Siblings of two tiers", func() {
 	}
 	rename := func(ctx context.Context, key group.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, key, name)
+			return setName(ctx, svc.NewWriter(tx), key, name)
 		})
 	}
 	moveToTop := func(ctx context.Context, key group.Key) error {
@@ -132,18 +132,15 @@ var _ = Describe("Siblings of two tiers", func() {
 		func(ctx SpecContext) {
 			g := store(ctx, stand3, "valves")
 			store(ctx, stand4, "pressure")
-			Expect(svc.CheckRename(ctx, db, g, "pressure", nil)).To(Succeed())
 			Expect(rename(ctx, g, "pressure")).To(Succeed())
 			Expect(rename(ctx, g, "valves")).To(Succeed())
 			Expect(create(ctx, "heaters", nil)).To(Succeed())
 			refused := MatchError(
 				"name: a group named heaters already exists in Global",
 			)
-			Expect(svc.CheckRename(ctx, db, g, "heaters", nil)).To(refused)
 			Expect(rename(ctx, g, "heaters")).To(refused)
 			store(ctx, stand3, "pumps")
 			refused = MatchError("name: a group named pumps already exists")
-			Expect(svc.CheckRename(ctx, db, g, "pumps", nil)).To(refused)
 			Expect(rename(ctx, g, "pumps")).To(refused)
 		},
 	)

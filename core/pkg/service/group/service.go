@@ -597,12 +597,3 @@ func (w Writer) ChangeHandle(ctx context.Context, key Key, next handle.Handle) e
 		NewSetAction(SetPayload{Path: []string{"handle"}, Value: next}),
 	)
 }
-
-// Rename renames the group with the given key by applying a set of the name.
-func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
-		ctx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
-	)
-}

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
@@ -121,7 +122,7 @@ var _ = Describe("Folder handles", func() {
 
 		It("Should keep the handle when the name changes", func(ctx SpecContext) {
 			g := create(ctx, "Stand 3")
-			Expect(svc.NewWriter(tx).Rename(ctx, g.Key, "Fridge")).To(Succeed())
+			Expect(setName(ctx, svc.NewWriter(tx), g.Key, "Fridge")).To(Succeed())
 			var stored group.Group
 			Expect(svc.NewRetrieve().Where(group.MatchKeys(g.Key)).Entry(&stored).
 				Exec(ctx, tx)).To(Succeed())
@@ -167,6 +168,16 @@ var _ = Describe("Folder handles", func() {
 				return false, nil
 			})).To(Succeed())
 			Expect(asked).To(Equal([]resource.ID{held.ResourceID()}))
+		})
+
+		It("Should return the error of allowed", func(ctx SpecContext) {
+			create(ctx, "held")
+			g, failed := create(ctx, "live"), errors.New("access check failed")
+			Expect(svc.CheckHandle(ctx, tx, g.Key, "held", func(
+				resource.ID,
+			) (bool, error) {
+				return false, failed
+			})).To(MatchError(failed))
 		})
 
 		It("Should fail to check a folder that does not exist", func(ctx SpecContext) {

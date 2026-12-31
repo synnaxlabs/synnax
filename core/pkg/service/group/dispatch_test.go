@@ -146,7 +146,7 @@ var _ = Describe("Dispatch", func() {
 	) {
 		rec := record()
 		Expect(write(ctx, func(w group.Writer) error {
-			if err := w.Rename(ctx, child.Key, "Gone"); err != nil {
+			if err := setName(ctx, w, child.Key, "Gone"); err != nil {
 				return err
 			}
 			return w.Delete(ctx, child.Key)
@@ -159,7 +159,7 @@ var _ = Describe("Dispatch", func() {
 	) {
 		rec := record()
 		Expect(write(ctx, func(w group.Writer) error {
-			if err := w.Rename(ctx, parent.Key, "Kept"); err != nil {
+			if err := setName(ctx, w, parent.Key, "Kept"); err != nil {
 				return err
 			}
 			return w.Delete(ctx, child.Key)
@@ -208,7 +208,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(frames[0].Actions).To(Equal([]group.Action{want()}))
 	},
 		Entry("a rename", func(ctx context.Context, w group.Writer) error {
-			return w.Rename(ctx, child.Key, "Renamed")
+			return setName(ctx, w, child.Key, "Renamed")
 		}, func() group.Action { return set("name", "Renamed") }),
 		Entry("a parent change", func(ctx context.Context, w group.Writer) error {
 			return w.SetParent(ctx, new(parent.ResourceID()), child.Key)
