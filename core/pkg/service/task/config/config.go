@@ -101,9 +101,8 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	// Version returns the current version of the store's config type, stamped on
-	// exported envelopes.
-	Version() imex.Version
+	// Format returns the form of the files that Export writes.
+	Format() imex.Format
 	// SetHooks sets the hooks of the store. Call it before the store serves writes.
 	SetHooks(hooks Hooks)
 }
@@ -1135,8 +1134,15 @@ func (s *Service[T, E]) moveTargets(
 	return nil
 }
 
-// Version implements Store.
-func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
+// Format implements Store.
+func (s *Service[T, E]) Format() imex.Format {
+	return imex.Format{
+		Type:    resource.TypeTask,
+		Version: s.cfg.Ladder.Latest,
+		Links:   s.cfg.Ladder.Links,
+		Updates: true,
+	}
+}
 
 // SetHooks implements Store.
 func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }

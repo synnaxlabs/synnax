@@ -24,6 +24,9 @@ type LocalKey = v4.LocalKey
 // UnitKey is the number of a unit in the units of its channel.
 type UnitKey = v4.UnitKey
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = v4.UnitUse
+
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
 type Name = v4.Name

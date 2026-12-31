@@ -116,11 +116,41 @@ export interface DescribeChangesArgs {
   nameAt: (place: task.Place) => string | undefined;
   /** Names a place as a person calls it. */
   labelAt: (place: task.Place) => string;
-  /** The channels whose tare a task holds. */
-  tared: ReadonlySet<channel.Key>;
 }
 
-const MOST_SWAPS = 3;
+const MOST_NAMES = 3;
+
+/** Says what channels lose at their new places, and which ones to check. */
+export const describeLosses = (
+  {
+    adjusted,
+    needs,
+    clearedTares,
+  }: Pick<task.SourceChanges, "adjusted" | "needs" | "clearedTares">,
+  names: ReadonlyMap<channel.Key, string>,
+): string[] => {
+  const sentences = adjusted.map(({ channels, note }) => {
+    const name = channels.length === 1 ? names.get(channels[0]) : undefined;
+    return `${name ?? `${channels.length} channels`}: ${note}.`;
+  });
+  needs.forEach(({ channel, address }) =>
+    sentences.push(
+      `Check ${names.get(channel) ?? "another channel"}, which still uses ${address}.`,
+    ),
+  );
+  const tared =
+    clearedTares.length > MOST_NAMES
+      ? `${clearedTares.length} channels`
+      : clearedTares.map((key) => names.get(key) ?? "a channel").join(", ");
+  if (tared !== "") sentences.push(`Clears the tare of ${tared}.`);
+  return sentences;
+};
+
+/** Says that the tasks with the names have no channels on. */
+export const describeAllOff = (names: readonly string[]): string =>
+  names.length === 1
+    ? `${names[0]} has no channels on, so it cannot start.`
+    : `${names.join(", ")} have no channels on, so they cannot start.`;
 
 /** Returns the moves that make room for the channels that the person picked. */
 export const swapsOf = (
@@ -131,19 +161,22 @@ export const swapsOf = (
 
 /** Says what a change of source does besides the moves that the person picked. */
 export const describeChanges = ({
-  changes: { moved, created, emptied, needs },
+  changes: { moved, created, emptied, allOff, ...losses },
   lines,
   picked,
   nameAt,
   labelAt,
-  tared,
 }: DescribeChangesArgs): string[] => {
   const names = new Map(
     lines.flatMap(({ channels }) => channels.map(({ key, name }) => [key, name])),
   );
   const swaps = swapsOf(moved, picked);
+  swaps.forEach(({ channels, from }) => {
+    const name = nameAt(from);
+    if (channels.length === 1 && name != null) names.set(channels[0], name);
+  });
   const sentences =
-    swaps.length > MOST_SWAPS
+    swaps.length > MOST_NAMES
       ? [`${swaps.length} other channels swap with these.`]
       : swaps.map(({ channels, from, to }) => {
           const [noun, verb] =
@@ -173,14 +206,8 @@ export const describeChanges = ({
     sentences.push(
       `${namesOf(emptied)} ${emptied.length > 1 ? "have" : "has"} no channels left.`,
     );
-  needs.forEach(({ channel, address }) =>
-    sentences.push(
-      `Check ${names.get(channel) ?? "another channel"}, which still uses ${address}.`,
-    ),
-  );
-  const lost = moved.flatMap(({ channels }) =>
-    channels.filter((c) => tared.has(c)).map((c) => names.get(c) ?? "a channel"),
-  );
-  if (lost.length > 0) sentences.push(`Clears the tare of ${lost.join(", ")}.`);
+  if (allOff.length > 0)
+    sentences.push(describeAllOff(allOff.map((key) => tasks.get(key) ?? key)));
+  sentences.push(...describeLosses(losses, names));
   return sentences;
 };

@@ -18,6 +18,14 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 
+// UnitUse is the unit that a program reads and writes a channel in.
+message UnitUse {
+  // channel is the channel.
+  uint32 channel = 1;
+  // unit is the unit, as its key in the units of the channel.
+  uint32 unit = 2;
+}
+
 // Origin names the channel on another Core that a channel is a copy of.
 message Origin {
   // core is the cluster key of the Core that the channel was copied from.

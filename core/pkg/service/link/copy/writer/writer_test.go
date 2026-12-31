@@ -42,6 +42,9 @@ const (
 	clock2 uint32 = 901
 )
 
+// firstPSI is the key that a channel gives to psi as its first unit.
+const firstPSI = 7483
+
 // copyTo returns the copy with key of an int64 channel that keeps one in every samples.
 func copyTo(key channel.Key, every uint32) writer.Copy {
 	return writer.Copy{Key: key, DataType: telem.Int64T, Every: every}
@@ -496,7 +499,7 @@ var _ = Describe("Writer", func() {
 				channel.SetUnitPayload{Unit: "psi"},
 			))
 			c := copyTo(copies[i], 1)
-			c.Unit = 1
+			c.Unit = firstPSI
 			cfg.Copies[key] = c
 			own := frame(clock+uint32(i), 4, 0, channel.Keys{key}, 10, 11)
 			for j, held := range own.RawKeys() {
@@ -522,7 +525,7 @@ var _ = Describe("Writer", func() {
 			ctx context.Context,
 			units map[channel.Key]uint16,
 		) error {
-			if units[1] == 1 {
+			if units[1] == firstPSI {
 				other.ApplyTo(ctx, copies[0], channel.NewSetUnitAction(
 					channel.SetUnitPayload{Unit: "psi"},
 				))
@@ -536,19 +539,19 @@ var _ = Describe("Writer", func() {
 		for i, key := range fr.RawKeys() {
 			s := fr.RawSeriesAt(i)
 			if key == 1 {
-				s.Unit = 1
+				s.Unit = firstPSI
 			}
 			later = later.Append(key, s)
 		}
 		Expect(w.Write(ctx, later)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(asked).To(Equal([]map[channel.Key]uint16{
-			{1: 0, 2: 0}, {1: 1, 2: 0},
+			{1: 0, 2: 0}, {1: firstPSI, 2: 0},
 		}))
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 12, 13}))
 		Expect(other.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 12, 13}))
 		Expect(other.Channel.StoredUnits(ctx, copies[0], telem.TimeRangeMax)).
-			To(Equal([]channel.UnitKey{0, 1}))
+			To(Equal([]channel.UnitKey{0, firstPSI}))
 	})
 
 	It("Should not open when a copy does not get its unit", func(ctx SpecContext) {

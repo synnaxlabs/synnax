@@ -14,9 +14,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// firstPSI is the key that a channel gives to psi as its first unit.
+const firstPSI channel.UnitKey = 7483
 
 func TestCopy(t *testing.T) {
 	RegisterFailHandler(Fail)

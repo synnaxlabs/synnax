@@ -278,6 +278,29 @@ Receiver create(const Config &a, const Config &b) {
     ));
 }
 
+/// @brief expects that r reads 5 to channel 3 and then 7 to channel 2 from t, with no
+/// warning.
+void expect_split(Receiver &r, Memory &t) {
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty());
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+}
+
+/// @brief expects that r skips the frame in t and warns that it failed to decode it,
+/// with description.
+void expect_skipped(Receiver &r, Memory &t, const std::string &description) {
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(res.warning.message, "Failed to decode message");
+    ASSERT_EQ(res.warning.description, description);
+    ASSERT_TRUE(fr.empty());
+}
+
 /// @brief returns the error of creating a receiver of the entries of a and b on a
 /// stream.
 x::errors::Error refused(const Config &a, const Config &b) {
@@ -746,15 +769,7 @@ TEST(Receiver, WarnsAboutFieldItCannotDecode) {
     auto r = create(cfg);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(
-        res.warning.description,
-        "field w: expected a number or boolean, got an object"
-    );
-    ASSERT_TRUE(fr.empty());
+    expect_skipped(r, t, "field w: expected a number or boolean, got an object");
 }
 
 /// @brief it should skip a frame that belongs to no message without a warning.
@@ -1239,13 +1254,7 @@ TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
         );
         Memory t;
         t.push("$GPGGA,5\n$GPRMC,7\n");
-        x::telem::Frame fr;
-        const auto res = r.read(t, fr);
-        ASSERT_NIL(res.error);
-        ASSERT_TRUE(res.warning.empty());
-        ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
-        ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
-        ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+        expect_split(r, t);
     }
 }
 
@@ -1286,12 +1295,7 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     auto r = create(a, b);
     Memory t;
     t.push("not json\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(res.warning.description, "invalid character 'o' after offset 1");
-    ASSERT_TRUE(fr.empty());
+    expect_skipped(r, t, "invalid character 'o' after offset 1");
 }
 
 /// @brief it should drop a JSON line whose time field repeats the last timestamp, and
@@ -1800,13 +1804,7 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
     auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5, 2, 7});
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
-    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    expect_split(r, t);
 }
 
 /// @brief it should give an entry that reads a text message with no prefix each frame
@@ -1817,13 +1815,7 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
     auto r = create(a, b);
     Memory t;
     t.push("T,5\nX,7\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
-    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    expect_split(r, t);
 }
 
 /// @brief it should give an entry that reads a JSON message with no match rule each
@@ -1840,13 +1832,7 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
         std::string(R"({"type": "b", "v": 5})") + "\n" + R"({"type": "a", "v": 7})" +
         "\n"
     );
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
-    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    expect_split(r, t);
 }
 
 /// @brief it should give the last entry, which reads a message with no prefix, each
@@ -2092,15 +2078,7 @@ TEST(Receiver, KeepsFrameThatMatchingEntryFailsToDecode) {
     auto r = create(a, b);
     Memory t;
     t.push("TT,5\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(
-        res.warning.description,
-        "message frame of ICD first: field v: no value at position 2"
-    );
-    ASSERT_TRUE(fr.empty());
+    expect_skipped(r, t, "message frame of ICD first: field v: no value at position 2");
 }
 
 /// @brief it should skip a frame whose field the matching entry fails to decode, warn
@@ -2117,16 +2095,12 @@ TEST(Receiver, SkipsFrameWhoseFieldMatchingEntryFailsToDecode) {
     auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(
-        res.warning.description,
+    expect_skipped(
+        r,
+        t,
         "message frame of ICD first: field w: expected a number or boolean, got an "
         "object"
     );
-    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should give a binary frame to the entry whose identifier it meets when
@@ -2138,16 +2112,12 @@ TEST(Receiver, KeepsBinaryFrameThatMatchingEntryFailsToDecode) {
     auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5});
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(
-        res.warning.description,
+    expect_skipped(
+        r,
+        t,
         "message frame of ICD first: field v: the payload has 2 bytes and the field "
         "needs 3"
     );
-    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should warn about a JSON frame that meets the rules of messages of two
@@ -2162,14 +2132,10 @@ TEST(Receiver, WarnsAboutJSONFrameThatMeetsRulesOfTwoEntries) {
     auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": 2})") + "\n");
-    x::telem::Frame fr;
-    const auto res = r.read(t, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_EQ(res.warning.message, "Failed to decode message");
-    ASSERT_EQ(
-        res.warning.description,
+    expect_skipped(
+        r,
+        t,
         "document matches messages frame of ICD first and frame of ICD second"
     );
-    ASSERT_TRUE(fr.empty());
 }
 }

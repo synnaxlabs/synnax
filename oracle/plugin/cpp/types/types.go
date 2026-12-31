@@ -11,7 +11,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -321,11 +320,7 @@ func (p *Plugin) generateFile(
 
 	p.addSortedDecls(sortedTypes, data)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,

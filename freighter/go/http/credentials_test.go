@@ -33,6 +33,7 @@ var _ = Describe("DropCredentials", func() {
 		},
 		Entry("with a token", "Authorization"),
 		Entry("with a cookie", "Cookie"),
+		Entry("with a login of a proxy", "Proxy-Authorization"),
 	)
 
 	DescribeTable("Should remove the token from the subprotocols",
@@ -60,6 +61,7 @@ var _ = Describe("DropCredentials", func() {
 		Entry("a token", "freighterctxauthorization=abc&x=1", "x=1"),
 		Entry("a token in capitals", "freighterctxAUTHORIZATION=abc&x=1", "x=1"),
 		Entry("a cookie", "freighterctxCookie=abc&x=1", "x=1"),
+		Entry("a login of a proxy", "freighterctxProxy-Authorization=abc&x=1", "x=1"),
 		Entry(
 			"another param of freighter",
 			"freighterctxkeep=a",
