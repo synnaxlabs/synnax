@@ -124,6 +124,8 @@ class Where(BaseModel):
         devices: Matches the channels that tasks read or write on any of the given
             devices. Tasks the caller cannot retrieve count. A device the caller cannot
             retrieve matches no channel.
+        global_: Matches the channels in no project, or the channels in a project when
+            false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -145,6 +147,7 @@ class Where(BaseModel):
     used: filter.Bool | None = None
     projects: list[project_.Key] | None = None
     devices: list[resource.ID] | None = None
+    global_: bool | None = Field(default=None, alias="global")
 
     @field_validator("groups", "within", "projects", "devices", mode="before")
     @classmethod
@@ -174,6 +177,7 @@ WhereInput = TypedDict(
         "used": filter.BoolInput,
         "projects": project_.Key | list[project_.Key],
         "devices": resource.ID | list[resource.ID],
+        "global": bool,
     },
     total=False,
 )

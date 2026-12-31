@@ -706,32 +706,47 @@ func CastConstValue[T antlr.ParserRuleContext](
 	}
 	if p := parser.GetPrimaryExpression(expr); p != nil {
 		if cast := p.TypeCast(); cast != nil && cast.Expression() != nil {
-			return castValue(cast, t)
+			if value, err := castValue(cast, t); err == nil {
+				return value
+			}
 		}
 	}
 	return nil
 }
 
-// castValue returns the value that cast of a literal gives a target of type t, or nil
-// when cast is not a constant.
-func castValue(cast parser.ITypeCastContext, t types.Type) any {
+// ConstantError returns the reason that expr, a literal or a cast of one, gives no
+// constant of type t. It returns nil when expr gives one.
+func ConstantError(expr parser.IExpressionContext, t types.Type) error {
+	if p := parser.GetPrimaryExpression(expr); p != nil {
+		if cast := p.TypeCast(); cast != nil {
+			_, err := castValue(cast, t)
+			return err
+		}
+	}
+	_, err := literal.ParseConst(expr, t)
+	return err
+}
+
+// castValue returns the value that cast of a literal gives a target of type t, or an
+// error when cast is not a constant.
+func castValue(cast parser.ITypeCastContext, t types.Type) (any, error) {
 	castType, err := atypes.InferFromTypeContext(cast.Type_())
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	parsed, err := literal.ParseConst(cast.Expression(), castType)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
 			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 	}
-	return parsed.Value
+	return parsed.Value, nil
 }
 
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
