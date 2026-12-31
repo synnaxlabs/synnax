@@ -57,7 +57,7 @@ describe("a role that may write one channel", () => {
         valve: usePart("valve", "XV-1", [1]),
         pump: usePart("pump", "P-1", [2]),
         actions: useActions(),
-        statuses: Status.useContext().statuses,
+        statuses: Status.useNotifications().statuses,
       }),
       { wrapper },
     );
