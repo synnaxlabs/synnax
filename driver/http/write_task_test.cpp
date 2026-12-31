@@ -172,6 +172,17 @@ void send(WriteTaskSink &sink, const synnax::channel::Key ch, const double v) {
     ASSERT_NIL(sink.write(fr));
 }
 
+/// @brief sends v on channel 1 and expects the endpoint to refuse it: the task goes on,
+/// and the held warning starts with refusal.
+void expect_refused(WriteTaskSink &sink, const double v, const std::string &refusal) {
+    ASSERT_NO_FATAL_FAILURE(send(sink, 1, v));
+    const auto held = sink.held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_TRUE(held.description.starts_with(
+        refusal + " The task stopped sending the last command on setpoint_1."
+    )) << held.description;
+}
+
 /// @brief waits until the held warning of sink has message.
 void wait_for_warning(WriteTaskSink &sink, const std::string &message) {
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
@@ -533,7 +544,8 @@ TEST(HTTPWriteTask, BinaryMessage) {
     EXPECT_EQ(req.body, std::string("\x00\x00\x00\x00\x00\x40\x45\x40", 8));
 }
 
-/// @brief it should fail on a 4xx response, quoting the start of the body on one line.
+/// @brief it should warn about a command that got a 4xx response, quoting the start of
+/// the body on one line.
 TEST(HTTPWriteTask, Error4xxResponse) {
     const auto body = "bad\nrequest" + std::string(MAX_BODY_EXCERPT_SIZE, 'x');
     testutil::Server server(control_server({
@@ -543,16 +555,72 @@ TEST(HTTPWriteTask, Error4xxResponse) {
     ASSERT_NIL(server.start());
 
     auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
-
-    auto frame = commands({{1, {42.0}}});
-
-    auto err = sink->write(frame);
-    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
-    EXPECT_EQ(
-        err.data(),
+    expect_refused(
+        *sink,
+        42.0,
         "POST " + server.base_url() + "/api/control returned 400: bad\\nrequest" +
             std::string(MAX_BODY_EXCERPT_SIZE - 11, 'x') + "..."
     );
+}
+
+/// @brief it should go on after each status code that is not temporary, and send the
+/// refused command only once.
+TEST(HTTPWriteTask, KeepsRunningAfterEachRefusalCode) {
+    for (const auto code: {400, 401, 403, 404, 405, 409, 422, 501, 505}) {
+        SCOPED_TRACE(code);
+        testutil::Server server(
+            control_server({.status_code = code, .remaining_failures = 1})
+        );
+        ASSERT_NIL(server.start());
+        auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+        expect_refused(
+            *sink,
+            1.0,
+            "POST " + server.base_url() + "/api/control returned " +
+                std::to_string(code) + "."
+        );
+        send(*sink, 1, 2.0);
+        EXPECT_TRUE(sink->held_warning().empty());
+        EXPECT_EQ(
+            bodies_for_path(server.received_requests(), "/api/control"),
+            (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
+        );
+    }
+}
+
+/// @brief it should go on after a command whose response is too large to read.
+TEST(HTTPWriteTask, KeepsRunningAfterResponseThatIsTooLarge) {
+    testutil::Server server(control_server({
+        .response_body = std::string(DEFAULT_MAX_RESPONSE_SIZE + 1, 'a'),
+    }));
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        single_endpoint_cfg(),
+        server.base_url(),
+        NO_RETRY,
+        30 * x::telem::SECOND
+    );
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(server.received_requests().size(), 2);
+}
+
+/// @brief it should go on after a command that failed because the server does not speak
+/// TLS.
+TEST(HTTPWriteTask, KeepsRunningAfterTLSFailure) {
+    testutil::Server server(control_server());
+    ASSERT_NIL(server.start());
+    const auto url = "https" + server.base_url().substr(std::string("http").size());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), url);
+    for (const auto v: {1.0, 2.0}) {
+        send(*sink, 1, v);
+        const auto held = sink->held_warning();
+        EXPECT_EQ(held.message, "Dropped command");
+        EXPECT_TRUE(held.description.starts_with("POST " + url + "/api/control: "))
+            << held.description;
+    }
+    EXPECT_TRUE(server.received_requests().empty());
 }
 
 /// @brief it should log the status code and the body that the device answered to a
@@ -586,7 +654,7 @@ TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.0, cancel);
-    ASSERT_EVENTUALLY_EQ(log.count("sent setpoint_1=42: failed: "), 1);
+    ASSERT_EVENTUALLY_EQ(log.count("sent setpoint_1=42: Dropped command: "), 1);
     EXPECT_EQ(
         log.count(
             "; device answered: POST " + server.base_url() +
@@ -612,12 +680,10 @@ TEST(HTTPWriteTask, RejectionLeavesOutQueryAPIKey) {
         x::telem::SECOND,
         {{"api_key", "hunter2"}}
     );
-    auto frame = commands({{1, {42.0}}});
-    const auto err = sink->write(frame);
-    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "POST " + server.base_url() + "/api/control returned 401: denied"
+    expect_refused(
+        *sink,
+        42.0,
+        "POST " + server.base_url() + "/api/control returned 401: denied."
     );
 }
 
@@ -785,8 +851,8 @@ TEST(HTTPWriteTask, ParallelBatchPartialFailure) {
     EXPECT_EQ(count_requests_for_path(reqs, "/api/bad"), 1);
 }
 
-/// @brief when multiple endpoints in a parallel batch return errors, the combined
-/// error should contain details from all failing endpoints.
+/// @brief when each endpoint of a parallel batch fails, the warning should name each
+/// failed request and each dropped channel.
 TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -805,14 +871,14 @@ TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     auto frame = commands({{1, {10.0}}, {2, {20.0}}});
-
-    auto err = sink->write(frame);
-    // The critical error (400) is the first error type encountered.
-    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
-    EXPECT_NE(err.data().find("/api/client-err"), std::string::npos)
-        << "Expected critical endpoint in error. Got: " << err.data();
-    EXPECT_NE(err.data().find("/api/server-err"), std::string::npos)
-        << "Expected temporary endpoint in error. Got: " << err.data();
+    ASSERT_NIL(sink->write(frame));
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped commands");
+    for (const std::string part:
+         {"/api/client-err returned 400",
+          "/api/server-err returned 500",
+          "on setpoint_1, setpoint_2."})
+        EXPECT_NE(held.description.find(part), std::string::npos) << held.description;
 
     auto reqs = server.received_requests();
     EXPECT_EQ(count_requests_for_path(reqs, "/api/client-err"), 1);
@@ -1241,9 +1307,9 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     EXPECT_EQ(server.received_requests().size(), 3);
 }
 
-/// @brief a retry that gets a 4xx should show the error, and the next write should
-/// return it, without a send, so that the task stops.
-TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
+/// @brief a retry that gets a 4xx should drop the command and warn, and the next
+/// command should go out.
+TEST(HTTPWriteTask, RetryClientErrorDropsCommand) {
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
     auto [sink, processor] = make_sink(
@@ -1253,17 +1319,24 @@ TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
     );
 
     send(*sink, 1, 1.0);
-    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Failed to write commands"));
-
-    auto second = commands({{1, {2.0}}});
-    ASSERT_OCCURRED_AS(sink->write(second), errors::CRITICAL_ERROR);
-    EXPECT_EQ(server.received_requests().size(), 2);
-    EXPECT_TRUE(sink->held_warning().empty());
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
+    EXPECT_TRUE(sink->held_warning().description.starts_with(
+        "POST " + server.base_url() + "/api/control returned 404."
+    )) << sink->held_warning().description;
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{
+            R"({"value":1})",
+            R"({"value":1})",
+            R"({"value":2})",
+        })
+    );
 }
 
-/// @brief it should log a retry that the device refused as a dropped command, and log
-/// the next command, which the task does not send, as not sent.
-TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
+/// @brief it should log a retry that the device refused as a dropped command, and send
+/// the next command.
+TEST(HTTPWriteTask, LogsRetryClientErrorAsDroppedCommand) {
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
     auto [sink, processor] = make_sink(
@@ -1284,13 +1357,13 @@ TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
     commands->send(1.0);
     ASSERT_EVENTUALLY_EQ(log.count("dropped a command: "), 1);
     commands->send(2.0);
-    ASSERT_EVENTUALLY_EQ(log.count("did not send setpoint_1=2: failed: "), 1);
-    EXPECT_EQ(server.received_requests().size(), 2);
+    ASSERT_EVENTUALLY_EQ(log.count("sent setpoint_1=2: Dropped command: "), 1);
+    EXPECT_EQ(server.received_requests().size(), 3);
 }
 
-/// @brief a flush should return the error of a retry that got a 4xx, so the stop
-/// status shows it.
-TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
+/// @brief a flush after a retry got a 4xx should return no error, since the task
+/// already warned about the dropped command.
+TEST(HTTPWriteTask, FlushAfterRetryClientErrorSucceeds) {
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
     auto [sink, processor] = make_sink(
@@ -1301,13 +1374,12 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
 
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
-    ASSERT_OCCURRED_AS(sink->flush(), errors::CRITICAL_ERROR);
     ASSERT_NIL(sink->flush());
 }
 
-/// @brief a stop after a retry got a 4xx should show an error status that names the
-/// request.
-TEST(HTTPWriteTask, StopShowsRetryClientError) {
+/// @brief a retry that gets a 4xx should show a warning that names the request while
+/// the task runs, and a stop should then succeed.
+TEST(HTTPWriteTask, RetryClientErrorShowsWarningUntilStop) {
     x::breaker::Breaker cancel;
     testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
@@ -1327,14 +1399,16 @@ TEST(HTTPWriteTask, StopShowsRetryClientError) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
+    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    const auto dropped = ctx->last_status();
+    EXPECT_EQ(dropped.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(dropped.details.running);
+    const auto prefix = "POST " + server.base_url() + "/api/control returned 404";
+    EXPECT_TRUE(dropped.description.starts_with(prefix)) << dropped.description;
     ASSERT_TRUE(write_task->stop("stop", true));
     const auto stopped = ctx->snapshot().back();
-    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_FALSE(stopped.details.running);
-    EXPECT_EQ(stopped.message, "Failed to write commands");
-    const auto prefix = "POST " + server.base_url() + "/api/control returned 404";
-    EXPECT_EQ(stopped.description.rfind(prefix, 0), 0) << stopped.description;
 }
 
 /// @brief retries that end at the first retry that fails.
@@ -1458,7 +1532,7 @@ TEST(HTTPWriteTask, DroppedCommandStaysOutOfLaterMessages) {
 
 /// @brief a retry should go on after an invalid command, take in a command of another
 /// field, and leave only accepted commands for later messages, whether it ends with an
-/// accepted message, a fatal error, or a stop.
+/// accepted message, a refusal, or a stop.
 TEST(HTTPWriteTask, RetryThroughEachOrderOfCommands) {
     const HeaterPump t({
         .initial_wait = x::telem::MILLISECOND,
@@ -1485,13 +1559,14 @@ TEST(HTTPWriteTask, RetryThroughEachOrderOfCommands) {
     t.heater(2);
     EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":5})");
     *t.answer = 404;
-    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, "Failed to write commands"));
-    x::telem::Frame refused(2, x::telem::Series(6.0));
-    ASSERT_OCCURRED_AS(t.sink->write(refused), errors::CRITICAL_ERROR);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, "Dropped command"));
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped commands");
     *t.answer = 200;
     t.pump(7);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":7})");
-    EXPECT_EQ(t.warning(), "");
+    EXPECT_EQ(t.warning(), "Dropped command");
 
     *t.answer = 503;
     t.heater(3);
@@ -1519,13 +1594,12 @@ TEST(HTTPWriteTask, FatalFailureEndsWindow) {
     *t.answer = 503;
     t.heater(1);
     *t.answer = 404;
-    x::telem::Frame fatal(2, x::telem::Series(5.0));
-    ASSERT_OCCURRED_AS(t.sink->write(fatal), errors::CRITICAL_ERROR);
+    t.pump(5);
     std::this_thread::sleep_for(std::chrono::milliseconds(1010));
     *t.answer = 503;
     t.pump(6);
-    EXPECT_EQ(t.warning(), "Retrying command");
     t.heater(2);
+    EXPECT_EQ(t.warning(), "Retrying command");
     EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
 }
 
@@ -2010,9 +2084,9 @@ TEST(HTTPWriteTask, IdempotentPOSTFollowsMovedEndpoint) {
     EXPECT_EQ(reqs[1].body, reqs[0].body);
 }
 
-/// @brief it should fail a command to a POST endpoint that the device moved with a
-/// 301, and name the new path, without sending the command again.
-TEST(HTTPWriteTask, POSTToMovedEndpointFails) {
+/// @brief it should drop a command to a POST endpoint that the device moved with a 301,
+/// and name the new path, without sending the command again.
+TEST(HTTPWriteTask, POSTToMovedEndpointIsDropped) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {
@@ -2031,11 +2105,9 @@ TEST(HTTPWriteTask, POSTToMovedEndpointFails) {
     auto cfg = write_config({endpoint("POST", "/old", 1)});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    auto frame = commands({{1, {1.0}}});
-    const auto err = sink->write(frame);
-    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
-    EXPECT_EQ(
-        err.data(),
+    expect_refused(
+        *sink,
+        1.0,
         "POST " + server.base_url() +
             "/old: the device moved the endpoint to /new (301 Moved Permanently). Set "
             "the endpoint path to it."
@@ -2171,9 +2243,9 @@ TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
     EXPECT_EQ(server.received_requests().size(), 2);
 }
 
-/// @brief a 4xx should drop the later commands of its endpoint and stop the task once
-/// the other endpoints send theirs.
-TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
+/// @brief a 4xx on one endpoint should not stop the task, the later commands of that
+/// endpoint, or the commands of another endpoint in the same frame.
+TEST(HTTPWriteTask, ClientErrorKeepsEachEndpointRunning) {
     x::breaker::Breaker cancel;
     testutil::Server server(
         testutil::ServerConfig{
@@ -2191,10 +2263,8 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto first = commands({{1, {1.0, 2.0}}, {2, {3.0, 4.0}}});
-    reads->push_back(std::move(first));
-    auto second = commands({{2, {5.0}}});
-    reads->push_back(std::move(second));
+    reads->push_back(commands({{1, {1.0, 2.0}}, {2, {3.0, 4.0}}}));
+    reads->push_back(commands({{2, {5.0}}}));
 
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto write_task = create_write_task(
@@ -2205,32 +2275,152 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     ASSERT_TRUE(write_task->start("start", cancel));
     x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return ctx->last_status().message; },
-        std::string("Failed to write commands"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
-    const auto stopped = ctx->snapshot().back();
-    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_FALSE(stopped.details.running);
-    EXPECT_EQ(
-        stopped.description,
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 5));
+    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    const auto status = ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(status.details.running);
+    EXPECT_TRUE(status.description.starts_with(
         "POST " + server.base_url() +
-            R"(/api/rejected returned 400: {"error":"bad request"})"
-    );
+        R"(/api/rejected returned 400: {"error":"bad request"}.)"
+    )) << status.description;
     const auto reqs = server.received_requests();
     EXPECT_EQ(
         bodies_for_path(reqs, "/api/rejected"),
-        (std::vector<std::string>{R"({"value":1})"})
+        (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
     );
     EXPECT_EQ(
         bodies_for_path(reqs, "/api/good"),
-        (std::vector<std::string>{R"({"value":3})", R"({"value":4})"})
+        (std::vector<std::string>{
+            R"({"value":3})",
+            R"({"value":4})",
+            R"({"value":5})",
+        })
     );
 }
 
-/// @brief when all endpoints return critical errors, no retry should occur.
+/// @brief the commands after a refused one should reach the endpoint, such as the one
+/// that turns an output off, and the task should still run.
+TEST(HTTPWriteTask, SendsOffCommandAfterRefusedCommand) {
+    testutil::Server server(
+        control_server({.status_code = 400, .remaining_failures = 1})
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto commands = std::make_shared<Commands>();
+    const auto write_task = create_write_task(
+        ctx,
+        std::move(sink),
+        Commands::factory(commands)
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
+    commands->send(1.0);
+    ASSERT_EVENTUALLY_EQ(ctx->last_status().message, "Dropped command");
+    commands->send(2.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
+    commands->send(0.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 3));
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{
+            R"({"value":1})",
+            R"({"value":2})",
+            R"({"value":0})",
+        })
+    );
+    EXPECT_TRUE(ctx->last_status().details.running);
+}
+
+/// @brief a later command in the same frame should go out after a refused one, and the
+/// write should warn about the refused one.
+TEST(HTTPWriteTask, SendsLaterCommandOfFrameAfterRefusedCommand) {
+    testutil::Server server(
+        control_server({.status_code = 400, .remaining_failures = 1})
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+    auto frame = commands({{1, {1.0, 0.0}}});
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{R"({"value":1})", R"({"value":0})"})
+    );
+    EXPECT_TRUE(sink->held_warning().empty());
+    const auto warning = sink->take_warning();
+    EXPECT_EQ(warning.message, "Dropped command");
+    EXPECT_EQ(
+        warning.description,
+        "POST " + server.base_url() +
+            "/api/control returned 400. The task dropped the command and sent the next "
+            "one."
+    );
+}
+
+/// @brief a refused message should name each of its commands, and a later message
+/// should hold none of them until a new command sets the field.
+TEST(HTTPWriteTask, RefusedCommandsStayOutOfLaterMessages) {
+    const HeaterPump t(NO_RETRY);
+    t.heater(1);
+    *t.answer = 400;
+    auto both = commands({{1, {2.0}}, {2, {5.0}}});
+    ASSERT_NIL(t.sink->write(both));
+    const auto held = t.sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped commands");
+    EXPECT_TRUE(held.description.starts_with(
+        "POST " + t.server.base_url() +
+        "/api/control returned 400. The task stopped sending the last commands on "
+        "setpoint_1, setpoint_2."
+    )) << held.description;
+    *t.answer = 200;
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+    t.heater(3);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":3,"pump":6})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief after a refused message, a later message of the same frame that still holds
+/// one of its commands should not go out.
+TEST(HTTPWriteTask, SkipsLaterMessageThatHoldsRefusedCommand) {
+    const HeaterPump t(NO_RETRY);
+    *t.answer = 400;
+    constexpr auto NONE = std::numeric_limits<double>::quiet_NaN();
+    auto held = commands({{1, {1.0, 2.0}}, {2, {5.0, NONE}}});
+    ASSERT_NIL(t.sink->write(held));
+    EXPECT_EQ(t.bodies(), (std::vector<std::string>{R"({"heater":1,"pump":5})"}));
+    EXPECT_EQ(t.warning(), "Dropped commands");
+    auto replaced = commands({{1, {3.0, 4.0, NONE}}, {2, {6.0, NONE, 7.0}}});
+    ASSERT_NIL(t.sink->write(replaced));
+    EXPECT_EQ(
+        t.bodies(),
+        (std::vector<std::string>{
+            R"({"heater":1,"pump":5})",
+            R"({"heater":3,"pump":6})",
+            R"({"heater":4,"pump":7})",
+        })
+    );
+}
+
+/// @brief a refused message should also drop the command that waited in it for a retry.
+TEST(HTTPWriteTask, RefusalDropsWaitingCommand) {
+    const HeaterPump t(NO_RETRY);
+    *t.answer = 503;
+    t.heater(1);
+    *t.answer = 400;
+    t.pump(5);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
+    EXPECT_EQ(t.warning(), "Dropped commands");
+    *t.answer = 200;
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+}
+
+/// @brief when all endpoints refuse their command, no retry should occur.
 TEST(HTTPWriteTask, AllCriticalNoRetry) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -2250,8 +2440,8 @@ TEST(HTTPWriteTask, AllCriticalNoRetry) {
 
     auto frame = commands({{1, {10.0}}, {2, {20.0}}});
 
-    auto err = sink->write(frame);
-    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(sink->held_warning().message, "Dropped commands");
 
     auto reqs = server.received_requests();
     EXPECT_EQ(reqs.size(), 2);
