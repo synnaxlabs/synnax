@@ -1212,7 +1212,7 @@ var _ = Describe("Copy", func() {
 			))
 		})
 
-		It("Should not come back with a save from the same time", func(
+		It("Should not come back with a save that starts while it forgets", func(
 			ctx SpecContext,
 		) {
 			keys := here.channels(ctx, nil, "p_01")
@@ -1222,25 +1222,75 @@ var _ = Describe("Copy", func() {
 			// No policy starts a new progress then.
 			here.apply(ctx, policies{Link: line})
 			here.loseStatus(ctx, line)
-			const saves = 8
-			done := make(chan error, saves+1)
-			Expect(here.DB.WithTx(ctx, func(gorp.Tx) error {
-				for range saves {
-					go func() { done <- here.runtime.ReadBack(ctx, line, nil) }()
-				}
-				go func() { done <- here.runtime.CopyAgain(ctx, line) }()
-				Consistently(done).WithTimeout(300 * time.Millisecond).
-					ShouldNot(Receive())
-				return nil
-			})).To(Succeed())
-			for range saves + 1 {
-				Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-			}
+			Expect(here.memories(ctx)).ToNot(BeZero())
+			saved := make(chan error, 1)
+			var once sync.Once
+			// CopyAgain waits for this listener after it deleted the records.
+			DeferCleanup(here.DB.Observe().OnChange(
+				func(context.Context, gorp.Commit) {
+					if here.memories(ctx) != 0 {
+						return
+					}
+					once.Do(func() {
+						go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+						// The commit of the save waits too, but its record is stored.
+						for range 100 {
+							if here.memories(ctx) != 0 {
+								return
+							}
+							time.Sleep(10 * time.Millisecond)
+						}
+					})
+				},
+			))
+			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+			Eventually(saved).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
 			Expect(here.memories(ctx)).To(BeZero())
 		})
+
 		It("Should fail while it cannot tell which Core it is", func(ctx SpecContext) {
 			Expect(here.runtime.CopyAgain(ctx, here.LinkDown(ctx, "Core C"))).
 				To(MatchError(link.ErrDown))
+		})
+	})
+
+	Describe("Preview", func() {
+		It("Should give the size and the oldest sample of what a rule would copy", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01", "p_02", "p_03")
+			here.store(ctx, keys[:1], 5, 6)
+			here.store(ctx, keys[1:2], 3, 4)
+			p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
+				Link:    line,
+				Except:  []resource.ID{channel.ResourceID(keys[1])},
+				Samples: replication.Samples{Variant: replication.AllSamples{}},
+			}))
+			Expect(p.Changes).To(Equal([]replication.Change{{Channels: 2}}))
+			Expect(p.Size).To(BeNumerically(">=", 2*telem.Int64T.Density()))
+			Expect(p.Oldest).To(HaveValue(Equal(5 * telem.SecondTS)))
+			Expect(MustSucceed(here.runtime.Owed(ctx))).To(BeEmpty())
+		})
+
+		It(
+			"Should give no oldest sample when nothing is stored",
+			func(ctx SpecContext) {
+				here.channels(ctx, nil, "p_01")
+				p := MustSucceed(here.runtime.Preview(ctx, replication.Rule{
+					Link:    line,
+					Samples: replication.Samples{Variant: replication.AllSamples{}},
+				}))
+				Expect(p.Changes).To(Equal([]replication.Change{{Channels: 1}}))
+				Expect(p.Size).To(BeZero())
+				Expect(p.Oldest).To(BeNil())
+			},
+		)
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			Expect(here.runtime.Preview(ctx, replication.Rule{
+				Link:    uuid.New(),
+				Samples: replication.Samples{Variant: replication.AllSamples{}},
+			})).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
 

@@ -30,20 +30,20 @@ var _ = Describe("Replication over a link", func() {
 		"Should let a person on the Core that gets the copies set the rules of the other",
 		func(ctx SpecContext) {
 			central := openLinkedCore(ctx, "Central")
-			stand := openLinkedCore(ctx, "Stand")
+			engine := openLinkedCore(ctx, "Engine")
 			centralRoot, centralKey := central.rootKey(ctx)
-			_, standKey := stand.rootKey(ctx)
-			toStand := central.storeLink(
-				ctx, "Stand", standKey, link.AnswerRoute{User: centralRoot},
+			_, engineKey := engine.rootKey(ctx)
+			toEngine := central.storeLink(
+				ctx, "Engine", engineKey, link.AnswerRoute{User: centralRoot},
 			)
-			toCentral := stand.storeLink(
+			toCentral := engine.storeLink(
 				ctx, "Central", centralKey, dialRoute(central.server.URL),
 			)
 			ch := channel.Channel{Name: "p_01", DataType: telem.Float64T}
-			stand.write(ctx, func(tx gorp.Tx) error {
-				return stand.Channel.NewWriter(tx).Create(ctx, &ch)
+			engine.write(ctx, func(tx gorp.Tx) error {
+				return engine.Channel.NewWriter(tx).Create(ctx, &ch)
 			})
-			root := "/api/v1/link/" + toStand.String() + "/link/replication/"
+			root := "/api/v1/link/" + toEngine.String() + "/link/replication/"
 
 			By("Finding which link of the other Core leads here")
 			Eventually(func(g Gomega) {
@@ -74,12 +74,12 @@ var _ = Describe("Replication over a link", func() {
 			Expect(MustSucceed(central.Replication.NewRetrieve().Count(
 				ctx, central.db,
 			))).To(BeZero())
-			Expect(MustSucceed(stand.Replication.NewRetrieve().
+			Expect(MustSucceed(engine.Replication.NewRetrieve().
 				Where(replication.MatchLinks(toCentral)).
-				Count(ctx, stand.db))).To(Equal(1))
+				Count(ctx, engine.db))).To(Equal(1))
 			Eventually(func() (int, error) {
 				return central.Channel.NewRetrieve().
-					Where(channel.MatchOriginCore(stand.cluster)).
+					Where(channel.MatchOriginCore(engine.cluster)).
 					Count(ctx, central.db)
 			}).WithTimeout(30 * time.Second).Should(Equal(1))
 		},
