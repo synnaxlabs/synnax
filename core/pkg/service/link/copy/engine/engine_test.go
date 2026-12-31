@@ -2022,7 +2022,7 @@ var _ = Describe("Engine", func() {
 		})
 
 		DescribeTable(
-			"Should keep the value of a group that lost samples until more come",
+			"Should keep the value of a group that lost samples",
 			func(ctx SpecContext, more []int64, points ...point) {
 				reduceTo(telem.AggregationAverage)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
@@ -2034,13 +2034,17 @@ var _ = Describe("Engine", func() {
 				Consistently(stored).WithArguments(ctx, copies[0]).
 					WithTimeout(time.Second).
 					Should(Equal([]point{{10, 11}, {14, 15}}))
+				// The newest group arrives after the engine has handled the loss.
 				store(ctx, svcframer.WriterModePersistStream, more...)
 				arrive(ctx, points...)
+				Consistently(stored).WithArguments(ctx, copies[0]).
+					WithTimeout(time.Second).
+					Should(Equal(points))
 			},
-			Entry("after the lost ones", ticks(18, 20),
-				point{10, 11}, point{14, 14}, point{18, 18}),
-			Entry("in the time of the lost ones", ticks(16, 18),
-				point{10, 11}, point{14, 14}, point{16, 16}),
+			Entry("when more come after the lost ones", ticks(18, 20),
+				point{10, 11}, point{14, 15}, point{18, 18}),
+			Entry("when more come in the time of the lost ones", ticks(16, 18),
+				point{10, 11}, point{14, 15}, point{16, 16}),
 		)
 
 		It("Should give a channel the times of its own samples", func(ctx SpecContext) {
