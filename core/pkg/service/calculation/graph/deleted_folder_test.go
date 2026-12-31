@@ -64,11 +64,13 @@ var _ = Describe("A folder that is gone before the graph reads its change", func
 		created := waitForBatch(g, "gone_held")
 		create("gone_held", gate)
 		Eventually(created, 2*time.Second).Should(BeClosed())
+		inspected := waitForBatch(g, "gone_calc")
 		calc := MustSucceed(s.calcs.Create(ctx, calctestutil.Calculation{
 			Name:       "gone_calc",
 			DataType:   telem.Int64T,
 			Expression: "return gone_stand.gone_y + 1",
 		}))
+		Eventually(inspected, 2*time.Second).Should(BeClosed())
 		owner := calculation.ResourceID(
 			MustSucceed(s.calcs.CalculationOf(ctx, calc.Key())).Key,
 		)
