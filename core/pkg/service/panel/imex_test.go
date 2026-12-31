@@ -89,8 +89,10 @@ var _ = Describe("ImEx", func() {
 		Expect(p.Owner).To(BeNil())
 	})
 
-	It("Should replace the panel of the file", func(ctx SpecContext) {
+	It("Should replace the panel of the file and keep its handle", func(ctx SpecContext) {
 		id := MustSucceed(write(ctx, file, inTree()))
+		made := retrieve(ctx, id).Handle
+		Expect(made).ToNot(BeEmpty())
 		opts := inTree()
 		opts.Record = &id
 		Expect(write(ctx, `{"version":6,"type":"panel","name":"Purge",`+
@@ -99,6 +101,7 @@ var _ = Describe("ImEx", func() {
 		p := retrieve(ctx, id)
 		Expect(p.Name).To(Equal("Purge"))
 		Expect(p.Icon).To(HaveValue(Equal("valve")))
+		Expect(p.Handle).To(Equal(made))
 	})
 
 	It("Should return not found for the update of no panel", func(ctx SpecContext) {
