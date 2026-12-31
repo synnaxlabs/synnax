@@ -2241,6 +2241,26 @@ describe("Series", () => {
     });
   });
 
+  describe("toBytes", () => {
+    it("should return the bytes of each sample", () => {
+      const s = new Series(["a", "é", ""]);
+      expect(s.toBytes()).toEqual([
+        new Uint8Array([97]),
+        new Uint8Array([195, 169]),
+        new Uint8Array([]),
+      ]);
+    });
+
+    it("should join the samples of a multi-series", () => {
+      const m = new MultiSeries([new Series(["a"]), new Series(["b", "c"])]);
+      expect(m.toBytes().map((b) => b[0])).toEqual([97, 98, 99]);
+    });
+
+    it("should throw for samples with a fixed length", () => {
+      expect(() => new Series([1, 2]).toBytes()).toThrow("as bytes");
+    });
+  });
+
   describe("toStrings", () => {
     interface Spec {
       name: string;
