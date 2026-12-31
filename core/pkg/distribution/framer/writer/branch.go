@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -51,10 +52,10 @@ type branch struct {
 func (b *branch) run(
 	ctx context.Context,
 	exec func(context.Context, Request) (telem.TimeStamp, bool, error),
-) error {
+) (err error) {
 	defer func() {
 		if b.synced != nil {
-			<-b.synced
+			err = errors.Combine(err, <-b.synced)
 		}
 	}()
 	for {

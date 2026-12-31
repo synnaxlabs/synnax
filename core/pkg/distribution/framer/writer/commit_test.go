@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
 
@@ -57,8 +59,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 		}
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		stream, clocks, err := db.svc.NewTimedStream(ctx, cfg)
-		Expect(err).ToNot(HaveOccurred())
+		stream, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, cfg))
 		clock = clocks[key]
 		requests, responses = confluencetestutil.Attach(stream, 10)
 		flow, cancel = signal.WithCancel(context.WithoutCancel(ctx))
@@ -80,8 +81,8 @@ var _ = Describe("Commit that waits for its sync", func() {
 		}
 		Eventually(ctx, db.writes.Outlet()).Should(Receive())
 	}
-	send := func(cmd writer.Command) {
-		requests.Inlet() <- writer.Request{Command: cmd}
+	commit := func() {
+		requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
 	}
 	receive := func(ctx context.Context) writer.Response {
 		GinkgoHelper()
@@ -97,7 +98,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 		"commit covers", func(ctx SpecContext) {
 		write(ctx, 10)
 		hold := disk.Hold(segmentSync)
-		send(writer.CommandCommit)
+		commit()
 		Eventually(ctx, hold.Held).Should(BeClosed())
 		db.full.Store(true)
 		write(ctx, 11)
@@ -112,7 +113,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 		Expect(res.End).To(Equal(end(10)))
 		// The write that the full disk did not store came after the commit.
 		Expect(res.Unsaved).To(BeFalse())
-		send(writer.CommandCommit)
+		commit()
 		res = receive(ctx)
 		Expect(res.End).To(Equal(end(12)))
 		Expect(res.Unsaved).To(BeTrue())
@@ -123,7 +124,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 	It("Should set authority while the sync runs", func(ctx SpecContext) {
 		write(ctx, 10)
 		hold := disk.Hold(segmentSync)
-		send(writer.CommandCommit)
+		commit()
 		Eventually(ctx, hold.Held).Should(BeClosed())
 		requests.Inlet() <- writer.Request{
 			Command: writer.CommandSetAuthority,
@@ -140,12 +141,12 @@ var _ = Describe("Commit that waits for its sync", func() {
 		func(ctx SpecContext) {
 			write(ctx, 10)
 			hold := disk.Hold(segmentSync)
-			send(writer.CommandCommit)
+			commit()
 			Eventually(ctx, hold.Held).Should(BeClosed())
 			write(ctx, 11)
-			send(writer.CommandCommit)
+			commit()
 			requests.Close()
-			Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
+			Consistently(responses.Outlet(), 20*time.Millisecond).ShouldNot(Receive())
 			hold.Release()
 			Expect(receive(ctx).End).To(Equal(end(10)))
 			Expect(receive(ctx).End).To(Equal(end(11)))
@@ -157,14 +158,14 @@ var _ = Describe("Commit that waits for its sync", func() {
 		func(ctx SpecContext) {
 			write(ctx, 10)
 			hold := disk.Hold(segmentSync)
-			send(writer.CommandCommit)
+			commit()
 			Eventually(ctx, hold.Held).Should(BeClosed())
 			write(ctx, 11)
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandEndDomain,
 				Config:  writer.Config{Keys: channel.Keys{clock}},
 			}
-			Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
+			Consistently(responses.Outlet(), 20*time.Millisecond).ShouldNot(Receive())
 			hold.Release()
 			res := receive(ctx)
 			Expect(res.Command).To(Equal(writer.CommandCommit))
@@ -180,12 +181,12 @@ var _ = Describe("Commit that waits for its sync", func() {
 	It("Should end after its sync when the flow is canceled", func(ctx SpecContext) {
 		write(ctx, 10)
 		hold := disk.Hold(segmentSync)
-		send(writer.CommandCommit)
+		commit()
 		Eventually(ctx, hold.Held).Should(BeClosed())
 		cancel()
 		ended := make(chan error, 1)
 		go func() { ended <- flow.Wait() }()
-		Consistently(ended, "20ms").ShouldNot(Receive())
+		Consistently(ended, 20*time.Millisecond).ShouldNot(Receive())
 		hold.Release()
 		Eventually(ctx, ended).Should(Receive(MatchError(context.Canceled)))
 	})
@@ -202,8 +203,11 @@ var _ = Describe("Commit that waits for its sync", func() {
 				hold := disk.Hold(segmentSync)
 				write(ctx, 10)
 				Eventually(ctx, hold.Held).Should(BeClosed())
-				send(writer.CommandCommit)
-				Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
+				commit()
+				Consistently(
+					responses.Outlet(),
+					20*time.Millisecond,
+				).ShouldNot(Receive())
 				hold.Release()
 				Expect(receive(ctx).End).To(Equal(end(10)))
 				// The clock and the data each have a segment.
@@ -225,7 +229,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 				<-free
 				return errSync
 			})
-			send(writer.CommandCommit)
+			commit()
 			Eventually(ctx, held).Should(BeClosed())
 			write(ctx, 11)
 			close(free)
@@ -234,7 +238,7 @@ var _ = Describe("Commit that waits for its sync", func() {
 			Expect(res.Err).To(MatchError(errSync))
 			Expect(res.Authorized).To(BeFalse())
 			Expect(res.End).To(BeZero())
-			send(writer.CommandCommit)
+			commit()
 			Expect(receive(ctx).Err).To(MatchError(errSync))
 			requests.Close()
 			Expect(flow.Wait()).To(MatchError(errSync))
