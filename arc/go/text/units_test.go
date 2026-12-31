@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -37,6 +38,23 @@ var _ = Describe("Units of channels", func() {
 	}
 	channelIn := func(name, unit string, id int) symbol.Symbol {
 		return valueIn(name, types.F64(), unit, id)
+	}
+	// flowFn returns a flow function from a number of any type to output.
+	flowFn := func(name string, output func(input types.Type) types.Type) symbol.Symbol {
+		constraint := types.NumericConstraint()
+		input := types.Variable("T", &constraint)
+		return symbol.Symbol{
+			Name: name,
+			Kind: symbol.KindFunction,
+			Exec: symbol.ExecFlow,
+			Type: types.Function(types.FunctionProperties{
+				Inputs: types.Params{{Name: ir.DefaultInputParam, Type: input}},
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: output(input)},
+				},
+			}),
+			Trigger: symbol.TriggerInput(ir.DefaultInputParam),
+		}
 	}
 	diagnose := func(
 		ctx SpecContext,
@@ -66,6 +84,10 @@ var _ = Describe("Units of channels", func() {
 			valueIn("whole_psi", types.I32(), "psi", 10),
 			valueIn("whole_bar", types.I32(), "bar", 11),
 			channelIn("p_hg", "inHg", 12),
+			flowFn("smooth", func(input types.Type) types.Type {
+				return types.WithUnitOf(types.F64(), input)
+			}),
+			flowFn("strip", func(types.Type) types.Type { return types.F64() }),
 		}, stl.NewSymbols(), opts...))
 		return diag
 	}
@@ -106,6 +128,12 @@ var _ = Describe("Units of channels", func() {
 			"a rate into another unit",
 			"import math\np_psi -> math.derivative() -> out_bar",
 		),
+		Entry("an output in the unit of its input into no unit",
+			"p_psi -> smooth() -> out"),
+		Entry("an output in the unit of its input into the same unit",
+			"p_psi -> smooth() -> out_psi"),
+		Entry("a whole number with a unit through an output in its unit",
+			"whole_psi -> smooth() -> out_psi"),
 		Entry("two units that convert", "p_psi > p_bar -> out_bool"),
 		Entry("a root of a value with a unit", "p_psi ^ 0.5 -> out"),
 		Entry("a number beside a unit that Arc cannot convert", "temp * 2.0 -> out"),
@@ -154,6 +182,8 @@ var _ = Describe("Units of channels", func() {
 		Entry("an average into a unit that does not convert",
 			"import math\np_psi -> math.avg() -> temp_k",
 			"cannot write psi to 'temp_k' (K)"),
+		Entry("an output in the unit of its input into a unit that does not convert",
+			"p_psi -> smooth() -> temp_k", "cannot write psi to 'temp_k' (K)"),
 		Entry("a plain write in a function that does not convert",
 			"func f(v f64 psi) { temp_k = v }\np_psi -> f(v=p_psi)",
 			"cannot write psi to 'temp_k' (K)"),
@@ -200,6 +230,17 @@ var _ = Describe("Units of channels", func() {
 		return out
 	}
 
+	DescribeTable("Should not convert a value with no unit",
+		func(ctx SpecContext, raw string) {
+			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
+			Expect(diag).To(HaveNoDiagnostics())
+		},
+		Entry("an output in the unit of an input with none",
+			"plain -> smooth() -> out_bar"),
+		Entry("an output that does not take the unit of its input",
+			"p_psi -> strip() -> out_bar"),
+	)
+
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
@@ -244,6 +285,15 @@ var _ = Describe("Units of channels", func() {
 			"p_psi * 2.0 -> p_bar", "p_psi * 2.0 converts from psi to bar"),
 		Entry("a write of a block",
 			"import math\np_psi -> math.avg() -> p_bar",
+			"the value for 'p_bar' converts from psi to bar"),
+		Entry("a write of an output in the unit of its input",
+			"p_psi -> smooth() -> p_bar",
+			"the value for 'p_bar' converts from psi to bar"),
+		Entry("a write of an output in the unit of a whole number",
+			"whole_psi -> smooth() -> p_bar",
+			"the value for 'p_bar' converts from psi to bar"),
+		Entry("a write after two outputs in the unit of their input",
+			"p_psi -> smooth() -> smooth() -> p_bar",
 			"the value for 'p_bar' converts from psi to bar"),
 		Entry("a write in a function",
 			"func f() { out_bar = p_psi }\nplain -> f()",

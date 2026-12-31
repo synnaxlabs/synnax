@@ -44,6 +44,7 @@ func Check(
 	if t1.Kind == types.KindInvalid || t2.Kind == types.KindInvalid {
 		return nil
 	}
+	t1, t2 = cs.FixUnitOf(t1), cs.FixUnitOf(t2)
 
 	if t1.Kind != types.KindVariable && t2.Kind != types.KindVariable &&
 		!types.StructuralMatch(t1, t2) {
