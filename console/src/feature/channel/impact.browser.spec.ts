@@ -15,6 +15,7 @@ import {
   status,
   type Synnax,
   task as taskClient,
+  ValidationError,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -25,12 +26,12 @@ import {
   failRequests,
   newStoredChannel,
 } from "@synnaxlabs/client/testutil";
-import { HTTPStatusError, RequestTooLarge } from "@synnaxlabs/freighter";
+import { HTTPStatusError, RequestTooLarge, Unreachable } from "@synnaxlabs/freighter";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
@@ -83,14 +84,25 @@ const configZ = z.object({ channels: z.object({ channel: z.number() }).array() }
 const deleteEnabled = (): boolean =>
   findLastButton("Delete").getAttribute("aria-disabled") == null;
 
-/** Returns the text of the dialog's footer status. */
-const footer = (): string =>
-  within(screen.getByRole("dialog")).getByRole("status").textContent;
+/** Returns the text of the error in the dialog's footer, or an empty text. */
+const footerError = (): string =>
+  within(screen.getByRole("dialog"))
+    .queryAllByRole("alert")
+    .filter((el) => el.parentElement?.contains(findLastButton("Cancel")))
+    .map((el) => el.textContent)
+    .join();
+
+/** Sizes the window until the test ends. */
+const setViewport = async (width: number, height: number): Promise<void> => {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+  await page.viewport(width, height);
+};
 
 /** Waits until the plan in flight lands or fails. */
 const settle = async () =>
   await waitFor(() =>
-    expect(deleteEnabled() || footer().includes(UPDATE_FAILED)).toBe(true),
+    expect(deleteEnabled() || footerError().includes(UPDATE_FAILED)).toBe(true),
   );
 
 /** Waits for the dialog's Delete button to finish planning, then clicks it. */
@@ -816,6 +828,7 @@ describe("impact dialog", () => {
         await openDelete(client, [ch]);
         const dialog = screen.getByRole("dialog");
         await within(dialog).findByText(reason);
+        expect(footerError()).toContain(reason);
         expect(dialog.textContent).not.toContain("[freighter]");
         expect(
           within(dialog).queryByRole("button", { name: /Try again/ }) != null,
@@ -863,6 +876,55 @@ describe("impact dialog", () => {
       await expectGone(async () => await client.channels.retrieve(ch.key));
     });
 
+    it("lists the records after a Core that did not answer comes back, with the keyboard", async () => {
+      const ch = await createVirtualChannel(client);
+      let down = true;
+      failRequests(client, (t) => down && t === "/impact/plan", new Unreachable());
+      await openDelete(client, [ch]);
+      const failed = "Failed to list the records that this delete touches";
+      await screen.findByText(failed);
+      expect(footerError()).toContain(failed);
+      expect(footerError()).toContain("Check the connection to the Core");
+      expect(screen.getByRole("dialog").textContent.split(failed)).toHaveLength(2);
+      const retry = findLastButton("Try again");
+      // Tab goes past Close to Try again.
+      await userEvent.tab();
+      await userEvent.tab();
+      expect(retry).toHaveFocus();
+      down = false;
+      await userEvent.keyboard("{Enter}");
+      await screen.findByText(NOTHING_ELSE);
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(screen.getByRole("dialog")).toHaveFocus();
+    });
+
+    it("keeps the buttons whole beside a long error in a narrow window", async () => {
+      await setViewport(480, 700);
+      const ch = await createVirtualChannel(client);
+      failRequests(
+        client,
+        "/impact/plan",
+        new ValidationError(`no channel is at "${"pressure_".repeat(120)}"`),
+      );
+      await openDelete(client, [ch]);
+      await screen.findByText("Failed to delete channel");
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      const surface = findSurface().getBoundingClientRect();
+      const cancel = findLastButton("Cancel");
+      const del = findLastButton("Delete");
+      const error = getBySelector(".console-impact__status");
+      expect(error.getBoundingClientRect().right).toBeLessThanOrEqual(
+        cancel.getBoundingClientRect().left,
+      );
+      expect(error.scrollWidth).toBe(error.clientWidth);
+      for (const button of [cancel, del]) {
+        expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+        expect(button.getBoundingClientRect().right).toBeLessThan(surface.right);
+        expect(button.getBoundingClientRect().bottom).toBeLessThan(surface.bottom);
+      }
+      expect(surface.bottom).toBeLessThanOrEqual(700);
+    });
+
     it("keeps the records listed when a plan after a pick fails", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
@@ -877,6 +939,7 @@ describe("impact dialog", () => {
       await revoke();
       await pickChoice(task.name, DELETE_TASK);
       await screen.findByText(UPDATE_FAILED);
+      expect(footerError()).toContain(UPDATE_FAILED);
       expect(deleteEnabled()).toBe(false);
       await findChoiceOf(task.name);
       await grant();

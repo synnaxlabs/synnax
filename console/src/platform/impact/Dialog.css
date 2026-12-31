@@ -22,11 +22,12 @@
 }
 
 /*
- * a long error wraps in place, so the dialog keeps its width. The status keeps the
- * space of a message and two description lines while empty, so nothing moves.
+ * a long error wraps in the space that the buttons leave, and a very long one scrolls.
+ * The status keeps the space of a message and two description lines while empty, so
+ * nothing moves.
  */
 .console-impact__status {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     padding-right: 3rem;
     -webkit-user-select: text;
@@ -35,6 +36,9 @@
     min-height: calc(
         var(--pluto-p-line-height) + 1rem + 2 * var(--pluto-small-line-height)
     );
+    max-height: 40vh;
+    overflow-y: auto;
+    align-items: safe center;
 }
 
 /* keeps the message line's height, so the band does not grow */
@@ -42,8 +46,7 @@
     margin-block: calc((var(--pluto-p-line-height) - var(--pluto-height-tiny)) / 2);
 }
 
-.console-impact__entries,
-.console-impact__failure {
+.console-impact__entries {
     margin-top: 1rem;
 }
 
