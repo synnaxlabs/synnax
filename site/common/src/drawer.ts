@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 const OPENER = "[data-mobile-open]";
+const LOGO = "header .logo-link";
 const DRAWER = ".mobile-drawer";
 // The cookie card sits above the open menu, so both stay in use. The overlay takes
 // clicks.
@@ -70,18 +71,21 @@ export const start = (): void => {
     // The link moves focus to its target.
     else if (e.target.closest(`${DRAWER} a[href]`) != null) setOpen(false);
   });
-  document.addEventListener("keydown", ({ key }) => {
-    if (key === "Escape" && release != null) dismiss();
+  document.addEventListener("keydown", ({ key, target }) => {
+    if (key !== "Escape" || release == null) return;
+    // A dialog that opens over the menu, such as search, closes alone.
+    if (target instanceof Element && target.closest("dialog") != null) return;
+    dismiss();
   });
   // A wider window hides the drawer, which must not leave the page inert.
   window.addEventListener("resize", () => {
     const drawer = document.querySelector(DRAWER);
-    if (
-      release != null &&
-      drawer != null &&
-      getComputedStyle(drawer).display === "none"
-    )
-      setOpen(false);
+    if (release == null || drawer == null) return;
+    if (getComputedStyle(drawer).display !== "none") return;
+    const held = drawer.contains(document.activeElement);
+    setOpen(false);
+    // The wide header has no menu button, so its logo takes the focus.
+    if (held) document.querySelector<HTMLElement>(LOGO)?.focus({ preventScroll: true });
   });
   document.addEventListener("astro:after-swap", () => setOpen(false));
 };

@@ -16,7 +16,7 @@ import { start } from "./drawer";
 // Mirrors the markup of MenuButton.astro and Drawer.astro in the header of a page.
 const PAGE = `
   <header>
-    <a class="logo" href="/">Synnax</a>
+    <a class="logo-link" href="/">Synnax</a>
     <button class="mobile-menu-btn" data-mobile-open><span></span></button>
     <div class="mobile-overlay" data-mobile-close></div>
     <nav class="mobile-drawer">
@@ -107,6 +107,17 @@ describe("mobile menu", () => {
     expect(inert("main")).toBe(false);
   });
 
+  it("should stay open when Escape closes a dialog over it", () => {
+    show();
+    const dialog = document.createElement("dialog");
+    dialog.innerHTML = "<input>";
+    document.body.append(dialog);
+    dialog
+      .querySelector("input")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(open()).toBe(true);
+  });
+
   describe("focus", () => {
     it("should move to the close button on open", () => {
       show();
@@ -115,7 +126,7 @@ describe("mobile menu", () => {
 
     it("should stay in the menu and the cookie card while open", () => {
       show();
-      expect([".logo", ".mobile-menu-btn", "main"].map(inert)).toEqual([
+      expect([".logo-link", ".mobile-menu-btn", "main"].map(inert)).toEqual([
         true,
         true,
         true,
@@ -130,7 +141,7 @@ describe("mobile menu", () => {
     it("should reach the page again after a close", () => {
       show();
       click(".mobile-close-btn");
-      expect([".logo", ".mobile-menu-btn", "main"].map(inert)).toEqual([
+      expect([".logo-link", ".mobile-menu-btn", "main"].map(inert)).toEqual([
         false,
         false,
         false,
@@ -149,6 +160,13 @@ describe("mobile menu", () => {
       expect(document.activeElement?.className).toBe("mobile-menu-btn");
     });
 
+    it("should move to the logo when the window grows past the menu", () => {
+      show();
+      (document.querySelector(".mobile-drawer") as HTMLElement).style.display = "none";
+      window.dispatchEvent(new Event("resize"));
+      expect(document.activeElement?.className).toBe("logo-link");
+    });
+
     it("should return to the menu button on Escape", () => {
       show();
       press("Escape");
@@ -159,9 +177,9 @@ describe("mobile menu", () => {
     it("should not move on Escape while the menu is closed", () => {
       show();
       click(".mobile-close-btn");
-      (document.querySelector(".logo") as HTMLElement).focus();
+      (document.querySelector(".logo-link") as HTMLElement).focus();
       press("Escape");
-      expect(document.activeElement?.className).toBe("logo");
+      expect(document.activeElement?.className).toBe("logo-link");
     });
   });
 });
