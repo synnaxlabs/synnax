@@ -226,8 +226,7 @@ func (c FactoryConfig) newPlacement(
 
 // isSame reports whether the copy that before started goes on with the channels of p,
 // apart from their names, descriptions, and units. A copy keeps its place, so another
-// path here
-// only matters while a path there is taken: it can free that one.
+// path here only matters while a path there is taken: it can free that one.
 func (p *placement) isSame(before *placement) bool {
 	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
 		return a.Key() == b.Key() && a.every == b.every &&

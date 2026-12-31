@@ -187,8 +187,10 @@ var _ = Describe("Read back", func() {
 		rebuilt := here.rebuild(ctx, here.Backup(ctx), t, to)
 		running, stop := rebuilt.open(ctx, t)
 		defer stop()
+		rebuilt.store(ctx, keys, 9)
+		rebuilt.arrive(ctx, other, keys, 1, 2, 5, 6, 9)
 		rebuilt.readBack(ctx, running, t, all)
-		rebuilt.regain(ctx, keys, 1, 2, 5, 6)
+		rebuilt.regain(ctx, keys, 1, 2, 5, 6, 9)
 		Expect(rebuilt.Channel.StoredUnits(
 			ctx, keys[0], telem.TimeStamp(0).Range(4*telem.SecondTS),
 		)).To(Equal([]channel.UnitKey{0}))

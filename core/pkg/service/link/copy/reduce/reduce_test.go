@@ -239,8 +239,8 @@ var _ = Describe("Reducer", func() {
 		averages := fr.Get(first).Series
 		Expect(averages).To(HaveLen(1))
 		Expect(averages[0].Unit).To(Equal(uint16(1)))
-		all, _ := values[float64](fr, first)
-		Expect(all).To(Equal([]float64{3}))
+		all, _ := values[int64](fr, first)
+		Expect(all).To(Equal([]int64{3}))
 	})
 
 	It("Should give one point for extremes of one sample", func() {

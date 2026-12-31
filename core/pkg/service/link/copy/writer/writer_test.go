@@ -13,13 +13,16 @@ import (
 	"context"
 	"io"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
@@ -410,9 +413,18 @@ var _ = Describe("Writer", func() {
 	})
 
 	It("Should store each sample in the unit that it has here", func(ctx SpecContext) {
-		other.ApplyTo(ctx, copies[0], channel.NewSetUnitAction(
-			channel.SetUnitPayload{Unit: "psi"},
-		))
+		// Only a channel with an origin can have samples whose unit is lost.
+		copied := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
+			Origin:   &channel.Origin{Core: uuid.New(), Channel: 1},
+			Unit:     1,
+			Units:    map[channel.UnitKey]string{1: "psi"},
+		}
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return other.Channel.NewWriter(tx).Create(ctx, &copied)
+		})).To(Succeed())
+		cfg.Copies[1] = copyTo(copied.Key(), 1)
 		w := open(ctx, 10)
 		for i, unit := range []uint16{0, 1, telem.UnknownUnit} {
 			at := telem.NewAlignment(4, uint32(i))
@@ -424,8 +436,8 @@ var _ = Describe("Writer", func() {
 				Append(channel.Key(clock), stamps).Append(1, value))).To(Succeed())
 		}
 		Expect(w.Close()).To(Succeed())
-		Expect(other.Stored(ctx, copies[0])).To(HaveLen(3))
-		Expect(other.Channel.StoredUnits(ctx, copies[0], telem.TimeRangeMax)).
+		Expect(other.Stored(ctx, copied.Key())).To(HaveLen(3))
+		Expect(other.Channel.StoredUnits(ctx, copied.Key(), telem.TimeRangeMax)).
 			To(Equal([]channel.UnitKey{0, 1, channel.UnitKey(telem.UnknownUnit)}))
 	})
 
