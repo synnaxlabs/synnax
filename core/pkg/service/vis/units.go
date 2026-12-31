@@ -85,16 +85,11 @@ func AdoptAllUnits(
 	if err != nil {
 		return nil, err
 	}
-	return AdoptUnits(ctx, snap, texts, FirstLabels(has), nil)
-}
-
-// FirstLabels returns the labels that give each channel of units its first unit.
-func FirstLabels(units map[channel.Key]string) map[channel.Key]channel.UnitLabel {
-	labels := make(map[channel.Key]channel.UnitLabel, len(units))
-	for key, text := range units {
+	labels := make(map[channel.Key]channel.UnitLabel, len(has))
+	for key, text := range has {
 		labels[key] = channel.UnitLabel{New: text}
 	}
-	return labels
+	return AdoptUnits(ctx, snap, texts, labels, nil)
 }
 
 // Follows reports whether text, a unit that shows beside the numbers of a channel, must

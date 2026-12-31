@@ -715,12 +715,6 @@ var _ = Describe("Unit", func() {
 					svc.UnitTexts(ctx, db, none, old, written, cleared, both, missing),
 				).
 					To(Equal(expected))
-				all := MustSucceed(svc.AllUnitTexts(ctx, db))
-				for key, text := range expected {
-					Expect(all).To(HaveKeyWithValue(key, text))
-				}
-				Expect(all).ToNot(HaveKey(none))
-				Expect(all).ToNot(HaveKey(cleared))
 			},
 		)
 

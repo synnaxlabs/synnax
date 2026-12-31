@@ -167,27 +167,9 @@ func (s *Service) UnitTexts(
 	snap gorp.Snapshot,
 	keys ...Key,
 ) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
-}
-
-// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
-func (s *Service) AllUnitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-) (map[Key]string, error) {
-	return s.unitTexts(ctx, snap, gorp.Match(
-		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
-	))
-}
-
-func (s *Service) unitTexts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	filter gorp.Filter[Key, *Channel],
-) (map[Key]string, error) {
 	var channels []Channel
 	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(filter).
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		SkipMissingKeys(), &channels).
 		Exec(ctx, snap); err != nil {
 		return nil, err
