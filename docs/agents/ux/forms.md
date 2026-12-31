@@ -31,6 +31,12 @@
   and the bottom edge move together. A step that replaces the modal keeps its top, or
   takes its own top when that is higher, and does not enter again. With reduced motion,
   the size changes at once.
+- Esc closes the modal from any field. Validation never changes the status of the
+  primary button; errors show at their fields.
+- Every step of the device connect flow is 930 px (155 rem) wide
+  (`PlatformDevice.ConnectFrame`), so the modal keeps its size between steps.
+- A confirmation is narrow. Its title names the action and the object ("Delete
+  channel"), its body states the result once, and its button is the verb ("Delete").
 
 ## Dialogs of cards
 
