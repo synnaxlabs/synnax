@@ -65,7 +65,7 @@ const BrokersField = (): ReactElement => {
       {brokers.map((_, i) => {
         const focused = i === focus?.index;
         return (
-          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="end">
+          <Flex.Box x key={focused ? `focus-${focus.generation}` : i} align="start">
             <Flex.Box grow>
               <Address.Field
                 path={path.brokers[i]}
@@ -74,15 +74,18 @@ const BrokersField = (): ReactElement => {
               />
             </Flex.Box>
             {brokers.length > 1 && (
-              <Button.Button
-                variant="text"
-                size="small"
-                tooltip="Remove broker"
-                aria-label="Remove broker"
-                onClick={() => handleRemove(i)}
-              >
-                <Icon.Close />
-              </Button.Button>
+              // As tall as the host, whose error shows under it and moves nothing.
+              <Flex.Box x align="end" size="medium">
+                <Button.Button
+                  variant="text"
+                  size="small"
+                  tooltip="Remove broker"
+                  aria-label="Remove broker"
+                  onClick={() => handleRemove(i)}
+                >
+                  <Icon.Close />
+                </Button.Button>
+              </Flex.Box>
             )}
           </Flex.Box>
         );
@@ -142,25 +145,12 @@ const AuthFields = (): ReactElement => {
         </Select.Simple>
       </Input.Item>
       {auth.mechanism !== "none" && (
-        <Flex.Box x>
-          <Form.TextField
-            path={credentials.username}
-            label="Username"
-            padHelpText={false}
-            grow
-            required
-          />
-          <Flex.Box grow>
-            <Secret.Field
-              path={credentials.password}
-              label="Password"
-              defaultName={`${name || DEFAULT_NAME} password`}
-              rack={rack}
-              padHelpText={false}
-              required
-            />
-          </Flex.Box>
-        </Flex.Box>
+        <Secret.LoginField
+          username={credentials.username}
+          password={credentials.password}
+          name={name || DEFAULT_NAME}
+          rack={rack}
+        />
       )}
     </>
   );
@@ -177,6 +167,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
     <Device.ConnectForm
+      fullHeight={FULL_HEIGHT}
       {...result}
       icon={<Icon.Logo.Kafka />}
       header={HEADER}
@@ -209,5 +200,8 @@ export const NETWORK: Device.Network = {
   location: { shape: "list" },
   Connect,
 };
+
+/** The height with every choice shown, in pixels. */
+const FULL_HEIGHT = 608;
 
 const HEADER = ["Kafka cluster", "Connect"];

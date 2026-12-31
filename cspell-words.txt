@@ -48,6 +48,7 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
@@ -231,6 +232,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -296,6 +298,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -311,6 +314,8 @@ httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
 imagebuilder
@@ -324,6 +329,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -374,6 +380,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -383,8 +390,10 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
@@ -455,6 +464,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
@@ -468,6 +478,7 @@ nolint
 nolintnextline
 nologo
 nonroot
+noownercopy
 norecursedirs
 norestart
 noservice
@@ -503,6 +514,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange
@@ -675,6 +687,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable
@@ -727,6 +740,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
@@ -844,6 +858,7 @@ webglcontextlost
 webglcontextrestored
 wght
 windir
+winres
 wita
 withcount
 withresolvers

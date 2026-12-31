@@ -36,7 +36,7 @@ var _ = Describe("Bare channel path check", func() {
 		)
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"m.inf.x does not exist",
+			"channel m.inf.x does not exist",
 		)), diagnostics.String())
 	})
 })

@@ -14,6 +14,8 @@ import { Access, Log } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Log as PlatformLog } from "@/platform/log";
 
+const CLICK = "Click a log";
+
 const CreateCommand = Command.create({
   key: "log_create",
   name: "Create log",
@@ -29,6 +31,8 @@ const SelectAllCommand = Command.create({
   name: "Select all log lines",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
+  requires: CLICK,
 });
 
 const ClearSelectionCommand = Command.create({
@@ -37,6 +41,8 @@ const ClearSelectionCommand = Command.create({
   aliases: ["deselect", "unselect"],
   icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
+  requires: "Click a line in a log",
 });
 
 const PauseCommand = Command.create({
@@ -45,6 +51,8 @@ const PauseCommand = Command.create({
   aliases: ["hold", "freeze", "stop"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
+  requires: CLICK,
 });
 
 export const COMMANDS = [

@@ -47,7 +47,6 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 
 import { Core } from "@/platform/core";
 import {
-  createHold,
   LOCAL_SUBJECT,
   type LocalInvite,
   type OIDCServer,
@@ -375,41 +374,7 @@ describe("OIDC section", () => {
       expect(screen.queryByText("Copy invite link")).toBeNull();
     });
 
-    it("should revoke a live invite and hide its code", async () => {
-      const old = createInvite(OTHER_USER);
-      const { client, server } = await open({
-        userActions: ALL,
-        invites: [old],
-      });
-      const onMessage = await renderLocal(client, OTHER_USER);
-      expect(await screen.findByText(/^Invite expires/)).toBeTruthy();
-      fireEvent.click(await screen.findByText(REPLACE));
-      await waitFor(() => expect(server.invites[0].key).not.toBe(old.key));
-      const token = `syi_${server.invites[0].key}`;
-      await screen.findByText(token);
-      fireEvent.click(await screen.findByText("Revoke"));
-      await screen.findByText(CREATE);
-      expect(server.invites).toEqual([]);
-      expect(screen.queryByText(/^Invite expires/)).toBeNull();
-      expect(screen.queryByText(token)).toBeNull();
-      await waitFor(() =>
-        expect(onMessage).toHaveBeenLastCalledWith("Successfully revoked invite"),
-      );
-    });
-
-    it("should say that a new invite replaces a live one", async () => {
-      const old = createInvite(OTHER_USER);
-      const { client, server } = await open({
-        userActions: ALL,
-        invites: [old],
-      });
-      await renderLocal(client, OTHER_USER);
-      fireEvent.click(await screen.findByText(REPLACE));
-      expect(screen.queryByText(CREATE)).toBeNull();
-      await waitFor(() => expect(server.invites[0].key).not.toBe(old.key));
-      expect(server.invites).toHaveLength(1);
-    });
-
+    // the replace and revoke confirms need a browser; useModal.browser.spec runs them
     it("should offer no new invite without create permission", async () => {
       const { client, server } = await open({ userActions: ["update"] });
       await renderLocal(client, OTHER_USER);
@@ -446,26 +411,6 @@ describe("OIDC section", () => {
       await screen.findByText(/^Invite expires/);
       expect(screen.getByText(REPLACE)).toBeTruthy();
       expect(screen.queryByText("Revoke")).toBeNull();
-    });
-
-    it.each([
-      ["Revoke", REPLACE, "Successfully revoked invite"],
-      [REPLACE, "Revoke", "Successfully created invite"],
-    ])("should keep %s from running with %s", async (first, second, done) => {
-      const hold = createHold("/auth/oidc/invite/create", "/auth/oidc/invite/delete");
-      const { client, server } = await open({
-        userActions: ALL,
-        invites: [createInvite(OTHER_USER)],
-        hold,
-      });
-      const onMessage = await renderLocal(client, OTHER_USER);
-      await screen.findByText(/^Invite expires/);
-      fireEvent.click(await screen.findByText(first));
-      await waitFor(() => expect(server.held).toBe(1));
-      fireEvent.click(screen.getByText(second));
-      await expectAlways(() => expect(server.held).toBe(1));
-      hold.release();
-      await waitFor(() => expect(onMessage).toHaveBeenLastCalledWith(done));
     });
   });
 

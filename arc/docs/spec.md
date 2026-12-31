@@ -150,6 +150,8 @@ TypeCast ::= Type '(' Expression ')'
 - Float → Integer truncates toward zero, saturates on overflow
 - Integer overflow uses two's-complement wrapping. An expression made only of integer
   literals that overflows its type is a compile error (`E2007`).
+- `-` on a series of an unsigned type is a compile error (`E2004`). A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 
@@ -223,9 +225,8 @@ timeout = 1s + 5 // holds 6000
 
 An integer that converts to a unit in which it does not fit its type wraps, as integer
 math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
-units uses the values before they wrap, and its arithmetic result wraps. A factor above
-the `i32` range, such as `min` to `ns`, converts an integer of 32 bits or less through a
-float, so the value stops at the limit of the type.
+units uses the values before they wrap, and its arithmetic result wraps: `a > s`
+compares 180 with `s`.
 
 ## Variables
 
@@ -477,12 +478,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -693,9 +697,6 @@ sequence with no name. The routed output feeds a sink or a func at the head of a
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
 
-A node of a flow cannot give a series. A func that returns a series runs only in the
-body of another func.
-
 ### Simple pipelines
 
 ```arc
@@ -736,6 +737,46 @@ pressure > 500.0 -> select() -> {
     false: all_clear
 }
 ```
+
+### Series in flows
+
+An edge can carry a series of any element type. Each value of the edge is one whole
+series, so a func whose trigger input is a series runs one time for each value:
+
+```arc
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {s series f64} f64 {
+    top := s[0]
+    for v := s {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+sensor -> window() -> peak() -> highest
+```
+
+- The element type and its unit must match the input. A func that takes one value does
+  not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
+- An empty series is a value. The func runs and gets `[]`.
+- An expression in a flow runs one time in each cycle, on the newest value of each
+  channel, for a series as for one value. So `sensor * [1.0, 2.0] -> f()` gives one
+  series for a cycle that brings many samples.
+- Each reader has its own series. A write to an element does not change what another
+  reader gets.
+- A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
+  end with it.
+- The series that a func gives in one cycle can pass those that it takes by at most 64
+  MiB.
 
 ### Cycle detection
 
