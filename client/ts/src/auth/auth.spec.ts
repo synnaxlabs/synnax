@@ -182,7 +182,7 @@ describe("auth", () => {
       expect(next).toHaveBeenCalledTimes(2);
     });
 
-    // The Core that passes the calls on opens a new session after the linked one ends.
+    // The client that opened the link can have a new session.
     it.each([SessionRevokedError, PasswordChangedError])(
       "should log in again on a linked Core after %o",
       async (Revoked) => {

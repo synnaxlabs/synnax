@@ -725,9 +725,9 @@ export class Client {
   }
 
   /**
-   * Whether a login can open a new session after the Core revokes one: with an API key,
-   * which works until it is deleted, or through a link, where the Core that passes the
-   * calls on logs in.
+   * Whether a login can work after the Core revokes the session: with an API key, which
+   * works until it is deleted, or with the token of the client that opened a link, which
+   * may have logged in again.
    */
   private get reopens(): boolean {
     return this.apiKey != null || this.loadAPIKey != null || this.loadToken != null;

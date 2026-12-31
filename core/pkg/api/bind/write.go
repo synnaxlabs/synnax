@@ -396,7 +396,7 @@ func (s *Service) checkRedirects(
 	ctx context.Context,
 	tx gorp.Tx,
 	enforcer *rbac.Enforcer,
-	subject resource.ID,
+	subject access.Subject,
 	changes gorp.Changes,
 	createdOrDeleted set.Set[gorp.Target],
 ) error {
@@ -469,7 +469,7 @@ func (s *Service) deniedUse(
 // target, a record that holder uses. It names holder and target only when holder is
 // changed or subject can retrieve it.
 func errRedirect(
-	subject resource.ID,
+	subject access.Subject,
 	changed, holder gorp.Target,
 	target resource.ID,
 	visible Retrievable,
@@ -821,11 +821,11 @@ func (s *Service) checkVouched(
 	return nil
 }
 
-// placedIn reports whether links hold a place link to target.
-func placedIn(links []gorp.Link, target resource.ID) bool {
+// placedIn reports whether links hold a place link to the record that subject is.
+func placedIn(links []gorp.Link, subject access.Subject) bool {
 	return slices.ContainsFunc(links, func(l gorp.Link) bool {
 		id, ok := resourceOf(l.Target)
-		return l.Kind == gorp.Place && ok && id == target
+		return l.Kind == gorp.Place && ok && subject.Is(id)
 	})
 }
 

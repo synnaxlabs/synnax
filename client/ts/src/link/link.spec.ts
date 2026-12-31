@@ -493,6 +493,16 @@ describe("Link", () => {
       });
     });
 
+    it("should keep a person with a password logged in when the linked Core revokes their sessions", async () => {
+      const { person, linked } = await open();
+      await call(linked);
+      const session = person.auth.session?.key;
+      await endSessions();
+      await expect(call(linked)).resolves.toBeDefined();
+      await expect(call(person)).resolves.toBeDefined();
+      expect(person.auth.session?.key).toEqual(session);
+    });
+
     it("should keep the person logged in when the key of the link is deleted", async () => {
       const { person, linked } = await open();
       await call(linked);

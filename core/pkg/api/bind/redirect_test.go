@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
@@ -426,6 +427,29 @@ var _ = Describe("Redirected secrets", func() {
 		c := open(ctx, "http")
 		Expect(writeAs(ctx, rck.ResourceID(), c.set([]string{"address"}, moved))).
 			To(Succeed())
+	})
+
+	It("Should need retrieve on the secret in a narrowed session of the rack", func(
+		ctx SpecContext,
+	) {
+		c := open(ctx, "http")
+		Expect(writeIn(ctx, svcauth.Session{
+			Subject: rck.ResourceID(),
+			Scope: &svcauth.Scope{
+				Name: "Alice",
+				Permissions: []svcauth.Permission{{
+					Types: []resource.Type{
+						c.id.Type, resource.TypeRack, resource.TypeStatus,
+					},
+					Actions: access.AllActions,
+				}},
+			},
+		}, c.set([]string{"address"}, moved))).To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring(
+				"cannot %s %s", access.ActionRetrieve, secret.ResourceID(key),
+			)),
+		))
 	})
 
 	Describe("OPC UA trust", func() {

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -201,12 +202,22 @@ func writeAs(
 	f apply,
 	sources ...resource.ID,
 ) error {
+	return writeIn(ctx, auth.Session{Subject: subject}, f, sources...)
+}
+
+// writeIn runs f through bind.Write in session, with a request that copies sources.
+func writeIn(
+	ctx context.Context,
+	session auth.Session,
+	f apply,
+	sources ...resource.ID,
+) error {
 	_, err := bind.Write(
 		binder,
 		func(ctx context.Context, tx gorp.Tx, _ copyRequest) (struct{}, error) {
 			return struct{}{}, f(ctx, tx)
 		},
-	)(SubjectCtx(ctx, subject), copyRequest{sources: sources})
+	)(SessionCtx(ctx, session), copyRequest{sources: sources})
 	return err
 }
 
