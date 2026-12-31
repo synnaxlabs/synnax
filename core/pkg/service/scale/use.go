@@ -26,8 +26,7 @@ func HashedTables() []string { return []string{tableName} }
 // Hash writes to h the curve and the two units of each scale with keys, read through
 // snap, so an edit to one of them changes the hash. The rest of a scale does not change
 // what a task writes, so an edit to it does not. For a key that no scale has, it writes
-// only
-// that the scale is absent.
+// only that the scale is absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,

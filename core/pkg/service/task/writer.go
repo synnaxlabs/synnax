@@ -617,9 +617,8 @@ func (w Writer) storeHash(
 
 // hashConfig returns the hash of the stored config of t: the hash of store, and the
 // data type and the unit of each channel that the config uses. The Driver reads both
-// when
-// it starts a task, so the task needs a deploy after one of them changes. A first unit
-// only names the numbers that the task writes already, so it changes nothing here.
+// when it starts a task, so the task needs a deploy after one of them changes. A first
+// unit only names the numbers that the task writes already, so it changes nothing here.
 func (w Writer) hashConfig(
 	ctx context.Context,
 	store config.Store,
