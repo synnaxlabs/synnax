@@ -7,11 +7,11 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -219,8 +219,9 @@ schematic. Click it again to show them.
 ## Find out why data is missing
 
 When a symbol has no good data, an indicator shows beside its name: a clock when the
-data stopped, or a question mark when none has arrived yet. A pipe with tees shows one
-indicator, on the longest straight stretch that lost data.
+data stopped, a question mark when none has arrived yet, or an X when the channel was
+deleted. A pipe with tees shows one indicator, on the longest straight stretch that lost
+data.
 
 1. Move the pointer over the symbol, or over the indicator of a pipe. The tooltip starts
    with the reason, such as a task that lost its device, and what to do.

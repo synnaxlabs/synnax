@@ -478,12 +478,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -694,9 +697,6 @@ sequence with no name. The routed output feeds a sink or a func at the head of a
 and starts a stage, sequence, or `next` only on a true value. Otherwise it only runs the
 entry.
 
-A node of a flow cannot give a series. A func that returns a series runs only in the
-body of another func.
-
 ### Simple pipelines
 
 ```arc
@@ -737,6 +737,50 @@ pressure > 500.0 -> select() -> {
     false: all_clear
 }
 ```
+
+### Series in flows
+
+An edge can carry a series of any element type. Each value of the edge is one whole
+series, so a func whose trigger input is a series runs one time for each value:
+
+```arc
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {s series f64} f64 {
+    top := s[0]
+    for v := s {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+sensor -> window() -> peak() -> highest
+```
+
+- The element type and its unit must match the input. A func that takes one value does
+  not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
+- An empty series is a value. The func runs and gets `[]`.
+- An expression in a flow runs one time in each cycle, on the newest value of each
+  channel, for a series as for one value. So `sensor * [1.0, 2.0] -> f()` gives one
+  series for a cycle that brings many samples.
+- Each reader has its own series. A write to an element does not change what another
+  reader gets.
+- A channel takes a series of its value type and gets each element, 1 ns apart. The
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
+- A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
+  end with it.
+- The series that a func gives in one cycle can pass those that it takes by at most 64
+  MiB.
 
 ### Cycle detection
 

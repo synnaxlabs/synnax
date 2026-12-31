@@ -19,7 +19,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Diagram, Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Project, Schematic } from "@synnaxlabs/pluto";
 import { id, type xy } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useState } from "react";
@@ -269,6 +269,8 @@ const Editor = ({
     if (await dismiss()) importSymbols(into);
   };
   const useCount = stored.data?.uses?.length;
+  // The group of a new symbol gives it its project, which only the Core reads.
+  const project = isCreate ? null : loaded.data?.project;
 
   return (
     <Form.Form<typeof Schematic.Symbol.formSchema> {...form}>
@@ -336,24 +338,26 @@ const Editor = ({
           </Flex.Box>
           {hasSVG && (
             <Flex.Box y empty className={CSS.BE("symbol-editor", "inspector")}>
-              {shown.type === "state" ? (
-                <StateInspector key={shown.key} state={shown.key} />
-              ) : shown.type === "command" ? (
-                <CommandInspector key={shown.key} command={shown.key} />
-              ) : shown.type === "handle" ? (
-                <HandleInspector key={shown.key} handle={shown.key} />
-              ) : members != null && mixed ? (
-                <SelectionInspector members={members} actions={actions} />
-              ) : (
-                <Inspector
-                  key={owner ?? ""}
-                  part={owner}
-                  scope={scope}
-                  onScopeChange={setScope}
-                  actions={actions}
-                  onAddCommand={addCommand}
-                />
-              )}
+              <Project.DocumentProvider value={project}>
+                {shown.type === "state" ? (
+                  <StateInspector key={shown.key} state={shown.key} />
+                ) : shown.type === "command" ? (
+                  <CommandInspector key={shown.key} command={shown.key} />
+                ) : shown.type === "handle" ? (
+                  <HandleInspector key={shown.key} handle={shown.key} />
+                ) : members != null && mixed ? (
+                  <SelectionInspector members={members} actions={actions} />
+                ) : (
+                  <Inspector
+                    key={owner ?? ""}
+                    part={owner}
+                    scope={scope}
+                    onScopeChange={setScope}
+                    actions={actions}
+                    onAddCommand={addCommand}
+                  />
+                )}
+              </Project.DocumentProvider>
             </Flex.Box>
           )}
         </Flex.Box>

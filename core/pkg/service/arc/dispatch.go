@@ -36,14 +36,14 @@ import (
 // a burst of edits produces one rewrite instead of one per edit. A text edit moves the
 // Arc's last edit time only when the transaction commits.
 //
-// A move into another directory takes the Arc into the project of the directory, and a
-// new project alone moves it to the root directory. Apply attaches that change as a
+// A move into another folder takes the Arc into the project of the folder, and a
+// new project alone moves it to the root folder. Apply attaches that change as a
 // batch with an empty dispatch key too. In the same transaction, it moves the Arc's
 // task into the new project and drops from the Arc's channel lists each channel that
 // the new project does not see.
 //
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
-// rename, a new handle, or a move leaves a name or a handle that the directory of the
+// rename, a new handle, or a move leaves a name or a handle that the folder of the
 // Arc cannot hold.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var (
@@ -110,12 +110,12 @@ func (w Writer) placeArc(
 	next := a.Base()
 	was, is := baseEntry(prev), baseEntry(next)
 	from, to := was.placement(), is.placement()
-	pathChanged := is.handle != was.handle || to.directory != from.directory ||
+	pathChanged := is.handle != was.handle || to.folder != from.folder ||
 		!sameProject(to.project, from.project)
 	if !pathChanged && is.name == was.name {
 		return nil, false, nil
 	}
-	if next.Directory == nil {
+	if next.Folder == nil {
 		return nil, true, nil
 	}
 	at, err := w.placeEntry(ctx, was, is)
@@ -123,15 +123,15 @@ func (w Writer) placeArc(
 		return nil, false, err
 	}
 	var added []Action
-	if at.directory != to.directory {
-		added = append(added, NewSetDirectoryAction(
-			SetDirectoryPayload{Directory: at.directory},
+	if at.folder != to.folder {
+		added = append(added, NewSetFolderAction(
+			SetFolderPayload{Folder: at.folder},
 		))
 	}
 	if !sameProject(at.project, to.project) {
 		added = append(added, newArcProjectAction(at.project))
 	}
-	next.Directory, next.Project = &at.directory, at.project
+	next.Folder, next.Project = &at.folder, at.project
 	a.SetBase(next)
 	return added, pathChanged, nil
 }

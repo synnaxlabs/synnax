@@ -62,6 +62,12 @@ describe("Pane.Disclosure", () => {
     expect(details?.firstElementChild).toBe(summary);
   });
 
+  it("should start its summary with a caret", () => {
+    renderDisclosure();
+    const summary = screen.getByText("Not seeing your hardware?").closest("summary");
+    expect(summary?.firstElementChild?.classList).toContain("lyra-caret-disclosure");
+  });
+
   it("should start closed", () => {
     renderDisclosure();
     const details = screen.getByText("Check the cable.").closest("details");

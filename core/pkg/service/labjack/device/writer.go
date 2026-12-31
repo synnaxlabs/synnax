@@ -33,6 +33,8 @@ type Writer struct {
 	named      group.NamedTable[Key, *Device]
 	handled    group.HandledTable[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
+	// replacing lets actions change the model, which a replace does.
+	replacing bool
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -125,8 +127,10 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 			) {
 				updated.Group, left = nil, true
 			}
-			if err := refuseModelChange(d.Model, updated.Model); err != nil {
-				return nil, err
+			if !w.replacing {
+				if err := refuseModelChange(d.Model, updated.Model); err != nil {
+					return nil, err
+				}
 			}
 			updated.Key = key
 			if err := updated.Validate(); err != nil {

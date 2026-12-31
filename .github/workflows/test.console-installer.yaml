@@ -1,0 +1,71 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Updates the last stable Console to this one with its Windows installers, on a hosted
+# runner, which GitHub deletes after the job.
+name: Test - Console installer
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The last stable release with the name "Synnax".
+  STABLE: 0.62.2
+  BINARY_DIR: console/src-tauri/target/release
+
+jobs:
+  test:
+    name: Test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Download the last stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "console/v$STABLE" --dir "$RUNNER_TEMP/stable" \
+            --pattern "*-setup.exe" --pattern "*.msi"
+
+      # The installers are the subject, so they hold the program of the last release.
+      - name: Build the installers
+        shell: bash
+        run: |
+          mkdir -p "$BINARY_DIR"
+          7z e -y "-o$BINARY_DIR" "$RUNNER_TEMP"/stable/*-setup.exe synnax-console.exe
+          bundle() {
+            jq -n --arg version "$2" \
+              '{$version, bundle: {createUpdaterArtifacts: false}}' \
+              > "$RUNNER_TEMP/config.json"
+            (cd console && pnpm exec tauri bundle --bundles "$3" --no-sign --config \
+              "$RUNNER_TEMP/config.json")
+            mkdir "$RUNNER_TEMP/$1"
+            mv "$BINARY_DIR"/bundle/*/*.{exe,msi} "$RUNNER_TEMP/$1"
+          }
+          shopt -s nullglob
+          bundle new 0.200.0 nsis,msi
+          bundle later 0.200.1 msi
+
+      - name: Test the installers
+        shell: powershell
+        run: >-
+          .github/scripts/test_console_installer.ps1 -Stable "$env:RUNNER_TEMP\stable"
+          -New "$env:RUNNER_TEMP\new" -Later "$env:RUNNER_TEMP\later"

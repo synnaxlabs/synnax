@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Every value in Arc has a type that the compiler knows before the automation runs. Arc
@@ -119,7 +119,7 @@ the [execution model](/reference/control/arc/execution-model).
 To refer to a channel in a folder by its path, join the folder names and the channel
 name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
 place that a channel name works. A path that no channel has fails with `E4011`:
-`stand.pt_02 does not exist`. An automation in a
+`channel stand.pt_02 does not exist`. An automation in a
 [project](/reference/channels#channels-in-a-project) finds the channels of that project
 and the global channels. A global automation finds only global channels.
 

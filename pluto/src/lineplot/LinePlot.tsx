@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type color as clientColor,
   DataType,
   DisconnectedError,
   lineplot,
@@ -59,6 +60,7 @@ import {
   useLine,
   useLineCount,
   useName,
+  useProject,
   useRanges,
   useRedo,
   useRename,
@@ -78,6 +80,7 @@ import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
 import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
+import { Project } from "@/project";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -208,6 +211,8 @@ export interface RangeSpec {
    * ranges. Otherwise, and with no color, each line keeps its own color.
    */
   color?: color.Crude;
+  /** The stored reference that color comes from, for the legend. */
+  pickedColor?: clientColor.Ref;
   /**
    * The time that a relative x axis draws at zero. A range with no zero does not draw
    * on a relative axis.
@@ -491,6 +496,7 @@ const Legend = ({
 }: LegendProps): ReactElement | null => {
   const { dispatch } = useDispatch();
   const legend = useLegend({ key });
+  const project = useProject({ key });
   const handlePositionChange = (next: sticky.XY) => {
     if (!editable) return;
     // The stored default means that no one moved the legend, so a drag never stores it.
@@ -501,19 +507,14 @@ const Legend = ({
   // are the line's.
   const parseLine = (entryKey: string): string | undefined =>
     ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
-  const handleLineColorChange = (entryKey: string, color: color.Color) => {
+  const handleLineColorChange = (entryKey: string, color?: clientColor.Ref) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
-    dispatch({
-      key,
-      actions: [
-        lineplot.setLineColor({ key: line, color: { type: "fixed", value: color } }),
-      ],
-    });
+    if (line == null) return;
+    dispatch({ key, actions: [lineplot.setLineColor({ key: line, color })] });
   };
   const handleLineLabelChange = (entryKey: string, label: string) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
+    if (line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   const isFaded = (entryKey: string): boolean => {
@@ -523,17 +524,19 @@ const Legend = ({
   if (legend.hidden) return null;
   const moved = !isDefaultPosition(legend.position);
   return (
-    <BaseLegend
-      isFaded={isFaded}
-      onLineColorChange={handleLineColorChange}
-      onLineLabelChange={handleLineLabelChange}
-      onLineVisibleChange={onLineVisibleChange}
-      position={moved ? legend.position : LEGEND_START}
-      style={moved ? undefined : PLOT_AREA_STYLE}
-      onPositionChange={handlePositionChange}
-      ranges={ranges}
-      {...rest}
-    />
+    <Project.DocumentProvider value={project}>
+      <BaseLegend
+        isFaded={isFaded}
+        onLineColorChange={editable ? handleLineColorChange : undefined}
+        onLineLabelChange={editable ? handleLineLabelChange : undefined}
+        onLineVisibleChange={onLineVisibleChange}
+        position={moved ? legend.position : LEGEND_START}
+        style={moved ? undefined : PLOT_AREA_STYLE}
+        onPositionChange={handlePositionChange}
+        ranges={ranges}
+        {...rest}
+      />
+    </Project.DocumentProvider>
   );
 };
 
@@ -844,7 +847,7 @@ export interface LinePlotProps extends FrameProps {
    */
   onLineVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
   onRangeVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
-  onRangeColorChange?: (key: string, color: color.Color) => void;
+  onRangeColorChange?: BaseLegendProps["onRangeColorChange"];
   /** Called with the line under the pointer on a relative x axis, or null. */
   onHoveredChange?: (hovered: Hovered | null) => void;
 }
@@ -906,6 +909,7 @@ const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
     key: r.key,
     name: r.label ?? r.key,
     color: r.color,
+    pickedColor: r.pickedColor,
     zero: r.zero,
     start:
       r.customZero === true && r.window.variant === "static"

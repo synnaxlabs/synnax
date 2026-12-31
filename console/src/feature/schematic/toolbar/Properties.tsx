@@ -15,7 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Properties as PProperties, Schematic, Text as PText } from "@synnaxlabs/pluto";
+import { Project, Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
@@ -39,7 +39,7 @@ const Providers = ({ children }: PropsWithChildren): ReactElement => {
   const project = Schematic.useProject();
   return (
     <Schematic.Node.Handle.OccupiedProvider value={occupied}>
-      <PText.ProjectProvider value={project}>{children}</PText.ProjectProvider>
+      <Project.DocumentProvider value={project}>{children}</Project.DocumentProvider>
     </Schematic.Node.Handle.OccupiedProvider>
   );
 };

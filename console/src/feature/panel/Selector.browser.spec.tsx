@@ -18,8 +18,9 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
-import { color, uuid } from "@synnaxlabs/x";
+import { color, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -55,6 +56,7 @@ import {
   getIconButton,
   HaulProvider,
   openSubmenu,
+  pickOption,
   type TestStore,
 } from "@/testutil";
 
@@ -124,10 +126,19 @@ const createViewer = async () =>
     actions: ["retrieve"],
   });
 
+const TOOLTIP_DELAY = TimeSpan.milliseconds(10);
+
+interface StripOptions {
+  /** The width of the box that holds the strip, in pixels. */
+  width?: number;
+  /** Rendered beside the strip. */
+  extra?: ReactElement;
+}
+
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
-  extra?: ReactElement,
+  { width, extra }: StripOptions = {},
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -145,11 +156,14 @@ const renderStrip = async (
   });
   await act(async () => {
     render(
-      <>
-        <Panel.Selector />
+      <Tooltip.Config delay={TOOLTIP_DELAY}>
+        <Tooltip.Overflow />
+        <div style={{ width }}>
+          <Panel.Selector />
+        </div>
         <Modals.Stack />
         {extra}
-      </>,
+      </Tooltip.Config>,
       { wrapper },
     );
   });
@@ -162,6 +176,10 @@ const renderStrip = async (
     .filter((pan) => pan != null);
   expect(row).toHaveLength(panels.length);
   return { store, row };
+};
+
+const hover = (text: HTMLElement): void => {
+  fireEvent.pointerOver(text, { pointerType: "mouse" });
 };
 
 const deletePanel = async (pan: panel.Panel): Promise<void> => {
@@ -568,6 +586,129 @@ describe("Panel.Selector", () => {
       expect(pill(mine.name)?.textContent).toContain("Draft");
       expect(pill(shared.name)?.textContent).not.toContain("Draft");
     });
+
+    interface TabCase {
+      name: string;
+      width: number;
+      shared?: boolean;
+    }
+
+    const renderTab = async ({ name, width, shared = false }: TabCase) => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      const owner = shared ? undefined : (await client.users.current.retrieve()).key;
+      const pan = await client.panels.create({
+        name,
+        owner,
+        project: proj.key,
+        root: { variant: "leaf", tabs: [createTab()] },
+      });
+      await renderStrip([pan], proj.key, { width });
+      return { tab: screen.getByRole("tab"), text: screen.getByText(name) };
+    };
+
+    const SHORT_NAME = "Hotfire";
+    const LONG_NAME = "Hotfire with a name wider than its tab";
+    const FULL_WIDTH = 800;
+    const NARROW_WIDTH = 140;
+
+    it("should show the Draft badge after the name in a tab at its full width", async () => {
+      const { text } = await renderTab({ name: LONG_NAME, width: FULL_WIDTH });
+      const badge = screen.getByText("Draft");
+      expect(badge.checkVisibility()).toBe(true);
+      expect(text.getBoundingClientRect().right).toBeLessThan(
+        badge.getBoundingClientRect().left,
+      );
+    });
+
+    it("should give the room of the Draft badge to the name in a narrow tab", async () => {
+      const { tab, text } = await renderTab({ name: LONG_NAME, width: NARROW_WIDTH });
+      expect(screen.getByText("Draft").checkVisibility()).toBe(false);
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+      const { paddingRight, borderRightWidth } = getComputedStyle(tab);
+      const inset = parseFloat(paddingRight) + parseFloat(borderRightWidth);
+      expect(text.getBoundingClientRect().right).toBeCloseTo(
+        tab.getBoundingClientRect().right - inset,
+        0,
+      );
+    });
+
+    it("should show only Draft on hover while the badge is hidden and the name fits", async () => {
+      const { text } = await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH });
+      hover(text);
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Draft");
+    });
+
+    it("should show the name and Draft on hover while the badge is hidden and the name is cut", async () => {
+      const { text } = await renderTab({ name: LONG_NAME, width: NARROW_WIDTH });
+      hover(text);
+      const tip = await screen.findByRole("tooltip");
+      expect(within(tip).getByText(LONG_NAME)).toBeTruthy();
+      expect(within(tip).getByText("Draft")).toBeTruthy();
+    });
+
+    it.each([
+      ["a draft whose badge shows", { width: FULL_WIDTH }],
+      ["a shared panel in a narrow tab", { width: NARROW_WIDTH, shared: true }],
+    ])("should show only a cut name on hover for %s", async (_, props) => {
+      const { text } = await renderTab({ name: LONG_NAME, ...props });
+      hover(text);
+      expect((await screen.findByRole("tooltip")).textContent).toBe(LONG_NAME);
+    });
+
+    it.each([
+      ["a draft whose badge shows", { width: FULL_WIDTH }],
+      ["a shared panel in a narrow tab", { width: NARROW_WIDTH, shared: true }],
+    ])("should show nothing on hover for %s with a short name", async (_, props) => {
+      const { text } = await renderTab({ name: SHORT_NAME, ...props });
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      hover(text);
+      act(() => {
+        vi.advanceTimersByTime(TOOLTIP_DELAY.milliseconds * 2);
+      });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("should name a draft as a draft to a screen reader while the badge is hidden", async () => {
+      await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH });
+      expect(screen.getByRole("tab", { name: `${SHORT_NAME}, Draft` })).toBeTruthy();
+    });
+
+    it("should name a shared panel by its name alone", async () => {
+      await renderTab({ name: SHORT_NAME, width: NARROW_WIDTH, shared: true });
+      expect(screen.getByRole("tab", { name: SHORT_NAME })).toBeTruthy();
+    });
+
+    const getBorder = (pan: panel.Panel): string => {
+      const tab = screen.getByText(pan.name).closest("[role=tab]");
+      if (tab == null) throw new Error(`no tab named ${pan.name}`);
+      return getComputedStyle(tab).borderStyle;
+    };
+
+    it.each([
+      ["wide", FULL_WIDTH, true],
+      ["narrow", 2 * NARROW_WIDTH, false],
+    ])(
+      "should dash the border of a draft only, selected or not, in a %s tab",
+      async (_, width, badge) => {
+        const { key } = await client.projects.create({ name: uniqueName("project") });
+        const owner = (await client.users.current.retrieve()).key;
+        const draft = await createProjectPanel(key, { name: "draft", owner });
+        const shared = await createProjectPanel(key, { name: "shared" });
+        const { store } = await renderStrip([draft, shared], key, { width });
+        expect(screen.getByText("Draft").checkVisibility()).toBe(badge);
+        for (const selected of [draft, shared]) {
+          act(() => {
+            store.dispatch(Session.Panel.select({ key: selected.key }));
+          });
+          expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+            selected.name,
+          );
+          expect(getBorder(draft)).toBe("dashed");
+          expect(getBorder(shared)).toBe("solid");
+        }
+      },
+    );
   });
 
   describe("rename", () => {
@@ -581,11 +722,9 @@ describe("Panel.Selector", () => {
         const target = await createProjectPanel(proj.key, { name: "target" });
         const other = await createProjectPanel(proj.key, { name: "other" });
         let statuses: Status.NotificationSpec[] = [];
-        await renderStrip(
-          [target, other],
-          proj.key,
-          <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
-        );
+        await renderStrip([target, other], proj.key, {
+          extra: <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+        });
         fireEvent.contextMenu(screen.getByText(target.name));
         fireEvent.click(await screen.findByText("Rename"));
         const field = await awaitTextEditingElement();
@@ -703,10 +842,7 @@ describe("Panel.Selector", () => {
     ): Promise<void> => {
       fireEvent.contextMenu(screen.getByText(pan.name));
       const projects = await openSubmenu("Move to project");
-      fireEvent.change(within(projects).getByPlaceholderText("Search projects..."), {
-        target: { value: to.name },
-      });
-      fireEvent.click(await within(projects).findByText(to.name));
+      await pickOption(to.name, "Search projects...", projects);
     };
 
     const moveTo = async (pan: panel.Panel, to: project.Project): Promise<void> => {
@@ -747,11 +883,9 @@ describe("Panel.Selector", () => {
       const pan = await createProjectPanel(from.key);
       await client.panels.create({ name: pan.name, project: to.key });
       let statuses: Status.NotificationSpec[] = [];
-      await renderStrip(
-        [pan],
-        from.key,
-        <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
-      );
+      await renderStrip([pan], from.key, {
+        extra: <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+      });
       await pickProject(pan, to);
       await waitFor(() =>
         expect(statuses).toEqual([
@@ -887,6 +1021,18 @@ describe("Panel.Selector", () => {
         ),
       );
       expect(picker()).not.toBeNull();
+    });
+
+    it("should list no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: "#00FF00" },
+        { name: uniqueName("color"), light: "#0000FF", project: other.key },
+      ]);
+      await openPicker();
+      fireEvent.click(screen.getByLabelText("Custom color"));
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
     });
 
     it("should leave the selection alone on a click in another panel's picker", async () => {

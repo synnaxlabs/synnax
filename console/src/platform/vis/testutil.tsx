@@ -131,11 +131,14 @@ export const describeContextMenu = <R extends Visualization>({
     fireEvent.change(within(menu).getByPlaceholderText("Search projects..."), {
       target: { value: name },
     });
-    const item = (await within(menu).findByText(name)).closest<HTMLElement>(
-      "[role=option]",
-    );
-    if (item == null) throw new Error(`project ${name} is not an option`);
-    return item;
+    // Until the search answers, the list can unmount a row of its first page.
+    return await waitFor(() => {
+      const list = within(menu).getByRole("listbox");
+      const [option, ...rest] = within(list).queryAllByRole("option");
+      if (option?.textContent?.includes(name) !== true || rest.length > 0)
+        throw new Error(`the search for ${name} has not answered`);
+      return option;
+    });
   };
 
   describe(`${namespace}.ContextMenu`, () => {
