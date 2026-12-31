@@ -2269,6 +2269,33 @@ describe("replays", () => {
     await client.sizeLimitReady();
   });
 
+  it("should have the size limits ready before the change stream opens", async () => {
+    const client = createClient(listingUnary(), { requiresStream: true });
+    await client.sizeLimitReady();
+    expect(client.status.variant).toBe("loading");
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+  });
+
+  it("should wait for a check when the change stream opens first", async () => {
+    let answer = (): void => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const listing = listingUnary();
+    const send: UnaryClient["send"] = async (...args) => {
+      await answered;
+      return await listing.send(...args);
+    };
+    const client = createClient({ ...listing, send }, { requiresStream: true });
+    client.notify({ type: "auth.success", session: "session" });
+    client.notify({ type: "stream.live" });
+    expect(client.status.variant).toBe("success");
+    const ready = client.sizeLimitReady();
+    answer();
+    await ready;
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+  });
+
   it("should reject the wait for the size limits when the connection fails", async () => {
     const unary = {
       send: vi.fn().mockRejectedValue(new InvalidCredentialsError("bad password")),

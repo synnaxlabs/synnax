@@ -430,6 +430,13 @@ export class Client implements Handle {
    * Rejects as {@link Client.connect} does when the connection fails first.
    */
   async sizeLimitReady(): Promise<void> {
+    // The status can be a success before a check answers, and can stay in loading after
+    // one while the change stream opens.
+    await observe.until(
+      this,
+      () => this.status,
+      ({ variant }) => this.answered || variant === "error" || variant === "disabled",
+    );
     if (!this.answered) await this.connect();
   }
 
