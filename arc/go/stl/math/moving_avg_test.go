@@ -209,7 +209,9 @@ var _ = Describe("MovingAvg", func() {
 			Node:    prog.Nodes[0],
 			State:   s.Node("math"),
 			Program: program.Program{IR: prog},
-		})).Error().To(MatchError(ContainSubstring("does not support data type")))
+		})).Error().To(MatchError(
+			"the function moving_avg does not support data type timestamp",
+		))
 	})
 
 	It("Should report an invalid live window once", func(ctx SpecContext) {

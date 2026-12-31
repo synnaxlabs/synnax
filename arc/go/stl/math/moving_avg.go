@@ -176,7 +176,7 @@ func createMovingAvg(cfg node.Config) (node.Node, error) {
 	at, ok := sampleOps.For(dataType)
 	if !ok || dataType == telem.TimestampT {
 		return nil, errors.Newf(
-			"%s does not support data type %s",
+			"the function %s does not support data type %s",
 			movingAvgSymbolName,
 			dataType,
 		)

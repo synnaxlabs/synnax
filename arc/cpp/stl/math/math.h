@@ -1178,7 +1178,7 @@ public:
                     nullptr,
                     x::errors::Error(
                         x::errors::VALIDATION,
-                        "moving_avg does not support data type timestamp"
+                        "the function moving_avg does not support data type timestamp"
                     )
                 };
             bool var_bound = false;
