@@ -198,8 +198,14 @@ export const Text = <E extends Generic.ElementType = "p">({
 };
 
 // CSS cannot keep a token whole only if it fits on a line, so its length decides. 32
-// characters fit on a line of a notification, the narrowest place that shows code.
-const MAX_WHOLE_LENGTH = 32;
+// columns fit on a line of a notification, the narrowest place that shows code.
+const MAX_WHOLE_COLUMNS = 32;
+
+// The scripts with characters two columns wide, such as Chinese and Japanese, start at
+// U+1100.
+const WIDE = /[\u{1100}-\u{10FFFF}]/gu;
+
+const countColumns = (token: string): number => token.replace(WIDE, "00").length;
 
 /** Props for {@link Code}, on top of the props of a code element. */
 export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "children"> {
@@ -209,8 +215,9 @@ export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "child
 /**
  * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
  * size, weight, and baseline of the text around it. A token of up to 32 characters
- * moves to the next line whole. A longer one wraps like the text around it. Put it in a
- * {@link Text} with `flow`, so it wraps with the words.
+ * moves to the next line whole. A longer one wraps like the text around it. A wide
+ * character, such as a Chinese one, counts as two. Put it in a {@link Text} with
+ * `flow`, so it wraps with the words.
  *
  * @example
  * <Text.Text flow>Start the Core with <Text.Code>--insecure</Text.Code>.</Text.Text>
@@ -219,7 +226,7 @@ export const Code = ({ className, children, ...rest }: CodeProps): ReactElement 
   <code
     className={CSS.cls(
       CSS.BE("text", "code"),
-      children.length <= MAX_WHOLE_LENGTH && CSS.BEM("text", "code", "whole"),
+      countColumns(children) <= MAX_WHOLE_COLUMNS && CSS.BEM("text", "code", "whole"),
       className,
     )}
     {...rest}

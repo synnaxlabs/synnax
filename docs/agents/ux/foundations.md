@@ -152,7 +152,7 @@ When unsure, use `prose`.
   `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
   takes its size and baseline. A token of up to 32 characters moves to the next line
   whole. A longer one wraps like the text around it, and the text after it follows
-  directly.
+  directly. A wide character, such as a Chinese one, counts as two.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.

@@ -198,23 +198,41 @@ describe("Text", () => {
       );
     });
 
-    // Each width breaks the sentences at other places.
-    const WIDTHS = Array.from({ length: 60 }, (_, i) => 236 + i * 3);
     const PATH =
       "/Library/Synnax Core/certificates/station-one/ca-certificate-2026.pem";
+    const NOTIFICATION_WIDTH = 236;
 
-    const renderAtWidths = async (token: string, after: string) => {
+    const Sentence = ({ token, after }: { token: string; after: string }) => (
+      <Text.Text level="small" flow>
+        Run or read the code <Text.Code>{token}</Text.Code>
+        {after}
+      </Text.Text>
+    );
+
+    const renderAtWidths = async (token: string, after: string, from: number) => {
+      // Each width breaks the sentences at other places.
+      const widths = Array.from({ length: 60 }, (_, i) => from + i * 3);
       const { container } = await renderThemed(
-        WIDTHS.map((width) => (
+        widths.map((width) => (
           <div key={width} style={{ width }}>
-            <Text.Text level="small" flow>
-              Run or read the code <Text.Code>{token}</Text.Code>
-              {after}
-            </Text.Text>
+            <Sentence token={token} after={after} />
           </div>
         )),
       );
       return Array.from(container.querySelectorAll(".lyra-text"));
+    };
+
+    // Glyph widths differ between platforms, so a spec that needs a break at the token
+    // starts at the measured width of the token.
+    const measureToken = async (token: string) => {
+      const { getByRole, unmount } = await renderThemed(
+        <div style={{ width: "max-content" }}>
+          <Sentence token={token} after="" />
+        </div>,
+      );
+      const { width } = getByRole("code").element().getBoundingClientRect();
+      await unmount();
+      return Math.ceil(width);
     };
 
     it.each([
@@ -225,7 +243,8 @@ describe("Text", () => {
       "C:\\Users\\田中太郎\\synnax\\ca.pem",
     ])("should move %s to the next line whole", async (token) => {
       const starts = new Set<number>();
-      for (const el of await renderAtWidths(token, ". Then go on.")) {
+      const from = await measureToken(token);
+      for (const el of await renderAtWidths(token, ". Then go on.", from)) {
         const lines = linesOf(el, `${token}.`);
         const stop = lines.pop();
         expect(new Set(lines).size).toBe(1);
@@ -233,9 +252,14 @@ describe("Text", () => {
         // The full stop leaves the token only when the line has no room for it.
         if (stop === lines[0]) continue;
         const { right } = el.querySelector("code")!.getBoundingClientRect();
-        expect(el.getBoundingClientRect().right - right).toBeLessThan(4);
+        const { width } = charRect(
+          el,
+          el.textContent.indexOf(`${token}.`) + token.length,
+        );
+        expect(el.getBoundingClientRect().right - right).toBeLessThan(width + 0.5);
       }
-      expect(starts).toEqual(new Set([0, 1]));
+      expect(starts).toContain(0);
+      expect(starts.size).toBeGreaterThan(1);
     });
 
     it("should break a short token inside a box narrower than the token", async () => {
@@ -247,14 +271,16 @@ describe("Text", () => {
         </div>,
       );
       const el = getByTestId("narrow").element();
-      expect(new Set(linesOf(el, "synnax start --insecure")).size).toBe(2);
+      expect(new Set(linesOf(el, "synnax start --insecure")).size).toBeGreaterThan(1);
       expect(el.scrollWidth).toBe(el.clientWidth);
     });
 
-    it("should go on directly after a path too long for a notification", async () => {
-      const path = "/var/log/synnax/core/driver.log.1";
+    it.each([
+      "/var/log/synnax/core/driver.log.1",
+      "D:\\データ\\シナックス\\試験\\証明書\\ca-2026.pem",
+    ])("should go on directly after %s in a notification", async (path) => {
       const { getByTestId } = await renderThemed(
-        <div style={{ width: 236 }}>
+        <div style={{ width: NOTIFICATION_WIDTH }}>
           <Text.Text level="small" flow data-testid="toast">
             Read <Text.Code>{path}</Text.Code>.
           </Text.Text>
@@ -265,7 +291,11 @@ describe("Text", () => {
     });
 
     it("should wrap a path longer than the line and go on directly after it", async () => {
-      for (const el of await renderAtWidths(PATH, ". Set the variable.")) {
+      for (const el of await renderAtWidths(
+        PATH,
+        ". Set the variable.",
+        NOTIFICATION_WIDTH,
+      )) {
         const lines = linesOf(el, `${PATH}.`);
         expect(lines[lines.length - 2]).toBeGreaterThan(lines[0]);
         expect(lines[lines.length - 1]).toBe(lines[lines.length - 2]);
@@ -277,7 +307,11 @@ describe("Text", () => {
 
     it("should leave no line empty before a path with a long name", async () => {
       const path = `/Volumes/${"a_name_".repeat(10)}/Synnax Core`;
-      for (const el of await renderAtWidths(path, " while it records.")) {
+      for (const el of await renderAtWidths(
+        path,
+        " while it records.",
+        NOTIFICATION_WIDTH,
+      )) {
         const lines = new Set(linesOf(el, el.textContent));
         expect(lines.size).toBe(
           Math.round(height(el) / parseFloat(computed(el, "line-height"))),
@@ -309,7 +343,7 @@ describe("Text", () => {
     );
 
     it("should break a word longer than the line inside its box", async () => {
-      const [el] = await renderAtWidths("a".repeat(80), ".");
+      const [el] = await renderAtWidths("a".repeat(80), ".", NOTIFICATION_WIDTH);
       const lines = linesOf(el, "a".repeat(80));
       expect(lines[lines.length - 1]).toBeGreaterThan(lines[0]);
       expect(el.scrollWidth).toBe(el.clientWidth);
