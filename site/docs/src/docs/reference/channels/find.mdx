@@ -18,7 +18,15 @@ schematic. In a script, you retrieve a channel before you read or write its data
 
 <Divider.Divider x />
 
-## Find a channel in the Console
+## Find a channel
+
+Find channels by name or key, in a project, by a pattern, or by a search term.
+
+### By name or key
+
+<Client.Tabs>
+
+  <Fragment slot="console">
 
 The [channels toolbar](/reference/channels#channels-in-the-console) lists the channels
 of the open project. Its **Global** section lists the
@@ -47,70 +55,7 @@ new view of that project.
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
-<Divider.Divider x />
-
-## Channel explorer
-
-The channel explorer lists all the channels in Synnax with their newest values. To open
-it, click <Icon.Explore /> in the channels toolbar, or run the "Open channel explorer"
-command from the
-[command palette](/reference/get-started/ui-overview#search-and-command-palette).
-
-Each channel shows the task that writes it, and the device and port that it reads from.
-In the channel explorer, you can:
-
-- Search for a channel by its name, folder, task, device, or port.
-- Click **Filter** to filter the channels by folder, data type, or kind.
-- Group the channels by folder, device, or task.
-- Click a channel to open its page.
-- Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
-  channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
-- Right-click a channel to plot, rename, copy, or delete it, or to download or delete
-  its data. The menu acts on every selected channel.
-- Right-click the heading of a folder, device, or task to select its channels or to
-  download their data.
-
-To move channels to a folder, select them, right-click one of them, and select **Move to
-folder**. Pick a folder, or type a new name to create one.
-
-The explorer keeps its filters and its grouping in
-[views](/reference/ranges/find#views), as the range explorer does.
-
-<Divider.Divider x />
-
-## Select many channels
-
-The dialogs that [download](/reference/ranges/export) and
-[delete](/reference/client/delete-data) data show the channels in their folders, with a
-checkbox on each line. To start with the channels of a folder selected, right-click the
-folder in the [channels toolbar](/reference/channels#channels-in-the-console) and select
-**Download data** or **Delete data**.
-
-- **A folder** -> select its checkbox to take every channel in it. A folder with only
-  some channels selected shows a line in its checkbox and a count, such as "2 of 16".
-- **A search** -> type part of a name, then press **Enter** to add every match to the
-  selection. `*` stands for any text, so `valve_*_state` finds `valve_12_state`.
-- **A list of names** -> copy the names from a spreadsheet or a script, one on each
-  line, and paste them into the search. The dialog names each one that it does not find.
-- **Lines next to each other** -> select the first, then hold **Shift** and select the
-  last.
-
-To check the selection, click **Show selected** below the list.
-
-<Divider.Divider x />
-
-## Retrieve channels in code
-
-A script gets a channel from the Core before it reads or writes its data. Retrieve
-channels by name or key, by a pattern, or by a search term.
-
-### By name or key
-
-<Client.Tabs
-  unavailable={{
-    console: 'See "Find a channel in the Console" for the Console steps.',
-  }}
->
+  </Fragment>
 
   <Fragment slot="python">
 
@@ -168,21 +113,29 @@ long-running programs because a rename does not change the key.
 ### In a project
 
 Two [projects](/reference/channels#channels-in-a-project) can each have a channel at the
-same path. To choose one, pass `project`: the key of the project, its name, or the
-project itself. The path then finds a channel of that project or a global channel. With
-no `project`, a path that several projects hold fails with a `MultipleFoundError` that
+same path.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+[Open the project](/reference/visualize/projects#open-a-project). The channels toolbar
+then lists its channels, with the global channels in the **Global** section.
+
+The search palette and the [channel explorer](#channel-explorer) show the channels of
+every project.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+To choose one of them, pass `project`: the key of the project, its name, or the project
+itself. The path then finds a channel of that project or a global channel. With no
+`project`, a path that several projects hold fails with a `MultipleFoundError` that
 names those projects. A key needs no project.
 
 To get all the channels that belong to a project, pass its key as `projects`. This
 leaves out the global channels.
-
-<Client.Tabs
-  unavailable={{
-    console: 'See "Find a channel in the Console" for the Console steps.',
-  }}
->
-
-  <Fragment slot="python">
 
 ```python
 # The channel that "Stand 3" has at this path
@@ -199,6 +152,14 @@ same `project` for the paths that you pass them.
   </Fragment>
 
   <Fragment slot="typescript">
+
+To choose one of them, pass `project`: the key of the project, its name, or the project
+itself. The path then finds a channel of that project or a global channel. With no
+`project`, a path that several projects hold fails with a `MultipleFoundError` that
+names those projects. A key needs no project.
+
+To get all the channels that belong to a project, pass its key as `projects`. This
+leaves out the global channels.
 
 ```typescript
 // The channel that "Stand 3" has at this path
@@ -238,7 +199,7 @@ For example, `^tank_` matches `tank_pressure` and `tank_time`, but not
 
 <Client.Tabs
   unavailable={{
-    console: 'See "Find a channel in the Console" for the Console steps.',
+    console: "Its searches find a part of a name. They take no regular expression.",
   }}
 >
 
@@ -278,16 +239,22 @@ const pressures = await client.channels.retrieve({
 
 ### By search term
 
-Both clients search channel names and descriptions. A match in the name ranks higher.
-You can also filter channels by their properties.
+Search for channels, or filter them by their properties.
 
-<Client.Tabs
-  unavailable={{
-    console: 'See "Find a channel in the Console" for the Console steps.',
-  }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Click <Icon.Explore /> in the channels toolbar to open the
+   [channel explorer](#channel-explorer).
+2. Search for a name, folder, task, device, or port.
+3. To show fewer channels, click **Filter** and select folders, data types, or a kind.
+
+  </Fragment>
 
   <Fragment slot="python">
+
+A search term matches channel names and descriptions. A match in the name ranks higher.
 
 ```python
 import synnax as sy
@@ -321,6 +288,8 @@ next_page = client.channels.retrieve(order=order, after=after, limit=100)
   </Fragment>
 
   <Fragment slot="typescript">
+
+A search term matches channel names and descriptions. A match in the name ranks higher.
 
 ```typescript
 import { DataType } from "@synnaxlabs/client";
@@ -361,6 +330,56 @@ channels, use `or: [{ virtual: false }, { calculated: true }]`.
   </Fragment>
 
 </Client.Tabs>
+
+<Divider.Divider x />
+
+## Channel explorer
+
+The channel explorer lists all the channels in Synnax with their newest values. To open
+it, click <Icon.Explore /> in the channels toolbar, or run the "Open channel explorer"
+command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette).
+
+Each channel shows the task that writes it, and the device and port that it reads from.
+In the channel explorer, you can:
+
+- Search for a channel by its name, folder, task, device, or port.
+- Click **Filter** to filter the channels by folder, data type, or kind.
+- Group the channels by folder, device, or task.
+- Click a channel to open its page.
+- Hold **Shift** or **Ctrl** (**Cmd** on macOS) and click to select more than one
+  channel. Press **Ctrl+A** (**Cmd+A** on macOS) to select all of them.
+- Right-click a channel to plot, rename, copy, or delete it, or to download or delete
+  its data. The menu acts on every selected channel.
+- Right-click the heading of a folder, device, or task to select its channels or to
+  download their data.
+
+To move channels to a folder, select them, right-click one of them, and select **Move to
+folder**. Pick a folder, or type a new name to create one.
+
+The explorer keeps its filters and its grouping in
+[views](/reference/ranges/find#views), as the range explorer does.
+
+<Divider.Divider x />
+
+## Select many channels
+
+The dialogs that [download](/reference/ranges/export) and
+[delete](/reference/client/delete-data) data show the channels in their folders, with a
+checkbox on each line. To start with the channels of a folder selected, right-click the
+folder in the [channels toolbar](/reference/channels#channels-in-the-console) and select
+**Download data** or **Delete data**.
+
+- **A folder** -> select its checkbox to take every channel in it. A folder with only
+  some channels selected shows a line in its checkbox and a count, such as "2 of 16".
+- **A search** -> type part of a name, then press **Enter** to add every match to the
+  selection. `*` stands for any text, so `valve_*_state` finds `valve_12_state`.
+- **A list of names** -> copy the names from a spreadsheet or a script, one on each
+  line, and paste them into the search. The dialog names each one that it does not find.
+- **Lines next to each other** -> select the first, then hold **Shift** and select the
+  last.
+
+To check the selection, click **Show selected** below the list.
 
 <Divider.Divider x />
 
