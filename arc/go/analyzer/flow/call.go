@@ -533,10 +533,14 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 		if isChan {
 			kind, must = codes.ChannelExpected, "must be"
 		}
-		ctx.Diagnostics.Add(kind.Atf(arg.AST,
+		d := kind.Atf(arg.AST,
 			"argument for parameter '%s' of %s '%s' %s a channel",
 			param.Name, noun, name, must,
-		))
+		)
+		if isChan {
+			d = d.WithNote(codes.ChannelNameNote)
+		}
+		ctx.Diagnostics.Add(d)
 		return false
 	}
 	return true

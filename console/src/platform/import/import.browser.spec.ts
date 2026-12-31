@@ -488,7 +488,7 @@ describe("import through the change dialog", () => {
     const dialog = await findModalWithText("Failed to import Missing.json");
     const error = await within(dialog).findByRole("alert");
     expect(error.textContent).toContain("Failed to import Missing.json");
-    expect(error.textContent).toContain(`no channel is at "${path}"`);
+    expect(error.textContent).toContain(`No channel is at "${path}"`);
     expect(error.parentElement).toContainElement(findLastButton("Cancel"));
     // The dialog has no list to check.
     expect(dialog.textContent).not.toContain("Check the channels below");

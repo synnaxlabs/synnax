@@ -313,11 +313,7 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
       if (other == null) first.set(slot, ln.key);
       else sets.union(ln.key, other);
     }
-  const byRoot = new Map<string, WithLabel[]>();
-  for (const ln of labeled) {
-    const root = sets.find(ln.key);
-    byRoot.set(root, [...(byRoot.get(root) ?? []), ln]);
-  }
+  const byRoot = Map.groupBy(labeled, (ln) => sets.find(ln.key));
   return new Map(
     [...byRoot.values()].map((members) => [
       members.map((m) => m.key).sort()[0],

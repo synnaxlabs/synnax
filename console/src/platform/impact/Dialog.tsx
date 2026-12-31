@@ -886,7 +886,7 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     // The text of any other path keeps it, since it can point into an imported file.
     const path = err.path.join(".");
     const { message } = err.error;
-    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^\d+$/.test(path)) return strings.startSentence(message);
     if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
   }
   const { description } = Status.fromException(err, "");
