@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -201,9 +202,10 @@ func (w Writer) setTask(
 	return err
 }
 
-// replace gives the stored Arc with the key of next the name and the source of next, by
-// edits of w that each open editor applies. It returns a validation error when the
-// source of next has another mode, and query.ErrNotFound when no Arc has the key.
+// replace gives the stored Arc with the key of next the name, the source, and the
+// units of next. The name and the source change by edits of w that each open editor
+// applies. It returns a validation error when the source of next has another mode, and
+// query.ErrNotFound when no Arc has the key.
 func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -241,6 +243,15 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 			return err
 		}
 		acts = append(acts, changes...)
+	}
+	units := channel.WithFileUnits(prev.Units, next.Units)
+	if !slices.Equal(units, prev.Units) {
+		if err := w.storeBase(ctx, next.Key, func(b *Base) {
+			b.Units = units
+		}); err != nil {
+			return err
+		}
+		w.resyncs.Add(w.tx, next.Key)
 	}
 	if len(acts) > 0 {
 		if err := w.WithDispatchKey("").Apply(ctx, next.Key, acts...); err != nil {
