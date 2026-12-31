@@ -132,6 +132,36 @@ describe("Hero.Hero", () => {
     });
   });
 
+  describe("priority", () => {
+    const loading = async (priority?: boolean): Promise<unknown[][]> => {
+      const root = await render({
+        still: "console/line-plots/hero",
+        layout: "layered",
+        tone: "deep",
+        palette: "blue-violet",
+        alt: "A hero",
+        priority,
+      });
+      return elements(root)
+        .filter((child) => child.tagName === "img")
+        .map((img) => [img.properties.loading, img.properties.fetchPriority]);
+    };
+
+    it("should load the images when they near the view by default", async () => {
+      expect(await loading()).toEqual([
+        ["lazy", undefined],
+        ["lazy", undefined],
+      ]);
+    });
+
+    it("should load the images first with priority", async () => {
+      expect(await loading(true)).toEqual([
+        ["eager", "high"],
+        ["eager", "high"],
+      ]);
+    });
+  });
+
   describe("inset", () => {
     it("should mark the hero inset instead of a tone", async () => {
       const root = await render({

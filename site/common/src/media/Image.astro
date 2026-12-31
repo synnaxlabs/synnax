@@ -33,6 +33,7 @@ const {
     sizes = "min(100vw, 732px)",
     class: className,
     loading,
+    priority = false,
     ...rest
 } = Astro.props;
 const src = CDN.url(id, extension, themed ? "light" : undefined);
@@ -47,7 +48,8 @@ const svg = extension === "svg" ? image.size(src) : null;
 {svg != null ? (
     <img
         {...rest}
-        loading={loading ?? "lazy"}
+        loading={loading ?? (priority ? "eager" : "lazy")}
+        fetchpriority={priority ? "high" : undefined}
         decoding="async"
         src={src}
         width={svg.width}
@@ -63,6 +65,7 @@ const svg = extension === "svg" ? image.size(src) : null;
         class={classes}
         pictureClass="docs-picture"
         loading={loading}
+        priority={priority}
         quality={80}
     />
 )}

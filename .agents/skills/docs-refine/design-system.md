@@ -90,6 +90,8 @@ two-color gradient, from `Hero.Hero`.
   subject is at its top left. A video is always `framed`, so its controls show.
 - A still is `bleed`, `layered`, or `centered` when its subject is at the left of the
   window. A subject at the middle, such as a dialog, needs `framed`.
+- The cover of a page takes `priority`, so its picture loads first. The cover of a
+  release does not, because `/releases` shows every release on one page.
 - A page or release has one cover: the hero at its top. A hero for a feature inside it
   is `inset`, which keeps it in the text column, shorter, and in a faint tint. An inset
   hero takes no `tone` and cannot be `layered`.
