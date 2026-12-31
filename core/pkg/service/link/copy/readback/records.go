@@ -40,6 +40,9 @@ const (
 type ReadRequest struct {
 	Keys       channel.Keys      `json:"keys"`
 	TimeRanges []telem.TimeRange `json:"time_ranges"`
+	// Units asks for the samples as the other Core stores them, since each one goes
+	// back into the unit that it had here.
+	Units framer.UnitSelection `json:"units"`
 }
 
 // records reads the frames in the body of a read.

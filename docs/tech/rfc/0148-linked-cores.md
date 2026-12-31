@@ -195,7 +195,13 @@ Source struct {
   never mixes two sources in one channel. Open: the default place is the project of the
   same name, at the same path.
 - **One writer for each field**: The Core that made a channel writes its name, data
-  type, and description. The task follows changes while it works, about each 5 s.
+  type, description, and units. The task follows changes while it works, about each 5 s.
+- **Units**: A copy has the units of its origin under the same keys, and keeps an entry
+  that only it has. A person sets the unit of a copy on the Core that it comes from.
+  After a rebuild from an older backup, this Core can lack the unit of a channel. The
+  copy then keeps its unit, and new samples go there with an unknown one until a person
+  sets it here. A read-back brings back the units of its samples, but not the label of
+  the data from before units, which would also cover what came since.
 - **Live first**: New samples go as this Core commits them, in one writer. What a cut or
   a slow line held back becomes a late span, and a second writer sends it behind the
   live samples. A live sample waits 2 s at most.
@@ -294,7 +300,8 @@ built-in roles get new policies for links, which the Core creates at its start.
 - The slowest line is 2 Mbit/s, and 3 Mbit/s when both Cores call each other. A
   satellite line, with a round trip of about 600 ms, leaves little room under 1 s.
 - While the disk of a Core is full, its new samples reach only the copy.
-- Changes made after the last backup are lost.
+- Changes made after the last backup are lost. When one of them corrected the label of a
+  unit, the older label crosses to the copy again.
 - A store that lost samples but kept its identity, such as an old image of a disk, is
   not seen. To send everything again, a person deletes the task and makes it again.
 

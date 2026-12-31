@@ -12,6 +12,8 @@ package copy
 import (
 	"context"
 	"fmt"
+	"maps"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +40,9 @@ const (
 	// problemAge is how long a problem shows after it was last seen, so that a line
 	// that is slow again and again gives one warning.
 	problemAge = 30 * telem.Second
+	// unitRetries is how many follow intervals go by between two tries to give their
+	// units to the copies that refused them. Each try reads every copy.
+	unitRetries = 12
 )
 
 var (
@@ -203,30 +208,12 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	defer t.copyRanges(ctx, there, to, func() { cancel(errChanged) })()
+	onChange := func() { cancel(errChanged) }
+	defer t.copyRanges(ctx, there, to, onChange)()
 	defer t.bringBack(ctx, there, to)()
 	t.copying.Store(to.progress)
 	defer t.copying.Store(nil)
-	e, err := engine.New(engine.Config{
-		Instrumentation: t.factoryCfg.Instrumentation,
-		Remote:          there,
-		Framer:          t.factoryCfg.Framer,
-		Channel:         t.factoryCfg.Channel,
-		Fills:           to.progress.fills,
-		Deletes:         to.progress.deletes,
-		KeepsDeleted:    t.cfg.KeepsDeleted,
-		Positions:       to.progress.start(),
-		Start:           t.cfg.From,
-		Name:            t.task.Name,
-		Retry:           t.factoryCfg.Retry,
-		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
-			copies, err := t.copiesOf(ctx, there, to)
-			if errors.Is(err, errChanged) {
-				cancel(err)
-			}
-			return copies, err
-		},
-	})
+	e, err := t.newEngine(there, to, onChange)
 	if err != nil {
 		return err
 	}
@@ -240,7 +227,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	)
 	reports.Go(func(ctx context.Context) error {
 		if t.report(ctx, there, to, e) {
-			cancel(errChanged)
+			onChange()
 		}
 		return nil
 	}, signal.RecoverWithErrOnPanic())
@@ -254,6 +241,42 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		return errChanged
 	}
 	return err
+}
+
+// newEngine returns the engine of one attempt. It calls onChange when the copies on the
+// other Core are out of date, so that the start must do its work again.
+func (t *copyTask) newEngine(
+	there *there,
+	to target,
+	onChange func(),
+) (*engine.Engine, error) {
+	restart := func(err error) error {
+		if errors.Is(err, errChanged) {
+			onChange()
+		}
+		return err
+	}
+	given := &givenUnits{}
+	return engine.New(engine.Config{
+		Instrumentation: t.factoryCfg.Instrumentation,
+		Remote:          there,
+		Framer:          t.factoryCfg.Framer,
+		Channel:         t.factoryCfg.Channel,
+		Fills:           to.progress.fills,
+		Deletes:         to.progress.deletes,
+		KeepsDeleted:    t.cfg.KeepsDeleted,
+		Positions:       to.progress.start(),
+		Start:           t.cfg.From,
+		Name:            t.task.Name,
+		Retry:           t.factoryCfg.Retry,
+		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
+			copies, err := t.copiesOf(ctx, there, to, given)
+			return copies, restart(err)
+		},
+		GiveUnits: func(ctx context.Context, units map[channel.Key]uint16) error {
+			return restart(t.giveUnits(ctx, there, to, given, units))
+		},
+	})
 }
 
 // refusedBy returns the failure of a copy whose samples the Core with name refused with
@@ -387,28 +410,134 @@ func (t target) held(
 	return copies, nil
 }
 
-// copiesOf returns the copies that the Core of to holds now. It returns errChanged when
-// the link leads to another Core, or that Core was rebuilt.
+// copiesOf returns the copies that the Core of to holds now, and gives them the units
+// of their channels. A copy that did not get them waits. It returns errChanged when the
+// link leads to another Core, or that Core was rebuilt.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
 	to target,
+	given *givenUnits,
 ) (map[channel.Key]engine.Copy, error) {
 	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
 	}
 	to.progress.findDeleted(held)
+	channels, refused, err := t.mirrorStored(ctx, there, held, lo.Map(
+		to.here, func(c copied, _ int) channel.Key { return c.Key() },
+	))
+	if err != nil {
+		return nil, err
+	}
+	to.progress.refuseUnits(refused)
+	given.add(channels)
 	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
-		if there, ok := held[c.Key()]; ok {
-			copies[c.Key()] = engine.Copy{
-				Key: there.Key, DataType: c.DataType, Every: c.every,
-				Aggregation: c.aggregation,
-			}
+		copied, ok := held[c.Key()]
+		if !ok {
+			continue
+		}
+		ch := channels[c.Key()]
+		unit, lost := uint16(ch.Unit), copied.hasLostUnit(ch)
+		if lost {
+			unit = telem.UnknownUnit
+		}
+		copies[c.Key()] = engine.Copy{
+			Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
+			Every: c.every, Aggregation: c.aggregation,
+			Waits: lo.HasKey(refused, c.Key()),
 		}
 	}
 	return copies, nil
+}
+
+// mirrorStored gives the copies of the channels with keys the units that this Core
+// stores for them now, which can be newer than those of the placement. It returns the
+// channels, and why the other Core refused the units of some of them.
+func (t *copyTask) mirrorStored(
+	ctx context.Context,
+	there *there,
+	held map[channel.Key]thereChannel,
+	keys channel.Keys,
+) (
+	channels map[channel.Key]channel.Channel,
+	refused map[channel.Key]string,
+	err error,
+) {
+	var stored []channel.Channel
+	if err = t.factoryCfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&stored).
+		Exec(ctx, t.factoryCfg.DB); err != nil {
+		return nil, nil, err
+	}
+	refused, err = there.mirrorUnits(ctx, stored, held)
+	return lo.KeyBy(stored, channel.Channel.Key), refused, err
+}
+
+// givenUnits holds the units that the copies have, by the channel here.
+type givenUnits struct {
+	mu    sync.Mutex
+	units map[channel.Key]map[channel.UnitKey]string
+}
+
+// add records that the copies of channels have their units.
+func (g *givenUnits) add(channels map[channel.Key]channel.Channel) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.units == nil {
+		g.units = make(map[channel.Key]map[channel.UnitKey]string, len(channels))
+	}
+	for key, ch := range channels {
+		g.units[key] = ch.Units
+	}
+}
+
+// lacking returns the channels here whose copy lacks its unit of units.
+func (g *givenUnits) lacking(units map[channel.Key]uint16) channel.Keys {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var keys channel.Keys
+	for key, unit := range units {
+		if unit == uint16(channel.UnlabeledUnit) || unit == telem.UnknownUnit {
+			continue
+		}
+		if _, ok := g.units[key][channel.UnitKey(unit)]; !ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// giveUnits gives the copies the units that they lack, so that a unit that a person
+// sets while the samples flow ends no attempt. It returns errChanged when the other
+// Core refuses one: the next start makes only the channel of that unit wait.
+func (t *copyTask) giveUnits(
+	ctx context.Context,
+	there *there,
+	to target,
+	given *givenUnits,
+	units map[channel.Key]uint16,
+) error {
+	keys := given.lacking(units)
+	if len(keys) == 0 {
+		return nil
+	}
+	held, err := to.held(ctx, there)
+	if err != nil {
+		return err
+	}
+	channels, refused, err := t.mirrorStored(ctx, there, held, keys)
+	if err != nil {
+		return err
+	}
+	if len(refused) > 0 {
+		return errChanged
+	}
+	given.add(channels)
+	return nil
 }
 
 // reportFailure shows err, which stops the copy to the Core with name until a new try
@@ -426,7 +555,7 @@ func (t *copyTask) reportFailure(ctx context.Context, name string, err error) {
 }
 
 // follow takes over what changed in the channels of the sources, and returns true when
-// the copy must start again for it. A new name or description needs no start.
+// the copy must start again for it. A new name, description, or unit needs no start.
 func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, to.name)
 	if err != nil || !p.isSame(to.placement) {
@@ -450,9 +579,40 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	if err = there.update(ctx, p, held.copies); err != nil {
 		return true
 	}
+	refused, err := there.mirrorUnits(
+		ctx,
+		lo.Map(p.here, func(c copied, _ int) channel.Channel { return c.Channel }),
+		held.copies,
+	)
+	// A start makes the channels whose units are refused wait, and takes back the rest.
+	if err != nil || !maps.Equal(refused, to.progress.refusals()) {
+		return true
+	}
 	p.unlicensed, p.layout = to.unlicensed, nil
 	to.placement = p
 	return false
+}
+
+// retryUnits tries again to give their units to the copies that refused them, and
+// returns true when one took them. The copy must then start again to send its samples.
+func (t *copyTask) retryUnits(ctx context.Context, there *there, to target) bool {
+	before := to.progress.refusals()
+	if len(before) == 0 {
+		return false
+	}
+	// The copy itself shows the error of a call, since it calls the same Core.
+	held, err := to.held(ctx, there)
+	if err != nil {
+		return false
+	}
+	refused, err := there.mirrorUnits(
+		ctx,
+		lo.FilterMap(to.here, func(c copied, _ int) (channel.Channel, bool) {
+			return c.Channel, lo.HasKey(before, c.Key())
+		}),
+		held,
+	)
+	return err == nil && len(refused) < len(before)
 }
 
 // report saves the progress at each SaveInterval, and when e has counted what the other
@@ -471,6 +631,8 @@ func (t *copyTask) report(
 	defer looks.Stop()
 	follows := time.NewTicker(t.factoryCfg.FollowInterval.Duration())
 	defer follows.Stop()
+	retries := time.NewTicker(unitRetries * t.factoryCfg.FollowInterval.Duration())
+	defer retries.Stop()
 	counted := false
 	for {
 		select {
@@ -483,6 +645,10 @@ func (t *copyTask) report(
 			// The next start shows the error of a call. A copy that ends by itself also
 			// ends the calls, and it says why.
 			if t.follow(ctx, there, &to) && ctx.Err() == nil {
+				return true
+			}
+		case <-retries.C:
+			if t.retryUnits(ctx, there, to) && ctx.Err() == nil {
 				return true
 			}
 		case <-saves.C:
@@ -531,6 +697,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 			description += " " + count(more, "more channel") + " cannot be copied."
 		}
 		warn("Cannot copy everything in the task", description+" "+takeOut)
+	case len(to.progress.refusals()) > 0:
+		warn(refusedUnits(to))
 	case to.unlicensed > 0:
 		warn(count(to.unlicensed, "channel")+" not copied to "+to.name,
 			"The license of "+to.name+" allows no more channels. Copy fewer channels, "+
@@ -555,6 +723,23 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	default:
 		t.Report(ctx, "", nil)
 	}
+}
+
+// refusedUnits returns the message and the description for the channels whose units the
+// other Core refused.
+func refusedUnits(to target) (message, description string) {
+	refused := to.progress.refusals()
+	message = count(len(refused), "channel") + " not copied to " + to.name
+	for _, c := range to.here {
+		if why, ok := refused[c.Key()]; ok {
+			return message, fmt.Sprintf(
+				"%s refused the units of `%s`: %s. The copy goes on by itself once %s "+
+					"takes them.",
+				to.name, c.Name, why, to.name,
+			)
+		}
+	}
+	return message, ""
 }
 
 func takenMessage(to target) string {

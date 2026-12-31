@@ -61,7 +61,10 @@ type (
 		Keys           channel.Keys                   `json:"keys"`
 		TimeGroups     []channel.Keys                 `json:"time_groups"`
 		DataTypes      map[channel.Key]telem.DataType `json:"data_types"`
-		Mode           framer.WriterMode              `json:"mode"`
+		// UnitKeys names each channel, since the other Core refuses a new unit for a
+		// channel while a writer that names none has it open.
+		UnitKeys map[channel.Key]uint16 `json:"unit_keys"`
+		Mode     framer.WriterMode      `json:"mode"`
 	}
 )
 

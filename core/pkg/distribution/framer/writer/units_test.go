@@ -262,14 +262,15 @@ var _ = Describe("Units", func() {
 		It("Should stream each channel in the unit whose key the writer names", func(
 			ctx SpecContext,
 		) {
+			// keys[3] has no unit, and any channel can have samples whose unit is lost.
 			keys := testutil.ChannelKeys(channels)
 			Expect(stream(ctx, writer.Config{
 				Keys: keys,
 				UnitKeys: map[channel.Key]uint16{
-					keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
+					keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: telem.UnknownUnit,
 				},
 			})).To(Equal(map[channel.Key]uint16{
-				keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: 0,
+				keys[0]: 4, keys[1]: 5, keys[2]: 0, keys[3]: telem.UnknownUnit,
 			}))
 		})
 

@@ -218,6 +218,9 @@ var _ = Describe("Engine", func() {
 				}
 				return held, nil
 			},
+			GiveUnits: func(context.Context, map[channel.Key]uint16) error {
+				return nil
+			},
 			Positions:      map[channel.Key]telem.TimeStamp{keys[0]: 0, keys[1]: 0},
 			Name:           "Copy of Core A",
 			Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
@@ -420,6 +423,61 @@ var _ = Describe("Engine", func() {
 		}
 		e, _ := start(ctx)
 		Eventually(e.State).Should(HaveField("Counted", BeTrue()))
+	})
+
+	It("Should show no failure of an attempt from before every copy waits", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		copies := cfg.Copies
+		cfg.Copies = func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
+			held, err := copies(ctx)
+			for key, c := range held {
+				// The copies have no unit with this key.
+				c.Unit, c.Waits = 9, attempts.Load() > 1
+				held[key] = c
+			}
+			return held, err
+		}
+		e, _ := start(ctx)
+		Eventually(e.State).WithTimeout(10 * time.Second).Should(SatisfyAll(
+			HaveField("Counted", BeTrue()),
+			HaveField("Err", Succeed()),
+		))
+		Expect(attempts.Load()).To(BeEquivalentTo(2))
+	})
+
+	It("Should send nothing to a copy that waits, and make its deletes later", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		e, stop := start(ctx)
+		arrive(ctx, 10, 11, 12)
+		stop()
+		cfg.Positions = e.State().Positions
+		all := cfg.Copies
+		cfg.Copies = func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
+			held, err := all(ctx)
+			c := held[keys[1]]
+			c.Waits = true
+			held[keys[1]] = c
+			return held, err
+		}
+		// One delete is there at the start, and one comes while the copy waits.
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(12)))).
+			To(Succeed())
+		e, stop = start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 13)
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(12).Range(at(13)))).
+			To(Succeed())
+		Eventually(to.Stored).WithArguments(ctx, copies[0]).
+			WithTimeout(10 * time.Second).
+			Should(Equal([]int64{10, 13}))
+		Expect(to.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 12}))
+		stop()
+		cfg.Positions, cfg.Copies = e.State().Positions, all
+		start(ctx)
+		arrive(ctx, 10, 13)
 	})
 
 	It("Should send samples from between two domains here that came live", func(
@@ -1124,6 +1182,7 @@ var _ = Describe("Engine", func() {
 			SatisfyAll(
 				MatchError(ContainSubstring("remote")),
 				MatchError(ContainSubstring("copies")),
+				MatchError(ContainSubstring("give_units")),
 				MatchError(ContainSubstring("scan_interval")),
 			),
 		)

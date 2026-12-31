@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"encoding/json/v2"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -81,6 +83,34 @@ var _ = Describe("Unit", func() {
 		Expect(retrieve(ctx, created.Key)).To(SatisfyAll(
 			HaveField("Unit", "psi"),
 			HaveField("Units", units{channel.UnlabeledUnit: "psi"}),
+		))
+	})
+
+	It("Should create a copy with the units of its origin and their keys", func(
+		ctx SpecContext,
+	) {
+		created := MustSucceed(create(ctx, apichannel.Channel{
+			DataType: telem.Float32T,
+			Origin:   &channel.Origin{Core: uuid.New(), Channel: 7},
+			UnitKey:  1,
+			Units:    units{channel.UnlabeledUnit: "V", 1: "psi"},
+		}))[0]
+		Expect(retrieve(ctx, created.Key)).To(SatisfyAll(
+			HaveField("Unit", "psi"),
+			HaveField("UnitKey", channel.UnitKey(1)),
+			HaveField("Units", units{channel.UnlabeledUnit: "V", 1: "psi"}),
+		))
+	})
+
+	It("Should refuse to create a channel that is no copy with units", func(
+		ctx SpecContext,
+	) {
+		Expect(create(ctx, apichannel.Channel{
+			DataType: telem.Float32T, Units: units{1: "psi"},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("0.units: ")),
+			MatchError(ContainSubstring("is not a copy")),
 		))
 	})
 

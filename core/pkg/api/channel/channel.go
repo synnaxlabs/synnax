@@ -925,7 +925,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 		if err = validateConcurrency(ch); err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
-		translated[i], err = channel.LabelUnit(channel.Channel{
+		created := channel.Channel{
 			RawKey:      key,
 			Name:        ch.Name,
 			DataType:    ch.DataType,
@@ -935,7 +935,14 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Project:     ch.Project,
 			Origin:      ch.Origin,
 			Reduced:     ch.Reduced,
-		}, channel.UnlabeledUnit, ch.Unit)
+		}
+		if len(ch.Units) > 0 {
+			translated[i], err = channel.MirrorUnits(created, ch.UnitKey, ch.Units)
+		} else {
+			translated[i], err = channel.LabelUnit(
+				created, channel.UnlabeledUnit, ch.Unit,
+			)
+		}
 		if err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i))
 		}

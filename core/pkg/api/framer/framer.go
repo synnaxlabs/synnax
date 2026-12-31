@@ -786,7 +786,8 @@ type WriterConfig struct {
 	Units map[channel.Key]string `json:"units"`
 	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
 	// label that is corrected keeps its key, so a writer that opens again with a key
-	// writes the unit that it wrote before.
+	// writes the unit that it wrote before. A copy of a channel of another Core also
+	// takes telem.UnknownUnit, for samples whose unit is lost.
 	UnitKeys map[channel.Key]uint16 `json:"unit_keys"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
 	// then leaves out the samples that do not fit, and stores and streams the rest. It
@@ -978,6 +979,9 @@ func (s *Service) openWriter(
 	if err != nil {
 		return nil, nil, err
 	}
+	if err = validateUnitKeys(req.Config.UnitKeys, channels); err != nil {
+		return nil, nil, err
+	}
 	controller, err := s.controlSubject(ctx, session, req.Config.ControlSubject)
 	if err != nil {
 		return nil, nil, err
@@ -1101,6 +1105,25 @@ func validateSource(src *control.Reference) error {
 	v.Exec(resource.ID{Type: resource.Type(src.Type), Key: src.Key}.Validate)
 	v.NotEmptyString("key", src.Key)
 	return v.Error()
+}
+
+// validateUnitKeys returns an error wrapping validate.ErrValidation when keys gives
+// telem.UnknownUnit to one of channels that is no copy. Only a copy gets samples whose
+// unit a repair of another Core lost.
+func validateUnitKeys(
+	keys map[channel.Key]uint16,
+	channels []channel.Channel,
+) error {
+	for _, ch := range channels {
+		if keys[ch.Key()] == telem.UnknownUnit && ch.Origin == nil {
+			return validate.PathedError(validate.Errorf(
+				"channel %q is not a copy, so its samples cannot have the lost unit %d",
+				ch.Name,
+				telem.UnknownUnit,
+			), "unit_keys")
+		}
+	}
+	return nil
 }
 
 // controlSubject returns the control subject of a writer that session opens and that
