@@ -753,11 +753,17 @@ describe("LinePlot", () => {
         await expectColors(BY_CHANNEL);
       });
 
-      // dropColor drops GREEN on the swatch of a line in the legend.
-      const dropColor = async (label: string): Promise<void> => {
+      // swatchOf returns the swatch of a line in the legend.
+      const swatchOf = async (label: string): Promise<Element> => {
         const entry = (await screen.findByText(label)).closest(".pluto-legend-entry");
         const swatch = entry?.querySelector(".lyra-color-swatch");
         if (swatch == null) throw new Error(`${label} has no swatch`);
+        return swatch;
+      };
+
+      // dropColor drops GREEN on the swatch of a line in the legend.
+      const dropColor = async (label: string): Promise<void> => {
+        const swatch = await swatchOf(label);
         await act(async () => {
           fireEvent.dragStart(screen.getByTestId("source"));
           fireEvent.dragOver(swatch);
@@ -790,6 +796,21 @@ describe("LinePlot", () => {
         update({ editable: true });
         await dropColor("flow");
         await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+      });
+
+      it("should offer no edit of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        const picker = async () =>
+          (await swatchOf("flow")).getAttribute("aria-haspopup");
+        const label = () => screen.getByText("flow").getAttribute("contenteditable");
+        expect(await picker()).toBeNull();
+        expect(label()).toBeNull();
+        update({ editable: true });
+        expect(await picker()).toBe("dialog");
+        expect(label()).toBe("false");
       });
     });
 

@@ -141,8 +141,14 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
 /** The unit of the numbers in the channel, which a person sets or corrects. */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
-  // A failed change keeps the text, so the user can try again.
-  const { update, variant } = Channel.useEdit({ afterSuccess: () => setDraft(null) });
+  // A failed change keeps the text, so the user can try again. Text typed while the
+  // last change saves stays too.
+  const { update, variant } = Channel.useEdit({
+    afterSuccess: ({ data }) => {
+      const saved = data.unit ?? data.unitLabels?.[0]?.unit;
+      setDraft((prev) => (prev === saved ? null : prev));
+    },
+  });
   const invalidateChanges = Arc.useInvalidateUnitChanges();
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {

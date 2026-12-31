@@ -35,11 +35,20 @@ export const Account = ({ name, image }: AccountProps): ReactElement => {
         variant="text"
         hideCaret
         aria-label="Account menu"
+        aria-haspopup="menu"
         className="portal-account__trigger"
       >
         <Avatar.Avatar name={name} image={image} />
       </Dialog.Trigger>
-      <Dialog.Dialog bordered rounded background={1} className="portal-menu">
+      <Dialog.Dialog
+        role="menu"
+        aria-label="Account"
+        pack={false}
+        bordered
+        rounded
+        background={1}
+        className="portal-menu"
+      >
         <Text.Text level="small" color={9} className="portal-menu__name">
           {name}
         </Text.Text>

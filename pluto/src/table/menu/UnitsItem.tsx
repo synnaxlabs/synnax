@@ -9,8 +9,9 @@
 
 import type { ReactElement } from "react";
 
+import { useSingleDispatch } from "@/table/dispatch";
 import { useContext } from "@/table/menu/context";
-import { useCells, useSetChanged, useSingleDispatch } from "@/table/queries";
+import { useCells, useSetChanged } from "@/table/queries";
 import { Unit } from "@/unit";
 
 /**

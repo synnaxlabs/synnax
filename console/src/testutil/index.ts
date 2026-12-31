@@ -22,4 +22,5 @@ export * from "@/testutil/resizeLoop";
 export * from "@/testutil/store";
 export * from "@/testutil/Synnax";
 export * from "@/testutil/testutil";
+export * from "@/testutil/viewport";
 export * from "@/testutil/width";

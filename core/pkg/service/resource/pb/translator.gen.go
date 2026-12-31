@@ -135,8 +135,6 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_NI_DEVICE, nil
 	case resource.TypeOPCUAServer:
 		return Type_TYPE_OPCUA_SERVER, nil
-	case resource.TypeArcDirectory:
-		return Type_TYPE_ARC_DIRECTORY, nil
 	case resource.TypeSecret:
 		return Type_TYPE_SECRET, nil
 	case resource.TypeCertificate:
@@ -181,6 +179,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_RETENTION_RULE, nil
 	case resource.TypeTextStyle:
 		return Type_TYPE_TEXT_STYLE, nil
+	case resource.TypeArcFolder:
+		return Type_TYPE_ARC_FOLDER, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -251,8 +251,6 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeNIDevice, nil
 	case Type_TYPE_OPCUA_SERVER:
 		return resource.TypeOPCUAServer, nil
-	case Type_TYPE_ARC_DIRECTORY:
-		return resource.TypeArcDirectory, nil
 	case Type_TYPE_SECRET:
 		return resource.TypeSecret, nil
 	case Type_TYPE_CERTIFICATE:
@@ -297,6 +295,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeRetentionRule, nil
 	case Type_TYPE_TEXT_STYLE:
 		return resource.TypeTextStyle, nil
+	case Type_TYPE_ARC_FOLDER:
+		return resource.TypeArcFolder, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

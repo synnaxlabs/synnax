@@ -34,11 +34,13 @@
         padding: 0;
     }
 
+    /* The focus hides the status of an outlined input until it leaves. */
     &:focus-within:not(
             .lyra-btn--text,
-            .lyra--status-warning,
-            .lyra--status-error,
-            .lyra--flush
+            .lyra--flush,
+            :is(.lyra--status-warning, .lyra--status-error):where(
+                :not(.lyra-btn--outlined)
+            )
         ) {
         --pluto-btn-border-color: rgb(
             var(--pluto-btn-color, var(--pluto-primary-z-rgb))

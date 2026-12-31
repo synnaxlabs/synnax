@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
@@ -127,7 +128,7 @@ func (e UnitTasksError) Describe(name func(resource.ID) string) string {
 type unitCheck struct {
 	channels *channel.Service
 	holders  *taskconfig.Holders
-	tasks    *task.Stopper
+	status   *status.Service
 }
 
 // check returns a UnitTasksError when c is stored and a running task writes it, or when
@@ -173,7 +174,7 @@ func (u unitCheck) check(
 		writers = append(writers, key)
 	}
 	if len(writers) > 0 {
-		running, err := u.tasks.RunningIn(ctx, tx, writers)
+		running, err := task.Running(ctx, tx, u.status, writers)
 		if err != nil {
 			return err
 		}

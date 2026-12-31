@@ -55,8 +55,8 @@ message Base {
   string name = 2;
   // source is the Arc's source code, written as text or drawn as a graph.
   Source source = 3;
-  // directory is the key of the directory that holds the Arc.
-  optional string directory = 4;
+  // folder is the key of the folder that holds the Arc.
+  optional string folder = 4;
   // reads are the channels that the Arc reads, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions read, since
   // each node config holds its own.
@@ -109,8 +109,8 @@ message Where {
   optional UuidSet key = 4;
   // name selects by name.
   optional .x.filter.pb.String name = 5;
-  // directories matches the Arcs in any of the given directories.
-  UuidList directories = 6;
+  // folders matches the Arcs in any of the given folders.
+  UuidList folders = 6;
 }
 
 // Calculation is a calculated channel that an automation reads, compiled to a module.

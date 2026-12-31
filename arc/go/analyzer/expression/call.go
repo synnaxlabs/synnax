@@ -46,7 +46,7 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 		if k := b.param.Type.Kind; k == types.KindStage || k == types.KindSequence {
 			continue
 		}
-		checkArgType(ctx, fnName, b.param, b.arg, signature, reciprocalInput)
+		checkArgType(ctx, noun, fnName, b.param, b.arg, signature, reciprocalInput)
 	}
 	satisfied := set.New(externallySatisfied...)
 	for _, param := range fnType.Inputs {
@@ -176,7 +176,7 @@ func parameterType[T antlr.ParserRuleContext](
 // its value type unless param is itself channel-typed.
 func checkArgType[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	param types.Param,
 	arg symbol.Argument,
 	signature string,
@@ -186,8 +186,16 @@ func checkArgType[T antlr.ParserRuleContext](
 	if !argType.IsValid() {
 		argType = atypes.InferFromExpression(ctx.Child(arg.Expr))
 	}
-	if param.Type.Kind != types.KindChan {
+	switch {
+	case param.Type.Kind != types.KindChan:
 		argType = argType.UnwrapChan()
+	case argType.IsValid() && argType.Kind != types.KindChan:
+		ctx.Diagnostics.Add(codes.ChannelExpected.Atf(
+			arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a channel",
+			param.Name, noun, fnName,
+		).WithNote(codes.ChannelNameNote))
+		return
 	}
 	paramType, check := param.Type, atypes.Check
 	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
