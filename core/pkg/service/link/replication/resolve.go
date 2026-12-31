@@ -285,14 +285,8 @@ func (s *Service) Draft(
 	others, own := lo.FilterReject(stored, func(o Rule, _ int) bool {
 		return lo.FromPtr(o.Target) != target
 	})
-	if err := s.check(ctx, snap, r, own...); err != nil {
+	if err = s.checkDraft(ctx, snap, r, own); err != nil {
 		return Preview{}, nil, err
-	}
-	if _, err := retrieve[link.Key, link.Link](ctx, snap, r.Link); err != nil {
-		return Preview{}, nil, validate.PathedError(err, "link")
-	}
-	if _, err := targetName(ctx, snap, r.Target); err != nil {
-		return Preview{}, nil, validate.PathedError(err, "target")
 	}
 	// A key that no stored rule has tells the channels of r from those of the others.
 	r.Key = uuid.New()
@@ -341,6 +335,23 @@ func (s *Service) Draft(
 	return p, keys, err
 }
 
+// checkDraft returns the error that a save of r in place of own returns.
+func (s *Service) checkDraft(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+	own []Rule,
+) error {
+	if err := s.check(ctx, snap, r, own...); err != nil {
+		return err
+	}
+	if _, err := retrieve[link.Key, link.Link](ctx, snap, r.Link); err != nil {
+		return validate.PathedError(err, "link")
+	}
+	_, err := targetName(ctx, snap, r.Target)
+	return validate.PathedError(err, "target")
+}
+
 // nearer returns the keys of those of rules whose target is inside target. The zero
 // target stands for the whole Core.
 func nearer(
@@ -381,7 +392,6 @@ func partsOf(
 	ids ...resource.ID,
 ) (map[resource.ID]part, error) {
 	var (
-		parts    = make(map[resource.ID]part, len(ids))
 		channels channel.Keys
 		groups   []group.Key
 		projects []project.Key
@@ -405,29 +415,63 @@ func partsOf(
 			projects = append(projects, key)
 		}
 	}
-	storedChannels, err := existing[channel.Key, channel.Channel](ctx, snap, channels)
+	parts := make(map[resource.ID]part, len(ids))
+	if err := addChannels(ctx, snap, parts, channels); err != nil {
+		return nil, err
+	}
+	if err := addFolders(ctx, snap, parts, groups); err != nil {
+		return nil, err
+	}
+	stored, err := existing[project.Key, project.Project](ctx, snap, projects)
 	if err != nil {
 		return nil, err
 	}
-	paths, err := channel.Paths(ctx, snap, storedChannels)
-	if err != nil {
-		return nil, err
+	for _, p := range stored {
+		parts[project.ResourceID(p.Key)] = part{}
 	}
-	for i, ch := range storedChannels {
+	return parts, nil
+}
+
+// addChannels adds to parts those of the channels with keys that exist.
+func addChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	parts map[resource.ID]part,
+	keys channel.Keys,
+) error {
+	stored, err := existing[channel.Key, channel.Channel](ctx, snap, keys)
+	if err != nil {
+		return err
+	}
+	paths, err := channel.Paths(ctx, snap, stored)
+	if err != nil {
+		return err
+	}
+	for i, ch := range stored {
 		parts[ch.ResourceID()] = part{holders: holdersOf(paths[i])}
 	}
-	storedGroups, err := existing[group.Key, group.Group](ctx, snap, groups)
+	return nil
+}
+
+// addFolders adds to parts those of the groups with keys that exist.
+func addFolders(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	parts map[resource.ID]part,
+	keys []group.Key,
+) error {
+	stored, err := existing[group.Key, group.Group](ctx, snap, keys)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	folders, err := group.Paths(ctx, snap, lo.Map(
-		storedGroups, func(g group.Group, _ int) group.Key { return g.Key },
+	paths, err := group.Paths(ctx, snap, lo.Map(
+		stored, func(g group.Group, _ int) group.Key { return g.Key },
 	)...)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, g := range storedGroups {
-		path := folders[g.Key]
+	for _, g := range stored {
+		path := paths[g.Key]
 		parts[group.ResourceID(g.Key)] = part{
 			holders: holdersOf(channel.Path{
 				Project: path.Project(), Folders: path[:len(path)-1],
@@ -435,12 +479,5 @@ func partsOf(
 			scope: g.Scope,
 		}
 	}
-	storedProjects, err := existing[project.Key, project.Project](ctx, snap, projects)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range storedProjects {
-		parts[project.ResourceID(p.Key)] = part{}
-	}
-	return parts, nil
+	return nil
 }

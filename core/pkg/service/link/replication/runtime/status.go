@@ -12,6 +12,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/synnaxlabs/gorp"
@@ -283,8 +284,5 @@ func taken(to target) problem {
 
 // joinTexts joins two texts that can be empty.
 func joinTexts(a, b string) string {
-	if a == "" {
-		return b
-	}
-	return a + " " + b
+	return strings.TrimSpace(a + " " + b)
 }

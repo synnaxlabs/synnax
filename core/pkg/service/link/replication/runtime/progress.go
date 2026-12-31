@@ -811,22 +811,36 @@ func (p *progress) save(ctx context.Context) {
 func (p *progress) details() Details {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	crossed := make(map[channel.Key]telem.TimeStamp, len(p.positions))
+	for _, pos := range p.memory.Positions {
+		for _, key := range pos.Channels {
+			if p.copiesLocked(key) {
+				crossed[key] = pos.Sent
+			}
+		}
+	}
 	owing := make(set.Set[channel.Key])
 	for _, span := range p.memory.Fills {
 		for _, key := range span.Channels {
-			if p.copiesLocked(key) {
-				owing.Add(key)
+			sent, ok := crossed[key]
+			if !ok {
+				continue
+			}
+			owing.Add(key)
+			// A position is also past the samples that wait right before it.
+			if span.TimeRange.End >= sent {
+				crossed[key] = min(sent, span.TimeRange.Start)
 			}
 		}
 	}
 	d := Details{
-		Channels:  uint32(lo.CountBy(lo.Keys(p.positions), p.copiesLocked)),
+		Channels:  uint32(len(crossed)),
 		Owing:     uint32(len(owing)),
 		ReadsBack: p.memory.ReadBack != nil,
 	}
-	// The positions are in time order, and one at the start has nothing sent.
-	if last, ok := lo.Last(p.memory.Positions); ok && last.Sent > p.memory.Start {
-		d.Newest = last.Sent
+	// A channel at the start has nothing sent.
+	if newest := lo.Max(lo.Values(crossed)); newest > p.memory.Start {
+		d.Newest = newest
 	}
 	return d
 }

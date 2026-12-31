@@ -50,8 +50,11 @@ var _ = Describe("Ranges", func() {
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", "Some ranges are not copied"),
-				HaveField("Description", ContainSubstring("1 range")),
-				HaveField("Details.Ranges", BeZero()),
+				HaveField("Description", SatisfyAll(
+					HavePrefix("The other Core refused No start: "),
+					HaveSuffix("Change a refused range to send it again."),
+				)),
+				HaveField("Details.Ranges", uint32(1)),
 			))
 		var held ranger.Range
 		Expect(other.Ranger.NewRetrieve().

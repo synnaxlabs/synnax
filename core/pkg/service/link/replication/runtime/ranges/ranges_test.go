@@ -1003,8 +1003,8 @@ var _ = Describe("Ranges", func() {
 				)),
 				HaveField("Waiting", 1),
 			))
-			Expect(b.memory(ctx)).
-				To(HaveField("Added", Equal([]ranger.Key{bad.Key})))
+			Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).
+				Should(HaveField("Added", Equal([]ranger.Key{bad.Key})))
 			edit(ctx, b.here, bad.Key, "time_range", seconds(5, 20))
 			b.held(ctx, bad.Key)
 			b.settled(ctx)
@@ -1091,10 +1091,14 @@ var _ = Describe("Ranges", func() {
 				Should(HaveField("Problem", ContainSubstring(
 					"The other Core refused Huge: it is larger than 4 MiB",
 				)))
-			Expect(b.memory(ctx)).To(SatisfyAll(
-				HaveField("Added", BeEmpty()),
-				HaveField("Changed", Equal([]ranger.Key{huge.Key})),
-			))
+			Eventually(
+				b.memory,
+			).WithArguments(ctx).
+				WithTimeout(arrival).
+				Should(SatisfyAll(
+					HaveField("Added", BeEmpty()),
+					HaveField("Changed", Equal([]ranger.Key{huge.Key})),
+				))
 			for _, r := range big {
 				Expect(pairsOf(ctx, b.there, r.Key)).
 					To(HaveKeyWithValue("log", HaveLen(1<<20)))

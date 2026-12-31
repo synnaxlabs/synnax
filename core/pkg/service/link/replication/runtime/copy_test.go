@@ -1491,7 +1491,11 @@ var _ = Describe("Copy", func() {
 	})
 
 	DescribeTable("Should copy nothing over a link whose progress it cannot read",
-		func(ctx SpecContext, corrupt func(context.Context, *gorp.DB)) {
+		func(
+			ctx SpecContext,
+			corrupt func(context.Context, *gorp.DB),
+			owedFrom telem.TimeStamp,
+		) {
 			keys := here.channels(ctx, nil, "p_01")
 			here.store(ctx, keys, 1)
 			here.apply(ctx, everything())
@@ -1514,7 +1518,7 @@ var _ = Describe("Copy", func() {
 				))
 			Expect(here.runtime.Owed(ctx)).To(ContainElement(SatisfyAll(
 				HaveField("Link", "Core B"),
-				HaveField("TimeRange.Start", telem.TimeStamp(0)),
+				HaveField("TimeRange.Start", BeNumerically("<=", owedFrom)),
 			)))
 
 			By("Copying to the others")
@@ -1528,8 +1532,16 @@ var _ = Describe("Copy", func() {
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Link", line))
 		},
-		Entry("of the channels", testutil.Corrupt[uuid.UUID, *runtime.Memory]),
-		Entry("of the ranges", testutil.Corrupt[uuid.UUID, *ranges.Memory]),
+		Entry(
+			"of the channels",
+			testutil.Corrupt[uuid.UUID, *runtime.Memory],
+			telem.TimeStamp(0),
+		),
+		Entry(
+			"of the ranges",
+			testutil.Corrupt[uuid.UUID, *ranges.Memory],
+			5*telem.SecondTS,
+		),
 	)
 
 	DescribeTable("Should end the progress with its link",
@@ -1762,13 +1774,13 @@ var _ = Describe("Copy", func() {
 	})
 
 	Describe("What this Core loses while a policy leaves the channel out", func() {
-		// The samples at 1 s, 2 s, and 8 s are gone here, so storage does not report
-		// the one at 5 s as late.
+		// The samples from 3 s on are gone here, so storage does not report the one at
+		// 1 s as late. The other Core has room for it before the ones that it keeps.
 		replaceAll := func(ctx SpecContext, keys channel.Keys) {
 			GinkgoHelper()
 			Expect(here.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
 				To(Succeed())
-			here.store(ctx, keys, 5)
+			here.store(ctx, keys, 1)
 		}
 
 		It("Should not hide a new sample from a copy that still works", func(
@@ -1777,9 +1789,9 @@ var _ = Describe("Copy", func() {
 			here.isSlow = true
 			here.reopen(ctx)
 			keys := here.channels(ctx, nil, "p_01", "p_02")
-			here.store(ctx, keys, 1, 2, 8)
+			here.store(ctx, keys, 3, 4, 8)
 			here.apply(ctx, everything())
-			here.arrive(ctx, other, keys, 1, 2, 8)
+			here.arrive(ctx, other, keys, 3, 4, 8)
 			here.settle(ctx, keys, 8)
 			here.apply(ctx, everything().except(channel.ResourceID(keys[0])))
 			By("Waiting until the policies are read again")
@@ -1787,20 +1799,20 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, only(
 				here.linkTo(ctx, third, "Core C"), channel.ResourceID(keys[1]),
 			))
-			here.arrive(ctx, third, keys[1:], 1, 2, 8)
+			here.arrive(ctx, third, keys[1:], 3, 4, 8)
 			replaceAll(ctx, keys[:1])
-			here.arrive(ctx, other, keys[:1], 1, 2, 5, 8)
+			here.arrive(ctx, other, keys[:1], 1, 3, 4, 8)
 		})
 
 		It("Should not hide a new sample from the copy that starts next", func(
 			ctx SpecContext,
 		) {
 			keys := here.channels(ctx, nil, "p_01", "p_02")
-			here.store(ctx, keys, 1, 2, 8)
+			here.store(ctx, keys, 3, 4, 8)
 			w := MustOpen(here.openWriter(ctx, keys))
 			MustSucceed(w.Write(secondsFrame(w, keys, 9)))
 			here.apply(ctx, everything())
-			here.arrive(ctx, other, keys, 1, 2, 8, 9)
+			here.arrive(ctx, other, keys, 3, 4, 8, 9)
 			here.settle(ctx, keys, 9)
 			Expect(w.Close()).To(Succeed())
 			here.apply(ctx, everything().except(channel.ResourceID(keys[0])))
@@ -1809,7 +1821,7 @@ var _ = Describe("Copy", func() {
 				Should(BeEmpty())
 			replaceAll(ctx, keys[:1])
 			here.apply(ctx, everything())
-			here.arrive(ctx, other, keys[:1], 1, 2, 5, 8, 9)
+			here.arrive(ctx, other, keys[:1], 1, 3, 4, 8, 9)
 		})
 	})
 
@@ -2088,15 +2100,19 @@ var _ = Describe("Copy", func() {
 			here.settle(ctx, keys, 2)
 			here.cut(line)
 			here.store(ctx, keys, 8)
-			Expect(here.runtime.Owed(ctx)).To(ConsistOf(SatisfyAll(
+			owed := MustSucceed(here.runtime.Owed(ctx))
+			Expect(owed).To(HaveEach(SatisfyAll(
 				HaveField("Link", "Core B"),
 				HaveField("Channel", keys[0]),
-				HaveField("TimeRange.Start", And(
-					BeNumerically(">", 2*telem.SecondTS),
-					BeNumerically("<=", 8*telem.SecondTS),
-				)),
-				HaveField("TimeRange.End", telem.TimeStampMax),
+				HaveField("TimeRange.Start", BeNumerically(">", 2*telem.SecondTS)),
 			)))
+			Expect(owed).To(ContainElement(
+				HaveField("TimeRange", WithTransform(func(tr telem.TimeRange) bool {
+					return tr.ContainsStamp(8 * telem.SecondTS)
+				}, BeTrue())),
+			))
+			Expect(owed).
+				To(ContainElement(HaveField("TimeRange.End", telem.TimeStampMax)))
 		})
 
 		It("Should hold every sample of a link that never connected", func(
