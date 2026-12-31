@@ -42,39 +42,65 @@ func (t *Table[K, E]) dropDangling(
 	e E,
 	issued IssuedFunc,
 ) (bool, error) {
-	dropped := false
+	var (
+		dropped = false
+		// An entry can hold one target many times, and a weak reference asks another
+		// question of a target than the others do.
+		known = make(map[danglingLookup]bool)
+	)
 	for _, ref := range t.references {
 		if !ref.canDetach() {
 			continue
 		}
 		weak := ref.onDeletePolicy() == Weak
 		for _, target := range ref.targets(e) {
-			table, err := t.db.registry.table(target.Table)
-			if err != nil {
-				return false, err
-			}
-			if table.canonical(target.Key) {
-				var ok bool
-				switch {
-				case weak && issued != nil:
-					ok, err = issued(target)
-				case weak:
-					ok, err = table.issued(target.Key)
-				default:
-					ok, err = table.exists(ctx, snap, target.Key)
-				}
-				if err != nil {
+			lookup := danglingLookup{target: target, weak: weak}
+			ok, looked := known[lookup]
+			if !looked {
+				var err error
+				if ok, err = t.resolves(ctx, snap, lookup, issued); err != nil {
 					return false, err
 				}
-				if ok {
-					continue
-				}
+				known[lookup] = ok
+			}
+			if ok {
+				continue
 			}
 			ref.detachTarget(e, target)
 			dropped = true
 		}
 	}
 	return dropped, nil
+}
+
+type danglingLookup struct {
+	target Target
+	weak   bool
+}
+
+// resolves reports whether snap holds the target of l, or for a weak l, whether the
+// table
+// of the target issued its key.
+func (t *Table[K, E]) resolves(
+	ctx context.Context,
+	snap Snapshot,
+	l danglingLookup,
+	issued IssuedFunc,
+) (bool, error) {
+	table, err := t.db.registry.table(l.target.Table)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case !table.canonical(l.target.Key):
+		return false, nil
+	case l.weak && issued != nil:
+		return issued(l.target)
+	case l.weak:
+		return table.issued(l.target.Key)
+	default:
+		return table.exists(ctx, snap, l.target.Key)
+	}
 }
 
 // DanglingMigration returns a migration identified by key that runs DropDangling on
