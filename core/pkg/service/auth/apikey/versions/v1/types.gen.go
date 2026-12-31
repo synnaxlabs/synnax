@@ -36,6 +36,13 @@ type APIKey struct {
 	Hash []byte `json:"hash" msgpack:"hash"`
 	// Name is a label that tells the subject's keys apart.
 	Name resource.Name `json:"name" msgpack:"name"`
+	// Created is when the key was created.
+	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	// Expires is when the key stops logging in. TimeStamp max means never.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
+	// PreviousHash is the hash of the secret that the last rotation was sent with, in
+	// the format of hash, or empty. It logs in until a newer secret logs in.
+	PreviousHash []byte `json:"previous_hash" msgpack:"previous_hash"`
 	// Rotated is when the key's current secret was set: at its last rotation, or at its
 	// creation when it has none.
 	Rotated telem.TimeStamp `json:"rotated" msgpack:"rotated"`
@@ -45,13 +52,6 @@ type APIKey struct {
 	// CreatedBy is the user or rack that created the key. Absent when the Core created
 	// it, when the creator was deleted, or when an earlier release created it.
 	CreatedBy *resource.ID `json:"created_by,omitzero" msgpack:"created_by,omitempty"`
-	// Created is when the key was created.
-	Created telem.TimeStamp `json:"created" msgpack:"created"`
-	// Expires is when the key stops logging in. TimeStamp max means never.
-	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
-	// PreviousHash is the hash of the secret that the last rotation was sent with, in
-	// the format of hash, or empty. It logs in until a newer secret logs in.
-	PreviousHash []byte `json:"previous_hash" msgpack:"previous_hash"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
