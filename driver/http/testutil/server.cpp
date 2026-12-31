@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -77,12 +79,24 @@ std::map<std::string, std::string> parse_digest(const std::string_view header) {
     return params;
 }
 
+/// @returns the request count of a login, or none when nc is not 8 hex digits.
+std::optional<std::uint32_t> parse_count(const std::string &nc) {
+    std::uint32_t count = 0;
+    const auto *end = nc.data() + nc.size();
+    const auto [parsed, err] = std::from_chars(nc.data(), end, count, 16);
+    if (nc.size() != 8 || err != std::errc() || parsed != end) return std::nullopt;
+    return count;
+}
+
 /// @brief checks the Digest login of each request, as a device does.
 class DigestGuard {
     DigestLogin login;
     std::mutex mu;
     /// @brief the last request count of each nonce that the guard gave.
     std::map<std::string, std::uint32_t> nonces;
+    /// @brief the number of nonces that the guard gave, also before a restart, so that
+    /// no two are the same.
+    std::size_t issued = 0;
 
     /// @returns true when params prove the password for the method and target of req.
     [[nodiscard]] bool proves(
@@ -91,7 +105,7 @@ class DigestGuard {
     ) const {
         if (params["username"] != this->login.username ||
             params["realm"] != this->login.realm || params["uri"] != req.target ||
-            params["qop"] != "auth")
+            params["qop"] != "auth" || params["cnonce"].empty())
             return false;
         // An absent algorithm means MD5.
         const auto name = params["algorithm"].empty() ? "MD5" : params["algorithm"];
@@ -119,26 +133,30 @@ class DigestGuard {
 public:
     explicit DigestGuard(DigestLogin login): login(std::move(login)) {}
 
+    /// @brief forgets each nonce, as a device that restarts does.
+    void restart() {
+        std::lock_guard lock(this->mu);
+        this->nonces.clear();
+    }
+
     /// @brief checks the login of req, and sets res to a 401 when it is not good.
     /// @returns true when the login is good.
     bool accept(const httplib::Request &req, httplib::Response &res) {
         std::lock_guard lock(this->mu);
         auto params = parse_digest(req.get_header_value("Authorization"));
-        const bool proven = this->proves(req, params);
+        const auto count = parse_count(params["nc"]);
+        const bool proven = count.has_value() && this->proves(req, params);
         if (proven) {
-            const auto count = static_cast<std::uint32_t>(
-                std::stoul(params["nc"], nullptr, 16)
-            );
             const auto nonce = this->nonces.find(params["nonce"]);
-            const bool fresh = nonce != this->nonces.end() && count > nonce->second &&
+            const bool fresh = nonce != this->nonces.end() && *count > nonce->second &&
                                (this->login.nonce_uses == 0 ||
-                                count <= this->login.nonce_uses);
+                                *count <= this->login.nonce_uses);
             if (fresh) {
-                nonce->second = count;
+                nonce->second = *count;
                 return true;
             }
         }
-        const auto nonce = "nonce-" + std::to_string(this->nonces.size());
+        const auto nonce = "nonce-" + std::to_string(this->issued++);
         this->nonces[nonce] = 0;
         for (const auto algorithm: this->login.algorithms)
             res.headers.emplace(
@@ -214,6 +232,7 @@ struct Server::Impl {
         } else {
             this->svr = std::make_unique<httplib::Server>();
         }
+        if (this->digest != nullptr) this->digest->restart();
         this->failure_counters.clear();
         for (const auto &route: this->routes)
             this->failure_counters.push_back(
