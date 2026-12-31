@@ -118,22 +118,26 @@ export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.Zod
 
 export interface CreateFormParams<S extends task.Schemas = task.Schemas> {
   schemas: S;
+  /** The fields that a rule joins, as {@link Flux.LinkedFields}. */
+  linked?: Flux.LinkedFields<z.infer<FormSchema<S>>>[];
 }
 
 export interface InitialValues<
   S extends task.Schemas = task.Schemas,
 > extends optional.Optional<
   task.Payload<S>,
-  "key" | "rack" | "internal" | "configHash" | "tares"
+  "key" | "handle" | "rack" | "internal" | "configHash" | "tares"
 > {}
 
 /** Builds the hook for a task's form. */
 export const createForm = <S extends task.Schemas = task.Schemas>({
   schemas,
+  linked,
 }: CreateFormParams<S>) =>
   Flux.createDocumentForm<task.Key, task.Task, FormSchema<S>>({
     name: RESOURCE_NAME,
     schema: createFormSchema(schemas),
+    linked,
     domain: (client) => client.tasks,
     useEnsure,
     // The cache holds every task untyped. Parsing would cost a full parse on each

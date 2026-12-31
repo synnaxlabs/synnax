@@ -34,6 +34,7 @@
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/websocket/server/server.h"
 #include "client/cpp/websocket/server/types.gen.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/thread/thread.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -164,6 +165,7 @@ std::vector<std::shared_ptr<StatusCache::Entry>> StatusCache::all() const {
 }
 
 void StatusCache::set(synnax::task::Status status) {
+    status.description = x::strings::start_sentence(std::move(status.description));
     const auto &owner = status.owner.value();
     std::lock_guard lock{this->mu};
     if (this->released.contains(owner)) return;
@@ -322,6 +324,7 @@ DeviceStatusCache::DeviceStatusCache(
     ) {}
 
 void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
+    status.description = x::strings::start_sentence(std::move(status.description));
     auto owner = status.owner.value();
     if (!this->owners.contains(owner.type))
         throw std::invalid_argument(

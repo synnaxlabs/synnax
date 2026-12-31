@@ -17,6 +17,7 @@
 # runs, so other Core changes do not run them.
 
 actionlint:
+  - "**/*.sh"
   - .github/actionlint.yaml
   - .github/actions/**
   - .github/workflows/**
@@ -291,6 +292,7 @@ console_fips:
   - console/src-tauri/Cargo.toml
   - console/src-tauri/build.rs
   - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/background.rs
   - console/src-tauri/src/certificate.rs
   - console/src-tauri/src/crypto.rs
   - console/src-tauri/src/fips.rs
@@ -321,6 +323,8 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
+  # The link check reads the links of the posts.
+  - site/www/src/blog/**
 
 www:
   - *arc_ts
@@ -587,6 +591,7 @@ protobuf:
 ci_scripts:
   - *py
   - .agents/skills/**
+  - .github/actions/setup-zstd/**
   - .github/agents/**
   - .github/dependabot.yml
   - .github/filters.yaml
@@ -598,6 +603,7 @@ ci_scripts:
   - infra/agent-runner/*.sh
   - infra/hitl-stations/**
   - infra/runner-fleet/*.sh
+  - infra/runner-images/*.ps1
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
@@ -655,6 +661,17 @@ windows_installer:
   - core/pkg/storage/copy.go
   - manager/src-tauri/**
   - x/go/io/fs/claim*.go
+
+# What the Windows installers of the Console are made of. The program inside is the last
+# stable one, so its source is not here.
+console_installer:
+  - .github/scripts/test_console_installer.ps1
+  - .github/workflows/test.console-installer.yaml
+  - console/src-tauri/icons/**
+  - console/src-tauri/tauri*.json
+  - console/src-tauri/windows/**
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

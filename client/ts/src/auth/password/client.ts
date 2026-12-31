@@ -74,7 +74,7 @@ const retrieveResZ = z.object({ passwords: passwordZ.array().default(() => []) }
 const emptyResZ = z.object({});
 
 const CREATE_ENDPOINT = "/auth/password/create";
-const SET_ENDPOINT = "/auth/password/set";
+export const SET_ENDPOINT = "/auth/password/set";
 const RETRIEVE_ENDPOINT = "/auth/password/retrieve";
 const DISPATCH_ENDPOINT = "/auth/password/dispatch";
 
@@ -102,6 +102,8 @@ export interface Config {
   credential: () => string | undefined;
   onChange: ChangeHandler;
   onSession: SessionHandler;
+  /** Receives each password change as it starts. It settles with the change. */
+  onSet: (change: Promise<void>) => void;
   /**
    * Ends the session the Core opened for a change whose response came after the
    * credentials changed, so nobody holds it and a cookie that names it is cleared.
@@ -148,6 +150,12 @@ export class Client {
    * checks it before it sends the request.
    */
   async set(params: SetParams): Promise<void> {
+    const change = this.applySet(params);
+    this.config.onSet(change);
+    await change;
+  }
+
+  private async applySet(params: SetParams): Promise<void> {
     const generation = this.config.generation();
     const res = await this.client.send(
       SET_ENDPOINT,

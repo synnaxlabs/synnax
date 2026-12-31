@@ -94,7 +94,7 @@ func Members(
 ) ([]Member, error) {
 	var slice layoutSlice
 	if err := imex.Codec.Decode(layoutData, &slice); err != nil {
-		return nil, errors.Wrap(err, LayoutFilename)
+		return nil, errors.Wrapf(err, "%q", LayoutFilename)
 	}
 	members := make([]Member, 0, len(slice.Layouts))
 	for _, key := range slices.Sorted(maps.Keys(slice.Layouts)) {
@@ -108,7 +108,7 @@ func Members(
 		}
 		var env imex.Envelope
 		if err := imex.Codec.Decode(files[path], &env); err != nil {
-			return nil, errors.Wrap(err, path)
+			return nil, errors.Wrapf(err, "%q", path)
 		}
 		if env.Type == "" {
 			env.Type = l.Type
@@ -209,7 +209,7 @@ func CreatePanels(
 			Project: &proj,
 		}
 		if err := writer.Create(ctx, &p); err != nil {
-			return errors.Wrap(err, LayoutFilename)
+			return errors.Wrapf(err, "%q", LayoutFilename)
 		}
 	}
 	return nil

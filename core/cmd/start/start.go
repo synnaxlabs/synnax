@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/profiler"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -84,9 +85,11 @@ type CoreConfig struct {
 	Installation *installation.Service
 	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                 *bool
-	weakPasswordHashes   *bool
-	debug                *bool
+	fips               *bool
+	weakPasswordHashes *bool
+	debug              *bool
+	// profilerPort is the port of the profiler, or zero for no profiler.
+	profilerPort         uint16
 	autoCert             *bool
 	memBacked            *bool
 	noDriver             *bool
@@ -124,6 +127,7 @@ type CoreConfig struct {
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
+	hstsMaxAge           time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -182,6 +186,16 @@ func (c CoreConfig) Validate() error {
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.Positive("idempotency_ttl", c.idempotencyTTL)
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
+	v.Ternary(
+		"hsts_max_age",
+		c.hstsMaxAge != 0 && c.hstsMaxAge < time.Second,
+		"must be zero or at least 1 second",
+	)
+	v.Ternary(
+		"hsts_max_age",
+		c.insecure != nil && *c.insecure && c.hstsMaxAge >= time.Second,
+		"must be zero with insecure, which turns off TLS",
+	)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
@@ -253,6 +267,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
 		debug:           override.Nil(c.debug, other.debug),
+		profilerPort:    override.Numeric(c.profilerPort, other.profilerPort),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
 		memBacked:       override.Nil(c.memBacked, other.memBacked),
@@ -286,7 +301,8 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.apiKeyMaxLifetime,
 			other.apiKeyMaxLifetime,
 		),
-		noDriver: override.Nil(c.noDriver, other.noDriver),
+		hstsMaxAge: override.Numeric(c.hstsMaxAge, other.hstsMaxAge),
+		noDriver:   override.Nil(c.noDriver, other.noDriver),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
@@ -343,6 +359,15 @@ const secretsKeyFilename = "secrets.key"
 // RootPasswordFilename is the file in the data folder that gets the password that a new
 // Core makes for the root user.
 const RootPasswordFilename = "root-password"
+
+// rootPasswordFile returns the path of the file that gets a generated root password, or
+// an empty path for a Core in memory, which writes no file.
+func (c CoreConfig) rootPasswordFile() string {
+	if *c.memBacked {
+		return ""
+	}
+	return filepath.Join(c.dataPath, RootPasswordFilename)
+}
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -451,6 +476,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.prepare(); err != nil || runCtx.Err() != nil {
 		return err
 	}
+	// It comes before the layers, so it can profile their open and their stop.
+	if err = b.openProfiler(ctx); err != nil {
+		return err
+	}
 	if err = b.openStorage(runCtx); err != nil {
 		return err
 	}
@@ -477,20 +506,18 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
-	serviceLife := b.service.Start(distributionLife, b.lifetimes)
+	serviceLife := b.startService(distributionLife)
 	if runCtx.Err() != nil {
 		return nil
 	}
-	b.startReporters(serviceLife)
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
 	b.warnRefusals(runCtx)
-	router, err := b.openAPI()
+	routerLife, err := b.openAPI(serviceLife)
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
 	if !b.service.AwaitReady(runCtx, b.lifetimes) {
@@ -650,6 +677,23 @@ func (b *boot) openWorkDir() error {
 	return nil
 }
 
+// openProfiler opens the profiler with a lifetime in ctx, when the Core has a port for
+// it.
+func (b *boot) openProfiler(ctx context.Context) error {
+	if b.cfg.profilerPort == 0 {
+		return nil
+	}
+	p, err := profiler.Open(ctx, profiler.Config{
+		Instrumentation: b.cfg.Child("profiler"),
+		Port:            &b.cfg.profilerPort,
+	})
+	if err != nil {
+		return err
+	}
+	b.lifetimes.Go(ctx, "profiler", p.Run, p.Close)
+	return nil
+}
+
 func (b *boot) openStorage(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
@@ -709,19 +753,15 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 func (b *boot) openService(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepServices)
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
-		Instrumentation: b.cfg.Child("service"),
-		Distribution:    b.distribution,
-		Security:        b.security,
-		CA:              b.ca,
-		Listeners:       b.presented,
-		Storage:         b.storage,
-		ErrorHandler:    b.faults.Handle,
-		RootCredentials: b.cfg.rootCredentials,
-		RootPasswordFile: lo.Ternary(
-			*b.cfg.memBacked,
-			"",
-			filepath.Join(b.cfg.dataPath, RootPasswordFilename),
-		),
+		Instrumentation:    b.cfg.Child("service"),
+		Distribution:       b.distribution,
+		Security:           b.security,
+		CA:                 b.ca,
+		Listeners:          b.presented,
+		Storage:            b.storage,
+		ErrorHandler:       b.faults.Handle,
+		RootCredentials:    b.cfg.rootCredentials,
+		RootPasswordFile:   b.cfg.rootPasswordFile(),
 		ReportRootPassword: b.reportRootPassword,
 		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
@@ -792,6 +832,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		},
 	))
 	b.announce()
+	b.announceRootPassword()
 	close(ready)
 	select {
 	case <-ctx.Done():
@@ -841,6 +882,14 @@ func (b *boot) reportAuthority() {
 	if warning := authority.Warning(time.Now()); warning != "" {
 		b.cfg.L.Warn(warning)
 	}
+}
+
+// startService starts the service layer and the reporters with lifetimes in ctx, and
+// returns the ctx of the service layer.
+func (b *boot) startService(ctx context.Context) context.Context {
+	ctx = b.service.Start(ctx, b.lifetimes)
+	b.startReporters(ctx)
+	return ctx
 }
 
 // startReporters starts the tasks that report on the Core and keep its clock lease,
@@ -911,9 +960,9 @@ func (b *boot) commitUpdate() error {
 	return nil
 }
 
-// openAPI opens the API and its transports, sets the branches of the server, and
-// returns the router of the HTTP branch.
-func (b *boot) openAPI() (*http.Router, error) {
+// openAPI opens the API and its transports, and sets the branches of the server. It
+// runs the router of the HTTP branch on a child of ctx, which it returns.
+func (b *boot) openAPI(ctx context.Context) (context.Context, error) {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
 		Instrumentation: b.cfg.Child("api"),
@@ -951,10 +1000,14 @@ func (b *boot) openAPI() (*http.Router, error) {
 	}
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
-		&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
+		&server.SecureHTTPBranch{
+			Router:     r,
+			Fallback:   embeddedConsole,
+			HSTSMaxAge: b.cfg.hstsMaxAge,
+		},
 		server.NewHTTPRedirectBranch(),
 	}
-	return r, nil
+	return b.lifetimes.Go(ctx, "router", r.Run, nil), nil
 }
 
 // listen opens the server and runs it on a child of ctx. The server is newer than the
@@ -963,7 +1016,6 @@ func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
 	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
-		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
 		Instrumentation: b.cfg.Child("server"),
 		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},
@@ -1060,6 +1112,21 @@ func (b *boot) announce() {
 		console,
 		info.Fingerprint.ActivationURL(hostname),
 	))
+}
+
+// announceRootPassword logs who can log in, and which file holds the password, when
+// this start generated the root password. It comes last, so a new user sees it.
+func (b *boot) announceRootPassword() {
+	file := b.cfg.rootPasswordFile()
+	if !b.service.RootPasswordGenerated || file == "" {
+		return
+	}
+	b.cfg.L.Infof(
+		"\033[32mLog in as %s with the password in the file %s. Change the password "+
+			"after the first login, then delete the file.\033[0m",
+		b.cfg.rootCredentials.Username,
+		file,
+	)
 }
 
 func openWorkDir(cacheDir string) (string, io.Closer, error) {

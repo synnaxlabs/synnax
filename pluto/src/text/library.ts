@@ -7,20 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { color, text } from "@synnaxlabs/client";
+import { type color, query, type text } from "@synnaxlabs/client";
 import type { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import type { color as xcolor } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
+import { Synnax } from "@/synnax";
 import { text as aetherText } from "@/text/aether";
 import { useResultAmong, useResultList } from "@/text/queries";
 
 const ALL = {};
 
 /** The style and the color that an item stores for its text. */
-export interface Item {
+export interface StyledConfig {
   textStyle: text.Ref;
   /** The color of the item itself. Absent, its style picks the color. */
   textColor?: color.Ref;
@@ -73,24 +74,50 @@ export const useResolve = (): Resolve => {
   };
 };
 
+// Reads the style as the client holds it at the time of the call.
+const useReadStyle = (): ((ref: text.Ref) => text.Style | undefined) => {
+  const client = Synnax.use();
+  return (ref) => {
+    if (client == null || ref.type === "fixed") return undefined;
+    const style = client.textStyles.watch(ref.key).getCached();
+    return query.isLive(style) ? style : undefined;
+  };
+};
+
+/**
+ * Returns a function that reads the size and the weight that a text draws at the time
+ * of the call, or undefined while its style is not loaded. The caller does not
+ * re-render when a style changes.
+ */
+export const useRead = (): ((
+  ref: text.Ref,
+) => Pick<text.FixedRef, "size" | "weight"> | undefined) => {
+  const readStyle = useReadStyle();
+  return (ref) => (ref.type === "fixed" ? ref : readStyle(ref));
+};
+
 /**
  * Returns a function that applies a pick to an item. A size or a weight takes the item
  * off its style. The item keeps the rest of its look, so a color that only the style
  * gave becomes the color of the item.
  */
-export const useApply = (): (<I extends Item>(item: I, change: Change) => I) => {
-  const styleOf = useStyleOf();
-  return (item, change) => {
-    if (change.type === "named") return { ...item, textStyle: change };
-    const style = styleOf(item.textStyle);
-    const { size, weight } = lookOf(item.textStyle, style, undefined);
+export const useApply = (): (<C extends StyledConfig>(
+  config: C,
+  change: Change,
+) => C) => {
+  const readStyle = useReadStyle();
+  return (config, change) => {
+    if (change.type === "named") return { ...config, textStyle: change };
+    const style = readStyle(config.textStyle);
+    const { size, weight } = lookOf(config.textStyle, style, undefined);
     const textStyle: text.Ref = {
       type: "fixed",
       size: change.size ?? size,
       weight: change.weight ?? weight,
     };
-    if (item.textColor != null || style?.color == null) return { ...item, textStyle };
-    return { ...item, textStyle, textColor: style.color };
+    if (config.textColor != null || style?.color == null)
+      return { ...config, textStyle };
+    return { ...config, textStyle, textColor: style.color };
   };
 };
 

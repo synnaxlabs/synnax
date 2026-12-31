@@ -12,7 +12,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -316,11 +315,7 @@ func (p *Plugin) generateProto(
 		len(data.ArrayWrappers) == 0 && len(data.UnionTranslators) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	if err := protoTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(protoTemplate, data)
 }
 
 // addProtoIncludes includes the generated protobuf header of each type's pb output
@@ -1718,15 +1713,50 @@ func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
+	if toPB, fromPB, ok = primitiveElementConversion(elemType, data); ok {
+		return toPB, fromPB, true
+	}
+	resolved, _, ok := resolution.Dealias(elemType, data.table)
+	if !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
+		omit.IsSkipped(resolved, "cpp") {
+		cppName := handWrittenName(resolved, data)
+		toPB = func(add string) string {
+			return add + "(item.to_proto());"
+		}
+		fromPB = func(dst string) string {
+			return dst + fmt.Sprintf("push_back(%s::from_proto(item));", cppName)
+		}
+		return toPB, fromPB, true
+	}
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
+	toPB, fromPB = enumElementConversion(resolved, data)
+	return toPB, fromPB, true
+}
+
+// primitiveElementConversion returns the statements of elementConversion for an element
+// that resolves to a uuid, bytes, a record, or any.
+func primitiveElementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
 	switch key.ResolvePrimitive(elemType, data.table) {
 	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
+			return `auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "bytes":
@@ -1760,30 +1790,7 @@ func (p *Plugin) elementConversion(
 		}
 		return toPB, fromPB, true
 	}
-	resolved, _, ok := resolution.Dealias(elemType, data.table)
-	if !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
-		omit.IsSkipped(resolved, "cpp") {
-		cppName := handWrittenName(resolved, data)
-		toPB = func(add string) string {
-			return add + "(item.to_proto());"
-		}
-		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(%s::from_proto(item));", dst, cppName)
-		}
-		return toPB, fromPB, true
-	}
-	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if resolution.DropsUnknown(resolved) {
-		toPB, fromPB = dropUnknownElementConversion(resolved, data)
-		return toPB, fromPB, true
-	}
-	toPB, fromPB = enumElementConversion(resolved, data)
-	return toPB, fromPB, true
+	return nil, nil, false
 }
 
 // narrowElementConversion returns the per-item statements that translate an integer

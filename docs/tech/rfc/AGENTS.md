@@ -40,9 +40,13 @@ Tools read it, so the format is strict:
   paths.
 - **Depends on**: Earlier phase numbers, comma-separated, or `-` for none.
 
+To withdraw a phase, keep its row and number, start its scope with `Withdrawn`, put `-`
+in Touches, and remove it from the Depends on cell of every other row. If the phase has
+a Linear issue, update it as step 2 of the `plan-to-issues` skill says.
+
 The table has no review tier: the tier comes from each PR's real diff.
 
-Check a table with `.github/scripts/phase_table.py`:
+CI checks the table of every RFC. Check one with `.github/scripts/phase_table.py`:
 
 ```sh
 uv run --project .github/scripts .github/scripts/phase_table.py <rfc.md>

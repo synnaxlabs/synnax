@@ -98,61 +98,6 @@ func tracksChannelRead(resolved *symbol.Symbol) bool {
 	}
 }
 
-// getSignedIntegerLiteral extracts a signed integer value from a node.
-// Supports both plain integer literals (2) and negated ones (-2).
-// Returns (value, true) if successful, (0, false) otherwise.
-func getSignedIntegerLiteral(node antlr.ParserRuleContext) (int64, bool) {
-	if node == nil {
-		return 0, false
-	}
-	var (
-		sign    int64 = 1
-		current       = node
-	)
-	if unary, ok := current.(parser.IUnaryExpressionContext); ok {
-		if unary.MINUS() != nil {
-			sign = -1
-			current = unary.UnaryExpression()
-		} else if unary.NOT() != nil {
-			// NOT doesn't make sense for integer exponent
-			return 0, false
-		}
-	}
-	if power, ok := current.(parser.IPowerExpressionContext); ok {
-		if power.CARET() != nil {
-			return 0, false
-		}
-		current = power.PostfixExpression()
-	}
-	lit := parser.GetLiteralNode(current)
-	if lit == nil {
-		return 0, false
-	}
-	numLit := lit.NumericLiteral()
-	if numLit == nil {
-		return 0, false
-	}
-	intLit := numLit.INTEGER_LITERAL()
-	if intLit == nil {
-		return 0, false
-	}
-	if numLit.IDENTIFIER() != nil {
-		return 0, false
-	}
-	parsed, err := literal.ParseNumeric(numLit, basetypes.I64())
-	if err != nil {
-		return 0, false
-	}
-	if parsed.Type.Unit != nil {
-		return 0, false
-	}
-	intVal, ok := parsed.Value.(int64)
-	if !ok {
-		return 0, false
-	}
-	return sign * intVal, true
-}
-
 // Analyze validates type correctness of an expression and accumulates constraints.
 func Analyze(ctx context.Context[parser.IExpressionContext]) {
 	if logicalOr := ctx.AST.LogicalOrExpression(); logicalOr != nil {
@@ -257,6 +202,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		}
 
 		var ok bool
+		meets := firstType
 		if firstType, ok = checkOperand(
 			ctx,
 			opName,
@@ -268,6 +214,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		); !ok {
 			return
 		}
+		reportOperands(ctx, items[0], items[i], meets, nextType)
 	}
 	checkSeriesLengths(ctx)
 }
@@ -511,6 +458,7 @@ func checkMixedModulo(
 			if !units.ValidateBinaryOp(ctx, "%", left, right) {
 				return
 			}
+			reportOperands(ctx, unaries[0], unaries[i], left, right)
 			left.Unit = basetypes.CommonUnit(left.Unit, right.Unit)
 		case parser.ArcLexerSLASH:
 			left.Unit = basetypes.QuotientUnit(left.Unit, right.Unit)
@@ -549,14 +497,8 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 		))
 		return
 	}
-	baseType, expType := base.Unwrap(), exp.Unwrap()
-
-	if baseType.Unit != nil || expType.Unit != nil {
-		_, isLiteral := getSignedIntegerLiteral(exponent)
-		if err := units.ValidatePowerOp(baseType, expType, isLiteral); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return
-		}
+	if err := units.ValidatePowerOp(exp.Unwrap()); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
 }
 
@@ -643,19 +585,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	}
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
-
-	for c, funcCall := range funcCalls {
-		if argList := funcCall.ArgumentList(); argList != nil {
-			for i, expr := range argList.AllExpression() {
-				// The check of the call analyzes the fields of a struct argument.
-				if c == 0 && takesStruct(ctx, i) {
-					continue
-				}
-				Analyze(ctx.Child(expr))
-			}
-		}
-	}
-
+	analyzeCallArguments(ctx, funcCalls)
 	if len(funcCalls) == 0 {
 		return
 	}
@@ -696,6 +626,35 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		passed,
 		"",
 	)
+	analyzeStructFieldValues(ctx, fnType, args)
+	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
+}
+
+// analyzeCallArguments analyzes each argument of funcCalls that is not a struct.
+func analyzeCallArguments(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	funcCalls []parser.IFunctionCallSuffixContext,
+) {
+	for c, funcCall := range funcCalls {
+		if argList := funcCall.ArgumentList(); argList != nil {
+			for i, expr := range argList.AllExpression() {
+				// The check of the call analyzes the fields of a struct argument.
+				if c == 0 && takesStruct(ctx, i) {
+					continue
+				}
+				Analyze(ctx.Child(expr))
+			}
+		}
+	}
+}
+
+// analyzeStructFieldValues analyzes the values in args that a call gives to the fields
+// of its struct parameters.
+func analyzeStructFieldValues(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	fnType basetypes.Type,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if _, field := arg.AST.(parser.IStructFieldValueContext); !field {
 			continue
@@ -711,7 +670,6 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
 		}
 	}
-	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
 }
 
 // takesStruct reports whether argument i of the call in ctx is for a struct parameter.
@@ -1012,6 +970,7 @@ func analyzeLiteral(
 		for _, element := range series.ExpressionList().AllExpression() {
 			Analyze(ctx.Child(element))
 		}
+		reportElements(ctx, series.ExpressionList().AllExpression())
 	}
 }
 
@@ -1049,6 +1008,7 @@ func analyzeTypeCast(
 		)
 		return
 	}
+	ReportConversion(ctx, expr, sourceType, targetType)
 	if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
 		ctx.Diagnostics.Add(codes.InvalidCast.Atf(
 			ctx.AST,

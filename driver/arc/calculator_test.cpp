@@ -1158,12 +1158,13 @@ struct Heard {
 
 /// @brief loads a calculator of calculations with no Core, with read as its read of
 /// stored samples, and hooks that write to heard. extra are channels to retrieve
-/// beside the ones above.
+/// beside the ones above, and arc_units the units that the Arc takes its channels in.
 Calculator load_joined(
     const std::vector<synnax::arc::Calculation> &calculations,
     const std::shared_ptr<Heard> &heard,
     Calculator::ReadStored read,
-    const std::vector<::arc::stl::channels::Digest> &extra = {}
+    const std::vector<::arc::stl::channels::Digest> &extra = {},
+    UnitUses arc_units = {}
 ) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [extra](const std::vector<::arc::types::ChannelKey> &keys)
@@ -1195,7 +1196,7 @@ Calculator load_joined(
                       .name = "joined_stamps"}},
             };
             for (const auto &d: extra)
-                all.emplace(d.key, d);
+                all.insert_or_assign(d.key, d);
             std::vector<::arc::stl::channels::Digest> found;
             found.reserve(keys.size());
             for (const auto key: keys)
@@ -1228,7 +1229,9 @@ Calculator load_joined(
             }
             return read(ch, at, before, count);
         };
-    return ASSERT_NIL_P(Calculator::load(calculations, cfg, std::move(hooks)));
+    return ASSERT_NIL_P(
+        Calculator::load(calculations, cfg, std::move(hooks), std::move(arc_units))
+    );
 }
 
 /// @brief adds to frame the values of key stamped at seconds, with their stamps, both
@@ -1676,7 +1679,7 @@ TEST(CalculatorJoinTest, WarnsOfAStoredSampleWithoutItsTime) {
     ASSERT_EQ(heard->warnings.size(), 1U);
     EXPECT_EQ(
         heard->warnings[0].description,
-        "joined holds no stored sample of b until its first live sample. The Core sent "
+        "Channel joined holds no stored sample of b until its first live sample. The Core sent "
         "stored samples of b without their time."
     );
 }
@@ -1705,6 +1708,185 @@ TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
     EXPECT_EQ(joined_of(frame), std::vector<double>{7});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief returns a channel that reads in psi and has samples in K.
+::arc::stl::channels::Digest
+in_psi(const ::arc::types::ChannelKey key, std::string name, const bool is_virtual) {
+    return {
+        .key = key,
+        .data_type = x::telem::FLOAT64_T,
+        .is_virtual = is_virtual,
+        .name = std::move(name),
+        .unit = 1,
+        .units = {{0, "K"}, {1, "psi"}},
+    };
+}
+
+/// @brief it should hold no stored sample when the newest one is in a unit that does
+/// not convert to the one of the input.
+TEST(CalculatorJoinTest, HoldsNoStoredSampleInAUnitThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Series before(numbers<double>(2, 10)), after(numbers<double>(11, 18));
+    before.unit_key = 1;
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(before, after),
+        {in_psi(B, "b", false)}
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {19 + i * 0.001}, i);
+        calculator.compute(frame);
+        EXPECT_TRUE(joined_of(frame).empty());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+/// @brief it should leave out live samples in a unit that does not convert, warn with
+/// both units, and give its result the unit of the calculated channel.
+TEST(CalculatorJoinTest, LeavesOutLiveSamplesInAUnitThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        nullptr,
+        {in_psi(B, "b", false), in_psi(JOINED, "joined", true)}
+    );
+    const auto compute = [&](const double value, const double s, const int unit) {
+        auto frame = a_frame({1}, {s}, static_cast<std::uint64_t>(s));
+        add(frame, B, B_CLOCK, {value}, {s}, static_cast<std::uint32_t>(s));
+        for (size_t i = 0; i < frame.size(); i++)
+            if (frame.channels->at(i) == B)
+                frame.series->at(i).unit_key = static_cast<std::uint16_t>(unit);
+        calculator.compute(frame);
+        return frame;
+    };
+    const auto frame = compute(7, 1, 1);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{7});
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == JOINED) {
+            EXPECT_EQ(frame.series->at(i).unit_key, 1);
+        }
+    EXPECT_EQ(joined_of(compute(300, 2, 0)), std::vector<double>{7});
+    // The first compute sends that nothing is wrong.
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[0].empty());
+    EXPECT_EQ(
+        heard->missing[1],
+        (common::Warning{
+            "Skipped samples of a channel",
+            "joined left out samples of the channel b (" + std::to_string(B) +
+                "), because they are in K, which does not convert to psi. The stored "
+                "data is complete. Check the unit of the writer that sends them."
+        })
+    );
+}
+
+/// @brief returns a channel that is in kPa and was in Pa.
+::arc::stl::channels::Digest
+in_kpa(const ::arc::types::ChannelKey key, std::string name, const bool is_virtual) {
+    auto ch = in_psi(key, std::move(name), is_virtual);
+    ch.units = {{0, "Pa"}, {1, "kPa"}};
+    return ch;
+}
+
+/// @brief returns a frame of one sample of A and one of B in kPa, both stamped at s.
+x::telem::Frame b_in_kpa(const double value, const double s) {
+    auto frame = a_frame({1}, {s}, static_cast<std::uint64_t>(s));
+    add(frame, B, B_CLOCK, {value}, {s}, static_cast<std::uint32_t>(s));
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == B) frame.series->at(i).unit_key = 1;
+    return frame;
+}
+
+/// @brief it should give each of two calculations the samples of one channel in the
+/// unit that the calculation takes it in.
+TEST(CalculatorJoinTest, ReadsOneChannelInTheUnitOfEachCalculation) {
+    auto in_pa = calculation(B, NEGATED, "neg");
+    in_pa.program_units = {{.channel = B, .unit = 0}};
+    auto calculator = load_joined(
+        {in_pa, join_calculation(B)},
+        std::make_shared<Heard>(),
+        nullptr,
+        {in_kpa(B, "b", false)}
+    );
+    auto frame = b_in_kpa(5, 1);
+    calculator.compute(frame);
+    ASSERT_TRUE(frame.contains(NEGATED));
+    EXPECT_DOUBLE_EQ(frame.at<double>(NEGATED, 0), -5000);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{5});
+}
+
+/// @brief it should convert the stored samples of an input to the unit that the
+/// calculation takes it in.
+TEST(CalculatorJoinTest, LoadsStoredSamplesInTheUnitOfTheCalculation) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Series before(numbers<double>(2, 10)), after(numbers<double>(11, 18));
+    after.unit_key = 1;
+    auto in_pa = join_calculation(B);
+    in_pa.program_units = {{.channel = B, .unit = 0}};
+    auto calculator = load_joined(
+        {in_pa},
+        heard,
+        b_in_two_types(before, after),
+        {in_kpa(B, "b", false)}
+    );
+    std::uint64_t align = 0;
+    EXPECT_EQ(
+        compute_until_joined(calculator, 18.5, align),
+        std::vector<double>{18000}
+    );
+    std::lock_guard lock(heard->mu);
+    ASSERT_FALSE(heard->reads.empty());
+    EXPECT_EQ(heard->reads.front().unit, 0);
+}
+
+/// @brief it should give a calculation the whole numbers of another one as they are,
+/// and not in the unit that the Arc takes them in. 21 bar in psi and back is less than
+/// 21, and a whole number would drop the fraction.
+TEST(CalculatorJoinTest, ReadsAResultInTheUnitOfItsChannel) {
+    auto negated = in_kpa(NEGATED, "negated", true);
+    negated.data_type = x::telem::INT64_T;
+    negated.units = {{0, "psi"}, {1, "bar"}};
+    auto again = calculation(NEGATED, JOINED, "neg");
+    for (auto &node: again.program.nodes)
+        for (auto *params: {&node.inputs, &node.outputs})
+            for (auto &p: *params)
+                if (p.type.kind == ::arc::types::Kind::F64)
+                    p.type.kind = ::arc::types::Kind::I64;
+    auto calculator = load_joined(
+        {calculation(B, NEGATED, "neg"), again},
+        std::make_shared<Heard>(),
+        nullptr,
+        {negated},
+        {{.channel = NEGATED, .unit = 0}}
+    );
+    auto frame = a_frame({1}, {1}, 1);
+    add(frame, B, B_CLOCK, {21}, {1}, 1);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{21});
+    ASSERT_TRUE(frame.contains(NEGATED));
+    EXPECT_NEAR(frame.at<double>(NEGATED, 0), -304.579, 0.001);
+}
+
+/// @brief it should give a result in the unit that the Arc takes the channel in, since
+/// an Arc that loaded before the channel got its unit cannot convert from it.
+TEST(CalculatorJoinTest, GivesResultsInTheUnitOfTheArc) {
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        std::make_shared<Heard>(),
+        nullptr,
+        {in_kpa(B, "b", false), in_kpa(JOINED, "joined", true)},
+        {{.channel = JOINED, .unit = 0}}
+    );
+    auto frame = b_in_kpa(5, 1);
+    calculator.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{5000});
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == JOINED) {
+            EXPECT_EQ(frame.series->at(i).unit_key, 0);
+        }
 }
 
 /// @brief it should load no stamp when the newest stored sample does not convert to the
@@ -1933,7 +2115,7 @@ TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
     EXPECT_EQ(heard->warnings[0].message, "Failed to load calculation inputs");
     EXPECT_EQ(
         heard->warnings[0].description,
-        "joined holds no stored sample of b until its first live sample. the Core is "
+        "Channel joined holds no stored sample of b until its first live sample. the Core is "
         "away."
     );
 }

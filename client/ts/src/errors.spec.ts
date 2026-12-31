@@ -23,9 +23,11 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  CrossedLinkError,
   DisconnectedError,
   DiskFullError,
   ExpiredLicenseError,
+  GlobalLinkError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
@@ -40,6 +42,7 @@ import {
   NotCachedError,
   NotFoundError,
   NoTLS,
+  PasswordChangedError,
   PasswordExistsError,
   PathError,
   ProviderLinkedError,
@@ -48,6 +51,7 @@ import {
   RequiresTLS,
   ReversalTooLargeError,
   RouteError,
+  SessionRevokedError,
   Timeout,
   UnauthorizedError,
   UnexpectedError,
@@ -143,6 +147,8 @@ describe("error", () => {
       ],
       [AuthError.TYPE, new AuthError(), AuthError],
       [InvalidTokenError.TYPE, new InvalidTokenError(), InvalidTokenError],
+      [SessionRevokedError.TYPE, new SessionRevokedError(), SessionRevokedError],
+      [PasswordChangedError.TYPE, new PasswordChangedError(), PasswordChangedError],
       [UnexpectedError.TYPE, new UnexpectedError("message"), UnexpectedError],
       [QueryError.TYPE, new QueryError("message"), QueryError],
       [NotFoundError.TYPE, new NotFoundError("message"), NotFoundError],
@@ -267,6 +273,8 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["crossed link", CrossedLinkError],
+      ["global link", GlobalLinkError],
     ])("round trips a %s error as a validation error", (_, Err) => {
       const decoded = errors.decode(errors.encode(new Err("linked")));
       expect(Err.matches(decoded)).toBe(true);
@@ -478,7 +486,7 @@ describe("AccessDeniedError", () => {
     expect(stat.variant).toBe("error");
     expect(stat.message).toBe("Failed to delete range");
     expect(stat.description).toBe(
-      "You do not have permission to do that. access denied: auth error",
+      "You do not have permission to do that. Access denied: auth error",
     );
   });
 
@@ -486,7 +494,7 @@ describe("AccessDeniedError", () => {
     const decoded = errors.decode(errors.encode(new AccessDeniedError("nope")));
     expect(AccessDeniedError.matches(decoded)).toBe(true);
     expect(status.fromException(decoded, "Failed to delete range").description).toBe(
-      "You do not have permission to do that. nope",
+      "You do not have permission to do that. Nope",
     );
   });
 });

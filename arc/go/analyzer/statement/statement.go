@@ -572,13 +572,6 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	varType, exprType types.Type,
 ) bool {
-	if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
-		return false
-	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
 	mismatch := func() diagnostics.Diagnostic {
 		return codes.TypeMismatch.Atf(
 			ctx.AST,
@@ -587,6 +580,19 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 			name,
 			varType,
 		)
+	}
+	if varType.Kind == types.KindChan {
+		// The name takes the channel and not a value, so nothing converts.
+		if !types.UnitsAssignable(varType.Unwrap().Unit, exprType.Unwrap().Unit) {
+			ctx.Diagnostics.Add(mismatch())
+			return false
+		}
+	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
+		return false
+	}
+	// Check magnitude safety for unit conversions (warnings only)
+	if varType.Unit != nil && exprType.Unit != nil {
+		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
@@ -700,32 +706,47 @@ func CastConstValue[T antlr.ParserRuleContext](
 	}
 	if p := parser.GetPrimaryExpression(expr); p != nil {
 		if cast := p.TypeCast(); cast != nil && cast.Expression() != nil {
-			return castValue(cast, t)
+			if value, err := castValue(cast, t); err == nil {
+				return value
+			}
 		}
 	}
 	return nil
 }
 
-// castValue returns the value that cast of a literal gives a target of type t, or nil
-// when cast is not a constant.
-func castValue(cast parser.ITypeCastContext, t types.Type) any {
+// ConstantError returns the reason that expr, a literal or a cast of one, gives no
+// constant of type t. It returns nil when expr gives one.
+func ConstantError(expr parser.IExpressionContext, t types.Type) error {
+	if p := parser.GetPrimaryExpression(expr); p != nil {
+		if cast := p.TypeCast(); cast != nil {
+			_, err := castValue(cast, t)
+			return err
+		}
+	}
+	_, err := literal.ParseConst(expr, t)
+	return err
+}
+
+// castValue returns the value that cast of a literal gives a target of type t, or an
+// error when cast is not a constant.
+func castValue(cast parser.ITypeCastContext, t types.Type) (any, error) {
 	castType, err := atypes.InferFromTypeContext(cast.Type_())
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	parsed, err := literal.ParseConst(cast.Expression(), castType)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
 			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 	}
-	return parsed.Value
+	return parsed.Value, nil
 }
 
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
@@ -1491,20 +1512,35 @@ func analyzeChannelAssignment(
 	}
 	expression.Analyze(ctx.Child(expr))
 
-	exprType := atypes.InferFromExpression(ctx.Child(expr))
+	exprType := atypes.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 	chanValueType := channelSym.Type.Unwrap()
 
 	if !exprType.IsValid() || !chanValueType.IsValid() {
 		return
 	}
 
-	// Check magnitude safety for unit conversions (warnings only)
+	expected := chanValueType
 	if chanValueType.Unit != nil && exprType.Unit != nil {
+		converts, ok := expression.CheckUnits(ctx, expression.Write{
+			AST:           ctx.AST,
+			Expr:          expr,
+			Source:        exprType,
+			Target:        chanValueType,
+			Subject:       "'" + parser.AssignmentName(ctx.AST).String() + "'",
+			SameDimension: true,
+		})
+		if !ok {
+			return
+		}
+		if converts {
+			expected.Unit = exprType.Unit
+		}
+		// Check magnitude safety for unit conversions (warnings only)
 		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
 	checkValueType(
-		ctx, chanValueType, exprType, expr, "channel write type compatibility",
+		ctx, expected, exprType, expr, "channel write type compatibility",
 		func() diagnostics.Diagnostic {
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
@@ -1862,9 +1898,11 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if (op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil) &&
-		!expression.CheckOperandUnits(ctx, target, source) {
-		return false
+	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
+		if !expression.CheckOperandUnits(ctx, target, source) {
+			return false
+		}
+		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
 		ctx,
@@ -1919,38 +1957,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 
-	// The declaration of a struct variable below the top level has the error.
-	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
-		varScope.Parent != varScope.Root() {
-		return
-	}
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
-		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to module member '%s'", name,
-		))
-		return
-	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		if ctx.RejectTopLevel(varScope, name) {
-			return
-		}
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
-		return
-	}
-
-	if varScope.Kind == symbol.KindLoopVariable {
-		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
-			ctx.AST, "cannot assign to loop variable '%s'", name,
-		))
-		return
-	}
-
-	// Assigning to an alias writes its channel.
-	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
-	if !isAlias && ctx.RejectTopLevel(varScope, name) {
+	if !assignable(ctx, varScope, target) {
 		return
 	}
 
@@ -1985,6 +1992,48 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	}
 
 	analyzeValueAssignment(ctx, varScope, name)
+}
+
+// assignable reports whether the assignment in ctx can write varScope, which target
+// names. When it cannot, assignable adds the error, unless the declaration has it.
+func assignable(
+	ctx context.Context[parser.IAssignmentContext],
+	varScope *symbol.Symbol,
+	target parser.Name,
+) bool {
+	name := target.String()
+	// The declaration of a struct variable below the top level has the error.
+	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
+		varScope.Parent != varScope.Root() {
+		return false
+	}
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
+		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
+		return false
+	}
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(varScope, name) {
+			return false
+		}
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
+		))
+		return false
+	}
+
+	if varScope.Kind == symbol.KindLoopVariable {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to loop variable '%s'", name,
+		))
+		return false
+	}
+
+	// Assigning to an alias writes its channel.
+	isAlias := varScope.Type.Kind == types.KindChan && varScope.SourceID != nil
+	return isAlias || !ctx.RejectTopLevel(varScope, name)
 }
 
 // analyzeValueAssignment checks the value assigned to the variable varScope, named
