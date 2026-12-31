@@ -128,7 +128,7 @@ func (w Writer) Apply(
 			return task.Task{}, err
 		}
 	}
-	t, err := w.svc.retrieve(ctx, w.tx, key)
+	t, err := w.retrieve(ctx, key)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -144,7 +144,7 @@ func (w Writer) Apply(
 		if _, err = tasks.Apply(ctx, key, sets...); err != nil {
 			return task.Task{}, err
 		}
-		if t, err = w.svc.retrieve(ctx, w.tx, key); err != nil {
+		if t, err = w.retrieve(ctx, key); err != nil {
 			return task.Task{}, err
 		}
 	}
@@ -166,6 +166,10 @@ func (w Writer) checkFit(ctx context.Context, t task.Task) error {
 		return validate.PathedError(err, "config")
 	}
 	return err
+}
+
+func (w Writer) retrieve(ctx context.Context, key task.Key) (task.Task, error) {
+	return w.svc.retrieve(ctx, w.tx, key)
 }
 
 func (s *Service) retrieve(
