@@ -40,6 +40,11 @@ export const useCopyToClipboard = (): CopyToClipboard => {
     // The Core list can hold a Core whose host is not valid, since it never connected.
     if (!URL.canParse(Address.toURL(core)))
       return fail("The address of the Core is not valid. Edit the Core to correct it.");
-    return copy(create(core, resourceID), "link", name);
+    const localOnly = Address.localOnlyReason(core.host);
+    const warning =
+      localOnly == null
+        ? ""
+        : `${localOnly}. To share links, connect to the Core with an address that others can reach.`;
+    return copy(create(core, resourceID), "link", name, warning);
   };
 };

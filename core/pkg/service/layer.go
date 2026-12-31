@@ -2465,14 +2465,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Every built-in channel is declared now, so the count holds only the channels
 	// that the limit counts.
-	reportLimit := func(ctx context.Context) {
-		if err := l.Channel.ReportLimit(ctx); err != nil {
-			cfg.L.Error("failed to report the channel limit", zap.Error(err))
-		}
+	if err := l.Channel.ReportLimit(ctx); err != nil {
+		cfg.L.Error("failed to report the channel limit", zap.Error(err))
 	}
-	reportLimit(ctx)
 	ok(nil, xio.NoFailCloserFunc(l.License.OnChange(
-		func(ctx context.Context, _ string) { reportLimit(ctx) },
+		func(context.Context, string) { l.Channel.RecheckLimit() },
 	)))
 	return l, nil
 }
