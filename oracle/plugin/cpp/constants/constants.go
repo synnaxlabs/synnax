@@ -13,6 +13,7 @@ package constants
 
 import (
 	"cmp"
+	"io"
 	"text/template"
 
 	"github.com/samber/lo"
@@ -58,19 +59,19 @@ func (p *Plugin) Requires() []string { return []string{"cpp/types"} }
 // Generate emits one header for each C++ output path that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	return framework.GenerateConstants(
-		req, "cpp", p.Options.FilenamePattern, fileTemplate,
-		func(path string, constants []resolution.Constant) any {
+		req, "cpp", p.Options.FilenamePattern,
+		func(w io.Writer, path string, constants []resolution.Constant) error {
 			f := file{
 				path: path, table: req.Resolutions, includes: includes.NewManager(),
 			}
-			return templateData{
+			return fileTemplate.Execute(w, templateData{
 				Namespace: naming.Namespace(path),
 				Constants: lo.Map(
 					constants,
 					func(k resolution.Constant, _ int) constantData { return f.constant(k) },
 				),
 				Manager: f.includes,
-			}
+			})
 		},
 	)
 }

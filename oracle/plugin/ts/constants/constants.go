@@ -13,6 +13,7 @@ package constants
 
 import (
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"text/template"
@@ -62,20 +63,20 @@ func (p *Plugin) Requires() []string { return []string{"ts/types"} }
 // Generate emits one file for each TypeScript module that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	return framework.GenerateConstants(
-		req, "ts", p.Options.FilenamePattern, fileTemplate,
-		func(path string, constants []resolution.Constant) any {
-			w := writer{
+		req, "ts", p.Options.FilenamePattern,
+		func(w io.Writer, path string, constants []resolution.Constant) error {
+			m := writer{
 				Manager: imports.NewManager(),
 				table:   req.Resolutions,
 				types:   paths.CalculateImport(path, path) + "/types.gen",
 			}
-			return templateData{
-				Manager: w.Manager,
+			return fileTemplate.Execute(w, templateData{
+				Manager: m.Manager,
 				Constants: lo.Map(
 					constants,
-					func(k resolution.Constant, _ int) constantData { return w.constant(k) },
+					func(k resolution.Constant, _ int) constantData { return m.constant(k) },
 				),
-			}
+			})
 		},
 	)
 }

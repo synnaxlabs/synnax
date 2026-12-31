@@ -14,6 +14,7 @@ package constants
 import (
 	"cmp"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"text/template"
@@ -58,9 +59,9 @@ func (p *Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits one file for each Go package that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	return framework.GenerateConstants(
-		req, "go", p.Options.FilenamePattern, fileTemplate,
-		func(path string, constants []resolution.Constant) any {
-			return templateData{
+		req, "go", p.Options.FilenamePattern,
+		func(w io.Writer, path string, constants []resolution.Constant) error {
+			return fileTemplate.Execute(w, templateData{
 				Package: naming.DerivePackageName(path),
 				Constants: lo.Map(
 					constants,
@@ -68,7 +69,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 						return newConstantData(k, req.Resolutions)
 					},
 				),
-			}
+			})
 		},
 	)
 }

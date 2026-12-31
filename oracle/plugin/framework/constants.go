@@ -12,8 +12,8 @@ package framework
 import (
 	"bytes"
 	"cmp"
+	"io"
 	"slices"
-	"text/template"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -21,13 +21,12 @@ import (
 )
 
 // GenerateConstants returns one file with the given name for each output path that
-// holds a constant in the domain, in the order of the paths. Each file is tmpl over
-// what data returns for its path.
+// holds a constant in the domain, in the order of the paths. render writes the file of
+// one path.
 func GenerateConstants(
 	req *plugin.Request,
 	domain, filename string,
-	tmpl *template.Template,
-	data func(path string, constants []resolution.Constant) any,
+	render func(w io.Writer, path string, constants []resolution.Constant) error,
 ) (*plugin.Response, error) {
 	resp := &plugin.Response{}
 	byPath := lo.GroupBy(
@@ -37,7 +36,7 @@ func GenerateConstants(
 	delete(byPath, "")
 	for path, constants := range byPath {
 		var buf bytes.Buffer
-		if err := tmpl.Execute(&buf, data(path, constants)); err != nil {
+		if err := render(&buf, path, constants); err != nil {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
