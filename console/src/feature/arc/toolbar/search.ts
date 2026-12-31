@@ -12,39 +12,37 @@ import { Arc } from "@synnaxlabs/pluto";
 
 import { Tree } from "@/platform/tree";
 
-// The node that holds a directory or an Arc. An Arc with no directory sits in the root.
-const parentOf = (
-  key: arc.directory.Key | undefined,
-  root: resource.ID,
-): resource.ID => (key == null ? root : arc.directory.resourceID(key));
+// The node that holds a folder or an Arc. An Arc with no folder sits in the root.
+const parentOf = (key: arc.folder.Key | undefined, root: resource.ID): resource.ID =>
+  key == null ? root : arc.folder.resourceID(key);
 
 const useMatches: Tree.UseMatches = (query) => {
   const params = query == null ? null : { searchTerm: query.term, limit: query.limit };
   // The root holds the tree, so it is never a match.
-  const directories = Arc.Directory.useResultList(
+  const folders = Arc.Folder.useResultList(
     params == null ? null : { ...params, nested: true },
   );
   const arcs = Arc.useResultList(params);
   if (query == null) return [{ variant: "loading" }];
   const { root } = query;
   return [
-    Tree.toMatches(directories, (d) => ({
-      ...Tree.toResource("arc_directory")(d),
+    Tree.toMatches(folders, (d) => ({
+      ...Tree.toResource("arc_folder")(d),
       parent: parentOf(d.parent, root),
     })),
     Tree.toMatches(arcs, (a) => ({
       ...Tree.toResource("arc")(a),
-      parent: parentOf(a.directory, root),
+      parent: parentOf(a.folder, root),
     })),
   ];
 };
 
 const usePlacement = Tree.createUsePlacement({
-  type: "arc_directory",
-  parentOf: (d: arc.directory.Directory) =>
-    d.parent == null ? null : arc.directory.resourceID(d.parent),
-  useAncestors: Arc.Directory.useResultAncestors,
+  type: "arc_folder",
+  parentOf: (d: arc.folder.Folder) =>
+    d.parent == null ? null : arc.folder.resourceID(d.parent),
+  useAncestors: Arc.Folder.useResultAncestors,
 });
 
-/** Searches the Arcs and directories of the tree under the root directory. */
+/** Searches the Arcs and folders of the tree under the root folder. */
 export const useSearch = Tree.createSearch({ noun: "Arcs", useMatches, usePlacement });

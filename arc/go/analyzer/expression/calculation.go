@@ -25,7 +25,8 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// Write is a value that goes to a variable, a parameter, or a function result.
+// Write is a value that goes to a variable, a channel, a parameter, or a function
+// result.
 type Write struct {
 	// AST is where a diagnostic goes.
 	AST antlr.ParserRuleContext
@@ -93,8 +94,10 @@ func CheckUnits[T antlr.ParserRuleContext](
 	}
 	isLiteral := w.Expr != nil && parser.IsLiteral(w.Expr)
 	if w.Expr != nil {
+		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
 	}
+	reportWrite(ctx, w)
 	if !w.Lowered && truncates(ctx, w, isLiteral) {
 		ctx.Diagnostics.Add(truncationOf(ctx, w, from, to, isLiteral))
 	}

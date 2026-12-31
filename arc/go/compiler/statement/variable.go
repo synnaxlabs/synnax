@@ -609,7 +609,7 @@ func compileOutputAssignment(
 func outputOffset(outputs types.Params, base uint32, index int) uint32 {
 	offset := base + 8
 	for i := range index {
-		if outputs[i].Type.Kind == types.KindString {
+		if outputs[i].Type.IsHandle() {
 			offset += 4
 		} else {
 			offset += xmath.MustNarrow[uint32](outputs[i].Type.Density())
@@ -633,9 +633,9 @@ func emitOutputStore(w *wasm.Writer, t types.Type) error {
 		w.WriteMemoryOp(wasm.OpF32Store, 2, 0)
 	case types.KindF64:
 		w.WriteMemoryOp(wasm.OpF64Store, 3, 0)
-	case types.KindString:
+	case types.KindString, types.KindSeries:
 		w.WriteMemoryOp(wasm.OpI32Store, 2, 0)
-	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
+	case types.KindInvalid, types.KindChan, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindStruct:

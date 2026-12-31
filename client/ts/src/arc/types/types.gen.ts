@@ -88,7 +88,10 @@ export interface Dimensions extends z.infer<typeof dimensionsZ> {}
 const unitZSchema = z.object({
   /** dimensions contains physical dimension exponents. */
   dimensions: dimensionsZ,
-  /** scale is the scale factor relative to SI base units. */
+  /**
+   * scale is the scale factor relative to SI base units, or zero for a unit that
+   * converts to no other, such as °C.
+   */
   scale: z.number(),
   /** name is the unit name (e.g., 'psi', 'ns', 'm/s'). */
   name: z.string(),

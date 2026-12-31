@@ -9,10 +9,10 @@
 
 import "@/styles/main.css";
 
+import { Text } from "@synnaxlabs/site-common/text";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
-import { Text } from "@/components/text";
 import { contrast } from "@/testutil/contrast";
 
 const Heading = Text.factory({ level: "h2", includeAnchor: true });
@@ -67,6 +67,20 @@ describe("base styles", () => {
         const span = getComputedStyle(container.querySelector("span")!);
         expect(contrast(span.color, surface)).toBeGreaterThanOrEqual(4.5);
       },
+    );
+  });
+
+  it("should draw a pair such as -> in code as two characters", async () => {
+    const { container } = await render(
+      <p>
+        <code>-&gt;</code> <code>ab</code>
+      </p>,
+    );
+    await document.fonts.load('1em "Geist Mono"', "->ab");
+    const [pair, plain] = [...container.querySelectorAll("code")];
+    expect(getComputedStyle(pair).fontFeatureSettings).toContain('"liga" 0');
+    expect(pair.getBoundingClientRect().width).toBeCloseTo(
+      plain.getBoundingClientRect().width,
     );
   });
 

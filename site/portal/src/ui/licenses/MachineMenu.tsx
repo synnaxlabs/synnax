@@ -47,10 +47,19 @@ export const MachineMenu = ({ activation, label }: MachineMenuProps): ReactEleme
           size="small"
           hideCaret
           aria-label="Machine actions"
+          aria-haspopup="menu"
         >
           <Icon.KebabMenu />
         </Dialog.Trigger>
-        <Dialog.Dialog bordered rounded background={1} className="portal-machine-menu">
+        <Dialog.Dialog
+          role="menu"
+          aria-label="Machine actions"
+          pack={false}
+          bordered
+          rounded
+          background={1}
+          className="portal-machine-menu"
+        >
           <Menu.Menu
             level="small"
             onChange={{ download: download.run, rename, release }}

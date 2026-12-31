@@ -153,9 +153,13 @@ EOF
     # Ubuntu's own timers fire minutes after the boot of a stopped runner, during a job.
     systemctl mask --now apt-daily.timer apt-daily-upgrade.timer > /dev/null 2>&1
     # An apt-get in a job runs needrestart too, and a restart of the runner or Docker
-    # cancels the job. The next boot loads the new libraries.
+    # cancels the job. The next boot loads the new libraries. The apt hook of Ubuntu
+    # restarts every service, whatever restart says, unless a UI is set.
     mkdir -p /etc/needrestart/conf.d
-    echo "\$nrconf{restart} = 'l';" > /etc/needrestart/conf.d/runners.conf
+    cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
+$nrconf{restart} = 'l';
+$nrconf{ui} = 'NeedRestart::UI::stdio';
+EOF
     # Runs at boot only, so an install during a job never starts it. The GitHub runner
     # waits until the script reports ready, or until the start times out, such as when
     # uv hangs. A stop signals uv alone, which passes it to the script, so the package in
