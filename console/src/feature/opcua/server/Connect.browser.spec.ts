@@ -994,6 +994,8 @@ describe("OPCUA.Server.useConnectModal", () => {
       },
     }));
     expect(await screen.findByText(DEPRECATED_POLICY_WARNING)).toBeTruthy();
+    const trigger = await findDialogTriggerByText("Basic 128-bit RSA (deprecated)");
+    expect(trigger.classList).toContain("lyra--status-warning");
   });
 
   it("should not warn against a SHA-256 security policy", async () => {

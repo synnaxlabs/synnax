@@ -1793,6 +1793,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	l := &Layer{config: cfg}
+	redirects, err := cfg.Service.SecretRedirects(cfg.Distribution.DB)
+	if err != nil {
+		return nil, err
+	}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: cfg.Service.IdempotencySecret,
 		DB:                cfg.Distribution.DB,
@@ -1807,10 +1811,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			git.MirrorTables(),
 			auth.MirrorTables(),
 		),
-		Compound: calculation.CompoundTables(),
-		Shipped:  text.ShippedRecords(),
-		Vouched:  secret.Vouched(cfg.Service.Certificate),
-		Holders:  cfg.Service.TaskHolders,
+		Compound:  calculation.CompoundTables(),
+		Shipped:   text.ShippedRecords(),
+		Vouched:   secret.Vouched(cfg.Service.Certificate),
+		Redirects: redirects,
+		Holders:   cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
