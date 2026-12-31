@@ -175,25 +175,38 @@ rotation replaces both data keys.
   opens the data and deletes the other. So no crash leaves a Core without its key.
 - **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
   file beside it.
-- **Key that the Core cannot change**: This is the `secrets-key` setting, from
-  `SYNNAX_SECRETS_KEY`, a flag, or the service config file. It is also a key file in a
-  folder that the Core cannot write. The operator makes the new key first, and names its
-  file to the command. After the command commits, the operator changes the setting. Only
-  the new key starts the Core then.
+- **Key file that cannot be replaced**: Before it writes anything else, the command
+  checks that it can replace the key file. It refuses a file in a folder that it cannot
+  write, a link, and a file that is itself a mount, such as a container secret. Linux
+  refuses a rename over a mount. That would fail after the commit, and the new file
+  beside it could go with the container. The error names the file and the way below.
+- **Key that the Core cannot change**: This is such a key file, or the `secrets-key`
+  setting, from `SYNNAX_SECRETS_KEY`, a flag, or the service config file. The operator
+  makes the new key first, stores it where the site keeps its secrets, and names its
+  file to the command. After the command commits, the operator changes the secret or the
+  setting. Only the new key starts the Core then.
 - **Rotated or lost**: Before the transaction, the command adds a line to
   `<data>/secrets-key-rotations` and syncs it. The line holds the time, a fingerprint of
   the old key and of the new one, and the final path of the new key. The file keeps a
-  line for each rotation, and no restore of a backup changes it. A start reads it only
+  line for each rotation, and no undo of an update changes it. A start reads it only
   when its key does not open the data. When a line has the fingerprint of that key, the
   error says that the key is from another side of a rotation, and gives the time and
   path of each one. It does not suggest `--reset-secrets-key`. With that flag, the start
   also refuses, so a setting that is out of date cannot clear the secrets and passwords.
   This also holds for the newer key after an undo. When the right key is really lost,
   the operator resets with a key that was never in use.
+- **Restore of the whole data folder**: It also puts back the file of rotations, so a
+  newer key from another place has no line in it. The mismatch error therefore first
+  says to use the key from the time of the backup. It names `--reset-secrets-key` last,
+  only for a lost key, and says that the reset clears each stored secret and password.
 - **Nodes**: One Core has one data folder and one secrets key, so there is one rotation.
   Cores do not form a cluster, and linked Cores each have their own key.
-- **Retiring the old key**: After the commit, the old key opens only the backups from
-  before it. The rename removes the old key file. The operator removes an old key that a
+- **Old values on disk**: The key-value store keeps a replaced value in its files until
+  it compacts them, so a later copy of the folder could still open with the old key. As
+  its last step, the command compacts the store. When that fails, it says that the
+  rotation is done and that old values can remain. The operator then rotates again.
+- **Retiring the old key**: The old key then opens only the backups from before the
+  rotation. The rename removes the old key file. The operator removes an old key that a
   setting gave.
 - **Backup from before the rotation**: It opens only with the old key. A backup of the
   whole data folder holds that key by default. When the key is in another place, the
@@ -204,7 +217,9 @@ rotation replaces both data keys.
   changes anything, and says that it needs the old key. The undo itself never writes a
   key, so a crash in it cannot lose one. The operator puts the old key where the Core
   reads its key, runs the undo again, and keeps both keys until the Core starts. The
-  rotate command names the backups that need the old key before it starts.
+  rotate command names the backups that need the old key before it starts. They still
+  hold the old values, so the operator keeps them apart from the old key, and deletes
+  them when no undo can be necessary. After a leak, the operator deletes them at once.
 - **Create requests**: The Core hashes each keyed create, and seals the token of a new
   API key for a replay, under keys that it derives from the secrets key. It keeps these
   records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
@@ -214,8 +229,8 @@ rotation replaces both data keys.
 - **After a leak**: A rotation does not protect what the old key already opened. Someone
   with the old key and an old copy of the data can read each secret in that copy. So the
   operator rotates the key, moves it out of the data folder with `--secrets-key-file`,
-  changes each secret at its equipment, resets the passwords, and deletes or locks away
-  the old backups.
+  changes each secret at its equipment, resets the passwords, deletes the backups in
+  `backups/`, and deletes or locks away the other old backups.
 
 ### 3.3 Who reads a secret
 
