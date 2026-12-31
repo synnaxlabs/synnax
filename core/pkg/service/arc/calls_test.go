@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -53,37 +54,38 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 	})
 
 	DescribeTable("Should warn only about what an Arc does in another way",
-		func(calls arc.Calls, message string, parts ...string) {
-			got, description := calls.Warning()
-			Expect(got).To(Equal(message))
-			for _, part := range parts {
-				Expect(description).To(ContainSubstring(part))
-			}
-			Expect(description == "").To(Equal(len(parts) == 0))
+		func(calls arc.Calls, message string, description types.GomegaMatcher) {
+			gotMessage, gotDescription := calls.Warning()
+			Expect(gotMessage).To(Equal(message))
+			Expect(gotDescription).To(description)
 		},
-		Entry("nothing", arc.Calls{Changed: true, Compares: true}, ""),
-		Entry("a call that stays", arc.Calls{Kept: []string{"gt", "on"}},
-			"Change this Arc by hand", "Its text calls `gt` and `on`"),
+		Entry("nothing", arc.Calls{Changed: true, Compares: true}, "", BeEmpty()),
+		Entry(
+			"a call that stays",
+			arc.Calls{Kept: []string{"gt", "on"}},
+			"Change this Arc by hand",
+			ContainSubstring("Its text calls `gt` and `on`"),
+		),
 		Entry("both kinds, with two channels",
 			arc.Calls{Newest: []string{"a", "b"}, Counts: []string{"c"}},
 			"Check this Arc",
-			"newest value of `a` and `b`",
-			"The samples in `c` stay the same",
+			And(
+				ContainSubstring("newest value of `a` and `b`"),
+				ContainSubstring("The samples in `c` stay the same"),
+			),
 		),
 	)
 })
 
 var _ = Describe("NewStoredSymbols", func() {
 	It("Should let text call a function that only the compiler can call now", func() {
-		internal := map[string]bool{}
+		var callable []string
 		for _, s := range arc.NewStoredSymbols() {
-			internal[s.Name] = s.Internal
+			if !s.Internal {
+				callable = append(callable, s.Name)
+			}
 		}
-		Expect(internal).To(And(
-			HaveKeyWithValue("on", false),
-			HaveKeyWithValue("write", false),
-			HaveKeyWithValue("gt", false),
-		))
+		Expect(callable).To(ContainElements("on", "write", "gt"))
 	})
 })
 
