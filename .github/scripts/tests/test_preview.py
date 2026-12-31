@@ -28,7 +28,8 @@ AT = "2026-11-22T10:00:00Z"
 # the file "ready" exists, and ps lists the file "containers". lego writes a new
 # certificate when the file "renews" exists. A devices image has the simulator label in
 # the file "devices_label". A simulator container has the state and limits in the file
-# "sim", and ps lists the simulator containers in the file "sims".
+# "sim", and ps lists the simulator containers in the file "sims". events
+# prints the file "events".
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
 if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
@@ -36,6 +37,8 @@ if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
 fi
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
+    "events "*) cat "$FAKE_DIR/events" 2> /dev/null || true ;;
+    "logs "*) echo "the last lines of the Core" ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
     "image inspect") cat "$FAKE_DIR/devices_label" ;;
     "inspect "*)
@@ -382,13 +385,39 @@ class TestUp:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode != 0
         assert host.site(12).exists()
-        assert host.docker()[-1] == "docker update --cpu-shares 2 synnax-pr-12"
+        assert "docker update --cpu-shares 2 synnax-pr-12" in host.docker()
+
+    def test_should_print_why_the_core_stopped_when_a_deploy_fails(
+        self, host: Host
+    ) -> None:
+        host.ready()
+        (host.path / "sample_fails").touch()
+        stops = "1798731243000000001 oom \n1798731243000000002 die 137\n"
+        (host.path / "events").write_text(stops)
+        result = host.run("up", "12", "image", "sample")
+        assert result.returncode != 0
+        assert stops in result.stdout
+        assert "the last lines of the Core" in result.stdout
+        # A restart adds its own lines after the ones of the stop.
+        assert host.docker()[-1] == (
+            "docker logs --tail 60 --until 1798731243.000000002 synnax-pr-12"
+        )
+
+    def test_should_print_no_log_when_a_deploy_succeeds(self, host: Host) -> None:
+        host.ready()
+        result = host.run("up", "12", "image", "sample")
+        assert result.returncode == 0, result.stderr
+        assert not [
+            c for c in host.docker() if c.startswith(("docker logs", "docker events"))
+        ]
 
     def test_should_fail_when_the_core_never_starts(self, host: Host) -> None:
         result = host.run("up", "12", "image", "sample")
         assert result.returncode == 1
         assert "did not start" in result.stderr
-        assert "docker logs --tail 100 synnax-pr-12" in host.docker()
+        assert "Stops of synnax-pr-12" in result.stdout
+        assert "none" in result.stdout.splitlines()
+        assert host.docker()[-1] == "docker logs --tail 60 synnax-pr-12"
         assert not host.site(12).exists()
 
 
