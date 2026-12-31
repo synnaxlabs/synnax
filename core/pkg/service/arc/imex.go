@@ -225,8 +225,7 @@ func (s *Service) writePaths(
 // upgradeText rewrites, in the texts of a, each name struct (NameStructs), each name
 // with a '-' (channelv1.Dashes), which channels resolve, and then each '-' on an
 // unsigned value (channelv1.Negations). It writes a warning status for each name that
-// it
-// kept or that has a second reading.
+// it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
