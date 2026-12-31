@@ -20,6 +20,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
@@ -136,8 +137,8 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 // labelChange returns the label that the unit of prev got in next, and false when it
 // got none. A channel whose units all lost their text gets its first unit again.
 func labelChange(prev, next Channel) (UnitLabel, bool) {
-	key, ok := unitEntry(prev)
-	if !ok {
+	key := unitEntry(prev)
+	if prev.Units[key] == "" {
 		text := unitText(next)
 		return UnitLabel{New: text}, text != ""
 	}
@@ -201,29 +202,15 @@ func (s *Service) unitTexts(
 }
 
 // unitText returns the text of the unitEntry of c, or empty text for none.
-func unitText(c Channel) string {
-	key, _ := unitEntry(c)
-	return c.Units[key]
-}
+func unitText(c Channel) string { return c.Units[unitEntry(c)] }
 
-// unitEntry returns the entry of c.Units for the new samples of c, or else the lowest
-// one with text, and false when no entry has text.
-func unitEntry(c Channel) (UnitKey, bool) {
+// unitEntry returns the entry of c.Units for the new samples of c when it has text, or
+// else the first unit of c.
+func unitEntry(c Channel) UnitKey {
 	if c.UnitText() != "" {
-		return c.Unit, true
+		return c.Unit
 	}
-	key := firstUnit(c.Units)
-	return key, c.Units[key] != ""
-}
-
-// firstUnit returns the lowest key with text in units, or UnlabeledUnit for none.
-func firstUnit(units map[UnitKey]string) UnitKey {
-	for _, key := range slices.Sorted(maps.Keys(units)) {
-		if units[key] != "" {
-			return key
-		}
-	}
-	return UnlabeledUnit
+	return channel.FirstUnit(c.Units)
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
@@ -269,13 +256,14 @@ func parseUnit(text string) (string, error) {
 // left. The key comes from the text. So when an older copy of a channel takes the place
 // of the record, its next unit does not get the key of samples in another unit. The
 // first unit of a channel has a lower key than each later one, and a new unit is never
-// the firstUnit while another has text. The TypeScript client follows the same rule.
+// the first one while another has text. The TypeScript client follows the same rule.
 func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
 	low, high := UnlabeledUnit+1, minLaterUnit-1
 	for key, other := range units {
 		// A first unit that lost its text keeps its place.
 		if key != UnlabeledUnit || other != "" {
-			low, high = min(max(firstUnit(units)+1, minLaterUnit), maxUnit), maxUnit
+			later := max(channel.FirstUnit(units)+1, minLaterUnit)
+			low, high = min(later, maxUnit), maxUnit
 			break
 		}
 	}

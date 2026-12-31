@@ -455,11 +455,12 @@ func (a *Analyzer) placeUnstored(
 		}
 		path = channel.PathTexts(paths)[0]
 	}
+	_, unit := channel.UnitOf(output, nil)
 	at := unstoredPlace{project: lo.FromPtr(output.Project), path: path}
 	a.resolver.temp.unstored[at] = &symbol.Symbol{
 		Name: path,
 		Kind: symbol.KindChannel,
-		Type: types.Chan(arcunits.In(t, channel.UnitOf(output, nil))),
+		Type: types.Chan(arcunits.In(t, unit)),
 	}
 	return nil
 }

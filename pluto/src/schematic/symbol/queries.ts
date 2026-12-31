@@ -130,6 +130,7 @@ const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => ({
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   initialValues: {
+    handle: "",
     name: "",
     data: {
       drawing: { type: "svg", markup: "" },
