@@ -31,11 +31,13 @@ import { page } from "vitest/browser";
 
 import { client, renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import {
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  openContextMenu,
   pickOption,
   uniqueToken,
 } from "@/testutil";
@@ -574,6 +576,63 @@ describe("lineplot/toolbar/Data", () => {
       const created = await createTestRange(client);
       await renderData([{ variant: "key", key: created.key }]);
       expect(await screen.findByText(created.name)).toBeDefined();
+    });
+  });
+
+  describe("range menu", () => {
+    const expectNoMenu = async (el: HTMLElement): Promise<void> => {
+      fireEvent.contextMenu(el);
+      await act(async () => {});
+      expect(screen.queryByRole("menu")).toBeNull();
+    };
+
+    it("opens on a chosen range, and downloads it with the plot's channels", async () => {
+      const data = await newStoredChannel(client);
+      const created = await createTestRange(client);
+      await renderLinePlot(Toolbar, {
+        linePlot: {
+          channels: { y1: [data.key] },
+          ranges: [{ variant: "key", key: created.key }],
+        },
+      });
+      await screen.findByText(created.name);
+      await openContextMenu(created.name);
+      expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeDefined();
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${created.name}` }),
+      ).toBeDefined();
+      fireEvent.click(await within(dialog).findByText("Show selected"));
+      expect(await within(dialog).findByText(data.name)).toBeDefined();
+    });
+
+    it("opens on a range in the list, and closes the list once an item acts", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await openContextMenu(listed.name);
+      const item = await screen.findByText("Download data");
+      expect(screen.getByRole("listbox")).toBeDefined();
+      fireEvent.click(item);
+      await findDownloadDialog();
+      expect(screen.queryByRole("dialog", { name: "Options for Ranges" })).toBeNull();
+    });
+
+    it("does not open on a window, chosen or typed", async () => {
+      await renderData([rolling(FIVE_MIN), fixed(9, 10)]);
+      await expectNoMenu(screen.getByText(label(FIVE_MIN)));
+      await expectNoMenu(screen.getByText(/09:00 → 10:00/));
+      search("45m");
+      await expectNoMenu(liveOption());
+    });
+
+    it("does not open on a range the Core deleted", async () => {
+      const created = await createTestRange(client);
+      await client.ranges.delete(created.key);
+      await renderData([{ variant: "key", key: created.key }]);
+      await expectNoMenu(await screen.findByText("Deleted range"));
     });
   });
 

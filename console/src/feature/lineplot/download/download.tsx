@@ -55,16 +55,21 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
+/** @returns a line to export for each line of the plot. */
+export const usePlotLines = (key: string): Line[] => {
+  const derived = LinePlot.useLines({ key });
+  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
+  return useLines(
+    xChannel ?? 0,
+    derived.map((d) => d.yChannel),
+  );
+};
+
 export const usePlot = (key: string): (() => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
-  const derived = LinePlot.useLines({ key });
-  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
-  const lines = useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
+  const lines = usePlotLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);

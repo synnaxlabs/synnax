@@ -10,12 +10,12 @@
 import { DataType, TimeSpan, TimeStamp, video } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
-import { getIconButton, pickOption } from "@/testutil";
+import { getIconButton, openContextMenu, pickOption } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -93,6 +93,27 @@ describe("Video toolbar", () => {
     await waitFor(async () =>
       expect((await createTestClient().videos.retrieve(key)).range).toBeUndefined(),
     );
+  });
+
+  it("should open the range menu on the range and in the list, not on Live", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("fire"),
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    await renderVideo(Toolbar, { video: { range: range.key } });
+    await screen.findByText(range.name);
+    await openContextMenu(range.name);
+    expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    fireEvent.click(screen.getByText(range.name));
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "Live" }));
+    await act(async () => {});
+    expect(screen.queryByRole("menu")).toBeNull();
+    const list = screen.getByRole("listbox");
+    await openContextMenu(() => within(list).getByText(range.name));
+    expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeTruthy();
   });
 
   it("should list the newest range first", async () => {
