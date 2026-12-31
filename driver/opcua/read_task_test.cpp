@@ -722,7 +722,7 @@ TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
     res = bad->read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_TRUE(res.warning.description.starts_with(live.name))
+    EXPECT_TRUE(res.warning.description.starts_with("Channel " + live.name))
         << res.warning.description;
     EXPECT_TRUE(res.warning.description.ends_with(" " + stalled))
         << res.warning.description;
@@ -1014,9 +1014,9 @@ TEST_F(TestReadTask, testMissingNodeSkipsRead) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        this->float_channel.name +
+        "Channel " + this->float_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
-            "exist in the server address space. " +
+            "exist in the server address space. Channel " +
             this->float_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
@@ -1051,8 +1051,9 @@ TEST_F(TestReadTask, testUnknownFieldSkipsRead) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        this->float_channel.name + ": Motor has no member Torque. " +
-            this->float_channel.name + ": Motor has no member Torque."
+        "Channel " + this->float_channel.name +
+            ": Motor has no member Torque. Channel " + this->float_channel.name +
+            ": Motor has no member Torque."
     );
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source->stop());
@@ -1274,7 +1275,7 @@ TEST_F(TestReadTask, testUnknownNamespaceIsMissingNode) {
     const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    const auto problem = this->float_channel.name +
+    const auto problem = "Channel " + this->float_channel.name +
                          ": the server has no namespace urn:missing.";
     EXPECT_EQ(res.warning.description, problem + " " + problem);
     EXPECT_TRUE(fr.empty());
@@ -1363,7 +1364,7 @@ TEST_F(TestReadTask, testNamespaceAddedAfterStart) {
     x::telem::Frame fr;
     const auto missing = source->read(breaker, fr);
     ASSERT_NIL(missing.error);
-    const auto problem = this->float_channel.name +
+    const auto problem = "Channel " + this->float_channel.name +
                          ": the server has no namespace urn:late.";
     EXPECT_EQ(missing.warning.description, problem + " " + problem);
     const auto sessions = server->sessions_created.load();
@@ -2297,7 +2298,7 @@ TEST_F(TestReadTask, testBadTimeSkipsSampleWithNaNFill) {
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_EQ(
         res.warning.description,
-        "Test Times returned BadNodeIdUnknown. The node id refers to a node that does "
+        "Node Test Times returned BadNodeIdUnknown. The node id refers to a node that does "
         "not exist in the server address space."
     );
     EXPECT_TRUE(fr.empty());
@@ -2676,7 +2677,7 @@ TEST_F(TestReadTask, testArrayTimeNodeOfWrongLengthSkipsBlock) {
     const auto [fr, res] = read_once(source);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_TRUE(res.warning.description.starts_with("Test Times"))
+    EXPECT_TRUE(res.warning.description.starts_with("Node Test Times"))
         << res.warning.description;
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source.stop());
@@ -2695,7 +2696,7 @@ TEST_F(TestReadTask, testWarningNamesTimeNodeIdWithoutName) {
     const auto [fr, res] = read_once(*source);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.description.starts_with(
-        "NS=1;S=NonExistentNode returned BadNodeIdUnknown."
+        "Node NS=1;S=NonExistentNode returned BadNodeIdUnknown."
     )) << res.warning.description;
     ASSERT_NIL(source->stop());
 }

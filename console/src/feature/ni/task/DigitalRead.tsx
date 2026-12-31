@@ -100,6 +100,7 @@ export const DigitalRead = Task.wrapForm({
   Form,
   schemas: DIGITAL_READ_SCHEMAS,
   deployConfigZ: deployDigitalReadConfigZ,
+  saveRule: Task.READ_RATES,
   checkDevice,
   type: "ni_digital_read",
   useRedeployTooltip: Task.useDeviceRedeployTooltip,
