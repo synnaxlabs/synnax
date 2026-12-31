@@ -595,8 +595,8 @@ export class Client extends query.Retriever<
     this.setHasChildren(key, true);
   }
 
-  // One read runs at a time, so replies stay in order. The calls that come during a read
-  // share one more read after it, which runs even when the first fails.
+  // One read runs at a time, so replies stay in order. The calls that come during a
+  // read share one more read after it, which runs even when the first fails.
   private async refreshParents(onError: (exc: unknown) => void): Promise<void> {
     this.parentsStale = true;
     if (this.readingParents) return;

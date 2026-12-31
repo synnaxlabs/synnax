@@ -56,10 +56,9 @@
     }
 }
 
-/* Lines up the highlight of the space below the list with the lines. */
-.console-range-toolbar .console-range-tree__root-drop {
-    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) var(--inset)
-        var(--inset);
+/* The space below the list takes the inset of the lines, so its highlight lines up. */
+.console-range-toolbar__frame > .console-range-tree__root-drop {
+    margin: 0 calc(1rem - var(--pluto-scrollbar-width)) 0 1rem;
 }
 
 .console-range-toolbar__group-body {
