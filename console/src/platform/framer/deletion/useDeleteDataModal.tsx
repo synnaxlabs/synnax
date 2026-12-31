@@ -91,6 +91,8 @@ interface Stop {
   /** The delete that the user asked for. */
   of: string;
   status: Pick<Status.SummaryProps, "variant" | "message" | "description">;
+  /** Whether the user was asked about a larger size, now or before. */
+  askedSize: boolean;
 }
 
 const readLoss = async (
@@ -176,7 +178,7 @@ const DeleteData = ({
   const asked = `${target} ${keepRanges}`;
   const [checking, setChecking] = useState<string>();
   const [stop, setStop] = useState<Stop>();
-  const stopped = stop?.of === asked ? stop.status : undefined;
+  const stopped = stop?.of === asked ? stop : undefined;
   const check = useRef<AbortController>(null);
   // A delete that the user changes or leaves during its check must not go on.
   useEffect(() => () => check.current?.abort(), [asked]);
@@ -210,24 +212,25 @@ const DeleteData = ({
     const controller = new AbortController();
     check.current = controller;
     setChecking(asked);
+    const askedSize = stopped?.askedSize === true;
     const res = await readLoss(client, channels, timeRange);
     setChecking(undefined);
     if (controller.signal.aborted) return;
     if ("error" in res) {
       const { description } = status.fromException(res.error, CHECK_FAILED);
       const failure = { variant: "error", message: CHECK_FAILED, description } as const;
-      return setStop({ of: asked, status: failure });
+      return setStop({ of: asked, status: failure, askedSize });
     }
     const now = takenOf(res.loss, keepRanges).size;
     const growth = growthOf(shown, res.loss, keepRanges);
     // New data can come in faster than the user reads, so its size asks only once.
-    const again = growth === "size" && stopped?.variant === "warning";
-    if (!now.isZero && (growth == null || again))
+    if (!now.isZero && (growth == null || (growth === "size" && askedSize)))
       return remove(timeRange, now.toString("semantic"));
     loss.update(res.loss);
     if (growth == null) return setStop(undefined);
     setStop({
       of: asked,
+      askedSize: askedSize || growth === "size",
       status: {
         variant: "warning",
         message: describeGrowth(growth, size),
@@ -326,7 +329,7 @@ const DeleteData = ({
               level="small"
               center={false}
               className={CSS.BE(B, "permanent")}
-              {...stopped}
+              {...stopped.status}
             />
           )}
         </Nav.Bar.Start>

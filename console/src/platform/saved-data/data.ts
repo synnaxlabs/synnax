@@ -107,6 +107,9 @@ export interface Loaded<T> {
   /** Why the newest load for the key now failed. After a refresh, value stays. */
   error?: Error;
   retry: () => void;
+}
+
+export interface UpdatableLoaded<T> extends Loaded<T> {
   /** Takes a newer answer for the key now, which the caller read itself. */
   update: (value: T) => void;
 }
@@ -171,7 +174,7 @@ export const useLoaded = <T>(
   key: string | null,
   load: () => Promise<T>,
   { refresh, version, revision }: LoadOptions = {},
-): Loaded<T> => {
+): UpdatableLoaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(

@@ -29,9 +29,13 @@ choose**
 
 ## Delete saved data
 
-- The Delete data dialog is its own confirm: one screen with no second question and no
-  name to type. It shows what goes, in numbers, while the user chooses: the size, the
-  disk space that comes back, and each range that loses data.
+- The Delete data dialog is its own confirm: one screen with no name to type. It shows
+  what goes, in numbers, while the user chooses: the size, the disk space that comes
+  back, and each range that loses data.
+- A press of the button reads the numbers again, then deletes with no second question.
+  It asks once more, at the bottom left, only when another range loses data, a kept
+  range no longer keeps its data, or the size grew by more than 10%. The size asks only
+  once for the same choice, so live data never makes it ask forever.
 - The button names the loss ("Delete 268 GB"). It stays disabled until the size belongs
   to the current choice.
 - "Keep ranges" keeps the data in every range. It is off at the start.

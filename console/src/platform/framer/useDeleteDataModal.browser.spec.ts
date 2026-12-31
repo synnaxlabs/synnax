@@ -11,8 +11,9 @@ import {
   AccessDeniedError,
   channel,
   DataType,
-  type framer,
+  framer,
   type ranger,
+  type SynnaxParams,
 } from "@synnaxlabs/client";
 import {
   createRequestHold,
@@ -499,7 +500,7 @@ describe("useDeleteDataModal", () => {
     const refresh = () => TimeSpan.HOUR;
 
     /** Opens the dialog on all time, with a hold on each read of what a delete takes. */
-    const setup = async (init: { range?: [number, number] } = {}) => {
+    const setup = async (init: { range?: [number, number]; hidden?: boolean } = {}) => {
       const data = await createWritten();
       const range =
         init.range == null
@@ -509,7 +510,7 @@ describe("useDeleteDataModal", () => {
       const asked = vi.fn();
       const answered = vi.fn();
       const deleted = vi.fn();
-      const viewer = createTestClient({
+      const params = {
         middleware: [
           async (ctx, next) => {
             if (DELETE.test(ctx.target)) deleted();
@@ -521,7 +522,18 @@ describe("useDeleteDataModal", () => {
           },
           hold.middleware,
         ],
-      });
+      } satisfies Partial<SynnaxParams>;
+      const viewer =
+        init.hidden === true
+          ? await createTestClientWithGrants(
+              client,
+              {
+                retrieve: [channel.TYPE_RESOURCE_ID],
+                delete: [framer.TYPE_RESOURCE_ID],
+              },
+              params,
+            )
+          : createTestClient(params);
       await open({ channels: [data.ch.key], refresh }, { client: viewer });
       await chooseTime("All time");
       await findSizedDelete();
@@ -620,6 +632,48 @@ describe("useDeleteDataModal", () => {
         await screen.findByText("A range no longer keeps all of its data"),
       ).toBeTruthy();
       await waitFor(() => findButton("Delete 160 B"));
+      expect(deleted).not.toHaveBeenCalled();
+      expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should ask about a larger size also after it asked about a range", async () => {
+      const { hold, deleted, ...data } = await setup();
+      const button = await findSizedDelete();
+      hold.engage();
+      await createTestRange(client, { timeRange: data.between(3, 5) });
+      fireEvent.click(button);
+      hold.release();
+      expect(await screen.findByText("Another range now loses data")).toBeTruthy();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      await write(data, 21, 20);
+      await clickDelete();
+      await expectSamples(data.ch, []);
+    });
+
+    it("should ask once more when a range that the user cannot see loses data", async () => {
+      const { ch, between, deleted } = await setup({ hidden: true });
+      await createTestRange(client, { timeRange: between(3, 5) });
+      await clickDelete();
+      expect(await screen.findByText("Another range now loses data")).toBeTruthy();
+      expect(screen.getByText("1 range that you cannot see")).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
+      await clickDelete();
+      await expectSamples(ch, []);
+    });
+
+    it("should ask once more when a range that the user cannot see is gone", async () => {
+      const { ch, range, deleted } = await setup({ range: [3, 5], hidden: true });
+      if (range == null) throw new Error("the setup made no range");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Keep ranges" }));
+      await waitFor(() => findButton("Delete 128 B"));
+      await client.ranges.delete(range.key);
+      await clickDelete();
+      expect(
+        await screen.findByText("A range no longer keeps all of its data"),
+      ).toBeTruthy();
       expect(deleted).not.toHaveBeenCalled();
       expect(await samplesOf(ch)).toHaveLength(10);
     });
