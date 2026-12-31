@@ -43,7 +43,6 @@ var _ = Describe("DeleteMembers", func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: nameRules,
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,

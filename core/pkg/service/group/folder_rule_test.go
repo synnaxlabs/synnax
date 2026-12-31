@@ -45,7 +45,6 @@ var _ = Describe("Folder rule", func() {
 		})).To(Succeed())
 		svc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: nameRules,
 		}))
 		return svc, stored
 	}

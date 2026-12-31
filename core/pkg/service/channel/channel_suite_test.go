@@ -85,9 +85,6 @@ func serviceConfig(
 	GinkgoHelper()
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB: db,
-		NameRules: map[resource.Type]group.NameRule{
-			resource.TypeChannel: channel.CheckFolderName,
-		},
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,

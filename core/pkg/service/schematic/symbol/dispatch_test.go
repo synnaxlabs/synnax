@@ -57,7 +57,7 @@ var _ = Describe("Dispatch", func() {
 		groupSvc = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{

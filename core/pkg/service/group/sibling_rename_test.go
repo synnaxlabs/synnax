@@ -36,7 +36,6 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: nameRules,
 		}))
 	})
 	unique := func(prefix string) string { return prefix + " " + uuid.New().String() }

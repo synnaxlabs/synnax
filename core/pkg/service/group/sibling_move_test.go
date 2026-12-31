@@ -37,7 +37,6 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: nameRules,
 		}))
 	})
 	unique := func() string { return "folder " + uuid.New().String() }

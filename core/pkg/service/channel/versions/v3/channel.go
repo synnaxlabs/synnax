@@ -71,7 +71,7 @@ func (c Channel) Equals(other Channel, exclude ...string) bool {
 		equal bool
 	}{
 		{"Key", c.RawKey == other.RawKey},
-		{"Name", c.Handle == other.Handle},
+		{"Handle", c.Handle == other.Handle},
 		{"DataType", c.DataType == other.DataType},
 		{"Virtual", c.Virtual == other.Virtual},
 	}
@@ -94,7 +94,7 @@ func (c Channel) String() string {
 
 // payloadSize is the most keys a payload holds: the fields of ToPayload, and the
 // leaseholder and the built-in flag that signals add.
-const payloadSize = 11
+const payloadSize = 10
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
 // omitted when the channel has no group, and the "project" key when it has no project.
@@ -102,10 +102,10 @@ const payloadSize = 11
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
-	p["name"] = c.Handle
+	p["handle"] = c.Handle
+	p["name"] = c.Name
 	p["data_type"] = c.DataType
 	p["virtual"] = c.Virtual
-	p["description"] = c.Name
 	p["concurrency"] = c.Concurrency()
 	p["unit"] = c.UnitText()
 	if c.Group != nil {

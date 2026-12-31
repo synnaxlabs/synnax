@@ -762,9 +762,17 @@ func newSiblingInfo(
 	qualify := qualifier(outputPath, repoRoot, imps, aliasOverrides)
 	enumPath := enum.FindOutputPath(groups.Enum, table, "go")
 	fields := resolution.UnifiedFields(typ, table)
-	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
-		return f.Name == "name"
-	})]
+	named := func(name string) int {
+		return slices.IndexFunc(fields, func(f resolution.Field) bool {
+			return f.Name == name
+		})
+	}
+	// The name of a record with a handle is free text that can repeat.
+	at := named(handleField)
+	if at < 0 {
+		at = named("name")
+	}
+	name := fields[at]
 	info := &siblingInfo{
 		Group: qualify(output.GetPath(groups.Record, "go")),
 		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +

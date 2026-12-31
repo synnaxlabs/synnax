@@ -40,7 +40,7 @@ var _ = Describe("Retrieve", func() {
 		groups = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc = MustOpen(

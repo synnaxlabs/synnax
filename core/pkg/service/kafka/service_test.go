@@ -102,7 +102,6 @@ var _ = Describe("Service", func() {
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: NameRules(),
 		}))
 		channels = OpenService(ctx, node, statuses, groups)
 		enumerations = MustOpen(enumeration.OpenService(

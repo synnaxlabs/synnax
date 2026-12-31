@@ -558,7 +558,6 @@ var _ = Describe("Service", func() {
 			MustOpen(
 				group.OpenService(ctx, group.ServiceConfig{
 					DB:        mDB,
-					NameRules: channeltestutil.NameRules(),
 				}),
 			)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
@@ -728,7 +727,6 @@ var _ = Describe("Service", func() {
 			mGroup := MustOpen(
 				group.OpenService(ctx, group.ServiceConfig{
 					DB:        mDB,
-					NameRules: channeltestutil.NameRules(),
 				}),
 			)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))

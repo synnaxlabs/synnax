@@ -51,7 +51,6 @@ func OpenGroups(ctx context.Context, db *gorp.DB) *group.Service {
 	ginkgo.GinkgoHelper()
 	return xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
-		NameRules: NameRules(),
 	}))
 }
 

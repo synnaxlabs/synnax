@@ -34,7 +34,6 @@ var _ = Describe("Channel limit", func() {
 		"metrics channels, and delete the status once they fit", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
 			DB:        n.DB,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: n.DB}))

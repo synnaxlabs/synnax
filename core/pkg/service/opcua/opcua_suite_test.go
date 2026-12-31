@@ -91,7 +91,6 @@ func openEnv(ctx SpecContext) *env {
 	e.secrets = secrettestutil.OpenService(ctx, e.db)
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	e.channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,

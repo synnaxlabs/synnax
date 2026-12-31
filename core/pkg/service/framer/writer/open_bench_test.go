@@ -50,7 +50,6 @@ func openBench(b *testing.B) (*writer.Service, channel.Keys) {
 	open(statusSvc, err)
 	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
 	})
 	open(groupSvc, err)
 	channelSvc, err := channel.OpenService(ctx, channel.ServiceConfig{

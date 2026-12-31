@@ -33,7 +33,7 @@ var _ = Describe("Path allocations", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+			group.OpenService(ctx, group.ServiceConfig{DB: db}),
 		)
 	})
 	// chain creates depth nested channel folders through the writer, one per level, and

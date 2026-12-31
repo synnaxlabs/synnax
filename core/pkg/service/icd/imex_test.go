@@ -556,7 +556,6 @@ var _ = Describe("ImEx", func() {
 			groups := MustOpen(
 				group.OpenService(ctx, group.ServiceConfig{
 					DB:        exportDB,
-					NameRules: channeltestutil.NameRules(),
 				}),
 			)
 			colors := MustOpen(color.OpenService(
@@ -583,7 +582,6 @@ var _ = Describe("ImEx", func() {
 			otherGroups := MustOpen(
 				group.OpenService(ctx, group.ServiceConfig{
 					DB:        otherDB,
-					NameRules: channeltestutil.NameRules(),
 				}),
 			)
 			MustOpen(color.OpenService(

@@ -56,7 +56,6 @@ func openBenchEnv(b *testing.B) benchEnv {
 	node := testutil.OpenNode(ctx)
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	labels := MustSucceed(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))

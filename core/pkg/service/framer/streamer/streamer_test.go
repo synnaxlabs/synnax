@@ -76,7 +76,6 @@ var _ = Describe("Streamer", Ordered, func() {
 		}))
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
-			NameRules: NameRules(),
 		}))
 		channelSvc = OpenService(ctx, node, statusSvc, groups)
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{

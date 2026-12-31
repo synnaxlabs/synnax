@@ -14,7 +14,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -31,39 +30,14 @@ const renamePrefix = "sy_v63_staged_rename/"
 type Reason uint8
 
 const (
-	// ReasonInvalidBytes is a name that held bytes that are not valid UTF-8.
-	ReasonInvalidBytes Reason = iota + 1
-	// ReasonSeparator is a name that held a '.', which separates the folders of a path.
-	ReasonSeparator
-	// ReasonEmpty is an empty name.
-	ReasonEmpty
-	// ReasonRepeat is a name that another resource of the same kind beside it held.
+	// ReasonFormat is a name that is not a handle.
+	ReasonFormat Reason = iota + 1
+	// ReasonRepeat is a name that another channel in the same group held.
 	ReasonRepeat
-	// ReasonClash is a name that a resource of the other kind beside it held: a channel
-	// beside a folder, or a folder beside a channel.
-	ReasonClash
-	// ReasonMetricsFolder is the name of the metrics folder on a top-level channel. The
-	// Core keeps that top-level name for its metrics folder.
+	// ReasonMetricsFolder is the handle of the metrics folder on a top-level channel.
+	// The Core keeps that handle for its metrics folder.
 	ReasonMetricsFolder
-	// ReasonModule is the name of a top-level folder that holds a channel named like a
-	// member of the module of that name, which a stored Arc reads. A path through the
-	// folder would also name the member.
-	ReasonModule
 )
-
-// renameReason returns why a name pass renames a resource that holds name: what in name
-// a path cannot hold, or else ReasonRepeat.
-func renameReason(name string) Reason {
-	switch {
-	case !utf8.ValidString(name):
-		return ReasonInvalidBytes
-	case strings.ContainsRune(name, '.'):
-		return ReasonSeparator
-	case name == "":
-		return ReasonEmpty
-	}
-	return ReasonRepeat
-}
 
 // StagedRename is a stored resource that the upgrade renamed.
 type StagedRename struct {

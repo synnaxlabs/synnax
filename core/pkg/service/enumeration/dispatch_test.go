@@ -40,7 +40,7 @@ var _ = Describe("Broadcasts", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		colors = MustOpen(

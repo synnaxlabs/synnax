@@ -41,7 +41,6 @@ func openBenchProvider(
 	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,

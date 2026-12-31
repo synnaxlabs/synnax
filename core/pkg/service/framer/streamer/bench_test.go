@@ -136,7 +136,7 @@ func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
 	ctx := b.Context()
 	groupSvc, err := group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB},
 	)
 	groupSvc = mustOpen(b, "group service", groupSvc, err)
 	labelSvc, err := label.OpenService(ctx, label.ServiceConfig{DB: node.DB})

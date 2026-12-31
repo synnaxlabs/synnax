@@ -49,7 +49,7 @@ var _ = Describe("Service", func() {
 		MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))

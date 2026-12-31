@@ -184,7 +184,7 @@ var _ = Describe("Dispatch to a range", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+				group.ServiceConfig{DB: db},
 			),
 		)
 		svc := MustOpen(svcranger.OpenService(ctx, svcranger.ServiceConfig{

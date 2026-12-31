@@ -67,7 +67,6 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 	)
 	s.Group = testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        s.DB,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	s.Channel = testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,

@@ -132,7 +132,7 @@ func BenchmarkOpenService(b *testing.B) {
 	node := testutil.OpenNode(ctx)
 	groupSvc, err := group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB},
 	)
 	if err != nil {
 		b.Fatal(err)

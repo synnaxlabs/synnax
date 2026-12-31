@@ -80,7 +80,6 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			StartRun(moveDB.Run)
 			var plots *lineplot.Service
 			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: channeltestutil.NameRules(),
 				DB:        moveDB,
 				MoveMembers: func(
 					ctx context.Context,

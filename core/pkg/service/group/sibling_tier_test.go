@@ -40,7 +40,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: nameRules},
+			group.ServiceConfig{DB: db},
 		))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,

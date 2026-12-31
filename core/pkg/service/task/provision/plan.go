@@ -118,7 +118,7 @@ func (s *Service) plan(
 			return task.ChannelProject(ctx, snap, t)
 		}),
 		stored:   stored,
-		promised: make(set.Set[string]),
+		promised: make(set.Set[channel.Handle]),
 	}
 	steps := make([]step, 0, len(slots))
 	for i, slot := range slots {
@@ -298,8 +298,8 @@ type planner struct {
 	folderProject func() (*project.Key, error)
 	// stored holds the channels that the slots hold.
 	stored map[channel.Key]channel.Channel
-	// promised holds the names that earlier slots take.
-	promised set.Set[string]
+	// promised holds the handles that earlier slots take.
+	promised set.Set[channel.Handle]
 }
 
 // hasRaw reports whether the input slot can have a slot for its raw readings, which a
@@ -382,22 +382,22 @@ func (p planner) create(
 		}
 		st.channel.Group, st.channel.Project = p.task.ChannelGroup, folderProject
 	}
-	name, err := p.svc.cfg.Channel.FreeName(
+	free, err := p.svc.cfg.Channel.FreeHandle(
 		ctx,
 		snap,
 		st.channel.Project,
 		channel.Place{
-			Group: st.channel.Group,
-			Name:  st.channel.Handle,
+			Group:  st.channel.Group,
+			Handle: st.channel.Handle,
 		},
 		p.promised,
 	)
 	if err != nil {
 		return err
 	}
-	st.channel.Handle = name
+	st.channel.Handle = free
 	if !st.slot.Disabled {
-		p.promised.Add(name)
+		p.promised.Add(free)
 	}
 	return nil
 }

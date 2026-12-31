@@ -62,7 +62,6 @@ func openMoveBench(b *testing.B) moveBench {
 	})
 	m.groups = xtestutil.MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	services = append(services, m.groups)
 	statuses := xtestutil.MustSucceed(

@@ -64,7 +64,6 @@ func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 	stop := GoRun(ctx, db.Run)
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	enums := MustSucceed(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 		DB: db,

@@ -19,28 +19,28 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
-// NameRuleMigration renames each stored channel whose name a path cannot hold, or whose
-// name in NFC an earlier channel in the same group holds, and stages each rename
-// (StageRename). Built-ins come first and keep their names, then names in NFC, then the
-// rest, each from the highest key down, so the channel with the highest key keeps a
-// repeated name: a v0.62 Core read any one of them, in no fixed order, and the text
-// passes read that one. A new name is the old one with each '.' as '_' and each invalid
-// byte as U+FFFD, in NFC, or "channel_<key>" when that is empty, with the first suffix
-// (_2, _3) that no other channel holds. It writes each name of a user channel that it
-// keeps in NFC, with no staged rename. It runs after the step that names each unnamed
-// channel.
-var NameRuleMigration = migrate.New("v63_channel_name_rule", migrateNameRule)
+// HandleMigration turns the name of each stored channel into its handle, which the
+// channel keeps in its name until version 3. A name that is a handle stays as it is. It
+// renames each other channel, and each one whose name an earlier channel in the same
+// group holds, and stages each rename (StageRename). Built-ins come first and keep their
+// names, then the rest from the highest key down, so the channel with the highest key
+// keeps a repeated name: a v0.62 Core read any one of them, in no fixed order, and the
+// text passes read that one. A new name is what handle.FromDashed makes of the old one,
+// or "channel_<key>" when that is empty, with the first suffix (_2, _3) that no other
+// channel holds. It runs after the step that names each unnamed channel.
+var HandleMigration = migrate.New("v63_channel_handles", migrateHandles)
 
-// sibling is a name in a group, or in no group when group is zero.
+// sibling is a handle in a group, or in no group when group is zero.
 type sibling struct {
-	group group.Key
-	name  string
+	group  group.Key
+	handle handle.Handle
 }
 
-func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+func migrateHandles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 	var channels []Channel
 	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
@@ -51,45 +51,45 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 	var changed []Channel
 	for i, c := range channels {
 		if !moves[i] {
-			if nfc := normalizeName(c.Name); !c.Internal && nfc != c.Name {
-				c.Name = nfc
-				changed = append(changed, c)
-			}
 			continue
 		}
-		base := sanitizeName(c.Name)
-		if base == "" {
-			base = "channel_" + c.Key().String()
+		reason := ReasonRepeat
+		if !handle.FitsDashed(c.Name) {
+			reason = ReasonFormat
 		}
-		name := FreeName(base, taken.Contains)
-		taken.Add(name)
-		if err := StageRename(
-			ctx,
-			tx,
-			c.ResourceID(),
-			c.Name,
-			renameReason(c.Name),
-		); err != nil {
+		if err := StageRename(ctx, tx, c.ResourceID(), c.Name, reason); err != nil {
 			return err
 		}
-		c.Name = name
+		c.Name = freeHandle(channelHandle(c), taken.Contains)
+		taken.Add(c.Name)
 		changed = append(changed, c)
 	}
 	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
-// claimOrder puts internal channels first, then names in NFC, then the highest key, so
-// each channel claims its name before the channels after it.
+// channelHandle returns the handle that the name of c gives.
+func channelHandle(c Channel) handle.Handle {
+	return handle.FromDashed(c.Name, "channel_"+c.Key().String())
+}
+
+// freeHandle returns base when taken reports false for it, and else base with the first
+// suffix (_2, _3) for which taken reports false.
+func freeHandle(
+	base handle.Handle,
+	taken func(handle.Handle) bool,
+) handle.Handle {
+	free := base
+	for n := 2; taken(free); n++ {
+		free = handle.NumberedCased(base, n)
+	}
+	return free
+}
+
+// claimOrder puts internal channels first, then the highest key, so each channel claims
+// its name before the channels after it.
 func claimOrder(a, b Channel) int {
 	if a.Internal != b.Internal {
 		if a.Internal {
-			return -1
-		}
-		return 1
-	}
-	// On a tie in NFC, the name that is in NFC keeps it.
-	if aNFC, bNFC := inNFC(a.Name), inNFC(b.Name); aNFC != bNFC {
-		if aNFC {
 			return -1
 		}
 		return 1
@@ -99,26 +99,25 @@ func claimOrder(a, b Channel) int {
 
 // markMoves reports which of channels, in claim order, take a new name, and returns the
 // names that the others keep.
-func markMoves(channels []Channel) ([]bool, set.Set[string]) {
+func markMoves(channels []Channel) ([]bool, set.Set[handle.Handle]) {
 	var (
 		claimed = make(set.Set[sibling], len(channels))
 		moves   = make([]bool, len(channels))
-		taken   = make(set.Set[string], len(channels))
+		taken   = make(set.Set[handle.Handle], len(channels))
 	)
 	for i, c := range channels {
-		if !c.Internal && needsRename(c.Name) {
+		if !c.Internal && !handle.FitsDashed(c.Name) {
 			moves[i] = true
 			continue
 		}
-		at := sibling{name: normalizeName(c.Name)}
-		if c.Group != nil {
-			at.group = *c.Group
-		}
+		at := placeOf(c)
 		moves[i] = !c.Internal && claimed.Contains(at)
 		claimed.Add(at)
 		if !moves[i] {
-			taken.Add(at.name)
+			taken.Add(c.Name)
 		}
 	}
 	return moves, taken
 }
+
+func placeOf(c Channel) sibling { return sibling{group: lo.FromPtr(c.Group), handle: c.Name} }

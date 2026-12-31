@@ -52,7 +52,6 @@ var _ = Describe("Dispatch", func() {
 		moved = nil
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: nameRules,
 			MoveMembers: func(
 				_ context.Context,
 				_ gorp.Tx,

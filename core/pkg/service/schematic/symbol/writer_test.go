@@ -276,7 +276,6 @@ var _ = Describe("Orphan removal", func() {
 					ctx,
 					group.ServiceConfig{
 						DB:        orphanDB,
-						NameRules: channeltestutil.NameRules(),
 					},
 				),
 			),

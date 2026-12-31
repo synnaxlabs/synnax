@@ -49,7 +49,6 @@ func openBenchEnv(b *testing.B) benchEnv {
 	statuses := lo.Must(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := lo.Must(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
 	}))
 	channels := lo.Must(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,

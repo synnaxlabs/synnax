@@ -91,7 +91,7 @@ var _ = Describe("Index facts of an upgrade", func() {
 		GinkgoHelper()
 		statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
 		groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-			DB: n.DB, NameRules: channeltestutil.NameRules(),
+			DB: n.DB,
 		}))
 		channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: n.Channel,

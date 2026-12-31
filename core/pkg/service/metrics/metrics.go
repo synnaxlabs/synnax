@@ -102,7 +102,7 @@ func createCalculatedMetrics(
 	}
 	c := calculation.Calculation{Expression: fmt.Sprintf(
 		"return %[1]s.%[2]s%[3]s + %[1]s.%[2]s%[4]s",
-		folderName,
+		folderHandle,
 		namePrefix,
 		tsSizeMetricName,
 		kvSizeMetricName,

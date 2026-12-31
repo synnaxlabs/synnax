@@ -605,7 +605,7 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.Move(v.Channels, v.Group), true
 	case RenameChannelChange:
-		return s.cfg.Tree.Rename(v.Channel, v.Name, editsOf(v)...), true
+		return s.cfg.Tree.ChangeHandle(v.Channel, v.Handle, editsOf(v)...), true
 	case RenameGroupChange:
 		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
 	case MoveGroupsChange:
@@ -616,13 +616,13 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 	return tree.Edit{}, false
 }
 
-// editsOf returns the edits that c makes to its channel besides the rename.
+// editsOf returns the edits that c makes to its channel besides the change of its handle.
 func editsOf(c RenameChannelChange) []channel.Action {
 	var edits []channel.Action
-	if c.Description != nil {
+	if c.Name != nil {
 		edits = append(edits, channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"description"},
-			Value: *c.Description,
+			Path:  []string{"name"},
+			Value: *c.Name,
 		}))
 	}
 	if c.DataType != nil {

@@ -187,8 +187,10 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 // CreateRequest is a request to create a Channel in the cluster.
 type CreateRequest struct {
 	// Channels is a template for the Channels to create.
-	Channels             []Channel `json:"channels"`
-	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
+	Channels []Channel `json:"channels"`
+	// RetrieveIfExists returns the channel at the path of a template in place of the
+	// error that its handle is taken.
+	RetrieveIfExists bool `json:"retrieve_if_exists"`
 	// refused is the validation error for the first channel whose body was an index or
 	// named one. A decode sets it, and Create returns it.
 	refused error
@@ -253,8 +255,8 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	var opts []channel.CreateOption
-	if req.RetrieveIfNameExists {
-		opts = append(opts, channel.RetrieveIfNameExists())
+	if req.RetrieveIfExists {
+		opts = append(opts, channel.RetrieveIfExists())
 	}
 	if err = s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
@@ -469,10 +471,6 @@ func (s *Service) retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) ([]channel.Channel, error) {
-	if req.Where != nil {
-		where := channel.NormalizeWhere(*req.Where)
-		req.Where = &where
-	}
 	if req.Strict {
 		if err := checkStrict(req); err != nil {
 			return nil, err

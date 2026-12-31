@@ -49,7 +49,6 @@ var _ = Describe("Migration", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		gSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
 			DB:        db,
 		}))
 	})

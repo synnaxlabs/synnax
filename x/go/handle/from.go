@@ -72,7 +72,8 @@ func Check(h Handle) error {
 // underscore. It puts an underscore before a first digit and before a word that Check
 // refuses. It returns fallback when the name holds no letter or digit of a handle.
 func From(name string, fallback Handle) Handle {
-	return from(cases.Fold().String(norm.NFKD.String(name)), fallback, maxLength)
+	made := from(cases.Fold().String(norm.NFKD.String(name)), fallback, maxLength, false)
+	return unreserved(made)
 }
 
 // FromCased returns the handle of a record whose type keeps capitals, such as DAQ_Read
@@ -82,7 +83,43 @@ func FromCased(name string, fallback Handle) Handle {
 	if FitsCased(name) && !reserved(name) {
 		return name
 	}
-	return from(norm.NFKD.String(name), fallback, maxCasedLength)
+	return unreserved(from(norm.NFKD.String(name), fallback, maxCasedLength, false))
+}
+
+// FromDashed returns the handle of a record whose type keeps capitals and dashes, such
+// as PT-FU_01 for "PT-FU 01". It returns a name that is a handle as it is, and makes any
+// other as From does, except that a dash between two letters or digits stays. Such a
+// type has no file of its own, so FromDashed can return a word that Check refuses.
+func FromDashed(name string, fallback Handle) Handle {
+	if FitsDashed(name) {
+		return name
+	}
+	return from(norm.NFKD.String(name), fallback, maxCasedLength, true)
+}
+
+// FitsDashed reports whether the schema of a type that keeps capitals and dashes
+// accepts name as a handle.
+func FitsDashed(name string) bool {
+	return len(name) <= maxCasedLength && !strings.HasPrefix(name, "-") &&
+		validate.IsIdentifier(strings.ReplaceAll(name, "-", "_"))
+}
+
+// CheckDashed returns an error wrapping validate.ErrValidation when the schema of a type
+// that keeps capitals and dashes refuses h as a handle.
+func CheckDashed(h Handle) error {
+	switch {
+	case h == "":
+		return validate.Errorf("required")
+	case FitsDashed(h):
+		return nil
+	case len(h) > maxCasedLength:
+		return validate.Errorf("must be at most %d characters", maxCasedLength)
+	}
+	return validate.Errorf(
+		"%q must hold only letters, digits, '_', and '-', and not start with a digit "+
+			"or a '-'",
+		h,
+	)
 }
 
 // FitsCased reports whether the schema of a type that keeps capitals accepts name as a
@@ -91,37 +128,44 @@ func FitsCased(name string) bool {
 	return len(name) <= maxCasedLength && validate.IsIdentifier(name)
 }
 
-// from makes a handle of at most length bytes from the letters and digits of text.
-func from(text string, fallback Handle, length int) Handle {
+// unreserved returns h, with an underscore before a word that Check refuses.
+func unreserved(h Handle) Handle {
+	if reserved(h) {
+		return "_" + h
+	}
+	return h
+}
+
+// from makes a handle of at most length bytes from the letters and digits of text. With
+// dashed, a stretch of only dashes becomes one dash, not one underscore.
+func from(text string, fallback Handle, length int, dashed bool) Handle {
 	var b strings.Builder
 	b.Grow(len(text))
-	gap := false
+	gap := ""
 	for _, r := range text {
 		if unicode.Is(unicode.Mn, r) {
 			continue
 		}
 		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
-			gap = true
+			if dashed && r == '-' && gap != "_" {
+				gap = "-"
+			} else {
+				gap = "_"
+			}
 			continue
 		}
-		if b.Len() == 0 {
-			if r <= '9' {
-				b.WriteByte('_')
-			}
-		} else if gap {
+		if b.Len() > 0 {
+			b.WriteString(gap)
+		} else if r <= '9' {
 			b.WriteByte('_')
 		}
-		gap = false
+		gap = ""
 		b.WriteRune(r)
 	}
 	if b.Len() == 0 {
 		return fallback
 	}
-	made := cut(b.String(), length)
-	if reserved(made) {
-		return "_" + made
-	}
-	return made
+	return cut(b.String(), length)
 }
 
 // Numbered returns base with the number n after it, such as daq_read_2. It cuts base
@@ -138,10 +182,10 @@ func numbered(base Handle, n, length int) Handle {
 	return cut(base, length-len(suffix)) + suffix
 }
 
-// cut returns s with at most length bytes and no underscore where it cuts.
+// cut returns s with at most length bytes and no underscore or dash where it cuts.
 func cut(s string, length int) string {
 	if len(s) <= length {
 		return s
 	}
-	return strings.TrimRight(s[:length], "_")
+	return strings.TrimRight(s[:length], "_-")
 }

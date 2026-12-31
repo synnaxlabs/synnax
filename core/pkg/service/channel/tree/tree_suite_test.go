@@ -79,7 +79,6 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	StartRun(e.db.Run)
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
-		NameRules: NameRules(),
 		// channels and rules open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(

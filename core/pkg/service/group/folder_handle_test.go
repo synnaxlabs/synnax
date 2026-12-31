@@ -33,7 +33,6 @@ func openFolders(ctx context.Context) (*group.Service, gorp.Tx) {
 	StartRun(db.Run)
 	svc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        db,
-		NameRules: nameRules,
 	}))
 	return svc, DeferClose(db.OpenTx())
 }

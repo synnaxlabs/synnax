@@ -67,7 +67,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	node := disttestutil.NewNode(ctx)
 	groups := testutil.MustOpen(group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB},
 	))
 	testutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	stat := testutil.MustOpen(

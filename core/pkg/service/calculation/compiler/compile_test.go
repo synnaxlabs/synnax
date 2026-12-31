@@ -54,7 +54,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: NameRules(),
 	}))
 	channelSvc = OpenService(ctx, node, statusSvc, groups)
 	creator = calctestutil.Creator{

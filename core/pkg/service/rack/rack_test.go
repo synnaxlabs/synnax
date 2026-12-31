@@ -66,7 +66,6 @@ type stack struct {
 func openStack(ctx context.Context, db *gorp.DB, cfg rack.ServiceConfig) stack {
 	GinkgoHelper()
 	g := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
 		DB:        db,
 	}))
 	lbl := MustSucceed(label.OpenService(ctx, label.ServiceConfig{

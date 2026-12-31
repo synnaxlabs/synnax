@@ -243,7 +243,7 @@ func (m importMove) replace(
 		p.key, err = m.calculations.NewWriter(tx).CreateTimeOf(
 			ctx,
 			p.source.Key,
-			channel.Channel{Handle: p.place.Name, Group: p.place.Group},
+			channel.Channel{Handle: p.place.Handle, Group: p.place.Group},
 		)
 		if err == nil {
 			err = m.warnShared(ctx, tx, clock, p.source)
@@ -387,7 +387,7 @@ func (i indexImport) plan(
 			break
 		}
 	}
-	made := channel.Channel{Handle: p.place.Name, Group: p.place.Group}
+	made := channel.Channel{Handle: p.place.Handle, Group: p.place.Group}
 	if p.path, err = visiblePath(ctx, snap, made, readable); err != nil {
 		return importPlan{}, err
 	}

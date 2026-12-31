@@ -45,7 +45,6 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		StartRun(db.Run)
 		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,
-			NameRules: NameRules(),
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,

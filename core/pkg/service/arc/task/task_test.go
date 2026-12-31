@@ -172,7 +172,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 	db = node.DB
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{

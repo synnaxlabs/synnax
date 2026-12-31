@@ -56,8 +56,8 @@ func (createRequestTranslator) Forward(
 		return nil, err
 	}
 	return &CreateRequest{
-		Channels:             channels,
-		RetrieveIfNameExists: msg.RetrieveIfNameExists,
+		Channels:         channels,
+		RetrieveIfExists: msg.RetrieveIfExists,
 	}, nil
 }
 
@@ -70,8 +70,8 @@ func (createRequestTranslator) Backward(
 		return channel.CreateRequest{}, common.Invalid(err, "channels")
 	}
 	return channel.CreateRequest{
-		Channels:             channels,
-		RetrieveIfNameExists: msg.RetrieveIfNameExists,
+		Channels:         channels,
+		RetrieveIfExists: msg.RetrieveIfExists,
 	}, nil
 }
 

@@ -25,7 +25,7 @@ service ChannelRetrieveService {
 
 message CreateRequest {
   repeated api.channel.pb.Channel channels = 1;
-  bool retrieve_if_name_exists = 2;
+  bool retrieve_if_exists = 2;
 }
 
 message CreateResponse {

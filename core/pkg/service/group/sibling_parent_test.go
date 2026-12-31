@@ -40,7 +40,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			svc := MustOpen(
 				group.OpenService(
 					ctx,
-					group.ServiceConfig{DB: db, NameRules: nameRules},
+					group.ServiceConfig{DB: db},
 				),
 			)
 			g := group.Group{Name: "pt", Scope: resource.TypeChannel, Parent: &parent}
@@ -60,7 +60,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			MustOpen(
 				group.OpenService(
 					ctx,
-					group.ServiceConfig{DB: db, NameRules: nameRules},
+					group.ServiceConfig{DB: db},
 				),
 			)
 			g := badParent()
@@ -82,7 +82,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			first := MustSucceed(
 				group.OpenService(
 					ctx,
-					group.ServiceConfig{DB: db, NameRules: nameRules},
+					group.ServiceConfig{DB: db},
 				),
 			)
 			Expect(first.Close()).To(Succeed())
@@ -93,7 +93,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			svc := MustOpen(
 				group.OpenService(
 					ctx,
-					group.ServiceConfig{DB: db, NameRules: nameRules},
+					group.ServiceConfig{DB: db},
 				),
 			)
 			// The create waits for the index scan of the stored folder, which exempts
@@ -112,7 +112,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			svc := MustOpen(
 				group.OpenService(
 					ctx,
-					group.ServiceConfig{DB: db, NameRules: nameRules},
+					group.ServiceConfig{DB: db},
 				),
 			)
 			suffix := uuid.New().String()

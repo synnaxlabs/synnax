@@ -263,7 +263,6 @@ var _ = Describe("Where", func() {
 							ctx,
 							group.ServiceConfig{
 								DB:        db,
-								NameRules: channeltestutil.NameRules(),
 							},
 						),
 					),

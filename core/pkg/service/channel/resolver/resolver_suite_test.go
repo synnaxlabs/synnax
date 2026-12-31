@@ -39,9 +39,6 @@ func openService(ctx context.Context, node testutil.Node) (
 	GinkgoHelper()
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB: node.DB,
-		NameRules: map[resource.Type]group.NameRule{
-			resource.TypeChannel: channel.CheckFolderName,
-		},
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))

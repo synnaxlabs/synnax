@@ -100,15 +100,14 @@ type Input struct {
 	// Calculation is the calculation to create. When its output is 0, the create makes
 	// a virtual output for it, typed by its expression.
 	Calculation calculation.Calculation `json:"calculation" msgpack:"calculation"`
-	// Name is the name of the output to make. Set it when, and only when, the output of
-	// Calculation is 0.
+	// Handle is the handle of the output to make, or empty to make it from Name. Set one
+	// of the two when, and only when, the output of Calculation is 0.
+	Handle channel.Handle `json:"handle" msgpack:"handle"`
+	// Name is the name of the output to make.
 	Name string `json:"name" msgpack:"name"`
 	// Group is the group to place the made output in, or nil for the root. Set it only
 	// when the output of Calculation is 0.
 	Group *group.Key `json:"group" msgpack:"group"`
-	// Description is the description of the output to make. Set it only when the output
-	// of Calculation is 0.
-	Description string `json:"description" msgpack:"description"`
 	// Project is the project to place the made output in, or nil for the project of
 	// Group. Set it only when the output of Calculation is 0.
 	Project *project.Key `json:"project" msgpack:"project"`
@@ -172,18 +171,18 @@ func (s *Service) Create(
 				ctx,
 				&c,
 				channel.Channel{
-					Handle:        in.Name,
-					Group:       in.Group,
-					Name: in.Description,
-					Project:     in.Project,
+					Handle:  in.Handle,
+					Name:    in.Name,
+					Group:   in.Group,
+					Project: in.Project,
 				},
 			)
+		case in.Handle != "":
+			err = madeOutputError("handle")
 		case in.Name != "":
 			err = madeOutputError("name")
 		case in.Group != nil:
 			err = madeOutputError("group")
-		case in.Description != "":
-			err = madeOutputError("description")
 		case in.Project != nil:
 			err = madeOutputError("project")
 		default:

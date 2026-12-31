@@ -83,7 +83,6 @@ func openBenchChannels(
 ) (*channel.Service, io.MultiCloser) {
 	b.Helper()
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
 	})
 	if err != nil {

@@ -587,7 +587,6 @@ func (s *Service) arrivals(
 	arrivals := make(map[group.Sibling]Key, len(changing))
 	for _, c := range changing {
 		moved := next(c)
-		moved.Handle = normalizeName(moved.Handle)
 		if to := placeOf(moved); to != placeOf(c) {
 			arrivals[to] = c.Key()
 		}

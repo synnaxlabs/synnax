@@ -132,6 +132,48 @@ var _ = Describe("FitsCased", func() {
 	)
 })
 
+var _ = Describe("FromDashed", func() {
+	DescribeTable("Should make a handle that keeps capitals and dashes",
+		func(name string, expected handle.Handle) {
+			made := handle.FromDashed(name, "channel")
+			Expect(made).To(Equal(expected))
+			Expect(handle.FitsDashed(made)).To(BeTrue())
+			Expect(handle.FromDashed(made, "channel")).To(Equal(expected))
+		},
+		Entry("that is a handle", "PT-FU-01", handle.Handle("PT-FU-01")),
+		Entry("with underscores at its ends", "__a__", handle.Handle("__a__")),
+		Entry("with a space after a dash", "PT-FU 01", handle.Handle("PT-FU_01")),
+		Entry("with a dash between spaces", "Tank - Top", handle.Handle("Tank_Top")),
+		Entry("with a stretch of dashes", "a--b c", handle.Handle("a-b_c")),
+		Entry("with symbols at its ends", "-Tank (psi)-", handle.Handle("Tank_psi")),
+		Entry("that starts with a digit", "1-PT", handle.Handle("_1-PT")),
+		Entry("with an accent", "Débit", handle.Handle("Debit")),
+		Entry("that names no file", "COM1", handle.Handle("COM1")),
+		Entry("in another script", "压力", handle.Handle("channel")),
+		Entry(
+			"that is too long",
+			strings.Repeat("a", 127)+"-b",
+			strings.Repeat("a", 127),
+		),
+	)
+})
+
+var _ = Describe("FitsDashed", func() {
+	DescribeTable("Should report whether a name can be a handle",
+		func(name string, expected bool) {
+			Expect(handle.FitsDashed(name)).To(Equal(expected))
+		},
+		Entry("with a dash and capitals", "PT-FU-01", true),
+		Entry("that starts with an underscore", "_1", true),
+		Entry("that starts with a dash", "-a", false),
+		Entry("that starts with a digit", "1a", false),
+		Entry("with a dot", "a.b", false),
+		Entry("that is empty", "", false),
+		Entry("of the longest length", strings.Repeat("a", 128), true),
+		Entry("that is too long", strings.Repeat("a", 129), false),
+	)
+})
+
 var _ = Describe("CheckChange", func() {
 	DescribeTable("Should accept a change",
 		func(prev, next handle.Handle) {

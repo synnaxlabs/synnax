@@ -559,7 +559,7 @@ func (p importPass) extraChannel(
 		return channel.Channel{}, err
 	}
 	return channel.Channel{
-		Handle:     place.Name,
+		Handle:   place.Handle,
 		Group:    place.Group,
 		DataType: telem.TimestampT,
 		Virtual:  users[0].Virtual,

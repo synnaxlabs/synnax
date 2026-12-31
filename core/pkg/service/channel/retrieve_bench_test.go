@@ -49,7 +49,6 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	node := testutil.OpenNode(b.Context())
 	var svc *channel.Service
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
 		MoveMembers: func(
 			ctx context.Context, tx gorp.Tx, groups []group.Key, top *resource.ID,
 		) error {

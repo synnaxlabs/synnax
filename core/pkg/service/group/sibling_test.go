@@ -64,7 +64,7 @@ var _ = Describe("NewMemberIndex", func() {
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: nameRules},
+			group.ServiceConfig{DB: db},
 		))
 		members = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *member]{
 			DB:   db,

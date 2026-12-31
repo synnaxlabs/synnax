@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -33,7 +34,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, deletes, and renames channels within a single transaction. A create
+// Writer creates, deletes, and edits channels within a single transaction. A create
 // makes no storage. It deletes the storage of deleted channels after the commit, and a
 // failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer is
 // not safe for concurrent use.
@@ -58,7 +59,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 type createOptions struct {
-	retrieveIfNameExists bool
+	retrieveIfExists bool
 	// builtin is true when Declare creates the channels, which the channel limit does
 	// not count.
 	builtin bool
@@ -73,14 +74,14 @@ func (o createOptions) limited(ch Channel) bool { return !o.builtin && !ch.Virtu
 // CreateOption configures the behavior of a Create or CreateMany call.
 type CreateOption func(*createOptions)
 
-// RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
-// in the same folder already exists, populates the provided channel from the existing
+// RetrieveIfExists returns a CreateOption that, when a channel with the same handle in
+// the same folder already exists, populates the provided channel from the existing
 // record instead of returning an error. A channel with no group matches a channel at
 // the top of its project, or at the top of Global when it names none. A provided
-// channel whose key holds a stored channel of the same name takes that channel, in any
+// channel whose key holds a stored channel of the same handle takes that channel, in any
 // folder.
-func RetrieveIfNameExists() CreateOption {
-	return func(o *createOptions) { o.retrieveIfNameExists = true }
+func RetrieveIfExists() CreateOption {
+	return func(o *createOptions) { o.retrieveIfExists = true }
 }
 
 // SetGroup applies a set of the group to each channel with keys, moving it into g, or
@@ -108,8 +109,8 @@ func (w Writer) MoveToTop(ctx context.Context, p *project.Key, keys ...Key) erro
 }
 
 // Apply applies the actions to the channel with the given key and attaches them to the
-// transaction of w, with any actions it computes, which it returns. A rename writes
-// only the channel record. A move into a group also moves the channel into the project
+// transaction of w, with any actions it computes, which it returns. A change
+// of the handle writes only the channel record. A move into a group also moves the channel into the project
 // of the group, or out of its project when the group is global, whatever project acts
 // name. A move into another project moves it out of its group. Apply returns an error
 // wrapping validate.ErrValidation for an invalid action or result, and
@@ -139,22 +140,22 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	if err = validateDescription(next); err != nil {
+	if err = validateName(next); err != nil {
 		return nil, err
 	}
 	if next.Handle != prev.Handle {
-		if err = w.svc.checkRename(prev, next.Handle, false); err != nil {
+		if err = w.svc.checkHandle(prev, next.Handle, false); err != nil {
 			return nil, validate.PathedError(err, "0")
 		}
 	}
 	if next.Handle != prev.Handle || !sameGroup(prev.Group, next.Group) {
 		if err = checkPath(next.Group, next.Handle); err != nil {
-			return nil, validate.PathedError(err, "0", "name")
+			return nil, validate.PathedError(err, "0", "handle")
 		}
 	}
-	// One write of the name and the place checks the name at the new place.
+	// One write of the handle and the place checks the handle at the new place.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-		return nil, nameTaken(err, siblings([]Channel{next}))
+		return nil, handleTaken(err, siblings([]Channel{next}))
 	}
 	if next.Unit != prev.Unit {
 		w.claimUnit(next)
@@ -343,8 +344,11 @@ func (w Writer) Create(ctx context.Context, c *Channel, opts ...CreateOption) er
 
 // CreateMany creates multiple channels, and the Core assigns the key of each. A channel
 // in a group takes the project of the group, and fails when it names another project.
-// The error of a failed channel is a validate.PathError whose path starts with the
-// position of the channel in channels.
+// A channel with a name and no handle takes the handle that its name gives, such as
+// Tank_Pressure for "Tank Pressure". A taken handle fails, also one from a name, since
+// a second channel with a number would split the data of a script that runs twice. The
+// error of a failed channel is a validate.PathError whose path starts with the position
+// of the channel in channels.
 func (w Writer) CreateMany(
 	ctx context.Context, channels *[]Channel, opts ...CreateOption,
 ) error {
@@ -443,16 +447,15 @@ func (w Writer) DeletePlanned(
 	return w.delete(ctx, keys, &effects)
 }
 
-// DeleteManyByNames deletes the top-level channels with the given names, compared in
-// NFC. Unless allowBuiltin is true, deleting any built-in channel returns an error and
+// DeleteManyByHandles deletes the top-level channels with the given handles. Unless allowBuiltin is true, deleting any built-in channel returns an error and
 // no channels are deleted. When a writer holds one of the channels, the commit of the
 // transaction fails with an error that wraps cesium.ErrOpen.
-func (w Writer) DeleteManyByNames(
-	ctx context.Context, names []string, allowBuiltin bool,
+func (w Writer) DeleteManyByHandles(
+	ctx context.Context, handles []Handle, allowBuiltin bool,
 ) error {
-	places := make([]group.Sibling, len(names))
-	for i, name := range names {
-		places[i].Name = name
+	places := make([]group.Sibling, len(handles))
+	for i, h := range handles {
+		places[i].Name = h
 	}
 	var res []Channel
 	if err := w.svc.NewRetrieve().
@@ -494,38 +497,39 @@ func (s *Service) checkDeletion(
 	return nil
 }
 
-// Rename renames the channel with the given key to newName, and attaches a rename
-// action. Unless allowBuiltin is true, renaming a built-in channel returns an error. It
-// checks only the new name, so it also renames a stored channel that a newer rule
+// ChangeHandle gives the channel with the given key the handle next, and attaches a set
+// of the handle. Unless allowBuiltin is true, a built-in channel returns an error. It
+// checks only the new handle, so it also changes a stored channel that a newer rule
 // refuses, such as one with no data type.
-func (w Writer) Rename(
-	ctx context.Context, key Key, newName string, allowBuiltin bool,
+func (w Writer) ChangeHandle(
+	ctx context.Context, key Key, next Handle, allowBuiltin bool,
 ) error {
-	newName = normalizeName(newName)
 	var place group.Sibling
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
-			if err := w.svc.checkRename(*c, newName, allowBuiltin); err != nil {
+			if err := w.svc.checkHandle(*c, next, allowBuiltin); err != nil {
 				return nil, validate.PathedError(err, "0")
 			}
-			if newName != c.Handle {
-				if err := checkPath(c.Group, newName); err != nil {
-					return nil, validate.PathedError(err, "0", "name")
+			if next != c.Handle {
+				if err := checkPath(c.Group, next); err != nil {
+					return nil, validate.PathedError(err, "0", "handle")
 				}
 			}
-			c.Handle = newName
+			c.Handle = next
 			place = placeOf(*c)
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nameTaken(err, []group.Sibling{place})
+		return handleTaken(err, []group.Sibling{place})
 	}
-	w.dispatcher.Attach(w.tx, key, NewRenameAction(RenamePayload{Name: newName}))
+	w.dispatcher.Attach(w.tx, key, NewSetAction(
+		SetPayload{Path: []string{"handle"}, Value: next},
+	))
 	return nil
 }
 
-// create orchestrates channel creation: it validates names, resolves existing channels,
+// create orchestrates channel creation: it fills and checks handles, resolves existing channels,
 // allocates keys through the distribution allocator, and writes the rich channel
 // records to the table.
 func (w Writer) create(
@@ -537,7 +541,7 @@ func (w Writer) create(
 		return err
 	}
 	var keys Keys
-	if opts.retrieveIfNameExists && slices.ContainsFunc(channels, func(c Channel) bool {
+	if opts.retrieveIfExists && slices.ContainsFunc(channels, func(c Channel) bool {
 		return c.Key().Assigned()
 	}) {
 		keys = KeysFromChannels(channels)
@@ -548,12 +552,12 @@ func (w Writer) create(
 		err    error
 	)
 	// Reset channels that already exist to their stored records.
-	if opts.retrieveIfNameExists {
+	if opts.retrieveIfExists {
 		if stored, err = w.svc.resetStored(ctx, w.tx, channels, keys); err != nil {
 			return err
 		}
 	}
-	if err := checkCreatedNames(channels, stored); err != nil {
+	if err := checkCreatedHandles(channels, stored); err != nil {
 		return err
 	}
 	written, err := w.allocateNew(ctx, channels, opts)
@@ -566,25 +570,45 @@ func (w Writer) create(
 	return w.attachCreates(ctx, written)
 }
 
-// validateDescription returns a validation error when the description of ch is not
-// valid UTF-8, which has no length in characters.
-func validateDescription(ch Channel) error {
+// validateName returns a validation error when the name of ch is not valid UTF-8, which
+// has no length in characters.
+func validateName(ch Channel) error {
 	if utf8.ValidString(ch.Name) {
 		return nil
 	}
-	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "name")
 }
 
-// validateCreate validates each channel and its group, and gives a channel in a group
-// the project of the group. checkCreatedNames checks the names once the create knows
-// which channels exist.
+// takeHandle gives ch, a new channel with a name and no handle, the handle that its
+// name gives. It returns a validation error when the name holds no letter or digit of a
+// handle.
+func takeHandle(ch *Channel) error {
+	if ch.Handle != "" || ch.Name == "" {
+		return nil
+	}
+	if ch.Handle = handle.FromDashed(ch.Name, ""); ch.Handle != "" {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf(
+		"the name %q has no letter or digit that a handle can hold, so give the "+
+			"channel a handle",
+		ch.Name,
+	), "handle")
+}
+
+// validateCreate gives each channel its handle, validates it and its group, and gives a
+// channel in a group the project of the group. checkCreatedHandles checks the paths
+// once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	projects := make(map[group.Key]*project.Key)
-	for i, ch := range channels {
-		if err := ch.Validate(); err != nil {
+	for i := range channels {
+		if err := takeHandle(&channels[i]); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
-		if err := validateDescription(ch); err != nil {
+		if err := channels[i].Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateName(channels[i]); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := w.takeProject(ctx, &channels[i], projects); err != nil {
@@ -624,25 +648,21 @@ func (w Writer) takeProject(
 	return nil
 }
 
-// checkCreatedNames puts the name of each channel that the create writes in NFC and
-// checks it against the name rule. A channel at a position in stored keeps the name of
-// its stored record, which a Core that ran with the old flag may have made. The sibling
-// index refuses a name that another channel holds in its folder when the create writes.
-func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
+// checkCreatedHandles checks that each channel that the create writes can take its path.
+// A channel at a position in stored keeps the handle of its stored record. The sibling
+// index refuses a handle that another channel or a folder holds in its folder when the
+// create writes.
+func checkCreatedHandles(channels []Channel, stored set.Set[int]) error {
 	for i := range channels {
 		if stored.Contains(i) {
 			continue
 		}
-		channels[i].Handle = normalizeName(channels[i].Handle)
-		if err := checkSegment(channels[i].Handle); err != nil {
-			return validate.PathedError(err, strconv.Itoa(i), "name")
-		}
 		if err := checkPath(channels[i].Group, channels[i].Handle); err != nil {
-			return validate.PathedError(err, strconv.Itoa(i), "name")
+			return validate.PathedError(err, strconv.Itoa(i), "handle")
 		}
 	}
-	// A repeat fails here, so a clash of sibling names names one position.
-	return validateRepeatedNames(siblings(channels))
+	// A repeat fails here, so a clash of sibling handles names one position.
+	return validateRepeatedHandles(siblings(channels))
 }
 
 // prepareCreate clears the key of each channel, which the Core assigns. A channel with
@@ -659,8 +679,8 @@ func prepareCreate(channels []Channel) {
 
 // resetStored resets each channel that exists in snap to its stored record. keys holds
 // the key that the request gave each channel, or is nil when the request gave none. A
-// channel whose key holds a stored channel of the same name resets to that channel. Of
-// the others at one place, the first resets to the channel that holds its name there.
+// channel whose key holds a stored channel of the same handle resets to that channel. Of
+// the others at one place, the first resets to the channel that holds its handle there.
 func (s *Service) resetStored(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -669,9 +689,6 @@ func (s *Service) resetStored(
 ) (set.Set[int], error) {
 	reset := make(set.Set[int])
 	places := siblings(channels)
-	for i := range places {
-		places[i].Name = normalizeName(places[i].Name)
-	}
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.Assigned() })
 	if len(keyed) > 0 {
 		var byKey []Channel
@@ -759,7 +776,7 @@ func (w Writer) allocateAndWrite(
 	newIndices []int,
 	opts createOptions,
 ) (Keys, error) {
-	if err := w.refuseTakenNames(ctx, channels, newIndices); err != nil {
+	if err := w.refuseTakenHandles(ctx, channels, newIndices); err != nil {
 		return nil, err
 	}
 	if err := w.checkLimit(channels, newIndices, opts); err != nil {
@@ -790,9 +807,9 @@ func (w Writer) allocateAndWrite(
 		Exclusive().
 		Entries(new(lo.ToSlicePtr(toCreate))).
 		Exec(ctx, w.tx); err != nil {
-		// A request repeats no name in a folder (validateRepeatedNames), so a clash
+		// A request repeats no handle in a folder (validateRepeatedHandles), so a clash
 		// sits at one position.
-		return nil, nameTaken(err, siblings(channels))
+		return nil, handleTaken(err, siblings(channels))
 	}
 	w.recordCreated(limited, slices.ContainsFunc(toCreate, recordsClock))
 	return KeysFromChannels(toCreate), nil
@@ -820,11 +837,11 @@ func (w Writer) recordCreated(keys Keys, madeClock bool) {
 	})
 }
 
-// refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
+// refuseTakenHandles refuses a channel at newIndices in channels whose handle a channel or
 // a folder holds in its folder, before any key is allocated, so that the create uses no
 // key. It returns the error that the sibling index returns at commit, which stays the
 // rule for every write path.
-func (w Writer) refuseTakenNames(
+func (w Writer) refuseTakenHandles(
 	ctx context.Context,
 	channels []Channel,
 	newIndices []int,
@@ -837,7 +854,7 @@ func (w Writer) refuseTakenNames(
 			return err
 		}
 		if found {
-			return nameTaken(clash, siblings(channels))
+			return handleTaken(clash, siblings(channels))
 		}
 	}
 	return nil
@@ -863,19 +880,19 @@ func (w Writer) checkLimit(
 	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
 }
 
-// validateRepeatedNames rejects a request that names one channel name twice in one
+// validateRepeatedHandles rejects a request that holds one channel handle twice in one
 // folder.
-func validateRepeatedNames(places []group.Sibling) error {
+func validateRepeatedHandles(places []group.Sibling) error {
 	seen := make(set.Set[group.Sibling], len(places))
 	for i, s := range places {
 		if seen.Contains(s) {
 			return validate.PathedError(
 				errors.Wrapf(
 					validate.ErrValidation,
-					"duplicate channel name '%s' in request",
+					"duplicate channel handle %s in request",
 					s.Name,
 				),
-				fmt.Sprintf("[%d].name", i),
+				fmt.Sprintf("[%d].handle", i),
 			)
 		}
 		seen.Add(s)
@@ -883,7 +900,7 @@ func validateRepeatedNames(places []group.Sibling) error {
 	return nil
 }
 
-// placeOf returns the place of c: its name in its folder, or with no folder at the top
+// placeOf returns the place of c: its handle in its folder, or with no folder at the top
 // of its project, or of Global when it has no project.
 func placeOf(c Channel) group.Sibling {
 	s := group.Sibling{Name: c.Handle}
@@ -906,10 +923,10 @@ func siblings(channels []Channel) []group.Sibling {
 }
 
 // nameTaken returns err as a validation error at the request position of the channel
-// whose name clashes when err is a clash of sibling names, and returns err unchanged
+// whose handle clashes when err is a clash of sibling handles, and returns err unchanged
 // otherwise. places holds the place of each channel of the request, at its position.
 // errors.As finds the gorp.UniqueError of the clash in the error.
-func nameTaken(err error, places []group.Sibling) error {
+func handleTaken(err error, places []group.Sibling) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
 		return err
@@ -1003,34 +1020,27 @@ func (w Writer) deleteRecords(
 	return claimed, droppedClock, nil
 }
 
-// checkRename returns a validation error when c cannot take the name next. It checks
-// only the name, so a rename keeps each other field that a newer rule refuses. A stored
-// name that the rule refuses stays writable while a rename keeps it, in any normal
-// form.
-func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
+// checkHandle returns a validation error when c cannot take the handle next. It checks
+// only the handle, so a change of it keeps each other field that a newer rule refuses.
+func (s *Service) checkHandle(c Channel, next Handle, allowBuiltin bool) error {
 	if !allowBuiltin && s.IsBuiltin(c.Key()) {
-		return validate.Errorf("can't rename built-in channel %q", c.Handle)
+		return validate.PathedError(validate.Errorf(
+			"cannot change the handle of built-in channel %s", c.Handle,
+		), "handle")
 	}
-	v := validate.New()
-	if v.NotEmptyString("name", next) {
-		return v.Error()
-	}
-	if next == normalizeName(c.Handle) {
-		return nil
-	}
-	return validate.PathedError(checkSegment(next), "name")
+	return validate.PathedError(handle.CheckDashed(next), "handle")
 }
 
-// CheckRename returns the error that Writer.Rename of the channel key to name returns
-// for a built-in channel, a name that breaks the name rule, or a name that a channel or
-// a folder beside the channel holds, as seen by snap. It returns nil for a name whose
-// holder allowed refuses, so that its answer names no record that the caller cannot
-// see. A nil allowed accepts each record.
-func (s *Service) CheckRename(
+// CheckHandle returns the error that Writer.ChangeHandle of the channel key to next
+// returns for a built-in channel, a handle that breaks the format, or a handle that a
+// channel or a folder beside the channel holds, as seen by snap. It returns nil for a
+// handle whose holder allowed refuses, so that its answer names no record that the
+// caller cannot see. A nil allowed accepts each record.
+func (s *Service) CheckHandle(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
-	name string,
+	next Handle,
 	allowed func(resource.ID) (bool, error),
 ) error {
 	var c Channel
@@ -1040,14 +1050,13 @@ func (s *Service) CheckRename(
 		Exec(ctx, snap); err != nil {
 		return err
 	}
-	name = normalizeName(name)
-	if err := s.checkRename(c, name, false); err != nil {
+	if err := s.checkHandle(c, next, false); err != nil {
 		return validate.PathedError(err, "0")
 	}
-	if name == normalizeName(c.Handle) {
+	if next == c.Handle {
 		return nil
 	}
-	c.Handle = name
+	c.Handle = next
 	return clashError(s.cfg.Group.CheckArrivals(
 		ctx, snap, []group.Arrival{arrivalOf(c)}, nil, allowed,
 	))

@@ -31,7 +31,6 @@ var _ = Describe("Resources", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: nameRules,
 			DB:        db,
 		}))
 	})

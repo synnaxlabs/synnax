@@ -411,7 +411,7 @@ func (s *Service) readersOf(
 		return readers{}, err
 	}
 	for _, p := range paths {
-		if to, ok := c.above(p.Folders, p.Name); ok {
+		if to, ok := c.above(p.Folders, p.Handle); ok {
 			r.after = to.project
 		}
 	}

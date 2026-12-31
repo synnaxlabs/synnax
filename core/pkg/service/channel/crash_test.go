@@ -364,7 +364,6 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 	}
 	groups, err := group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
-		NameRules: channeltestutil.NameRules(),
 	})
 	if err != nil {
 		return err

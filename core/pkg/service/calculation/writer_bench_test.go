@@ -38,7 +38,6 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 	}
 	groups, err := group.OpenService(b.Context(), group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)

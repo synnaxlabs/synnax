@@ -164,7 +164,6 @@ var _ = Describe("Service", func() {
 		statuses = tasksCfg.Status
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
