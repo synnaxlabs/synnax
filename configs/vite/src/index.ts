@@ -25,6 +25,7 @@ export {
   publishedExports,
 } from "./modules.js";
 export { namespaceExports } from "./namespaces.js";
+export { stateClasses } from "./stateClasses.js";
 
 export interface Options {
   name: string;

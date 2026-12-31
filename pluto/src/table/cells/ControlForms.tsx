@@ -115,7 +115,7 @@ export const SetpointForm = (props: FormProps): ReactElement => (
     {...props}
     appearance={
       <>
-        <Form.TextField path={setpointPath.units} label="Units" padHelpText={false} />
+        <Command.UnitsField />
         <Form.Field path={setpointPath.level} label="Size" padHelpText={false}>
           {(p) => <Select.Text.Level {...p} />}
         </Form.Field>

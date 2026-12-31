@@ -1271,6 +1271,40 @@ var _ = Describe("Validation Rules", func() {
 		Expect(strings.Count(content, "zod.atMost(")).To(Equal(1))
 	})
 
+	It("Should let a union variant override a field of a refined base", func() {
+		source := `
+			@ts output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Payload struct {
+				name string
+			}
+
+			Choice union on type extends Base {
+				fast {
+					sample_rate float64 = 50
+				}
+				named Payload
+			}
+
+			Plain union on type {
+				first {
+					sample_rate float64 = 50
+				}
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			"const fastChoiceZSchema = baseZ.safeExtend({",
+			"const namedChoiceZSchema = baseZ.safeExtend(payloadZ.shape).safeExtend({",
+			"const firstPlainZSchema = z.object({",
+		).ToNotContain("baseZ.extend(")
+	})
+
 	Describe("Restated fields", func() {
 		const base = `
 			@ts output "out"

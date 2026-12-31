@@ -125,7 +125,7 @@ const openForm = async (rack?: rack.Key): Promise<HTMLInputElement> => {
   await renderModalOpener(CAN.Bus.useConnectModal, [rack == null ? {} : { rack }], {
     client,
   });
-  return await screen.findByPlaceholderText<HTMLInputElement>("can0");
+  return await screen.findByLabelText<HTMLInputElement>(/^Interface/);
 };
 
 /** Opens the connect form on a stored bus, and returns the input that shows text. */
@@ -160,7 +160,7 @@ const expectBlocked = async (reason: string): Promise<void> => {
   fireEvent.pointerOver(findButton(), { pointerType: "mouse" });
   expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
   fireEvent.click(findButton());
-  fireEvent.keyDown(screen.getByPlaceholderText("can0"), { key: "ArrowDown" });
+  fireEvent.keyDown(screen.getByLabelText(/^Interface/), { key: "ArrowDown" });
   await act(async () => {});
   expect(screen.queryByRole("listbox")).toBeNull();
 };
