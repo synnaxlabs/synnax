@@ -67,6 +67,15 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
+/**
+ * @returns the status that a select shows. A null query asks for no channels, so the
+ * select shows its empty content and no failure.
+ */
+const shownStatus = <S,>(
+  query: ListQuery | null | undefined,
+  status: S,
+): S | undefined => (query === null ? undefined : status);
+
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
   query === null ? null : { ...query, includePath: true };
 
@@ -110,7 +119,7 @@ export const SelectMultiple = ({
       haulType={HAUL_TYPE}
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       icon={<Icon.Channel />}
       triggerProps={withDefaults(matches, triggerProps)}
       renderTag={channelTag}
@@ -148,7 +157,7 @@ export const SelectSingle = ({
     <Select.Single<channel.Key, channel.Channel | undefined>
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
       triggerProps={{

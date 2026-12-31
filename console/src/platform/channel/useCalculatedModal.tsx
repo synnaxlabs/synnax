@@ -118,6 +118,8 @@ const readsQuery = (
 ): Channel.ListQuery | null =>
   reads.length === 0 ? null : { where: { path: { in: reads } }, project };
 
+const NO_READS = "The expression reads no channels";
+
 const ExpressionEditor = ({
   value,
   onChange,
@@ -375,6 +377,7 @@ const Calculated = ({
               <Channel.SelectSingle
                 value={primaryUnread ? 0 : value}
                 query={primaryQuery}
+                emptyContent={projectLoading ? <></> : NO_READS}
                 onChange={(v: channel.Key | null) => onChange(v ?? 0)}
                 allowNone
                 full="x"
