@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -188,12 +188,12 @@ var _ = Describe("Layer", func() {
 	)
 
 	It(
-		"Should create an Arc directory and move an Arc into it in one transaction",
+		"Should create an Arc folder and move an Arc into it in one transaction",
 		func(ctx SpecContext) {
-			u := newUser(ctx, resource.TypeArc, resource.TypeArcDirectory)
-			var root directory.Directory
-			Expect(svc.Arc.NewDirectoryRetrieve().
-				Where(directory.MatchNested(false)).
+			u := newUser(ctx, resource.TypeArc, resource.TypeArcFolder)
+			var root folder.Folder
+			Expect(svc.Arc.NewFolderRetrieve().
+				Where(folder.MatchNested(false)).
 				Entry(&root).
 				Exec(ctx, db)).To(Succeed())
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
@@ -206,21 +206,21 @@ var _ = Describe("Layer", func() {
 			key := uuid.New()
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
-					"endpoint": "/arc/directory/create",
-					"payload": {"directories": [
+					"endpoint": "/arc/folder/create",
+					"payload": {"folders": [
 						{"key": %[2]q, "name": "Batched", "parent": %[1]q}
 					]}
 				},
 				{
 					"endpoint": "/arc/dispatch",
 					"payload": {"key": %[3]q, "actions": [
-						{"type": "set_directory", "set_directory": {"directory": %[2]q}}
+						{"type": "set_folder", "set_folder": {"folder": %[2]q}}
 					]}
 				}
 			]}`, root.Key, key, a.Base().Key)))
 			var stored arc.Arc
 			Expect(svc.Arc.NewRetrieve().
-				Where(arc.MatchDirectories(key)).
+				Where(arc.MatchFolders(key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Base().Key).To(Equal(a.Base().Key))

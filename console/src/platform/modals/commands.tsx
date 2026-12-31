@@ -21,6 +21,7 @@ const CloseCommand = Command.create({
   icon: <Icon.Close />,
   keys: ["Mod+W"],
   job: "View",
+  requires: "Open a dialog",
 });
 
 export const COMMANDS = [CloseCommand];

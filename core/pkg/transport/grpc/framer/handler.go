@@ -133,7 +133,9 @@ func (t frameWriterRequestTranslator) Backward(
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
 		if r.Command == framer.WriterCommandOpen {
-			t.codec.UpdateDecodeOnly(keys)
+			if err = t.codec.UpdateDecodeOnly(keys); err != nil {
+				return framer.WriterRequest{}, err
+			}
 		}
 	}
 	if len(msg.Buffer) > 0 {
@@ -380,11 +382,18 @@ func (f *streamerServer) BindTo(reg grpc.ServiceRegistrar) {
 	RegisterFrameStreamerServiceServer(reg, f)
 }
 
+// New binds the frame writer, iterator, and streamer to t. Their codecs resolve channel
+// data types through channelResolver, and reject a frame that decodes to more than
+// decodeLimit bytes. errs encodes the errors that they return.
 func New(
 	t *api.Transport,
 	channelResolver codec.ChannelResolver,
+	decodeLimit int64,
 	errs *errors.Codec,
 ) fgrpc.BindableTransport {
+	newCodec := func() *codec.Codec {
+		return codec.NewDynamic(channelResolver, codec.WithDecodeLimit(decodeLimit))
+	}
 	var (
 		ws = &writerServer{
 			framerWriterServerCore: &framerWriterServerCore{
@@ -392,7 +401,7 @@ func New(
 					fgrpc.BackwardTranslator[framer.WriterRequest, *WriterRequest],
 					fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse],
 				) {
-					codec := codec.NewDynamic(channelResolver)
+					codec := newCodec()
 					return frameWriterRequestTranslator{codec: codec},
 						frameWriterResponseTranslator{}
 				},
@@ -406,7 +415,7 @@ func New(
 					fgrpc.BackwardTranslator[framer.IteratorRequest, *IteratorRequest],
 					fgrpc.ForwardTranslator[framer.IteratorResponse, *IteratorResponse],
 				) {
-					codec := codec.NewDynamic(channelResolver)
+					codec := newCodec()
 					return frameIteratorRequestTranslator{codec: codec},
 						frameIteratorResponseTranslator{codec: codec, errs: errs}
 				},
@@ -420,7 +429,7 @@ func New(
 					fgrpc.BackwardTranslator[framer.StreamerRequest, *StreamerRequest],
 					fgrpc.ForwardTranslator[framer.StreamerResponse, *StreamerResponse],
 				) {
-					codec := codec.NewDynamic(channelResolver)
+					codec := newCodec()
 					return frameStreamerRequestTranslator{
 							codec:  codec,
 							opened: new(bool),
