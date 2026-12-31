@@ -203,7 +203,7 @@ var _ = Describe("HandledTable", func() {
 					ctx, db, &pump{Key: "9", Handle: "com1"}, true,
 				)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("handle: com1 is a reserved word")),
+					MatchError(ContainSubstring(`handle: "com1" is a reserved word`)),
 				))
 			})
 		})
@@ -267,7 +267,7 @@ var _ = Describe("HandledTable", func() {
 				"an empty handle",
 				handle.Handle(""), "a handle can change, but it cannot be empty",
 			),
-			Entry("a reserved word", handle.Handle("com1"), "com1 is a reserved word"),
+			Entry("a reserved word", handle.Handle("com1"), `"com1" is a reserved word`),
 		)
 	})
 
