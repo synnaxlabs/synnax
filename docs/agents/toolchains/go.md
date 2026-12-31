@@ -314,8 +314,9 @@ Every `*_suite_test.go` must call the leak checkers from
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
   `RunSpecs`). Snapshots goroutines before each spec and asserts none leak after,
   catching leaks with per-spec precision.
-- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
-  `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
+- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite`, each
+  function of a `SynchronizedBeforeSuite`, and every `BeforeAll`, so the snapshot is
+  taken before the node creates its fixtures.
 
 The linter also reports a check in any other place, except `ShouldNotLeakGoroutines()`
 as the first statement of a `BeforeEach`.

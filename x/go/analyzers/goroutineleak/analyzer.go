@@ -131,7 +131,8 @@ func reportMisplaced(pass *analysis.Pass, placed set.Set[*ast.CallExpr]) {
 					perSpecCheck + "()`"
 			case name == leakCheck && !placed.Contains(call):
 				message = leakCheck + "() must be the first statement of a " +
-					"BeforeSuite, BeforeAll, or BeforeEach; " + perSpecCheck +
+					"BeforeSuite, SynchronizedBeforeSuite, BeforeAll, or BeforeEach " +
+					"function; " + perSpecCheck +
 					"() already covers the body of each spec"
 			default:
 				return true
@@ -181,14 +182,16 @@ func packageScopePerSpec(pass *analysis.Pass) set.Set[*ast.CallExpr] {
 			if !ok || gen.Tok != token.VAR {
 				continue
 			}
-			for _, spec := range gen.Specs {
-				for _, value := range spec.(*ast.ValueSpec).Values {
-					call, ok := value.(*ast.CallExpr)
-					if ok && calleeName(call) == perSpecCheck {
-						calls.Add(call)
-					}
+			ast.Inspect(gen, func(n ast.Node) bool {
+				if _, ok := n.(*ast.FuncLit); ok {
+					return false
 				}
-			}
+				if call, ok := n.(*ast.CallExpr); ok &&
+					calleeName(call) == perSpecCheck {
+					calls.Add(call)
+				}
+				return true
+			})
 		}
 	}
 	return calls
