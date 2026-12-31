@@ -73,6 +73,8 @@ fn retire(dir: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use desktop::failure::{FileError, find};
+
     use super::*;
 
     fn cfg(root: &Path) -> Config {
@@ -104,6 +106,34 @@ mod tests {
         left.sort();
         assert_eq!(left, ["core", "session.json"]);
         assert_eq!(std::fs::read_dir(&cfg.data_dir).unwrap().count(), 0);
+    }
+
+    fn assert_failed(step: &str, path: &Path, result: io::Result<()>) {
+        let error = result.unwrap_err();
+        let file = find::<FileError>(&error).unwrap();
+        assert_eq!((file.step, file.path.as_path()), (step, path));
+    }
+
+    #[test]
+    fn names_the_step_and_the_path_that_failed() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = cfg(root.path());
+        std::fs::write(&cfg.work_dir, "").unwrap();
+        assert_failed("read", &cfg.work_dir, sweep(&cfg));
+        // Windows says that a path below a file does not exist, so there the erase has
+        // nothing to do.
+        let step = if cfg!(windows) {
+            "create the folder"
+        } else {
+            "erase"
+        };
+        assert_failed(step, &cfg.data_dir, run(&cfg));
+
+        std::fs::remove_file(&cfg.work_dir).unwrap();
+        std::fs::create_dir(&cfg.work_dir).unwrap();
+        let retired = cfg.work_dir.join("core.1.erased");
+        std::fs::write(&retired, "").unwrap();
+        assert_failed("erase", &retired, sweep(&cfg));
     }
 
     #[test]

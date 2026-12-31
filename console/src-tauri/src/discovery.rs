@@ -20,7 +20,7 @@ use keyring_core::{Entry, Error};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::{Map, Value};
 
-use crate::failure::{on_file, on_keychain};
+use crate::failure::{on_file, on_keychain, on_missing_keychain};
 
 /// The keychain service and account of the API key.
 pub const KEY_SERVICE: &str = "com.synnaxlabs.desktop";
@@ -86,7 +86,7 @@ pub fn legacy_path(home: &Path) -> PathBuf {
 pub fn key_entry() -> io::Result<Entry> {
     keyring::Entry::store_status()
         .as_ref()
-        .map_err(on_keychain)?;
+        .map_err(on_missing_keychain)?;
     let mut modifiers = HashMap::new();
     // The uninstall docs name the Windows credential by this target name.
     let target = format!("{KEY_ACCOUNT}@{KEY_SERVICE}");
@@ -223,6 +223,7 @@ mod tests {
     use keyring_core::api::CredentialStoreApi;
 
     use super::*;
+    use crate::failure::{FileError, KeychainError, find};
 
     fn file() -> File {
         File {
@@ -413,7 +414,49 @@ mod tests {
         let path = legacy_path(dir.path());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "not json").unwrap();
-        assert!(legacy_key(&path).is_err());
+        assert_failed("read", &path, legacy_key(&path));
+    }
+
+    fn assert_failed<T: std::fmt::Debug>(step: &str, path: &Path, result: io::Result<T>) {
+        let error = result.unwrap_err();
+        let file = find::<FileError>(&error).unwrap();
+        assert_eq!((file.step, file.path.as_path()), (step, path));
+    }
+
+    #[test]
+    fn names_the_step_and_the_path_that_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder.json");
+        std::fs::create_dir(&folder).unwrap();
+        assert_failed("read", &folder, legacy_key(&folder));
+        assert_failed(
+            "remove",
+            &folder,
+            remove_files(std::slice::from_ref(&folder)),
+        );
+
+        let write = |path: &Path| swap(&[path.to_path_buf()], &key(), &file(), "syk_secret", None);
+        assert_failed("write to", &folder, write(&folder));
+        let taken = dir.path().join("taken");
+        std::fs::write(&taken, "").unwrap();
+        assert_failed(
+            "create the folder",
+            &taken,
+            write(&taken.join("desktop.json")),
+        );
+    }
+
+    #[test]
+    fn marks_a_failure_of_the_keychain() {
+        let fail = |run: fn(&Entry) -> io::Result<()>| {
+            let key = key();
+            let mock: &keyring_core::mock::Cred = key.as_any().downcast_ref().unwrap();
+            mock.set_error(Error::NoStorageAccess("the keychain is locked".into()));
+            run(&key).unwrap_err()
+        };
+        for error in [fail(remove_key), fail(|key| read_key(key).map(|_| ()))] {
+            assert!(find::<KeychainError>(&error).is_some(), "{error}");
+        }
     }
 
     #[test]

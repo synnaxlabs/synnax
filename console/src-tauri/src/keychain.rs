@@ -32,6 +32,11 @@ fn report(action: &'static str) -> impl FnOnce(Error) -> String {
 }
 
 fn entry(account: &str) -> Result<Entry, String> {
+    // Entry::new does not give the reason when there is no keychain.
+    Entry::store_status()
+        .as_ref()
+        .map_err(failure::on_missing_keychain)
+        .map_err(failure::report_io("open the keychain"))?;
     Entry::new(SERVICE, account).map_err(report("open the keychain"))
 }
 
@@ -116,6 +121,20 @@ mod tests {
         let entry = stored("sys_new");
         delete(&entry, None).unwrap();
         assert!(matches!(entry.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn explains_why_it_cannot_delete_a_token() {
+        for expected in [Some("sys_old"), None] {
+            let entry = stored("sys_old");
+            let mock: &keyring_core::mock::Cred = entry.inner.as_any().downcast_ref().unwrap();
+            mock.set_error(Error::PlatformFailure("no reply (os error 2)".into()));
+            let text = delete(&entry, expected).unwrap_err();
+            assert!(
+                text.contains("because of this error: Platform failure: no reply. Try again."),
+                "{text}"
+            );
+        }
     }
 
     #[test]

@@ -1212,6 +1212,40 @@ while true; do sleep 1; done
     }
 
     #[tokio::test]
+    async fn names_the_stderr_file_that_it_cannot_write() {
+        let stderr = |f: &Fixture| f.cfg.log_dir.join(STDERR_FILE);
+        let previous = |f: &Fixture| f.cfg.log_dir.join("core-stderr.previous.log");
+        // A folder in the place of the previous file stops the rename. A link to an
+        // absent folder stops the new file.
+        for (block, blocked) in [
+            (
+                (|f| {
+                    std::fs::write(f.cfg.log_dir.join(STDERR_FILE), "").unwrap();
+                    let previous = f.cfg.log_dir.join("core-stderr.previous.log");
+                    std::fs::create_dir(previous).unwrap();
+                }) as fn(&Fixture),
+                previous as fn(&Fixture) -> std::path::PathBuf,
+            ),
+            (
+                |f| {
+                    let absent = f.dir.path().join("absent").join("file");
+                    std::os::unix::fs::symlink(absent, f.cfg.log_dir.join(STDERR_FILE)).unwrap();
+                },
+                stderr,
+            ),
+        ] {
+            let f = Fixture::new(CRASHING, always(false));
+            std::fs::create_dir_all(&f.cfg.log_dir).unwrap();
+            block(&f);
+            let sup = Supervisor::open(f.cfg.clone()).unwrap();
+            wait_for(&sup, |s| matches!(s, Status::Failed { .. })).await;
+            let message = sup.history().last_exit.unwrap().message;
+            let start = format!("Synnax cannot write to `{}` because", blocked(&f).display());
+            assert!(message.starts_with(&start), "{message}");
+        }
+    }
+
+    #[tokio::test]
     async fn waits_for_a_locked_data_directory_without_using_up_the_restart_policy() {
         let mut f = Fixture::new(LOCKED_THRICE, always(false));
         f.cfg.probe = exists(f.dir.path().join("ready"));

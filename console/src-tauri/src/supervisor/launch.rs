@@ -120,6 +120,15 @@ mod tests {
     }
 
     #[test]
+    fn names_the_config_that_it_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("absent").join("core.json");
+        let error = write_config(&path, 4321, dir.path(), dir.path()).unwrap_err();
+        let file = desktop::failure::find::<desktop::failure::FileError>(&error).unwrap();
+        assert_eq!((file.step, &file.path), ("write to", &path));
+    }
+
+    #[test]
     fn reads_no_port_without_a_config() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(saved_port(&dir.path().join("core.json")).unwrap(), None);

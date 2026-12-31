@@ -339,9 +339,11 @@ mod tests {
     fn makes_no_secrets_without_the_fips_module() {
         let openssl = Background::run(|| Err(std::io::Error::other("no module")));
         for result in invoke_twice(openssl) {
-            assert_eq!(
-                result.unwrap_err(),
-                desktop::failure::explain(&std::io::Error::other("no module"))
+            let error = result.unwrap_err();
+            let text = error.as_str().unwrap();
+            assert!(
+                text.contains("got this error: no module. Restart"),
+                "{text}"
             );
         }
     }

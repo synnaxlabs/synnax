@@ -187,6 +187,32 @@ fn delete_pending() -> bool {
 mod tests {
     use super::*;
     use crate::supervisor::{Connection, Exit, Reason};
+    use desktop::failure::{FileError, find};
+
+    #[test]
+    fn names_the_step_and_the_path_that_failed() {
+        let assert_failed = |step: &str, path: &Path, error: io::Error| {
+            let file = find::<FileError>(&error).unwrap();
+            assert_eq!((file.step, file.path.as_path()), (step, path));
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("taken");
+        std::fs::write(&taken, "").unwrap();
+        assert_failed("read", &taken, dir_size(&taken).unwrap_err());
+
+        let log = dir.path().join(LOG);
+        std::fs::create_dir(&log).unwrap();
+        assert_failed("read", &log, log_tail(dir.path()).unwrap_err());
+
+        let export = |dest: &Path, data: &Path| {
+            let (status, history) = (Status::Stopped, History::default());
+            export(dest, "0.58.0", None, &status, &history, data, dir.path()).unwrap_err()
+        };
+        let data = dir.path().join("data");
+        let dest = dir.path().join("absent").join("out.zip");
+        assert_failed("write to", &dest, export(&dest, &data));
+        assert_failed("read", &taken, export(&dir.path().join("out.zip"), &taken));
+    }
 
     #[test]
     fn sums_the_files_of_a_tree_and_counts_an_absent_one_as_empty() {
