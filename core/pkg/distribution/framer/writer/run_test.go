@@ -22,6 +22,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Run", func() {
@@ -82,6 +83,29 @@ var _ = Describe("Run", func() {
 		Entry("stored channel", stored),
 		Entry("free channel", free),
 	)
+	It("Should deliver every response of a writer that failed",
+		func(ctx SpecContext) {
+			runner, stream, _ := open(ctx, stored)
+			requests := confluence.NewStream[writer.Request](2)
+			responses := confluence.NewStream[writer.Response]()
+			stream.InFrom(requests)
+			stream.OutTo(responses)
+			requests.Inlet() <- writer.Request{Command: writer.Command(99)}
+			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
+			requests.Close()
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			By("Failing before the client reads a response")
+			Consistently(ended).ShouldNot(Receive())
+			for _, command := range []writer.Command{99, writer.CommandCommit} {
+				var res writer.Response
+				Eventually(responses.Outlet()).Should(Receive(&res))
+				Expect(res.Command).To(Equal(command))
+				Expect(res.Err).To(MatchError(validate.ErrValidation))
+			}
+			Eventually(responses.Outlet()).Should(BeClosed())
+			Eventually(ended).Should(Receive(MatchError(validate.ErrValidation)))
+		})
 	It("Should release its channels when its context ends", func(ctx SpecContext) {
 		runner, stream, _ := open(ctx, stored)
 		_, responses := confluencetestutil.Attach(stream)
