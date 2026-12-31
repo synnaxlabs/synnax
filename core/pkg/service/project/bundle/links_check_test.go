@@ -61,6 +61,8 @@ func (linkImporter) Match(map[string]any) bool { return false }
 
 func (linkImporter) RequiresLinks() bool { return false }
 
+func (linkImporter) Format(string) imex.Format { return imex.Format{} }
+
 var _ = Describe("Import link checks", func() {
 	uniqueName := channeltestutil.UniqueChannelName
 	createFolder := func(ctx SpecContext, name string) group.Key {

@@ -7,12 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
 import synnax as sy
 from synnax import ni
+from x.strings import random_name
 
 
 def _create_device(client: sy.Synnax, rack: sy.Rack) -> ni.device.Device:
@@ -132,6 +134,52 @@ class TestNIDeviceClient:
         assert (got.name, got.resource_name) == (old.name, new.resource_name)
         with pytest.raises(sy.NotFoundError):
             client.ni.devices.retrieve(new.key)
+
+    def test_replace_other_model(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should move the channel of a port that another model does not have."""
+
+        def create(model: str, ports: int) -> ni.device.Device:
+            return client.ni.devices.create(
+                ni.device.Device(
+                    rack=rack.key,
+                    name=random_name(),
+                    resource_name=str(uuid4()),
+                    model=model,
+                    hardware=ni.device.Hardware(
+                        analog_inputs=[
+                            ni.device.AnalogInputPort(port=port)
+                            for port in range(ports)
+                        ]
+                    ),
+                )
+            )
+
+        old, new = create("PXIe-6363", 32), create("PXIe-6341", 16)
+        ch = client.channels.create(
+            name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        task = client.tasks.create(
+            name=random_name(),
+            type="ni_analog_read",
+            rack=rack.key,
+            config={
+                "channels": [
+                    {
+                        "key": "0",
+                        "type": "ai_voltage",
+                        "device": str(old.key),
+                        "port": 20,
+                        "channel": ch.key,
+                    }
+                ]
+            },
+        )
+        [unfit] = client.ni.devices.replace(old.key, new.key, dry_run=True).unfit
+        assert (unfit.address, unfit.no_address) == ("ai20", False)
+        client.ni.devices.replace(old.key, new.key, ports={ch.name: 3})
+        config: Any = client.tasks.retrieve(task.key).config
+        assert config["channels"][0]["port"] == 3
+        assert client.ni.devices.retrieve(old.key).model == "PXIe-6341"
 
     def test_dispatch_identity(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should set an identity field and keep the name."""

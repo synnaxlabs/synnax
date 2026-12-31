@@ -45,7 +45,7 @@ import {
   getBySelector,
   getInputItem,
   MONACO_TIMEOUT,
-  setViewport,
+  resizePage,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -200,7 +200,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     [900, 700],
     [480, 800],
   ])("should show every field with no scroll at %i x %i", async (width, height) => {
-    await setViewport(width, height);
+    await resizePage(width, height);
     await openModal();
     const body = getBySelector(document, ".lyra-modal__body");
     expect(body.scrollHeight).toBe(body.clientHeight);
@@ -289,7 +289,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
 
   describe("size", () => {
     it("should show every field and error without a scroll in a default window", async () => {
-      await setViewport(1080, 810);
+      await resizePage(1080, 810);
       await openModal();
       expect(hiddenHeight()).toBe(0);
       await pressCreate();
@@ -302,7 +302,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should hold the operation buttons still when the operation changes", async () => {
-      await setViewport(1080, 810);
+      await resizePage(1080, 810);
       await openModal();
       const top = (): number => screen.getByText("Min").getBoundingClientRect().top;
       const initial = top();
@@ -315,7 +315,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should scroll its fields in a small window", async () => {
-      await setViewport(1080, 500);
+      await resizePage(1080, 500);
       await openModal();
       expect(hiddenHeight()).toBeGreaterThan(0);
     });
