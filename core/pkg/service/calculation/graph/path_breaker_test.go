@@ -84,7 +84,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			calc := MustSucceed(pcalcs.Create(
 				ctx,
 				calctestutil.Calculation{
-					Name:       dep + "_calc",
+					Handle:     dep + "_calc",
 					DataType:   telem.Int64T,
 					Expression: "return " + ref + " + 1",
 				},

@@ -35,7 +35,7 @@ var _ = Describe("OpenServices", func() {
 		Expect(svcs.Group).ToNot(BeNil())
 		Expect(svcs.ChannelGraph).ToNot(BeNil())
 		input := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -48,7 +48,7 @@ var _ = Describe("OpenServices", func() {
 			Calculation: svcs.Calculation,
 		}
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       channeltestutil.UniqueChannelName(),
+			Handle:     channeltestutil.UniqueChannelName(),
 			Expression: "return " + input.Handle,
 		}))
 		calc := MustSucceed(creator.CalculationOf(ctx, out.Key()))
@@ -65,7 +65,7 @@ var _ = Describe("OpenFramer", func() {
 		svcs := OpenServices(ctx, node)
 		fr := svcs.OpenFramer(ctx, node)
 		ch := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

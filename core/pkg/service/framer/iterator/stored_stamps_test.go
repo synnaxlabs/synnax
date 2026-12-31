@@ -163,7 +163,7 @@ func openConverted(ctx context.Context, fast, slow []telem.TimeStamp) converted 
 		calc: MustSucceed(calctestutil.Creator{
 			DB: node.DB, Channel: channelSvc, Calculation: calcSvc,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       "sum",
+			Handle:     "sum",
 			Expression: "return fast + other + slow",
 			Primary:    new(old.primary.Key()),
 		})),

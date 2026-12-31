@@ -782,7 +782,7 @@ var _ = Describe("CSV", func() {
 				channels := createChannels(ctx, telem.Float32T)
 				writeSeconds(ctx, channels, 3, 4)
 				calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType:   telem.Float32T,
 					Expression: "return " + channels[0].Handle + " * 2",
 				}))
@@ -804,11 +804,11 @@ var _ = Describe("CSV", func() {
 			channels := createChannels(ctx, telem.Float32T)
 			writeSeconds(ctx, channels, 1, 2, 3)
 			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return " + channels[0].Handle + " * 2",
 			}))
 			stamps := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return time.of(" + calculated.Handle + ")",
 			}))
 			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, response(
@@ -829,7 +829,7 @@ var _ = Describe("CSV", func() {
 				channels := createChannels(ctx, telem.Float32T)
 				writeSeconds(ctx, channels, 1, 2, 3, 4)
 				calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					DataType:   telem.Float32T,
 					Expression: "return " + channels[0].Handle + " * 2",
 				}))

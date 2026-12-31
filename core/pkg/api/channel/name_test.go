@@ -67,7 +67,7 @@ var _ = Describe("Names", func() {
 		// wire returns the payload that a client gets for err.
 		wire := func(err error) errors.Payload { return codec.Encode(err, false) }
 
-		It("Should reach a client as a validation error on the channel's name", func(
+		It("Should reach a client as a validation error on the channel's handle", func(
 			ctx SpecContext,
 		) {
 			name := UniqueChannelName()
@@ -80,15 +80,15 @@ var _ = Describe("Names", func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
 				validate.Errorf(
-					"a channel named %s already exists",
+					"a channel with the handle %s already exists",
 					name,
 				),
 				"1",
-				"name",
+				"handle",
 			)))))
 		})
 
-		It("Should reach a client as a validation error on the folder's name", func(
+		It("Should reach a client as a validation error on the folder's handle", func(
 			ctx SpecContext,
 		) {
 			name := UniqueChannelName()
@@ -98,10 +98,10 @@ var _ = Describe("Names", func() {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
 				validate.Errorf(
-					"a group named %s already exists",
+					"a group with the handle %s already exists",
 					name,
 				),
-				"name",
+				"handle",
 			)))))
 		})
 	})

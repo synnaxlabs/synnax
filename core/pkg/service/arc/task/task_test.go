@@ -53,7 +53,6 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
@@ -172,7 +171,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 	db = node.DB
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
+		DB: node.DB,
 	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
@@ -420,7 +419,7 @@ var _ = Describe("Task", func() {
 	createVirtualCh := func(ctx context.Context, prefix string, dataType telem.DataType) *channel.Channel {
 		GinkgoHelper()
 		ch := &channel.Channel{
-			Handle:     prefix + "_" + uuid.New().String()[:8],
+			Handle:   prefix + "_" + uuid.New().String()[:8],
 			Virtual:  true,
 			DataType: dataType,
 		}
@@ -454,7 +453,7 @@ var _ = Describe("Task", func() {
 	createStored := func(ctx context.Context, prefix string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     prefix + "_" + uuid.New().String()[:8],
+			Handle:   prefix + "_" + uuid.New().String()[:8],
 			DataType: telem.Uint8T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -611,7 +610,7 @@ var _ = Describe("Task", func() {
 
 		It("Should create Task for Arc type", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Handle:     "factory_test_ch",
+				Handle:   "factory_test_ch",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -787,7 +786,7 @@ var _ = Describe("Task", func() {
 			"Should write no status for a successful configure driven by a command",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "config_status_test_ch_" + uuid.New().String()[:8],
+					Handle:   "config_status_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -819,7 +818,7 @@ var _ = Describe("Task", func() {
 			"Should attribute a start acknowledgment to the command and name it",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "start_ack_test_ch_" + uuid.New().String()[:8],
+					Handle:   "start_ack_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -859,7 +858,7 @@ var _ = Describe("Task", func() {
 			"Should auto-start a task at boot when auto_start is true",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "auto_start_test_ch_" + uuid.New().String()[:8],
+					Handle:   "auto_start_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -980,7 +979,7 @@ var _ = Describe("Task", func() {
 			"Should not write a terminal status when stopped silently",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "silent_stop_test_ch_" + uuid.New().String()[:8],
+					Handle:   "silent_stop_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1116,7 +1115,7 @@ var _ = Describe("Task", func() {
 			"Should not write a status when configured successfully at boot",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "boot_silent_test_ch_" + uuid.New().String()[:8],
+					Handle:   "boot_silent_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1146,7 +1145,7 @@ var _ = Describe("Task", func() {
 
 		It("Should auto-start at boot when auto_start is true", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Handle:     "boot_auto_start_test_ch_" + uuid.New().String()[:8],
+				Handle:   "boot_auto_start_test_ch_" + uuid.New().String()[:8],
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -1284,7 +1283,7 @@ var _ = Describe("Task", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Handle:     "lifecycle_test_ch_" + uuid.New().String()[:8],
+				Handle:   "lifecycle_test_ch_" + uuid.New().String()[:8],
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -1796,7 +1795,7 @@ var _ = Describe("Task", func() {
 			"Should report a failed start with the cause in the description",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "start_fail_test_ch_" + uuid.New().String()[:8],
+					Handle:   "start_fail_test_ch_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -1891,7 +1890,7 @@ var _ = Describe("Task", func() {
 				DB: db, Channel: channelSvc, Calculation: calcSvc,
 			}
 			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "slow_sum_" + uuid.New().String()[:8],
+				Handle:     "slow_sum_" + uuid.New().String()[:8],
 				Expression: fmt.Sprintf("return %s + %s", a.Handle, b.Handle),
 			}))
 			out := createVirtualCh(ctx, "slow_out", telem.Uint8T)
@@ -1948,7 +1947,7 @@ var _ = Describe("Task", func() {
 	Describe("Alarm Flow", func() {
 		It("Should update alarm statuses based on telemetry", func(ctx SpecContext) {
 			ch := &channel.Channel{
-				Handle:     "ox_pt_1",
+				Handle:   "ox_pt_1",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -2190,7 +2189,7 @@ var _ = Describe("Task", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       name + "_" + uuid.New().String()[:8],
+				Handle:     name + "_" + uuid.New().String()[:8],
 				Expression: expression,
 				Operations: ops,
 			}))
@@ -4524,7 +4523,7 @@ var _ = Describe("Task", func() {
 			"Should set a task-level warning when status.set matches multiple statuses by name",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     "report_trigger",
+					Handle:   "report_trigger",
 					Virtual:  true,
 					DataType: telem.Float32T,
 				}
@@ -5323,13 +5322,15 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				src := createVirtualCh(ctx, "stepped_src", telem.Int64T)
 				dataCh := &channel.Channel{
-					Handle:     "stepped_data_" + uuid.New().String()[:8],
+					Handle:   "stepped_data_" + uuid.New().String()[:8],
 					DataType: telem.Int64T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
 				})).To(Succeed())
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Handle, dataCh.Handle)}
+				prog := arc.Text{
+					Raw: fmt.Sprintf("%s -> %s\n", src.Handle, dataCh.Handle),
+				}
 				responses, closeStreamer := openTestStreamer(
 					ctx, channel.Keys{dataCh.Key()}, 10,
 				)
@@ -6431,7 +6432,9 @@ var _ = Describe("Task", func() {
 					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
-				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Handle, output.Handle)}
+				prog := arc.Text{
+					Raw: fmt.Sprintf("%s -> %s", calc.Handle, output.Handle),
+				}
 				svcTask := startText(ctx, prog, "test-out-of-range")
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
@@ -6476,7 +6479,7 @@ var _ = Describe("Task", func() {
 			createText := func(ctx SpecContext, name string) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Handle:     name + "_" + uuid.New().String()[:8],
+					Handle:   name + "_" + uuid.New().String()[:8],
 					DataType: telem.StringT,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -6591,7 +6594,11 @@ var _ = Describe("Task", func() {
 				secondOut := createText(ctx, "ahead_second_out")
 				startText(ctx, arc.Text{Raw: fmt.Sprintf(
 					"%s -> %s\n%s -> %s\n%s -> %s",
-					source.Handle, echo.Handle, first.Handle, firstOut.Handle, second.Handle,
+					source.Handle,
+					echo.Handle,
+					first.Handle,
+					firstOut.Handle,
+					second.Handle,
 					secondOut.Handle,
 				)}, "test-again")
 				echoes := openReader(ctx, echo, 6)
@@ -6657,7 +6664,7 @@ var _ = Describe("Task", func() {
 					source := createText(ctx, "ahead_source")
 					output := createText(ctx, "ahead_output")
 					input := channel.Channel{
-						Handle:     "ahead_input_" + uuid.New().String()[:8],
+						Handle:   "ahead_input_" + uuid.New().String()[:8],
 						DataType: telem.StringT,
 						Virtual:  true,
 						RawKey:   channel.FreeKey,
@@ -6796,7 +6803,7 @@ var _ = Describe("Task", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				input = &channel.Channel{
-					Handle:     "unit_input_" + uuid.New().String()[:8],
+					Handle:   "unit_input_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: telem.Float64T,
 					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
@@ -7255,14 +7262,14 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext, rogueSessions int, roguesAfterEntry bool) {
 				suffix := uuid.New().String()[:8]
 				p3 := &channel.Channel{
-					Handle:     "trig_align_p3_" + suffix,
+					Handle:   "trig_align_p3_" + suffix,
 					DataType: telem.Float32T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, p3)
 				})).To(Succeed())
 				goCh := &channel.Channel{
-					Handle:     "trig_align_go_" + suffix,
+					Handle:   "trig_align_go_" + suffix,
 					Virtual:  true,
 					DataType: telem.Uint8T,
 				}
@@ -7270,7 +7277,7 @@ var _ = Describe("Task", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, goCh)
 				})).To(Succeed())
 				marker := &channel.Channel{
-					Handle:     "trig_align_marker_" + suffix,
+					Handle:   "trig_align_marker_" + suffix,
 					Virtual:  true,
 					DataType: telem.Uint8T,
 				}

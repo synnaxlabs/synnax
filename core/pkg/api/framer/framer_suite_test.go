@@ -214,7 +214,7 @@ func createVirtual(ctx SpecContext, dt telem.DataType) channel.Channel {
 func calculate(ctx SpecContext, expression string) calculation.Calculation {
 	GinkgoHelper()
 	output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-		Name:       UniqueChannelName(),
+		Handle:     UniqueChannelName(),
 		Expression: expression,
 	}))
 	return MustSucceed(creator.CalculationOf(ctx, output.Key()))

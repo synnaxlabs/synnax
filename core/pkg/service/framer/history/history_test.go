@@ -162,7 +162,7 @@ func storedCalculation(k calculation.Key) (key, value []byte) {
 func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Handle:     UniqueChannelName(),
+		Handle:   UniqueChannelName(),
 		DataType: telem.Float32T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -305,7 +305,7 @@ var _ = Describe("History", func() {
 		calculate := func(ctx SpecContext, expression string) channel.Channel {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return " + expression,
 			}))
 		}
@@ -583,7 +583,7 @@ var _ = Describe("History", func() {
 						) channel.Channel {
 							GinkgoHelper()
 							c := calctestutil.Calculation{
-								Name:       UniqueChannelName(),
+								Handle:     UniqueChannelName(),
 								Expression: "return " + expression,
 								Primary:    primary,
 							}
@@ -751,7 +751,7 @@ var _ = Describe("Publisher", func() {
 		calculate := func(expression string) channel.Channel {
 			GinkgoHelper()
 			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: UniqueChannelName(), Expression: "return " + expression,
+				Handle: UniqueChannelName(), Expression: "return " + expression,
 			}))
 		}
 		calc := calculate("1")
@@ -786,7 +786,7 @@ var _ = Describe("Publisher", func() {
 		}
 		input := createChannel(ctx)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: "return " + nameOf(ctx, input) + " * 2",
 		}))
 		sigs, pub, clock := openPublisher(ctx)

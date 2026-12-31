@@ -59,8 +59,8 @@ var _ = Describe("Create request of a v0.62 client", func() {
 	decode := func(codec http.Codec, entries ...any) apichannel.CreateRequest {
 		GinkgoHelper()
 		body := MustSucceed(codec.Encode(map[string]any{
-			"channels":                entries,
-			"retrieve_if_name_exists": true,
+			"channels":           entries,
+			"retrieve_if_exists": true,
 		}))
 		var req apichannel.CreateRequest
 		Expect(codec.Decode(body, &req)).To(Succeed())
@@ -107,7 +107,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 				Expect(req.RetrieveIfExists).To(BeTrue())
 				res := MustSucceed(createChannels(AuthedCtx(ctx, u), req))
 				Expect(res.Channels).To(ConsistOf(SatisfyAll(
-					HaveField("Name", name),
+					HaveField("Handle", name),
 					HaveField("DataType", telem.Float32T),
 					HaveField("Virtual", false),
 				)))
@@ -122,7 +122,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 			&req,
 		)).To(Succeed())
 		Expect(req).To(Equal(apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{Handle: "a", DataType: telem.Float32T}},
+			Channels: []apichannel.Channel{{Name: "a", DataType: telem.Float32T}},
 		}))
 	})
 })

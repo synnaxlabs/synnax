@@ -111,7 +111,7 @@ func (c *useCore) calculation(
 ) channel.Channel {
 	GinkgoHelper()
 	return MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-		Name: name, Expression: "return " + expression,
+		Handle: name, Expression: "return " + expression,
 	}))
 }
 
@@ -656,7 +656,7 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			pressure := c.stored(ctx, "pressure", telem.Float64T)
 			offset := c.stored(ctx, "offset", telem.Float64T)
 			MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-				Name: "running", Expression: expression, Operations: operations,
+				Handle: "running", Expression: expression, Operations: operations,
 			}))
 			output := c.calculation(ctx, "use_out", "pressure + running")
 			echo := c.calculation(ctx, "echo", "pressure * 1")
@@ -727,7 +727,7 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 		pressure := c.stored(ctx, "pressure", telem.Float64T)
 		offset := c.stored(ctx, "offset", telem.Float64T)
 		average := MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
-			Name: "average", Expression: "return offset",
+			Handle: "average", Expression: "return offset",
 			Operations: []calculation.Operation{{
 				Variant: calculation.AvgOperation{
 					Duration: new(telem.Minute),

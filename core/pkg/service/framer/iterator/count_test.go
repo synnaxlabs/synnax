@@ -57,7 +57,7 @@ var _ = Describe("Reads of a count of samples", Ordered, func() {
 		calc = MustSucceed(calctestutil.Creator{
 			DB: node.DB, Channel: channelSvc, Calculation: calcSvc,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       "count_calc",
+			Handle:     "count_calc",
 			Expression: "return f32(12 / (i64(count_dense) - 4))",
 		})).Key()
 	})

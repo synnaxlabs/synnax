@@ -65,7 +65,7 @@ var _ = Describe("time.of", func() {
 	) (compiler.Module, error) {
 		GinkgoHelper()
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: expression,
 		}))
 		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
@@ -295,7 +295,7 @@ var _ = Describe("time.of", func() {
 	) {
 		a := timed(ctx, "time_of_named_a")
 		named := create(ctx, channel.Channel{
-			Handle:     fmt.Sprintf("time_of_%d", a.Key()),
+			Handle:   fmt.Sprintf("time_of_%d", a.Key()),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -320,7 +320,7 @@ var _ = Describe("time.of", func() {
 
 	It("Should read a channel named time", func(ctx SpecContext) {
 		ch := create(ctx, channel.Channel{
-			Handle:     "time_stored",
+			Handle:   "time_stored",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})

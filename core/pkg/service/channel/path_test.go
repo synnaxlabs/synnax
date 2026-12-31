@@ -166,19 +166,6 @@ var _ = Describe("Paths", Ordered, func() {
 			)).To(Equal(stand + "_2"))
 		})
 
-		It("Should return the form in which the Core stores the name", func(
-			ctx SpecContext,
-		) {
-			composed, decomposed := "caf\u00e9", "cafe\u0301"
-			Expect(x.svc.FreeHandle(
-				ctx,
-				x.db,
-				nil,
-				channel.Place{Handle: decomposed},
-				set.New(composed),
-			)).To(Equal(composed + "_2"))
-		})
-
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			promised := set.New(name, name+"_2", top.Handle+"_2")
@@ -210,7 +197,7 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
-	It("Should read a path that holds only digits as a name, and not as a key", func(
+	It("Should read a path that holds only digits as a handle, and not as a key", func(
 		ctx SpecContext,
 	) {
 		Expect(x.keysAt(ctx, x.db, channel.MatchPaths(

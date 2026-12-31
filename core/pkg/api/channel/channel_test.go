@@ -140,7 +140,7 @@ var _ = Describe("Service", func() {
 				return createChannels(
 					KeyedCtx(AuthedCtx(ctx, u), key),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Handle:     name,
+						Handle:   name,
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}}},
@@ -171,7 +171,7 @@ var _ = Describe("Service", func() {
 					req := func() apichannel.CreateRequest {
 						return apichannel.CreateRequest{
 							Channels: []apichannel.Channel{{
-								Handle:     stored.Handle,
+								Handle:   stored.Handle,
 								DataType: telem.Float32T,
 								Virtual:  true,
 							}},
@@ -228,7 +228,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should keep the concurrency of a created channel", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, apichannel.Channel{
-				Handle:        UniqueChannelName(),
+				Handle:      UniqueChannelName(),
 				DataType:    telem.Float32T,
 				Virtual:     true,
 				Concurrency: control.ConcurrencyShared,
@@ -262,7 +262,7 @@ var _ = Describe("Service", func() {
 				created := MustSucceed(createChannels(
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
@@ -292,7 +292,7 @@ var _ = Describe("Service", func() {
 				Expect(createChannels(
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
@@ -307,7 +307,7 @@ var _ = Describe("Service", func() {
 			create   = func(ctx SpecContext) (apichannel.CreateResponse, error) {
 				return createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Handle:     existing.Handle,
+						Handle:   existing.Handle,
 						DataType: existing.DataType,
 						Virtual:  true,
 					}},
@@ -394,7 +394,7 @@ var _ = Describe("Service", func() {
 					Calculation: layer.Calculation,
 				}
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					Expression: "return 1 + 1",
 				}))
 				named := createChannel(ctx, telem.Float32T)
@@ -510,7 +510,9 @@ var _ = Describe("Service", func() {
 				return apichannel.DispatchRequest{
 					Key: ch.Key(),
 					Actions: []channel.Action{
-						channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+						channel.NewSetAction(
+							channel.SetPayload{Path: []string{"handle"}, Value: name},
+						),
 					},
 				}
 			}
@@ -1103,11 +1105,13 @@ var _ = Describe("Service", func() {
 					}}
 				}),
 				Entry("by its name", func() channel.Where {
-					return channel.Where{Handle: &filter.String{Eq: new(blocked.Handle)}}
+					return channel.Where{
+						Handle: &filter.String{Eq: new(blocked.Handle)},
+					}
 				}),
 				Entry("by its name and a match that it passes", func() channel.Where {
 					return channel.Where{
-						Handle:    &filter.String{Eq: new(blocked.Handle)},
+						Handle:  &filter.String{Eq: new(blocked.Handle)},
 						Virtual: new(true),
 					}
 				}),
@@ -1204,7 +1208,9 @@ var _ = Describe("Service", func() {
 					))
 				},
 				Entry("a name prefix", func() channel.Where {
-					return channel.Where{Handle: &filter.String{StartsWith: new(prefix)}}
+					return channel.Where{
+						Handle: &filter.String{StartsWith: new(prefix)},
+					}
 				}),
 				Entry("a branch that matches every channel", func() channel.Where {
 					return channel.Where{}
@@ -1231,7 +1237,7 @@ var _ = Describe("Service", func() {
 					"by a name and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
-							Handle:     &filter.String{Eq: new(other.Handle)},
+							Handle:   &filter.String{Eq: new(other.Handle)},
 							DataType: float32Only(),
 						}
 					},
@@ -1274,7 +1280,7 @@ var _ = Describe("Service", func() {
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
 							Handle: &filter.String{Eq: new(other.Handle)},
-							Path: &filter.Set[string]{Eq: new(prefix + "_none")},
+							Path:   &filter.Set[string]{Eq: new(prefix + "_none")},
 						}
 					},
 				),
@@ -1315,7 +1321,7 @@ var _ = Describe("Service", func() {
 					"by a key in a branch of an or that also names another channel",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{Or: []channel.Where{{
-							Key:  &filter.Set[channel.Key]{Eq: new(other.Key())},
+							Key:    &filter.Set[channel.Key]{Eq: new(other.Key())},
 							Handle: &filter.String{Eq: new(prefix + "_none")},
 						}}}
 					},

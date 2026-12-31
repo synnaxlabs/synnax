@@ -147,8 +147,8 @@ export class Channel {
   readonly uses?: Use[];
   /**
    * The handles of the channel's folders from the top, then its handle, joined by '.'.
-   * Set only by a retrieve with `includePath`, and absent when a folder on it is hidden or
-   * not cached. The payload does not carry it.
+   * Set only by a retrieve with `includePath`, and absent when a folder on it is hidden
+   * or not cached. The payload does not carry it.
    */
   readonly path?: string;
   /** The project that holds the channel, if any. A global channel has none. */
@@ -273,8 +273,8 @@ export class Channel {
   }
 
   /**
-   * Changes the name of the channel. Its handle stays. This object keeps its old name: retrieve the channel again to
-   * read the new one.
+   * Changes the name of the channel. Its handle stays. This object keeps its old name:
+   * retrieve the channel again to read the new one.
    * @throws {ValidationError} if the channel has not been created.
    */
   async rename(name: string): Promise<void> {
@@ -571,8 +571,8 @@ export class Client extends query.Retriever<
   /**
    * Creates a single channel with the given properties.
    * @param channel - The properties of the channel. `handle` names the channel in
-   * paths, Arc programs, and scripts. With only a `name`, the Core makes the handle from
-   * it: "PT 01" gives `PT_01`.
+   * paths, Arc programs, and scripts. With only a `name`, the Core makes the handle
+   * from it: "PT 01" gives `PT_01`.
    * `dataType` is the data type of its samples. The Core keeps the time of each sample:
    * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
    * `project` is the key of the project to put the channel in, at its top. A channel in
@@ -620,8 +620,8 @@ export class Client extends query.Retriever<
   /**
    * Retrieves a channel from the database using the given key, path, or query.
    * @param params - The key, the path, or a query that selects one channel. The Core
-   * reads a string as a path: one with no '.' is the channel with that handle at the top
-   * level. Pass a key as a number.
+   * reads a string as a path: one with no '.' is the channel with that handle at the
+   * top level. Pass a key as a number.
    * @param options - Set `project` to read the path in one project. A query takes the
    * key of a project as its own `project`.
    * @returns The retrieved channel.
@@ -875,8 +875,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Changes the names of the channels in one transaction, giving each key the name at its
-   * index. The handles stay.
+   * Changes the names of the channels in one transaction, giving each key the name at
+   * its index. The handles stay.
    */
   async rename(key: Key, name: string, opts?: query.WriteOptions): Promise<void>;
   async rename(keys: Key[], names: string[], opts?: query.WriteOptions): Promise<void>;

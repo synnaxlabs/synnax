@@ -34,7 +34,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 	virtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -46,7 +46,7 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 	calculated := func(ctx SpecContext, expression string) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: expression,
 		}))

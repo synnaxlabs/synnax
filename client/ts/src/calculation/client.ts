@@ -58,8 +58,9 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 /**
  * A calculation to create. With an output, the calculation writes that virtual
  * channel. With a handle or a name in place of an output, the create makes a virtual
- * output with them, in group if set, typed by the expression. Without a handle, the Core
- * makes one from the name. project puts the output at the top of a project, as on the create of a channel.
+ * output with them, in group if set, typed by the expression. Without a handle, the
+ * Core makes one from the name. project puts the output at the top of a project, as on
+ * the create of a channel.
  */
 export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
   output?: channel.Key;
@@ -139,7 +140,8 @@ export class Client extends statused.Client<
    * calculation reads, directly or through another calculation.
    * @throws {Error} if the read of a cached output channel fails. The Core created the
    * calculations and refuses a create of the same inputs again, so retrieve them by
-   * output instead. The handle of an input finds the output that the create made for it.
+   * output instead. The handle of an input finds the output that the create made for
+   * it.
    */
   override async create(
     input: CreateInput,

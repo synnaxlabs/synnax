@@ -114,7 +114,7 @@ var _ = Describe("Actions", Ordered, func() {
 			ch := create(ctx, virtual)
 			recorded := len(rec.Snapshot())
 			chs := []channel.Channel{{
-				Handle:     ch.Handle,
+				Handle:   ch.Handle,
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}}
@@ -160,7 +160,7 @@ var _ = Describe("Actions", Ordered, func() {
 		Entry("of a built-in channel", func(ctx context.Context) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -190,7 +190,9 @@ var _ = Describe("Actions", Ordered, func() {
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, stored)
 		name := UniqueChannelName()
-		rename := channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
+		rename := channel.NewSetAction(
+			channel.SetPayload{Path: []string{"handle"}, Value: name},
+		)
 		Expect(apply(ctx, ch.Key(), rename)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).Handle).To(Equal(name))
 		frames := rec.Snapshot()
@@ -206,7 +208,9 @@ var _ = Describe("Actions", Ordered, func() {
 		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{
-			channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+			channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: name},
+			),
 		}))
 	})
 
@@ -230,12 +234,12 @@ var _ = Describe("Actions", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := create(ctx, stored)
-		act := set("description", "Tank outlet")
+		act := set("name", "Tank outlet")
 		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
 		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
-			HaveField("Name", ch.Handle),
-			HaveField("Description", "Tank outlet"),
+			HaveField("Handle", ch.Handle),
+			HaveField("Name", "Tank outlet"),
 		))
 	})
 
@@ -249,7 +253,6 @@ var _ = Describe("Actions", Ordered, func() {
 			Error().To(MatchError(validate.ErrValidation))
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
-		Entry("name", "name", "renamed"),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
 		Entry("operations", "operations", []any{}),
@@ -268,10 +271,6 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 		Expect(rec.Snapshot()).To(HaveLen(recorded))
 	},
-		Entry(
-			"a remove of name",
-			channel.NewRemoveAction(channel.RemovePayload{Key: "name"}),
-		),
 		Entry(
 			"a remove of virtual",
 			channel.NewRemoveAction(channel.RemovePayload{Key: "virtual"}),

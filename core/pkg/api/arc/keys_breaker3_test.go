@@ -37,7 +37,11 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		in = channel.Channel{Handle: "bk3_in", DataType: telem.Float64T, Virtual: true}
-		out = channel.Channel{Handle: "bk3_out", DataType: telem.Float64T, Virtual: true}
+		out = channel.Channel{
+			Handle:   "bk3_out",
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
 			for _, ch := range []*channel.Channel{&in, &out} {
@@ -148,7 +152,7 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 			Channel:     channelSvc,
 			Calculation: svc.Calculation,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       "bk3_calc",
+			Handle:     "bk3_calc",
 			Expression: "return bk3_in * 2.0",
 		}))
 		a := create(ctx, textBase("bk3_same_text", "bk3_calc * 2.0 -> bk3_out"))
@@ -235,11 +239,13 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 		Expect(deployed()).To(Equal(running))
 		// A rename leaves the text reading a name that no channel holds.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).ChangeHandle(ctx, in.Key(), "bk3_in_was", false)
+			return channelSvc.NewWriter(tx).
+				ChangeHandle(ctx, in.Key(), "bk3_in_was", false)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).ChangeHandle(ctx, in.Key(), "bk3_in", false)
+				return channelSvc.NewWriter(tx).
+					ChangeHandle(ctx, in.Key(), "bk3_in", false)
 			})).To(Succeed())
 		})
 		Expect(retrieve(SubjectCtx(ctx, testRack.ResourceID()), request(key))).Error().

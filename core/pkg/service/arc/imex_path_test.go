@@ -668,7 +668,7 @@ var _ = Describe("ImEx paths", func() {
 				createIn(ctx, "", name)
 				expression := "return " + name + " * 2"
 				output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-					Name:       channeltestutil.UniqueChannelName(),
+					Handle:     channeltestutil.UniqueChannelName(),
 					Expression: expression,
 				}))
 				kept := createIn(ctx, uniqueFolder(), name)

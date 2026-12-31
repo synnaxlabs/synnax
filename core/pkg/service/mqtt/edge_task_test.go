@@ -456,11 +456,11 @@ var _ = Describe("Edge task", func() {
 				Calculation: calcSvc,
 			}
 			value := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return " + data[0].Handle + " * 2",
 			}))
 			valueTime := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return time.of(" + value.Handle + ")",
 			}))
 			start(ctx, edgeConfig(dev, edgeTag("temp_f_time", valueTime, "date_time")))

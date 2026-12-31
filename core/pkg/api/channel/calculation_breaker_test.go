@@ -68,14 +68,21 @@ var _ = Describe("Calculation records breaker", func() {
 			Channel:     channelSvc,
 			Calculation: layer.Calculation,
 		}.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}))
 	}
 	rename := func(ctx SpecContext, key channel.Key) error {
 		_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: key,
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()})},
+			Actions: []channel.Action{
+				channel.NewSetAction(
+					channel.SetPayload{
+						Path:  []string{"handle"},
+						Value: UniqueChannelName(),
+					},
+				),
+			},
 		})
 		return err
 	}
@@ -98,7 +105,7 @@ var _ = Describe("Calculation records breaker", func() {
 			c := createRecord(ctx, out.Key())
 			Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Handle:     out.Handle,
+					Handle:   out.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
@@ -169,7 +176,7 @@ var _ = Describe("Calculation records breaker", func() {
 				AuthedCtx(ctx, v),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Handle:     first.Handle,
+						Handle:   first.Handle,
 						DataType: first.DataType,
 						Virtual:  true,
 					}},

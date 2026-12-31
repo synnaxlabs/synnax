@@ -53,7 +53,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB: node.DB,
 	}))
 	groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
+		DB: node.DB,
 	}))
 	channelSvc = OpenService(ctx, node, statusSvc, groups)
 	creator = calctestutil.Creator{
@@ -71,7 +71,7 @@ var _ = Describe("Compile", func() {
 		base := channel.Channel{Handle: "base", DataType: telem.Int64T, Virtual: true}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "calc",
+			Handle:     "calc",
 			DataType:   telem.Int64T,
 			Expression: "return base * 2",
 		}))
@@ -88,13 +88,13 @@ var _ = Describe("Compile", func() {
 	DescribeTable("Should compile a valid module for a body that returns on some paths",
 		func(ctx SpecContext, name, expression string) {
 			base := channel.Channel{
-				Handle:     name + "_base",
+				Handle:   name + "_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
 			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       name,
+				Handle:     name,
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf(expression, base.Handle),
 			}))
@@ -115,13 +115,13 @@ var _ = Describe("Compile", func() {
 		ctx SpecContext,
 	) {
 		base := channel.Channel{
-			Handle:     "comment_base",
+			Handle:   "comment_base",
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "comment_calc",
+			Handle:     "comment_calc",
 			DataType:   telem.Int64T,
 			Expression: "return comment_base * 2 // doubled",
 		}))
@@ -137,7 +137,7 @@ var _ = Describe("Compile", func() {
 		base := channel.Channel{Handle: "base2", DataType: telem.Int64T, Virtual: true}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "calc2",
+			Handle:     "calc2",
 			DataType:   telem.Int64T,
 			Expression: "return base2 + 1",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
@@ -164,7 +164,7 @@ var _ = Describe("Compile", func() {
 			})).To(Succeed())
 			base, reset := channels[0], channels[1]
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: "return " + base.Handle,
 				Operations: []calculation.Operation{{
@@ -196,7 +196,7 @@ var _ = Describe("Compile", func() {
 			return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
 		})).To(Succeed())
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "calc3",
+			Handle:     "calc3",
 			DataType:   telem.Int64T,
 			Expression: "return base3 + base4",
 		}))
@@ -213,13 +213,13 @@ var _ = Describe("Compile", func() {
 
 	It("Should compile expression with derivative operation", func(ctx SpecContext) {
 		base := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return " + base.Handle,
 			Operations: []calculation.Operation{
@@ -254,7 +254,7 @@ var _ = Describe("Compile", func() {
 			})).To(Succeed())
 		})
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Int64T,
 			Expression: "return write + " + channels[2].Handle + " * 2",
 		}))
@@ -275,7 +275,7 @@ var _ = Describe("Compile", func() {
 		base := channel.Channel{Handle: "op_0", DataType: telem.Int64T, Virtual: true}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Int64T,
 			Expression: "return op_0 * 2",
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
@@ -293,7 +293,7 @@ var _ = Describe("Compile", func() {
 
 	It("Should fail with invalid expression", func(ctx SpecContext) {
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "calc4",
+			Handle:     "calc4",
 			DataType:   telem.Int64T,
 			Expression: "return 1",
 		}))
@@ -321,7 +321,7 @@ var _ = Describe("Join", func() {
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		return create(ctx, channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})
@@ -335,7 +335,7 @@ var _ = Describe("Join", func() {
 	) (compiler.Module, error) {
 		GinkgoHelper()
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: expression,
 		}))
 		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
@@ -354,7 +354,7 @@ var _ = Describe("Join", func() {
 		GinkgoHelper()
 		virtual(ctx, name+"_v")
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: "return " + name + "_v * 2",
 		}))
 	}
@@ -415,7 +415,10 @@ var _ = Describe("Join", func() {
 
 	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
 		timed(ctx, "join_no_index_a")
-		create(ctx, channel.Channel{Handle: "join_no_index_s", DataType: telem.Float32T})
+		create(
+			ctx,
+			channel.Channel{Handle: "join_no_index_s", DataType: telem.Float32T},
+		)
 		mod := MustSucceed(compileCalc(
 			ctx,
 			"join_no_index",
@@ -432,7 +435,7 @@ var _ = Describe("Join", func() {
 		timed(ctx, "join_picked_a")
 		create(ctx, channel.Channel{Handle: "join_picked_s", DataType: telem.Float32T})
 		scaled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "join_picked_scaled",
+			Handle:     "join_picked_scaled",
 			Expression: "return join_picked_s * 2",
 		}))
 		mod := MustSucceed(compileCalc(
@@ -468,7 +471,7 @@ var _ = Describe("Join", func() {
 		timed(ctx, "join_chain_a")
 		timed(ctx, "join_chain_b")
 		chained := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "join_chain_c",
+			Handle:     "join_chain_c",
 			Expression: "return join_chain_b * 2",
 		}))
 		mod := MustSucceed(compileCalc(
@@ -646,13 +649,13 @@ var _ = Describe("Check", func() {
 
 	It("Should accept a calculation whose program compiles", func(ctx SpecContext) {
 		base := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		Create(ctx, db, channelSvc, &base)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return 1.0",
 		}))
@@ -667,7 +670,7 @@ var _ = Describe("Check", func() {
 	It("Should return the compile error of an operation that the type of the "+
 		"expression does not take", func(ctx SpecContext) {
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Int64T,
 			Expression: "return 1",
 		}))
@@ -685,13 +688,13 @@ var _ = Describe("Check", func() {
 	It("Should name no channel in the hint when a channel that the expression "+
 		"writes is renamed after the analysis", func(ctx SpecContext) {
 		target := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		Create(ctx, db, channelSvc, &target)
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return 1.0",
 		}))
@@ -744,13 +747,13 @@ var _ = Describe("Compile with a comment", func() {
 	It("Should read the channels of an expression whose last line ends in a comment",
 		func(ctx SpecContext) {
 			base := channel.Channel{
-				Handle:     "compile_comment_base",
+				Handle:   "compile_comment_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
 			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: "return compile_comment_base * 2 // doubled",
 			}))

@@ -21,19 +21,19 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Description", func() {
+var _ = Describe("Name", func() {
 	var x fixture
 	BeforeEach(func() { x = fixture{db: db, svc: svc} })
 
 	uniqueWord := func() string { return fmt.Sprintf("kw%016x", rand.Uint64()) }
-	described := func(name, description string) channel.Channel {
-		ch := virtualIn(name, nil)
-		ch.Name = description
+	withName := func(handle, name string) channel.Channel {
+		ch := virtualIn(handle, nil)
+		ch.Name = name
 		return ch
 	}
-	setDescription := func(v any) channel.Action {
+	setName := func(v any) channel.Action {
 		return channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"description"},
+			Path:  []string{"name"},
 			Value: v,
 		})
 	}
@@ -45,48 +45,51 @@ var _ = Describe("Description", func() {
 		return channel.KeysFromChannels(found)
 	}
 
-	It("Should rank a channel named by the word above one that only describes it", func(
-		ctx SpecContext,
-	) {
-		word := uniqueWord()
-		named := described(word, "Pressure at the inlet of the main tank")
-		Expect(x.create(ctx, &named)).To(Succeed())
-		mentions := described(UniqueChannelName(), word)
-		Expect(x.create(ctx, &mentions)).To(Succeed())
-		found := search(ctx, word)
-		Expect(found).To(ContainElements(named.Key(), mentions.Key()))
-		Expect(found[0]).To(Equal(named.Key()))
-	})
+	It(
+		"Should rank a channel whose handle is the word above one whose name holds it",
+		func(
+			ctx SpecContext,
+		) {
+			word := uniqueWord()
+			named := withName(word, "Pressure at the inlet of the main tank")
+			Expect(x.create(ctx, &named)).To(Succeed())
+			mentions := withName(UniqueChannelName(), word)
+			Expect(x.create(ctx, &mentions)).To(Succeed())
+			found := search(ctx, word)
+			Expect(found).To(ContainElements(named.Key(), mentions.Key()))
+			Expect(found[0]).To(Equal(named.Key()))
+		},
+	)
 
-	It("Should rank an exact name above a longer name, whatever its description", func(
+	It("Should rank an exact handle above a longer handle, whatever its name", func(
 		ctx SpecContext,
 	) {
 		word := uniqueWord()
-		exact := described(word, "Pressure at the inlet of the main tank")
+		exact := withName(word, "Pressure at the inlet of the main tank")
 		Expect(x.create(ctx, &exact)).To(Succeed())
-		longer := described(word+"_2", "")
+		longer := withName(word+"_2", "")
 		Expect(x.create(ctx, &longer)).To(Succeed())
 		found := search(ctx, word)
 		Expect(found).To(ContainElements(exact.Key(), longer.Key()))
 		Expect(found[0]).To(Equal(exact.Key()))
 	})
 
-	It("Should drop the old words of a description from search after a set", func(
+	It("Should drop the old words of a name from search after a set", func(
 		ctx SpecContext,
 	) {
 		before, after := uniqueWord(), uniqueWord()
-		ch := described(UniqueChannelName(), "flow "+before)
+		ch := withName(UniqueChannelName(), "flow "+before)
 		Expect(x.create(ctx, &ch)).To(Succeed())
 		Expect(search(ctx, before)).To(ContainElement(ch.Key()))
-		Expect(x.apply(ctx, ch.Key(), setDescription("flow "+after))).To(Succeed())
+		Expect(x.apply(ctx, ch.Key(), setName("flow "+after))).To(Succeed())
 		Expect(search(ctx, before)).ToNot(ContainElement(ch.Key()))
 		Expect(search(ctx, after)).To(ContainElement(ch.Key()))
 		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("flow " + after))
 	})
 
-	It("Should drop a deleted channel from description search", func(ctx SpecContext) {
+	It("Should drop a deleted channel from the search of names", func(ctx SpecContext) {
 		word := uniqueWord()
-		ch := described(UniqueChannelName(), word)
+		ch := withName(UniqueChannelName(), word)
 		Expect(x.create(ctx, &ch)).To(Succeed())
 		Expect(x.write(ctx, func(w channel.Writer) error {
 			return w.Delete(ctx, ch.Key(), false)
@@ -94,44 +97,52 @@ var _ = Describe("Description", func() {
 		Expect(search(ctx, word)).ToNot(ContainElement(ch.Key()))
 	})
 
-	It("Should refuse a set of the description to a number", func(ctx SpecContext) {
-		ch := described(UniqueChannelName(), "kept")
+	It("Should refuse a set of the name to a number", func(ctx SpecContext) {
+		ch := withName(UniqueChannelName(), "kept")
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		Expect(x.apply(ctx, ch.Key(), setDescription(5))).
+		Expect(x.apply(ctx, ch.Key(), setName(5))).
 			To(MatchError(validate.ErrValidation))
 		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("kept"))
 	})
 
-	It("Should refuse a batch that renames and sets a description over the cap", func(
-		ctx SpecContext,
-	) {
-		ch := described(UniqueChannelName(), "kept")
-		Expect(x.create(ctx, &ch)).To(Succeed())
-		Expect(x.apply(
-			ctx,
-			ch.Key(),
-			channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()}),
-			setDescription(strings.Repeat("d", 1025)),
-		)).To(MatchError(validate.ErrValidation))
-		got := x.stored(ctx, ch.Key())
-		Expect(got.Handle).To(Equal(ch.Handle))
-		Expect(got.Name).To(Equal("kept"))
-	})
+	It(
+		"Should refuse a batch that changes the handle and sets a name over the cap",
+		func(
+			ctx SpecContext,
+		) {
+			ch := withName(UniqueChannelName(), "kept")
+			Expect(x.create(ctx, &ch)).To(Succeed())
+			Expect(x.apply(
+				ctx,
+				ch.Key(),
+				channel.NewSetAction(
+					channel.SetPayload{
+						Path:  []string{"handle"},
+						Value: UniqueChannelName(),
+					},
+				),
+				setName(strings.Repeat("d", 1025)),
+			)).To(MatchError(validate.ErrValidation))
+			got := x.stored(ctx, ch.Key())
+			Expect(got.Handle).To(Equal(ch.Handle))
+			Expect(got.Name).To(Equal("kept"))
+		},
+	)
 
 	DescribeTable(
-		"Should take a description of 1,024 characters and refuse one of 1,025",
+		"Should take a name of 1,024 characters and refuse one of 1,025",
 		func(ctx SpecContext, character string) {
 			tooLong := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("description")),
+				MatchError(ContainSubstring("name: ")),
 			)
 			longest := strings.Repeat(character, 1024)
-			ch := described(UniqueChannelName(), longest)
+			ch := withName(UniqueChannelName(), longest)
 			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(longest))
-			over := described(UniqueChannelName(), longest+character)
+			over := withName(UniqueChannelName(), longest+character)
 			Expect(x.create(ctx, &over)).To(tooLong)
-			Expect(x.apply(ctx, ch.Key(), setDescription(longest+character))).
+			Expect(x.apply(ctx, ch.Key(), setName(longest+character))).
 				To(tooLong)
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(longest))
 		},
@@ -139,51 +150,51 @@ var _ = Describe("Description", func() {
 		Entry("of four bytes", "\U0001F600"),
 	)
 
-	DescribeTable("Should refuse an action that leaves the description with no value",
+	DescribeTable("Should refuse an action that leaves the name with no value",
 		func(ctx SpecContext, action channel.Action) {
-			ch := described(UniqueChannelName(), "kept")
+			ch := withName(UniqueChannelName(), "kept")
 			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.apply(ctx, ch.Key(), action)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"[description]: the document requires a value",
+					"[name]: the document requires a value",
 				)),
 			))
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal("kept"))
 		},
-		Entry("a null set", setDescription(nil)),
+		Entry("a null set", setName(nil)),
 		Entry("a remove", channel.NewRemoveAction(channel.RemovePayload{
-			Key: "description",
+			Key: "name",
 		})),
 	)
 
-	It("Should keep the stored description on a retrieve-if-name-exists create", func(
+	It("Should keep the stored name on a retrieve-if-exists create", func(
 		ctx SpecContext,
 	) {
-		ch := described(UniqueChannelName(), "first")
+		ch := withName(UniqueChannelName(), "first")
 		Expect(x.create(ctx, &ch)).To(Succeed())
-		again := described(ch.Handle, "second")
+		again := withName(ch.Handle, "second")
 		Expect(x.create(ctx, &again, channel.RetrieveIfExists())).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
 		Expect(again.Name).To(Equal("first"))
 		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("first"))
 	})
 
-	It("Should refuse a description that is not valid UTF-8", func(ctx SpecContext) {
-		ch := described(UniqueChannelName(), "bad \xff byte")
+	It("Should refuse a name that is not valid UTF-8", func(ctx SpecContext) {
+		ch := withName(UniqueChannelName(), "bad \xff byte")
 		Expect(x.create(ctx, &ch)).To(MatchError(ContainSubstring(
-			"description: must be valid UTF-8",
+			"name: must be valid UTF-8",
 		)))
-		good := described(UniqueChannelName(), "kept")
+		good := withName(UniqueChannelName(), "kept")
 		Expect(x.create(ctx, &good)).To(Succeed())
-		Expect(x.apply(ctx, good.Key(), setDescription("bad \xff byte"))).
+		Expect(x.apply(ctx, good.Key(), setName("bad \xff byte"))).
 			To(MatchError(validate.ErrValidation))
 		Expect(x.stored(ctx, good.Key()).Name).To(Equal("kept"))
 	})
 
-	It("Should find a channel with no description by its name", func(ctx SpecContext) {
+	It("Should find a channel with no name by its handle", func(ctx SpecContext) {
 		word := uniqueWord()
-		ch := described(word, "")
+		ch := withName(word, "")
 		Expect(x.create(ctx, &ch)).To(Succeed())
 		Expect(search(ctx, word)).To(HaveExactElements(ch.Key()))
 	})

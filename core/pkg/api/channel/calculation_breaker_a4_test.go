@@ -64,7 +64,7 @@ var _ = Describe("Old API breaker a4", func() {
 	// calculated returns a calculation of input that makes its own output.
 	calculated := func(input channel.Channel) apicalculation.Input {
 		return apicalculation.Input{
-			Name: UniqueChannelName(),
+			Handle: UniqueChannelName(),
 			Calculation: calculation.Calculation{
 				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			},
@@ -223,20 +223,20 @@ var _ = Describe("Old API breaker a4", func() {
 			return out
 		}
 
-		It("Should give a bad name at each position of a batch its position", func(
+		It("Should give a bad handle at each position of a batch its position", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
 			taken := createChannel(ctx, telem.Float32T)
 			for at := range 4 {
-				for _, name := range []string{"", "bad\x00name", taken.Handle} {
+				for _, handle := range []string{"", "bad\x00name", taken.Handle} {
 					inputs := batch(input)
-					inputs[at].Name = name
+					inputs[at].Handle = handle
 					Expect(pathOf(ctx, inputs)).To(
-						Equal([]string{"calculations", strconv.Itoa(at), "name"}),
-						"position %d, name %q",
+						Equal([]string{"calculations", strconv.Itoa(at), "handle"}),
+						"position %d, handle %q",
 						at,
-						name,
+						handle,
 					)
 				}
 			}

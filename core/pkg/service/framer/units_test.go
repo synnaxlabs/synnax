@@ -49,7 +49,7 @@ var _ = Describe("Units", func() {
 		DeferClose(svc)
 		StartRun(svc.Run)
 		ch = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Units:    units{channel.UnlabeledUnit: "psi"},
 		}
@@ -184,7 +184,7 @@ var _ = Describe("Units", func() {
 			DB: n.DB, Channel: cfg.Channel, Calculation: cfg.Calculation,
 		}
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: expression,
 		})).Key()

@@ -26,9 +26,9 @@ import { vectors } from "@/testutil/vectors";
 
 describe("Where", () => {
   // The Core assigns channel keys and requires unique handles, so the store creates the
-  // channels under temporary handles before the lists open and gives each its vector handle
-  // with a suffix after. A client cannot create a built-in channel, and the Core leases
-  // a calculated channel to no node, so those vector channels have no part.
+  // channels under temporary handles before the lists open and gives each its vector
+  // handle with a suffix after. A client cannot create a built-in channel, and the Core
+  // leases a calculated channel to no node, so those vector channels have no part.
   vectors.itFiltersLive(
     vectors.read("channels", channel.payloadZ, channel.whereZ),
     () => {

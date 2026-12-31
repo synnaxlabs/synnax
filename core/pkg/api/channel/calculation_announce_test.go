@@ -195,7 +195,7 @@ var _ = Describe("Calculation announcements", func() {
 			Calculation: layer.Calculation,
 		}
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: expression,
 		}))
 	}

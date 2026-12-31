@@ -21,8 +21,8 @@ import (
 
 // Calculation describes a calculation for a Creator to create.
 type Calculation struct {
-	// Name is the name of the output channel.
-	Name string
+	// Handle is the handle of the output channel.
+	Handle string
 	// Expression is the Arc expression that the calculation evaluates.
 	Expression string
 	// Operations are the operations of the calculation.
@@ -73,7 +73,7 @@ func (c Creator) CreateMany(
 			created, err := w.CreateOutput(
 				ctx,
 				&record,
-				channel.Channel{Handle: calc.Name},
+				channel.Channel{Handle: calc.Handle},
 			)
 			if err != nil {
 				return err

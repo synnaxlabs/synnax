@@ -60,7 +60,7 @@ var _ = Describe("Samples after a change", func() {
 			DB: db, Channel: channelSvc, Calculation: calcSvc,
 		}
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: "return " + nameOf(ctx, input) + " + " + nameOf(ctx, other),
 			Primary:    primary,
 		}))

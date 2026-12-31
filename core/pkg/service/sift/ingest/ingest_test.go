@@ -486,7 +486,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a virtual channel", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -511,7 +511,7 @@ var _ = Describe("Engine", func() {
 		It("Should reject a calculated channel", func(ctx SpecContext) {
 			data := createData(ctx, telem.Float64T)
 			ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "calculated_" + uuid.New().String()[:8],
+				Handle:     "calculated_" + uuid.New().String()[:8],
 				DataType:   telem.Float64T,
 				Expression: "return " + data.Handle + " * 2",
 			}))
@@ -695,7 +695,7 @@ var _ = Describe("Engine", func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				ch = channel.Channel{
-					Handle:     "units_" + uuid.New().String()[:8],
+					Handle:   "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
 				}
@@ -770,7 +770,7 @@ var _ = Describe("Engine", func() {
 			It("Should send a whole-number channel with converted samples as decimals",
 				func(ctx SpecContext) {
 					count := channel.Channel{
-						Handle:     "units_" + uuid.New().String()[:8],
+						Handle:   "units_" + uuid.New().String()[:8],
 						DataType: telem.Int32T,
 						Units: map[channel.UnitKey]string{
 							channel.UnlabeledUnit: "m",
@@ -943,7 +943,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a channel that New rejects", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1501,7 +1501,9 @@ var _ = Describe("Engine", func() {
 				}))
 				Expect(rec.samples()).To(BeEquivalentTo(7))
 				// The first open had one flow for both channels.
-				Expect(server.FlowNames("stand")).To(ConsistOf(a.Handle, a.Handle, b.Handle))
+				Expect(
+					server.FlowNames("stand"),
+				).To(ConsistOf(a.Handle, a.Handle, b.Handle))
 			})
 
 		It("Should send more samples than one batch holds, on two clocks, once and in "+
@@ -1814,7 +1816,7 @@ var _ = Describe("Engine", func() {
 				ctx SpecContext,
 			) {
 				ch := channel.Channel{
-					Handle:     "units_" + uuid.New().String()[:8],
+					Handle:   "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",

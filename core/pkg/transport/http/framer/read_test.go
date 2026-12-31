@@ -378,7 +378,7 @@ var _ = Describe("Read", func() {
 				channels = append(channels, MustSucceed(creator.Create(
 					ctx,
 					calctestutil.Calculation{
-						Name:       UniqueChannelName(),
+						Handle:     UniqueChannelName(),
 						Expression: "return " + channels[0].Handle + " * 10",
 					},
 				)))
@@ -539,7 +539,7 @@ var _ = Describe("Read", func() {
 					telem.NewSeriesV[float32](1, 2, 0),
 				)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
+					Handle:     UniqueChannelName(),
 					Expression: "return f32(100 / i64(" + channels[0].Handle + "))",
 				}))
 				res := response(

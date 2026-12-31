@@ -130,7 +130,7 @@ func (e *benchStreamerEnv) firstOutput(
 	out, err := e.creator.Create(
 		b.Context(),
 		calctestutil.Calculation{
-			Name:       prefix + "_out",
+			Handle:     prefix + "_out",
 			DataType:   telem.Float32T,
 			Expression: "return " + live[0].Handle + " + " + name,
 			Primary:    new(live[0].Key()),

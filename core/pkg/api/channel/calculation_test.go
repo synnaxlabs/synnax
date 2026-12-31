@@ -61,7 +61,7 @@ var _ = Describe("Calculated channels", func() {
 	) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: expression,
 			Operations: ops,
 		}))
@@ -147,7 +147,7 @@ var _ = Describe("Calculated channels", func() {
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Handle:     ch.Handle,
+					Handle:   ch.Handle,
 					DataType: ch.DataType,
 					Virtual:  true,
 				}},
@@ -173,7 +173,7 @@ var _ = Describe("Calculated channels", func() {
 				AuthedCtx(ctx, u),
 				apichannel.CreateRequest{
 					Channels: []apichannel.Channel{{
-						Handle:     atTop.Handle,
+						Handle:   atTop.Handle,
 						DataType: atTop.DataType,
 						Virtual:  true,
 						Group:    &stand.Key,
@@ -342,7 +342,14 @@ var _ = Describe("Calculated channels", func() {
 			grant(ctx, channel.ResourceID(x.Key()))
 			rename := apichannel.DispatchRequest{
 				Key: x.Key(),
-				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: dead.Handle})},
+				Actions: []channel.Action{
+					channel.NewSetAction(
+						channel.SetPayload{
+							Path:  []string{"handle"},
+							Value: dead.Handle,
+						},
+					),
+				},
 			}
 			Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().
 				To(unnamed(cycle, o, y))
@@ -382,7 +389,7 @@ var _ = Describe("Calculated channels", func() {
 				resource.ID{Type: resource.TypeChannel},
 			)
 			req := apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Handle:     dead.Handle,
+				Handle:   dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}}}

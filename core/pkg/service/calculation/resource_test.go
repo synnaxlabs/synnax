@@ -40,7 +40,7 @@ var _ = Describe("Resources", func() {
 	create := func(ctx SpecContext, name string) calculation.Key {
 		GinkgoHelper()
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       name,
+			Handle:     name,
 			Expression: "return 1",
 		}))
 		return MustSucceed(creator.CalculationOf(ctx, out.Key())).Key

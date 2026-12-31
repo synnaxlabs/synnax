@@ -423,9 +423,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				}
 			}
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(stampsAt(ctx, n, l, "Stand A.clock_extra")).
+			Expect(stampsAt(ctx, n, l, "stand_a.clock_extra")).
 				To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
-			Expect(stampsAt(ctx, n, l, "Stand B.clock_extra")).
+			Expect(stampsAt(ctx, n, l, "stand_b.clock_extra")).
 				To(Equal([]telem.TimeStamp{2 * telem.SecondTS}))
 			retired := MustSucceed(channel.RetiredClocks(ctx, n.DB))
 			for i, stand := range stands {

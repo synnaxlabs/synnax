@@ -111,7 +111,7 @@ var _ = Describe("Framer", func() {
 	createCalculated := func(ctx SpecContext, input channel.Channel) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: fmt.Sprintf("return %s * 2", input.Handle),
 		}))
@@ -276,7 +276,7 @@ var _ = Describe("Framer", func() {
 				telem.NewSeriesV[float32](1, 2, 3, 4),
 			)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s * 2", data.Handle),
 			}))
@@ -312,7 +312,7 @@ var _ = Describe("Framer", func() {
 			data := createStored(ctx, telem.Int32T)
 			writeStored(ctx, data, telem.SecondTS, telem.NewSeriesV[int32](1, 0, 2))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return 10 / " + data.Handle,
 			}))
 			client, server := freightertestutil.NewStreams[
@@ -1254,7 +1254,7 @@ var _ = Describe("Framer", func() {
 							Errors: errors.NewCodec(auth.ErrorProvider()),
 						})
 						data = channel.Channel{
-							Handle:     UniqueChannelName(),
+							Handle:   UniqueChannelName(),
 							DataType: telem.Int64T,
 						}
 						Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1325,7 +1325,7 @@ var _ = Describe("Framer", func() {
 							"Should hold the clock of the stored channels once",
 							func(ctx SpecContext) {
 								other := channel.Channel{
-									Handle:     UniqueChannelName(),
+									Handle:   UniqueChannelName(),
 									DataType: telem.Float64T,
 								}
 								Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1343,7 +1343,7 @@ var _ = Describe("Framer", func() {
 							"Should give a virtual channel no clock",
 							func(ctx SpecContext) {
 								virtual := channel.Channel{
-									Handle:     UniqueChannelName(),
+									Handle:   UniqueChannelName(),
 									DataType: telem.Float64T,
 									Virtual:  true,
 								}
@@ -1364,7 +1364,7 @@ var _ = Describe("Framer", func() {
 									Channel:     l.Channel,
 									Calculation: l.Calculation,
 								}.Create(ctx, calctestutil.Calculation{
-									Name: UniqueChannelName(),
+									Handle: UniqueChannelName(),
 									Expression: fmt.Sprintf(
 										"return %s * 2",
 										data.Handle,
@@ -1936,7 +1936,7 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			pressure := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "MPa"},
 			}
@@ -2128,9 +2128,13 @@ var _ = Describe("Framer", func() {
 				"that may read only it and them", func(ctx SpecContext) {
 				other, _ := writeOther(ctx)
 				sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s + %s", data.Handle, other.Handle),
+					Handle:   UniqueChannelName(),
+					DataType: telem.Float32T,
+					Expression: fmt.Sprintf(
+						"return %s + %s",
+						data.Handle,
+						other.Handle,
+					),
 				}))
 				fr := read(readerCtx(ctx, data, other, sum), apiframer.ReadRequest{
 					Keys: channel.Keys{sum.Key()},

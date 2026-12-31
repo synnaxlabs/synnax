@@ -109,7 +109,7 @@ var _ = Describe("Calculation breaker d3", func() {
 			},
 		})).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("calculations.1.name")),
+			MatchError(ContainSubstring("calculations.1.handle")),
 		))
 	})
 

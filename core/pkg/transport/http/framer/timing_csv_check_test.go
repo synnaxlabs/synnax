@@ -26,7 +26,7 @@ var _ = Describe("Check: a CSV of a calculation beside its inputs", func() {
 	calculate := func(ctx SpecContext, expression string) svcchannel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return " + expression,
 		}))

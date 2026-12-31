@@ -58,7 +58,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Int64T,
 				Virtual:  true,
 				Group:    g,
@@ -73,7 +73,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			return MustSucceed(calcs.Create(
 				ctx,
 				calctestutil.Calculation{
-					Name:       name,
+					Handle:     name,
 					DataType:   telem.Int64T,
 					Expression: expression,
 				},

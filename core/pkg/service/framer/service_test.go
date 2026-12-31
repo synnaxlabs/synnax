@@ -364,7 +364,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			for _, ch := range []*channel.Channel{&a, &b, &empty} {
 				*ch = channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -423,7 +423,7 @@ var _ = Describe("Service", func() {
 	Describe("NewStreamer", func() {
 		It("Should stream live writes to resolved channels", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -470,7 +470,7 @@ var _ = Describe("Service", func() {
 			create := func() channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
 				Create(ctx, n.DB, cfg.Channel, &ch)
@@ -483,7 +483,7 @@ var _ = Describe("Service", func() {
 				Calculation: cfg.Calculation,
 			}
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Handle, slow.Handle),
 				Primary:    new(fast.Key()),

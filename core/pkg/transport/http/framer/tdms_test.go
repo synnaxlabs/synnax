@@ -412,7 +412,9 @@ var _ = Describe("TDMS", func() {
 			segment := parseTDMS(b)[1]
 			textOf := func(ch svcchannel.Channel) []string {
 				GinkgoHelper()
-				return tdmsStrings(tdmsObjectAt(segment, tdmsPath(ch.Handle, ch.Handle)))
+				return tdmsStrings(
+					tdmsObjectAt(segment, tdmsPath(ch.Handle, ch.Handle)),
+				)
 			}
 			Expect(textOf(channels[0])).To(Equal([]string{"héllo", ""}))
 			Expect(textOf(channels[1])).To(Equal([]string{`{"a":1}`, "[]"}))
@@ -486,7 +488,9 @@ var _ = Describe("TDMS", func() {
 				count:    1,
 				data:     telem.NewSeriesV[int16](-3).Data,
 			}))
-			Expect(tdmsChannelData(segments, tdmsPath(second[0].Handle, tdmsTime)).data).
+			Expect(
+				tdmsChannelData(segments, tdmsPath(second[0].Handle, tdmsTime)).data,
+			).
 				To(Equal(tdmsTimeStamp(0, 2082844802)))
 		})
 
@@ -1048,7 +1052,11 @@ var _ = Describe("TDMS", func() {
 						tdmsEncoder,
 						read(ctx, channels...),
 					)))
-					keyed := fmt.Sprintf("%s (%s)", channels[1].Handle, channels[1].Key())
+					keyed := fmt.Sprintf(
+						"%s (%s)",
+						channels[1].Handle,
+						channels[1].Key(),
+					)
 					paths := make([]string, 0, len(segments[0].objects))
 					for _, o := range segments[0].objects {
 						paths = append(paths, o.path)
@@ -1104,7 +1112,11 @@ var _ = Describe("TDMS", func() {
 						telem.Float32T,
 					)
 					channels[1].Handle = channels[0].Handle + " (int16)"
-					keyed := fmt.Sprintf("%s (%s)", channels[1].Handle, channels[1].Key())
+					keyed := fmt.Sprintf(
+						"%s (%s)",
+						channels[1].Handle,
+						channels[1].Key(),
+					)
 					channels[2].Handle = keyed + " (float32)"
 					Expect(encode(
 						ctx,
@@ -1348,7 +1360,7 @@ var _ = Describe("TDMS", func() {
 			channels := createChannels(ctx, telem.Float32T)
 			writeSeconds(ctx, channels, 1, 2, 3, 4)
 			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: "return " + channels[0].Handle + " * 2",
 			}))

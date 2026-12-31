@@ -88,7 +88,7 @@ var _ = Describe("Editor guard checks", func() {
 					Calculation: calculationSvc,
 				}
 				output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
-					Name:       channeltestutil.UniqueChannelName(),
+					Handle:     channeltestutil.UniqueChannelName(),
 					Expression: "return " + folder + "." + name + " + " + name,
 				}))
 				calc := MustSucceed(calculations.CalculationOf(ctx, output.Key()))

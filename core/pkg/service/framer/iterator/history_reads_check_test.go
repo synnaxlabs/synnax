@@ -189,7 +189,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 						continue
 					}
 					cfg := calctestutil.Calculation{
-						Name:       c.name,
+						Handle:     c.name,
 						DataType:   telem.Float32T,
 						Expression: "return " + c.expression,
 					}

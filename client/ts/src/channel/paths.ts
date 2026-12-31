@@ -50,8 +50,8 @@ export interface PathsConfig {
 }
 
 /**
- * Builds the path of a channel from its handle and the cached folders, as the Core builds
- * it, so a change of a handle or a move changes the path with no channel fetch.
+ * Builds the path of a channel from its handle and the cached folders, as the Core
+ * builds it, so a change of a handle or a move changes the path with no channel fetch.
  */
 export class Paths {
   /**
@@ -65,7 +65,7 @@ export class Paths {
    * a change of a handle or a move apart from a write that keeps both.
    */
   private readonly folders = new Map<group.Key, Folder>();
-  /** Counts the moves and the changes of a handle of the folders that Paths has seen. */
+  /** Counts the moves and the changed handles of the folders that Paths has seen. */
   private moves = 0;
   /** Counts the moves and each change to a channel folder that Paths has not seen. */
   private pathMatches = 0;

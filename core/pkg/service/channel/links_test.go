@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"golang.org/x/text/unicode/norm"
 )
 
 // linkHolder holds channel keys in each of the places that an exported file holds
@@ -50,7 +49,6 @@ var _ = Describe("Links", Ordered, func() {
 		sensors    string
 		secret     group.Key
 		hush       string
-		accented   channel.Channel
 		readable   func(resource.ID) bool
 		root       channel.Channel
 		top        channel.Channel
@@ -65,7 +63,7 @@ var _ = Describe("Links", Ordered, func() {
 	create := func(tx gorp.Tx, ctx SpecContext, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    g,
@@ -86,11 +84,6 @@ var _ = Describe("Links", Ordered, func() {
 			sensorsKey := createFolder(ctx, tx, groupSvc, sensors, &standKey)
 			hush = UniqueChannelName()
 			secret = createFolder(ctx, tx, groupSvc, hush, &standKey)
-			accented = create(
-				tx,
-				ctx,
-				new(createFolder(ctx, tx, groupSvc, "Caf\u00e9", nil)),
-			)
 			root = create(tx, ctx, nil)
 			top = create(tx, ctx, &standKey)
 			nested = create(tx, ctx, &sensorsKey)
@@ -360,15 +353,6 @@ var _ = Describe("Links", Ordered, func() {
 			},
 		)
 
-		It("Should read a path in any normal form", func(ctx SpecContext) {
-			r := reader(ctx)
-			path := norm.NFD.String("Caf\u00e9." + accented.Handle)
-			Expect(path).ToNot(Equal("Caf\u00e9." + accented.Handle))
-			Expect(read(r, `{"channel": "`+path+`"}`).Channel).
-				To(Equal(accented.Key()))
-			Expect(r.Err()).To(Succeed())
-		})
-
 		It("Should read a string of digits only as a path, not as a key",
 			func(ctx SpecContext) {
 				r := reader(ctx)
@@ -431,7 +415,8 @@ var _ = Describe("Links", Ordered, func() {
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).ChangeHandle(ctx, root.Key(), root.Handle, false)
+					return svc.NewWriter(tx).
+						ChangeHandle(ctx, root.Key(), root.Handle, false)
 				})).To(Succeed())
 			})
 			Expect(read(r, `{"channel": "`+root.Handle+`"}`).Channel).
@@ -634,7 +619,9 @@ var _ = Describe("Links", Ordered, func() {
 			})).To(Succeed())
 			tx := db.OpenTx()
 			DeferClose(tx)
-			Expect(groupSvc.NewWriter(tx).ChangeHandle(ctx, aKey, renamed)).To(Succeed())
+			Expect(
+				groupSvc.NewWriter(tx).ChangeHandle(ctx, aKey, renamed),
+			).To(Succeed())
 			Expect(svc.NewWriter(tx).SetGroup(ctx, &bKey, toB.Key())).To(Succeed())
 			f := linkHolder{List: []channel.Key{inA.Key(), toB.Key()}}
 			Expect(export(ctx, tx, f)).To(MatchJSON(`{"channel": 0, "list": [` +

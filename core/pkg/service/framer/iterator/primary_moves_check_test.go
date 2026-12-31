@@ -119,17 +119,17 @@ var _ = Describe(
 				beside bool,
 			) {
 				double := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "moves_double",
+					Handle:     "moves_double",
 					DataType:   telem.Float32T,
 					Expression: "return moves_in * 2",
 				}))
 				nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "moves_nested",
+					Handle:     "moves_nested",
 					DataType:   telem.Float32T,
 					Expression: "return moves_double + 1",
 				}))
 				joined := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "moves_joined",
+					Handle:     "moves_joined",
 					DataType:   telem.Float32T,
 					Expression: "return moves_in + moves_slow",
 					Primary:    new(input.Key()),

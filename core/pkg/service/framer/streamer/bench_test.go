@@ -25,7 +25,6 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
@@ -184,7 +183,7 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	b.Helper()
 	ctx := b.Context()
 	ch := &channel.Channel{
-		Handle:     name,
+		Handle:   name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -206,7 +205,7 @@ func (e *benchStreamerEnv) createStoredChannels(
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Handle:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			Handle:   fmt.Sprintf("%s_sensor_%d", prefix, i),
 			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -225,7 +224,7 @@ func (e *benchStreamerEnv) createCalculation(
 	b.Helper()
 	ctx := b.Context()
 	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
-		Name:       name,
+		Handle:     name,
 		DataType:   telem.Float32T,
 		Expression: expression,
 	})

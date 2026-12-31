@@ -123,7 +123,7 @@ var _ = Describe("The clocks that storage picks", func() {
 	doubled := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "doubled_clocked_sensor",
+			Handle:     "doubled_clocked_sensor",
 			DataType:   telem.Float32T,
 			Expression: "return clocked_sensor * 2",
 		}))
@@ -202,7 +202,7 @@ var _ = Describe("The clocks that storage picks", func() {
 	) {
 		calc := doubled(ctx)
 		tripled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "tripled_clocked_sensor",
+			Handle:     "tripled_clocked_sensor",
 			Expression: "return clocked_sensor * 3",
 		}))
 		fr := readAll(ctx, iterator.Config{
@@ -218,11 +218,11 @@ var _ = Describe("The clocks that storage picks", func() {
 		"another clock", func(ctx SpecContext) {
 		store(ctx, "clocked_slow", stampsAt(2, 5, 8), []float32{20, 50, 80})
 		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "clocked_scaled",
+			Handle:     "clocked_scaled",
 			Expression: "return clocked_slow * 2",
 		}))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "clocked_joined",
+			Handle:     "clocked_joined",
 			Expression: "return clocked_sensor + clocked_scaled",
 			Primary:    new(sensor.Key()),
 		}))
@@ -247,7 +247,10 @@ var _ = Describe("The clocks that storage picks", func() {
 			// that session cannot continue it.
 			moved := channel.Channel{Handle: "clocked_moved", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
-			beside := channel.Channel{Handle: "clocked_beside", DataType: telem.Float32T}
+			beside := channel.Channel{
+				Handle:   "clocked_beside",
+				DataType: telem.Float32T,
+			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
 			before := write(ctx, stampsAt(span(1.5, 5.5)...),
 				[]float32{100, 200, 300, 400, 500}, moved, beside)
@@ -257,7 +260,7 @@ var _ = Describe("The clocks that storage picks", func() {
 			).
 				ToNot(Equal(before))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "clocked_across",
+				Handle:     "clocked_across",
 				Expression: "return clocked_sensor + clocked_moved",
 				Primary:    new(sensor.Key()),
 			}))
@@ -286,7 +289,7 @@ var _ = Describe("The clocks that storage picks", func() {
 		}
 		write(ctx, stampsAt(1, 2, 3, 4), []float32{1, 2, 3, 4}, pair...)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "clocked_pair_sum",
+			Handle:     "clocked_pair_sum",
 			Expression: "return clocked_pair_a + clocked_pair_b * 10",
 		}))
 		fr := readAll(ctx, iterator.Config{
@@ -306,7 +309,7 @@ var _ = Describe("The clocks that storage picks", func() {
 	) {
 		calc := doubled(ctx)
 		nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "clocked_nested",
+			Handle:     "clocked_nested",
 			Expression: "return doubled_clocked_sensor + clocked_sensor",
 			Primary:    new(calc.Key()),
 		}))
@@ -334,11 +337,11 @@ var _ = Describe("The clocks that storage picks", func() {
 			// beside goes on with the first clock past the start of the second session
 			// of moved, so that session cannot continue it.
 			moved := channel.Channel{
-				Handle:     "clocked_nested_moved",
+				Handle:   "clocked_nested_moved",
 				DataType: telem.Float32T,
 			}
 			beside := channel.Channel{
-				Handle:     "clocked_nested_beside",
+				Handle:   "clocked_nested_beside",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
@@ -348,11 +351,11 @@ var _ = Describe("The clocks that storage picks", func() {
 			after := write(ctx, stampsAt(4, 5), []float32{4, 5}, moved)
 			Expect(after).ToNot(Equal(before))
 			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "clocked_moved_doubled",
+				Handle:     "clocked_moved_doubled",
 				Expression: "return clocked_nested_moved * 2",
 			}))
 			nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "clocked_moved_nested",
+				Handle:     "clocked_moved_nested",
 				Expression: "return clocked_moved_doubled + 1",
 			}))
 			fr := readAll(ctx, iterator.Config{
@@ -381,7 +384,7 @@ var _ = Describe("The clocks that storage picks", func() {
 		}
 		store(ctx, "clocked_dense", stamps, make([]float32, len(stamps)))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "clocked_reduced",
+			Handle:     "clocked_reduced",
 			Expression: "return clocked_sensor + clocked_dense",
 			Primary:    new(sensor.Key()),
 		}))
@@ -411,7 +414,7 @@ var _ = Describe("The clocks that storage picks", func() {
 		channeltestutil.Create(ctx, node.DB, channelSvc, &a)
 		channeltestutil.Create(ctx, node.DB, channelSvc, &b)
 		calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       prefix + "_sum",
+			Handle:     prefix + "_sum",
 			Expression: fmt.Sprintf("return %s_a + %s_b * 10", prefix, prefix),
 		}))
 		return a, b, calc
@@ -443,7 +446,10 @@ var _ = Describe("The clocks that storage picks", func() {
 			"together",
 		func(ctx SpecContext, chunk int64) {
 			a, b, calc := pairSum(ctx, "together")
-			beside := channel.Channel{Handle: "together_beside", DataType: telem.Float32T}
+			beside := channel.Channel{
+				Handle:   "together_beside",
+				DataType: telem.Float32T,
+			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
 			// beside goes on with the first clock past the start of the second session
 			// of the inputs, so that session cannot continue it.
@@ -511,7 +517,7 @@ var _ = Describe("The clocks that storage picks", func() {
 				)
 			}
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "timestamp_seconds",
+				Handle:     "timestamp_seconds",
 				Expression: "return f32(timestamps) / 1000000000.0",
 				Primary:    new(ch.Key()),
 			}))
@@ -539,7 +545,10 @@ var _ = Describe("The clocks that storage picks", func() {
 		func(ctx SpecContext, clocks int) {
 			a := channel.Channel{Handle: "waiting_a", DataType: telem.Float32T}
 			b := channel.Channel{Handle: "waiting_b", DataType: telem.Float32T}
-			beside := channel.Channel{Handle: "waiting_beside", DataType: telem.Float32T}
+			beside := channel.Channel{
+				Handle:   "waiting_beside",
+				DataType: telem.Float32T,
+			}
 			for _, ch := range []*channel.Channel{&a, &b, &beside} {
 				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			}
@@ -552,7 +561,7 @@ var _ = Describe("The clocks that storage picks", func() {
 				To(HaveLen(clocks))
 			Expect(write(ctx, stampsAt(6), []float32{6}, a, b)).To(Equal(second))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "waiting_sum",
+				Handle:     "waiting_sum",
 				Expression: "return waiting_a + waiting_b * 10",
 				Primary:    new(a.Key()),
 			}))
@@ -620,7 +629,7 @@ var _ = Describe("The clocks that storage picks", func() {
 			func(ctx SpecContext, first, second int) {
 				ch := channel.Channel{Handle: "limited_moved", DataType: telem.Float32T}
 				beside := channel.Channel{
-					Handle:     "limited_beside",
+					Handle:   "limited_beside",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, &ch)

@@ -34,7 +34,7 @@ var _ = Describe("Calculation breaker", func() {
 			visible := createVirtual(ctx, telem.Float32T)
 			hidden := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: fmt.Sprintf("return %s * 2", visible.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))
@@ -70,7 +70,7 @@ var _ = Describe("Calculation breaker", func() {
 		func(ctx SpecContext) {
 			input := createVirtual(ctx, telem.Float32T)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: fmt.Sprintf("return %s * 2", input.Handle),
 			}))
 			c := MustSucceed(creator.CalculationOf(ctx, output.Key()))

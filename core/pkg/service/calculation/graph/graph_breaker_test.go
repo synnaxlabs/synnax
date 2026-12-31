@@ -122,17 +122,17 @@ var _ = Describe("Graph breaker", func() {
 			openGraph(ctx)
 			createDep(ctx, "brk_repl_base")
 			floatBase := channel.Channel{
-				Handle:     "brk_repl_fbase",
+				Handle:   "brk_repl_fbase",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
 			channeltestutil.Create(ctx, db, channelSvc, &floatBase)
 			inner := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "brk_repl_inner",
+				Handle:     "brk_repl_inner",
 				Expression: "return brk_repl_base * 2",
 			}))
 			outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "brk_repl_outer",
+				Handle:     "brk_repl_outer",
 				Expression: "return brk_repl_inner + 1",
 			}))
 			Expect(retrieveChannelDataType(ctx, outer.Key())).To(Equal(telem.Int64T))

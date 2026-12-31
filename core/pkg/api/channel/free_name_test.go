@@ -34,13 +34,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var _ = Describe("Description", func() {
+var _ = Describe("Name", func() {
 	ch := apichannel.Channel{
-		Key:         7,
-		Handle:        "pt_01",
-		DataType:    telem.Float32T,
-		Virtual:     true,
-		Name: "Inlet pressure é\U0001F600",
+		Key:      7,
+		Handle:   "pt_01",
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Name:     "Inlet pressure é\U0001F600",
 	}
 
 	var u user.User
@@ -59,15 +59,15 @@ var _ = Describe("Description", func() {
 	})
 	create := func(
 		ctx SpecContext,
-		description string,
+		name string,
 	) (apichannel.Channel, error) {
 		res, err := createChannels(
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Handle:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Name: description,
+				Handle:   UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Name:     name,
 			}}},
 		)
 		if err != nil {
@@ -86,9 +86,9 @@ var _ = Describe("Description", func() {
 		return res.Channels[0].Name
 	}
 
-	It("Should keep the description through a proto round trip on its field", func() {
+	It("Should keep the name through a proto round trip on its field", func() {
 		msg := MustSucceed(pb.ChannelToPB(ch))
-		desc := msg.ProtoReflect().Descriptor().Fields().ByName("description")
+		desc := msg.ProtoReflect().Descriptor().Fields().ByName("name")
 		b := MustSucceed(proto.Marshal(msg))
 		var found bool
 		for len(b) > 0 {
@@ -114,7 +114,7 @@ var _ = Describe("Description", func() {
 		Expect(back.Name).To(Equal(ch.Name))
 	})
 
-	It("Should keep the description through JSON and msgpack round trips", func() {
+	It("Should keep the name through JSON and msgpack round trips", func() {
 		var fromJSON apichannel.Channel
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(ch)), &fromJSON)).To(Succeed())
 		Expect(fromJSON.Name).To(Equal(ch.Name))
@@ -124,21 +124,21 @@ var _ = Describe("Description", func() {
 		Expect(fromMsgpack.Name).To(Equal(ch.Name))
 	})
 
-	It("Should read a channel with no description member as an empty one", func() {
+	It("Should read a channel with no name member as an empty one", func() {
 		var decoded apichannel.Channel
 		Expect(json.Unmarshal(
-			[]byte(`{"key":1,"name":"a","data_type":"float32"}`),
+			[]byte(`{"key":1,"handle":"a","data_type":"float32"}`),
 			&decoded,
 		)).To(Succeed())
 		Expect(decoded.Name).To(BeEmpty())
 	})
 
-	It("Should refuse a create with a description over the cap", func(ctx SpecContext) {
+	It("Should refuse a create with a name over the cap", func(ctx SpecContext) {
 		Expect(create(ctx, strings.Repeat("é", 1025))).Error().
 			To(MatchError(validate.ErrValidation))
 	})
 
-	It("Should keep the description of a channel through create and retrieve", func(
+	It("Should keep the name of a channel through create and retrieve", func(
 		ctx SpecContext,
 	) {
 		created := MustSucceed(create(ctx, ch.Name))
@@ -146,7 +146,7 @@ var _ = Describe("Description", func() {
 		Expect(retrieve(ctx, created.Key)).To(Equal(ch.Name))
 	})
 
-	It("Should set a description through dispatch and find it by search", func(
+	It("Should set a name through dispatch and find it by search", func(
 		ctx SpecContext,
 	) {
 		created := MustSucceed(create(ctx, ""))
@@ -154,7 +154,7 @@ var _ = Describe("Description", func() {
 		MustSucceed(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: created.Key,
 			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-				Path:  []string{"description"},
+				Path:  []string{"name"},
 				Value: "flow " + word,
 			})},
 		}))

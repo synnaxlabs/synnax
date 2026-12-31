@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -48,7 +47,9 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		return newFolder(ctx)
 	}
 	renameTo := func(name string) channel.Action {
-		return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
+		return channel.NewSetAction(
+			channel.SetPayload{Path: []string{"handle"}, Value: name},
+		)
 	}
 	moveTo := func(g *group.Key) channel.Action {
 		return channel.NewSetAction(channel.SetPayload{
@@ -100,7 +101,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 		It("Should accept a folder whose name another folder or a channel has", func(
 			ctx SpecContext,
 		) {
-			parent, name := newFolder(ctx), "Stand A "+UniqueChannelName()
+			parent, name := newFolder(ctx), UniqueChannelName()
 			first := x.folder(ctx, name, parent)
 			second := MustSucceed(x.tryFolder(ctx, UniqueChannelName(), parent))
 			Expect(x.writeGroups(ctx, func(w group.Writer) error {
@@ -418,7 +419,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
 		})).To(Succeed())
 		stored := channel.Channel{
-			Handle:     "pt_dup",
+			Handle:   "pt_dup",
 			RawKey:   distchannel.NewKey(node.KeyFree, 7),
 			DataType: telem.Float32T,
 			Virtual:  true,

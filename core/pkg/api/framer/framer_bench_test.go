@@ -89,7 +89,7 @@ func createCalculatedChannels(
 	bases := make([]channel.Channel, raw)
 	for i := range bases {
 		bases[i] = channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -97,7 +97,7 @@ func createCalculatedChannels(
 	calculations := make([]calctestutil.Calculation, calculated)
 	for i := range calculations {
 		calculations[i] = calctestutil.Calculation{
-			Name:       channeltestutil.UniqueChannelName(),
+			Handle:     channeltestutil.UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: "return " + bases[0].Handle + " * 2",
 		}
@@ -239,7 +239,7 @@ func benchCalculationChange(
 	b.Helper()
 	ctx := b.Context()
 	input := channel.Channel{
-		Handle:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
@@ -252,7 +252,7 @@ func benchCalculationChange(
 		Calculation: layer.Calculation,
 	}
 	output := xtestutil.MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-		Name:       channeltestutil.UniqueChannelName(),
+		Handle:     channeltestutil.UniqueChannelName(),
 		Expression: "return " + input.Handle + " * 2",
 	}))
 	c := xtestutil.MustSucceed(creator.CalculationOf(ctx, output.Key()))

@@ -108,7 +108,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 		}
 		calc := func(name, expression string) calctestutil.Calculation {
 			return calctestutil.Calculation{
-				Name:       name,
+				Handle:     name,
 				DataType:   telem.Int64T,
 				Expression: expression,
 			}

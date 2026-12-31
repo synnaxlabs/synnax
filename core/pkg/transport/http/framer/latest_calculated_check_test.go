@@ -44,7 +44,7 @@ var _ = Describe("Check: the latest read of a calculation", func() {
 		func(ctx SpecContext, end int, latest uint32) {
 			primary, other := createInput(ctx, 60), createInput(ctx, end)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: "return " + primary.Handle + " + " + other.Handle,
 				Primary:    new(primary.Key()),
 			}))

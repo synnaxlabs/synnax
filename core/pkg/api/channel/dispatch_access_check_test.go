@@ -163,12 +163,12 @@ var _ = Describe("Dispatch access check", func() {
 			Calculation: layer.Calculation,
 		}
 		stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: fmt.Sprintf("return %s * 2", secret.Handle),
 		}))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: fmt.Sprintf("return %s * 2", public.Handle),
 		}))

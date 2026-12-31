@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,45 +29,48 @@ import (
 )
 
 var _ = Describe("Writer", func() {
-	// Name validation is enforced internally on the create/rename path, so these specs
-	// exercise it through svc.Create rather than calling the unexported validator
-	// directly.
-	Describe("Name Validation", func() {
-		DescribeTable("Should accept valid names", func(ctx SpecContext, name string) {
-			ch := channel.Channel{Handle: name, DataType: telem.Float64T, Virtual: true}
-			Create(ctx, db, svc, &ch)
-		},
-			Entry("only letters", "name_valid_temperature"),
-			Entry("mixed case", "name_valid_Pressure"),
-			Entry("with digits", "name_valid_sensor1"),
-			Entry("with underscores", "name_valid_sensor_temp"),
-			Entry("letters, digits, and underscores", "name_valid_temp123_sensor"),
-			Entry("with spaces", "name valid with spaces"),
-			Entry("with a dash", "name-valid-01"),
-			Entry("with a leading digit", "1_name_valid"),
-			Entry("with digits only", "82650317"),
-			Entry("with a letter outside ASCII", "name_valid_\u03B1"),
-			Entry("with other visible characters", "name_valid!@#$%'\"{}"),
+	Describe("Handle validation", func() {
+		DescribeTable(
+			"Should accept a valid handle",
+			func(ctx SpecContext, handle string) {
+				ch := channel.Channel{
+					Handle:   handle,
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+				Create(ctx, db, svc, &ch)
+				Expect(retrieveChannel(ctx, svc, db, ch.Key()).Handle).To(Equal(handle))
+			},
+			Entry("only letters", "handle_valid_temperature"),
+			Entry("mixed case", "handle_valid_Pressure"),
+			Entry("with digits", "handle_valid_sensor1"),
+			Entry("with a first underscore", "_handle_valid"),
+			Entry("with a dash", "handle-valid-01"),
+			Entry("with 128 characters", strings.Repeat("h", 128)),
 		)
 		DescribeTable(
-			"Should reject invalid names",
-			func(ctx SpecContext, name, msg string) {
+			"Should refuse a handle that is not valid",
+			func(ctx SpecContext, handle, msg string) {
 				ch := channel.Channel{
-					Handle:     name,
+					Handle:   handle,
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).
-					To(MatchError(ContainSubstring(msg)))
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("handle: "+msg)),
+				))
 			},
-			Entry("empty name", "", "name: required"),
-			Entry("name with the path separator", "stand.pt", nameRule),
-			Entry("name with invalid UTF-8", "sensor\xff", nameRule),
-			Entry("name of spaces only", "  ", nameRule),
-			Entry("name with a line break", "sensor\n1", nameRule),
-			Entry("name with a zero-width space", "sensor\u200B", nameRule),
+			Entry("no handle and no name", "", "required"),
+			Entry("the path separator", "stand.pt", "must match"),
+			Entry("invalid UTF-8", "sensor\xff", "must match"),
+			Entry("a space", "tank pressure", "must match"),
+			Entry("a line break", "sensor\n1", "must match"),
+			Entry("a first digit", "1_sensor", "must match"),
+			Entry("a letter outside ASCII", "sensor_\u03B1", "must match"),
+			Entry("129 characters", strings.Repeat("h", 129), "must be"),
 		)
 	})
 
@@ -78,7 +82,7 @@ var _ = Describe("Writer", func() {
 					channels := make([]channel.Channel, 4)
 					for i := range channels {
 						channels[i] = channel.Channel{
-							Handle:     UniqueChannelName(),
+							Handle:   UniqueChannelName(),
 							DataType: telem.Float32T,
 						}
 						if i%2 == 0 {
@@ -111,7 +115,7 @@ var _ = Describe("Writer", func() {
 					channels := []channel.Channel{
 						{Handle: UniqueChannelName(), DataType: telem.Float32T},
 						{
-							Handle:     UniqueChannelName(),
+							Handle:   UniqueChannelName(),
 							DataType: telem.Float32T,
 							RawKey:   channel.FreeKey,
 							Virtual:  true,
@@ -127,11 +131,11 @@ var _ = Describe("Writer", func() {
 			It("Should create multiple channels without error", func(ctx SpecContext) {
 				chs := []channel.Channel{
 					{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float64T,
 					},
 					{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.Float64T,
 					},
 				}
@@ -149,7 +153,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext, name string, path []string) {
 					chs := []channel.Channel{
 						{
-							Handle:     UniqueChannelName(),
+							Handle:   UniqueChannelName(),
 							DataType: telem.Float64T,
 							Virtual:  true,
 						},
@@ -161,15 +165,19 @@ var _ = Describe("Writer", func() {
 					pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 					Expect(pathErr.Path).To(Equal(path))
 				},
-				Entry("a name that is not valid", "bad\x00name", []string{"1", "name"}),
-				Entry("no name", "", []string{"1", "name"}),
+				Entry(
+					"a handle that is not valid",
+					"bad\x00name",
+					[]string{"1", "handle"},
+				),
+				Entry("no handle and no name", "", []string{"1", "handle"}),
 			)
 		})
 		It(
 			"Should free the name of a create whose commit fails",
 			func(ctx SpecContext) {
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 				}
 				again := ch
@@ -185,7 +193,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should create once, and then retrieve by its name,",
 			func(ctx SpecContext, free bool) {
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  free,
 				}
@@ -213,7 +221,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					name := UniqueChannelName()
 					calcCh := channel.Channel{
-						Handle:     name,
+						Handle:   name,
 						DataType: telem.Float64T,
 						RawKey:   channel.FreeKey,
 						Virtual:  true,
@@ -231,7 +239,7 @@ var _ = Describe("Writer", func() {
 				virtual bool,
 			) {
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.VideoT,
 					Virtual:  virtual,
 				}
@@ -249,13 +257,13 @@ var _ = Describe("Writer", func() {
 			var ch2 channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				ch = channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 					RawKey:   channel.FreeKey,
 				}
 				ch2 = channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 				}
 				Create(ctx, db, svc, &ch)
@@ -304,7 +312,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					first, second := UniqueChannelName(), UniqueChannelName()
 					nonVirtualCh := channel.Channel{
-						Handle:     first,
+						Handle:   first,
 						DataType: telem.Float64T,
 						Virtual:  false,
 					}
@@ -337,17 +345,17 @@ var _ = Describe("Writer", func() {
 			It("Should rename the channels without error", func(ctx SpecContext) {
 				channels := []channel.Channel{
 					{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						Virtual:  true,
 						DataType: telem.Int64T,
 					},
 					{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						Virtual:  true,
 						DataType: telem.Float32T,
 					},
 					{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						DataType: telem.StringT,
 						RawKey:   channel.FreeKey,
 						Virtual:  true,
@@ -388,14 +396,19 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					keys := MustSucceed(CreateVirtual(ctx, db, svc, 1))
 					created := channel.Channel{
-						Handle:     UniqueChannelName(),
+						Handle:   UniqueChannelName(),
 						Virtual:  true,
 						DataType: telem.Int64T,
 					}
 					first, second := UniqueChannelName(), UniqueChannelName()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						w := svc.NewWriter(tx)
-						if err := w.ChangeHandle(ctx, keys[0], first, false); err != nil {
+						if err := w.ChangeHandle(
+							ctx,
+							keys[0],
+							first,
+							false,
+						); err != nil {
 							return err
 						}
 						if err := w.Create(ctx, &created); err != nil {
@@ -451,7 +464,7 @@ var _ = Describe("Writer", func() {
 		createVirtual := func(ctx SpecContext) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -524,7 +537,7 @@ var _ = Describe("Writer", func() {
 		storeUntyped := func(ctx SpecContext, localKey distchannel.LocalKey) channel.Key {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:    UniqueChannelName(),
+				Handle:  UniqueChannelName(),
 				RawKey:  distchannel.NewKey(node.KeyFree, localKey),
 				Virtual: true,
 			}
@@ -588,7 +601,18 @@ var _ = Describe("Writer", func() {
 		It("Should refuse a rename through Apply of a stored channel with none", func(
 			ctx SpecContext,
 		) {
-			Expect(x.apply(ctx, storeUntyped(ctx, 9002), channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()}))).To(refused)
+			Expect(
+				x.apply(
+					ctx,
+					storeUntyped(ctx, 9002),
+					channel.NewSetAction(
+						channel.SetPayload{
+							Path:  []string{"handle"},
+							Value: UniqueChannelName(),
+						},
+					),
+				),
+			).To(refused)
 		})
 
 		It("Should move a stored channel with none off its name with Rename", func(

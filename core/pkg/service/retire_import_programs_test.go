@@ -335,7 +335,10 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			Where(channel.MatchBuiltin(false)).
 			Entries(&channels).
 			Exec(ctx, n.DB)).To(Succeed())
-		return lo.Map(channels, func(c channel.Channel, _ int) string { return c.Handle })
+		return lo.Map(
+			channels,
+			func(c channel.Channel, _ int) string { return c.Handle },
+		)
 	}
 
 	// The name of storeArcV062 is text.
@@ -1301,9 +1304,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			HaveField("Description", ContainSubstring(description)),
 		)))
 	},
-		Entry("by its quoted path",
-			"'Stand A.clock' -> stamp_in",
-			"import time\n\ntime.of('Stand A.pressure') -> stamp_in",
+		Entry("by its path",
+			"stand_a.clock -> stamp_in",
+			"import time\n\ntime.of(stand_a.pressure) -> stamp_in",
 			"Moved to the time of a data channel",
 			"clock"),
 		Entry(

@@ -166,7 +166,7 @@ var _ = Describe("Metrics", func() {
 					Exec(ctx, dist.DB),
 				).To(Succeed())
 				Expect(calc.Expression).To(Equal(
-					"return Metrics." + names[3] + " + Metrics." + names[4],
+					"return metrics." + names[3] + " + metrics." + names[4],
 				))
 			},
 		)
@@ -288,7 +288,7 @@ var _ = Describe("Metrics", func() {
 			ts := retrieve(ctx, names[3])
 			total := retrieve(ctx, names[2])
 			text := channel.Channel{
-				Handle:     ts.Handle,
+				Handle:   ts.Handle,
 				DataType: telem.StringT,
 				Group:    ts.Group,
 			}
@@ -536,7 +536,7 @@ var _ = Describe("Metrics", func() {
 			ctx := context.Background()
 			// Write some data to time-series database so disk size metrics are non-zero
 			dataCh := &channel.Channel{
-				Handle:     "metrics_test_data",
+				Handle:   "metrics_test_data",
 				DataType: telem.Float32T,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {

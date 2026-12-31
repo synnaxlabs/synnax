@@ -61,7 +61,7 @@ var _ = Describe("Check: the time of a calculation of several inputs", func() {
 		b, bClock := task(ctx, 1, 10, 20, 30, 40)
 		Expect(aClock).ToNot(Equal(bClock))
 		output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return " + a.Handle + " + " + b.Handle,
 		}))

@@ -282,22 +282,18 @@ var _ = Describe("Calculation", func() {
 			},
 			Entry("name", "name", apicalculation.Input{Name: "made"}),
 			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
-			Entry(
-				"description",
-				"description",
-				apicalculation.Input{Description: "Twice one"},
-			),
+			Entry("handle", "handle", apicalculation.Input{Handle: "twice_one"}),
 			Entry("project", "project", apicalculation.Input{Project: new(uuid.New())}),
 		)
 
-		It("Should refuse an input that names no output and no name", func(
+		It("Should refuse an input that names no output, no handle, and no name", func(
 			ctx SpecContext,
 		) {
 			Expect(createInput(ctx, apicalculation.Input{
 				Calculation: calculation.Calculation{Expression: "return 2"},
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.name")),
+				MatchError(ContainSubstring("calculations.0.handle: required")),
 			))
 		})
 
