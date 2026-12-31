@@ -563,9 +563,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 }
 
 // refuse returns cause, the error of assertCurrent for the session with the given key.
-// It ends the session first when cause says that the session is not current, and
-// returns
-// the error of that write if it fails.
+// When cause says that the session is not current, refuse first ends it, and returns
+// the
+// error of that write if it fails.
 func (s *Service) refuse(ctx context.Context, key SessionKey, cause error) error {
 	var err error
 	switch {
