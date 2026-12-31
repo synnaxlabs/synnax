@@ -108,14 +108,6 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchDataTypes(l.In...))
 		}
 	}
-	if l := w.IsIndex; l != nil {
-		if l.Eq == nil {
-			return nil, validate.PathedError(filter.ErrNoOperator, "is_index")
-		}
-		if l.Eq != nil {
-			fs = append(fs, MatchIsIndex(*l.Eq))
-		}
-	}
 	if l := w.Builtin; l != nil {
 		if l.Eq == nil {
 			return nil, validate.PathedError(filter.ErrNoOperator, "builtin")
@@ -157,6 +149,15 @@ func MatchWhere(w Where) (Filter, error) {
 		if l.Eq != nil {
 			fs = append(fs, MatchUsed(*l.Eq))
 		}
+	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
+	}
+	if l := w.Devices; l != nil {
+		fs = append(fs, MatchDevices(l...))
+	}
+	if l := w.Global; l != nil {
+		fs = append(fs, MatchGlobal(*l))
 	}
 	return And(fs...), nil
 }

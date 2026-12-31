@@ -12,10 +12,7 @@ package channel_test
 import (
 	"testing"
 
-	"github.com/onsi/gomega"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -23,36 +20,15 @@ import (
 // channel held by three schematics. Each run deletes in a transaction that it then
 // discards, so the storage delete at commit never runs.
 func BenchmarkDelete(b *testing.B) {
-	gomega.RegisterTestingT(b)
 	ctx := b.Context()
-	node := disttestutil.OpenNode(ctx)
-	layer, err := svclayer.Open(ctx, node)
-	if err != nil {
-		b.Fatalf("failed to open the layer: %v", err)
-	}
-	defer func() {
-		if err := errors.Join(layer.Close(ctx), node.Close()); err != nil {
-			b.Errorf("failed to close: %v", err)
-		}
-	}()
-	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		DB:          node.DB,
-		RBAC:        layer.RBAC,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		Holders:     layer.TaskHolders,
-		Impact:      layer.Impact,
-		Tree:        layer.Tree,
-	})
-	if err != nil {
-		b.Fatalf("failed to open the API service: %v", err)
-	}
-	keys := createUsedChannels(b, node.DB, layer)
+	db, layer := openBenchLayer(b)
+	svc := openBenchService(b, db, layer)
+	keys := createUsedChannels(b, db, layer)
 	run := func(b *testing.B, req apichannel.DeleteRequest) {
 		b.Helper()
 		b.ReportAllocs()
 		for range b.N {
-			tx := node.DB.OpenTx()
+			tx := db.OpenTx()
 			_, err := svc.Delete(ctx, tx, req)
 			if err = errors.Join(err, tx.Close()); err != nil {
 				b.Fatalf("failed to delete: %v", err)

@@ -8,9 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -25,7 +28,7 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::bypass::pipeline {
-const x::control::Subject TEST_SUBJECT{"test_writer", "tw-1"};
+const x::control::WriterSubject TEST_SUBJECT{.name = "test_writer"};
 const x::breaker::Config TEST_BREAKER{
     .name = "test_streamer",
     .base_interval = x::telem::MILLISECOND,
@@ -35,15 +38,6 @@ const x::breaker::Config TEST_BREAKER{
 };
 
 namespace {
-/// @brief returns channels with no index for the given keys.
-std::vector<synnax::channel::Channel>
-unindexed(const std::vector<synnax::channel::Key> &keys) {
-    std::vector<synnax::channel::Channel> channels(keys.size());
-    for (size_t i = 0; i < keys.size(); i++)
-        channels[i].key = keys[i];
-    return channels;
-}
-
 std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_factory(
     std::vector<x::errors::Error> open_errors,
     std::vector<::driver::pipeline::testutil::StreamerConfig> configs = {
@@ -79,9 +73,11 @@ public:
 
     void close_send() override { this->inner->close_send(); }
 
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override {
-        return this->inner->set_channels(channels);
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override {
+        return this->inner->set_channels(channels, units);
     }
 };
 
@@ -144,6 +140,42 @@ TEST(StreamerTest, DeliversLocalBusFrames) {
     ASSERT_NIL(streamer->close());
 }
 
+/// @brief it should give a waiting bus frame with the time it was published, and
+/// nothing once no frame waits.
+TEST(StreamerTest, PollGivesTheArrivalTime) {
+    auto bus = std::make_shared<Bus>();
+    auto streamer = open_test_streamer(
+        bus,
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    const auto before = std::chrono::steady_clock::now();
+    bus->publish(float_frame(42));
+    const auto after = std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto arrival = streamer->poll();
+    ASSERT_TRUE(arrival.has_value());
+    EXPECT_EQ(arrival.value().frame.at<float>(1, 0), 42);
+    EXPECT_GE(arrival.value().at, before);
+    EXPECT_LE(arrival.value().at, after);
+    EXPECT_FALSE(streamer->poll().has_value());
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should give a waiting Core frame with a time before the poll.
+TEST(StreamerTest, PollGivesCoreFrames) {
+    auto bus = std::make_shared<Bus>();
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->push_back(float_frame(7));
+    auto streamer = open_test_streamer(bus, reads);
+    std::optional<::driver::pipeline::Arrival> arrival;
+    ASSERT_EVENTUALLY_TRUE((arrival = streamer->poll()).has_value());
+    EXPECT_EQ(arrival.value().frame.at<float>(1, 0), 7);
+    EXPECT_LE(arrival.value().at, std::chrono::steady_clock::now());
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
 /// @brief it should deliver bus frames of the channels that set_channels names, and
 /// not of the channels it replaced.
 TEST(StreamerTest, SetChannelsReplacesBusChannels) {
@@ -154,7 +186,7 @@ TEST(StreamerTest, SetChannelsReplacesBusChannels) {
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
-    ASSERT_NIL(streamer->set_channels({2}));
+    ASSERT_NIL(streamer->set_channels({2}, {}));
     bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
     bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
     auto frame = ASSERT_NIL_P(streamer->read());
@@ -179,13 +211,107 @@ TEST(StreamerTest, SetChannelsKeepsBusChannelsWhenCoreRejects) {
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
-    ASSERT_OCCURRED_AS(streamer->set_channels({2}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(streamer->set_channels({2}, {}), x::errors::VALIDATION);
     bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
     bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
     ASSERT_TRUE(frame.contains(1));
     ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should read bar from a writer of the bus as psi, with the Core up and with
+/// the Core down, and leave a writer that names no unit.
+TEST(StreamerTest, ConvertsBusFramesIntoItsUnits) {
+    const synnax::framer::Units bar{{1, {.key = 2, .text = "bar"}}};
+    const synnax::framer::Units psi{{1, {.key = 1, .text = "psi"}}};
+    for (const auto &open_errors: std::vector<std::vector<x::errors::Error>>{
+             {},
+             std::vector(50, x::errors::Error(freighter::UNREACHABLE)),
+         }) {
+        auto bus = std::make_shared<Bus>();
+        StreamerFactory
+            factory(failing_core_factory(open_errors), bus, TEST_SUBJECT, TEST_BREAKER);
+        auto streamer = ASSERT_NIL_P(
+            factory.open_streamer({.channels = {1}, .units = psi}, nullptr)
+        );
+        bus->publish(float_frame(50), Origin(1, {}, bar));
+        const auto converted = ASSERT_NIL_P(streamer->read());
+        EXPECT_FLOAT_EQ(converted.at<float>(1, 0), 725.18869F);
+        EXPECT_EQ(converted.series->at(0).unit_key, 1);
+        bus->publish(float_frame(50));
+        const auto plain = ASSERT_NIL_P(streamer->read());
+        EXPECT_FLOAT_EQ(plain.at<float>(1, 0), 50);
+        streamer->close_send();
+        ASSERT_NIL(streamer->close());
+    }
+}
+
+/// @brief it should read a channel that set_channels adds in the unit it names, keep
+/// the unit of a channel that stays, and send both to the Core half.
+TEST(StreamerTest, SetChannelsNamesTheUnitOfAnAddedChannel) {
+    const synnax::framer::Units psi{{1, {.key = 1, .text = "psi"}}};
+    const synnax::framer::Units volts{{2, {.key = 0, .text = "V"}}};
+    auto bus = std::make_shared<Bus>();
+    auto sets = std::make_shared<::driver::pipeline::testutil::ChannelSets>();
+    StreamerFactory factory(
+        failing_core_factory(
+            {},
+            {{std::make_shared<std::vector<x::telem::Frame>>(),
+              {},
+              x::errors::NIL,
+              sets}}
+        ),
+        bus,
+        TEST_SUBJECT,
+        TEST_BREAKER
+    );
+    auto streamer = ASSERT_NIL_P(
+        factory.open_streamer({.channels = {1}, .units = psi}, nullptr)
+    );
+    ASSERT_NIL(streamer->set_channels({1, 2}, volts));
+    EXPECT_EQ(sets->units(), (std::vector{volts}));
+    auto frame = float_frame(1);
+    frame.emplace(2, x::telem::Series(1.0f));
+    const synnax::framer::Units written{
+        {1, {.key = 2, .text = "bar"}},
+        {2, {.key = 1, .text = "mV"}},
+    };
+    bus->publish(frame, Origin(1, {}, written));
+    const auto read = ASSERT_NIL_P(streamer->read());
+    EXPECT_FLOAT_EQ(read.at<float>(1, 0), 14.503774F);
+    EXPECT_FLOAT_EQ(read.at<float>(2, 0), 0.001F);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should keep the units it had when the Core half rejects a channel set.
+TEST(StreamerTest, SetChannelsKeepsUnitsWhenCoreRejects) {
+    auto bus = std::make_shared<Bus>();
+    StreamerFactory factory(
+        failing_core_factory(
+            {},
+            {{std::make_shared<std::vector<x::telem::Frame>>(),
+              {},
+              x::errors::NIL,
+              nullptr,
+              x::errors::VALIDATION}}
+        ),
+        bus,
+        TEST_SUBJECT,
+        TEST_BREAKER
+    );
+    const synnax::framer::Units psi{{1, {.key = 1, .text = "psi"}}};
+    const synnax::framer::Units bar{{1, {.key = 2, .text = "bar"}}};
+    auto streamer = ASSERT_NIL_P(
+        factory.open_streamer({.channels = {1}, .units = psi}, nullptr)
+    );
+    ASSERT_OCCURRED_AS(streamer->set_channels({1}, bar), x::errors::VALIDATION);
+    bus->publish(float_frame(1), Origin(1, {}, bar));
+    const auto read = ASSERT_NIL_P(streamer->read());
+    EXPECT_FLOAT_EQ(read.at<float>(1, 0), 14.503774F);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
 }
@@ -201,7 +327,7 @@ TEST(StreamerTest, ReopensCoreWithChannelsSetWhileUnreachable) {
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
-    ASSERT_NIL(streamer->set_channels({2}));
+    ASSERT_NIL(streamer->set_channels({2}, {}));
     ASSERT_EVENTUALLY_GE(mock_factory->streamer_opens.load(), 4);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
@@ -220,6 +346,32 @@ TEST(StreamerTest, DeliversCoreFrames) {
     auto streamer = open_test_streamer(bus, reads);
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should deliver a frame of the Core that holds only times, as the Core
+/// streams the stamps of samples that went ahead of their clock.
+TEST(StreamerTest, DeliversACoreFrameOfTimes) {
+    constexpr std::uint32_t CLOCK = 9;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Series data(1.0F), time(x::telem::Timestamp(100));
+    data.clock = time.clock = CLOCK;
+    reads->emplace_back(1, std::move(data));
+    x::telem::Frame times;
+    times.emplace_time(x::telem::NO_GROUP, std::move(time));
+    reads->push_back(std::move(times));
+    // A streamer that drops the times gives this frame second, and does not hang.
+    reads->push_back(float_frame(99));
+    auto streamer = open_test_streamer(std::make_shared<Bus>(), reads);
+    const auto first = ASSERT_NIL_P(streamer->read());
+    ASSERT_EQ(first.size(), 1);
+    ASSERT_FALSE(first.has_times());
+    const auto second = ASSERT_NIL_P(streamer->read());
+    ASSERT_TRUE(second.empty());
+    ASSERT_TRUE(second.has_times());
+    EXPECT_EQ(second.times->front().series.clock, CLOCK);
+    EXPECT_EQ(second.times->front().series.at<std::int64_t>(0), 100);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
 }
@@ -343,7 +495,10 @@ TEST(StreamerTest, ControlPipelineWritesLocalFramesWhileCoreIsUnreachable) {
 
 TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
     auto bus = std::make_shared<Bus>();
-    const x::control::Subject grouped_subject{"grouped_writer", "gw-1", 42};
+    const x::control::WriterSubject grouped_subject{
+        .name = "grouped_writer",
+        .group = 42,
+    };
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
@@ -361,7 +516,7 @@ TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
 
 TEST(StreamerTest, DoesNotInjectExcludeGroupsWhenGroupIsZero) {
     auto bus = std::make_shared<Bus>();
-    const x::control::Subject no_group_subject{"no_group", "ng-1", 0};
+    const x::control::WriterSubject no_group_subject{.name = "no_group"};
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
@@ -448,32 +603,46 @@ TEST(StreamerTest, DoubleCloseIsIdempotent) {
     ASSERT_NIL(streamer->close());
 }
 
-TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
+/// @brief it should give the frames of a local writer places in the stretch of that
+/// writer, whatever alignments the Core gives the same channel.
+TEST(StreamerTest, KeepsTheAlignmentsOfALocalWriterApartFromTheCore) {
     auto bus = std::make_shared<Bus>();
-    bus->register_channels(unindexed({1}));
+    const auto origin = std::make_shared<const Origin>(
+        1,
+        std::vector<std::vector<synnax::channel::Key>>{}
+    );
+    bus->open_writer(1);
 
+    const x::telem::Alignment from_core(2U << 30, 3);
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    auto server_series = x::telem::Series(static_cast<float>(99.0));
-    server_series.alignment = x::telem::Alignment(5000);
-    server_frame.emplace(1, std::move(server_series));
-    reads->push_back(std::move(server_frame));
+    x::telem::Frame core_frame;
+    auto core_series = x::telem::Series(99.0f);
+    core_series.alignment = from_core;
+    core_frame.emplace(1, std::move(core_series));
+    reads->push_back(std::move(core_frame));
     auto core_factory = std::make_shared<HandledStreamerFactory>(
         ::driver::pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     auto handled = core_factory->handled.get_future();
     StreamerFactory factory(core_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
-    // The bus frame must publish after the Core frame arrives but before read()
-    // consumes it.
     ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
-    bus->publish(float_frame(1));
-    auto local = ASSERT_NIL_P(streamer->read());
-    auto local_alignment = local.series->at(0).alignment.uint64();
-    EXPECT_GT(local_alignment, 5000)
-        << "bus alignment should exceed server alignment even "
-        << "before server frame is consumed, got " << local_alignment;
+    std::vector<x::telem::Alignment> local;
+    for (const auto value: {1.0f, 2.0f}) {
+        bus->publish(float_frame(value), *origin);
+        while (true) {
+            const auto frame = ASSERT_NIL_P(streamer->read());
+            const auto alignment = frame.series->at(0).alignment;
+            if (alignment == from_core) continue;
+            local.push_back(alignment);
+            break;
+        }
+    }
+    EXPECT_GE(local[0].domain_index(), FIRST_STRETCH);
+    EXPECT_EQ(local[0].sample_index(), 0);
+    EXPECT_EQ(local[1].domain_index(), local[0].domain_index());
+    EXPECT_EQ(local[1].sample_index(), 1);
 
     streamer->close_send();
     ASSERT_NIL(streamer->close());

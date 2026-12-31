@@ -12,7 +12,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -169,7 +168,7 @@ func isArrayWrapper(entry resolution.Type, table *resolution.Table) bool {
 	if omit.IsSkipped(entry, "cpp") || omit.IsSkipped(entry, "pb") {
 		return false
 	}
-	if !hasPBFlag(entry) || !hasExplicitPBName(entry) {
+	if !hasExplicitPBName(entry) {
 		return false
 	}
 	form, ok := entry.Form.(resolution.DistinctForm)
@@ -316,11 +315,7 @@ func (p *Plugin) generateProto(
 		len(data.ArrayWrappers) == 0 && len(data.UnionTranslators) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	if err := protoTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(protoTemplate, data)
 }
 
 // addProtoIncludes includes the generated protobuf header of each type's pb output
@@ -418,7 +413,7 @@ func (p *Plugin) addArrayWrappers(
 		if omit.IsSkipped(dt, "cpp") || omit.IsSkipped(dt, "pb") {
 			continue
 		}
-		if !hasPBFlag(dt) || !hasExplicitPBName(dt) {
+		if !hasExplicitPBName(dt) {
 			continue
 		}
 		form, ok := dt.Form.(resolution.DistinctForm)
@@ -502,7 +497,8 @@ func (p *Plugin) processUnionForTranslation(
 			continue
 		}
 		variantName := naming.VariantTypeName(cppName, v.Name)
-		messageNamespace, _ := naming.VariantPBNamespace(u, v, payload)
+		messageNamespace, header := naming.VariantPBNamespace(u, v, payload)
+		data.AddInternal(header)
 		translator := translatorData{
 			CppName:     variantName,
 			PBName:      naming.PBName(payload),
@@ -952,6 +948,15 @@ func (p *Plugin) generatePrimitiveConversion(
 		data.AddInternal("x/cpp/json/json.h")
 		return anyConversion(cppFieldName, pbAccessorName, isOptional)
 	default:
+		if narrow := narrowType(primitive); narrow != "" {
+			return narrowConversion(
+				narrow,
+				cppFieldName,
+				pbAccessorName,
+				pbSetter,
+				isOptional,
+			)
+		}
 		return plainConversion(
 			primitive,
 			cppFieldName,
@@ -1013,6 +1018,39 @@ func plainConversion(
 	}
 	return fmt.Sprintf("%s(this->%s)", pbSetter, cppFieldName),
 		fmt.Sprintf("cpp.%s = pb.%s();", cppFieldName, pbAccessorName)
+}
+
+// narrowType returns the C++ type of an integer primitive that proto holds in a wider
+// integer, or "" for any other primitive.
+func narrowType(primitive string) string {
+	switch primitive {
+	case "int8", "int16", "uint8", "uint12", "uint16":
+		return primitiveMapper.Map(primitive).TargetType
+	}
+	return ""
+}
+
+// narrowConversion converts an integer that proto holds in a wider integer. The
+// backward conversion returns an error for a value that does not fit in narrow.
+func narrowConversion(
+	narrow, cppFieldName, pbAccessorName, pbSetter string,
+	isOptional bool,
+) (forward, backward string) {
+	backward = fmt.Sprintf(`{
+        auto [v, err] = x::pb::narrow<%s>(pb.%s());
+        if (err) return {{}, err};
+        cpp.%s = v;
+    }`, narrow, pbAccessorName, cppFieldName)
+	if isOptional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) %s(*this->%s)",
+			cppFieldName,
+			pbSetter,
+			cppFieldName,
+		)
+		return forward, fmt.Sprintf("if (pb.has_%s()) %s", pbAccessorName, backward)
+	}
+	return fmt.Sprintf("%s(this->%s)", pbSetter, cppFieldName), backward
 }
 
 func uuidConversion(
@@ -1419,6 +1457,7 @@ func (p *Plugin) generateArrayConversion(
 			cppFieldName,
 			pbAccessorName,
 			typeRef,
+			field.Optional,
 			data,
 		)
 	}
@@ -1431,6 +1470,35 @@ func (p *Plugin) generateArrayConversion(
 		field.Optional,
 		data,
 	)
+}
+
+// distinctStructBase returns the struct that ref stands for when ref resolves to a
+// distinct type over a struct, and ref otherwise. C++ declares such a distinct type as
+// an alias of the struct, so a container of it converts as a container of the struct.
+func distinctStructBase(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	resolved, dealiased, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return ref
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok || omit.IsSkipped(resolved, "cpp") {
+		return ref
+	}
+	base := resolution.SubstituteTypeRef(
+		form.Base,
+		resolution.TypeArgMap(form.TypeParams, dealiased.TypeArgs),
+	)
+	target, _, ok := resolution.Dealias(base, table)
+	if !ok {
+		return ref
+	}
+	if _, isStruct := target.Form.(resolution.StructForm); !isStruct {
+		return ref
+	}
+	return base
 }
 
 // instanceArrayConversion converts each element of an array of a generic struct
@@ -1483,6 +1551,7 @@ func (p *Plugin) generateArrayElementConversion(
 	isOptional bool,
 	data *templateData,
 ) (forward, backward string) {
+	elemType = distinctStructBase(elemType, data.table)
 	if inst, ok := instance.Of(elemType, data.rawNs, data.table); ok {
 		return instanceArrayConversion(
 			p.addInstance(inst, data),
@@ -1644,15 +1713,50 @@ func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
+	if toPB, fromPB, ok = primitiveElementConversion(elemType, data); ok {
+		return toPB, fromPB, true
+	}
+	resolved, _, ok := resolution.Dealias(elemType, data.table)
+	if !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
+		omit.IsSkipped(resolved, "cpp") {
+		cppName := handWrittenName(resolved, data)
+		toPB = func(add string) string {
+			return add + "(item.to_proto());"
+		}
+		fromPB = func(dst string) string {
+			return dst + fmt.Sprintf("push_back(%s::from_proto(item));", cppName)
+		}
+		return toPB, fromPB, true
+	}
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
+	toPB, fromPB = enumElementConversion(resolved, data)
+	return toPB, fromPB, true
+}
+
+// primitiveElementConversion returns the statements of elementConversion for an element
+// that resolves to a uuid, bytes, a record, or any.
+func primitiveElementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
 	switch key.ResolvePrimitive(elemType, data.table) {
 	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
+			return `auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "bytes":
@@ -1663,30 +1767,49 @@ func (p *Plugin) elementConversion(
 			return dst + "emplace_back(item.begin(), item.end());"
 		}
 		return toPB, fromPB, true
-	}
-	resolved, _, ok := resolution.Dealias(elemType, data.table)
-	if !ok {
-		return nil, nil, false
-	}
-	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
-		omit.IsSkipped(resolved, "cpp") {
-		cppName := handWrittenName(resolved, data)
+	case "record":
+		data.AddInternal("x/cpp/json/struct.h")
 		toPB = func(add string) string {
-			return add + "(item.to_proto());"
+			return fmt.Sprintf(`auto [v, err] = x::json::to_struct(item);
+            if (err) return {{}, err};
+            *%s() = v;`, add)
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(%s::from_proto(item));", dst, cppName)
+			return `auto [v, err] = x::json::from_struct(item);
+            if (err) return {{}, err};
+            ` + dst + "push_back(v);"
+		}
+		return toPB, fromPB, true
+	case "any":
+		data.AddInternal("x/cpp/json/json.h")
+		toPB = func(add string) string {
+			return add + "(item.dump());"
+		}
+		fromPB = func(dst string) string {
+			return dst + "push_back(x::json::json::parse(item, nullptr, false));"
 		}
 		return toPB, fromPB, true
 	}
-	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
+	return nil, nil, false
+}
+
+// narrowElementConversion returns the per-item statements that translate an integer
+// element that proto holds in a wider integer. The backward statement returns an error
+// for an element that does not fit.
+func narrowElementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
+	narrow := narrowType(key.ResolvePrimitive(elemType, data.table))
+	if narrow == "" {
 		return nil, nil, false
 	}
-	if resolution.DropsUnknown(resolved) {
-		toPB, fromPB = dropUnknownElementConversion(resolved, data)
-		return toPB, fromPB, true
+	toPB = func(add string) string { return add + "(item);" }
+	fromPB = func(dst string) string {
+		return fmt.Sprintf(`auto [v, err] = x::pb::narrow<%s>(item);
+            if (err) return {{}, err};
+            %spush_back(v);`, narrow, dst)
 	}
-	toPB, fromPB = enumElementConversion(resolved, data)
 	return toPB, fromPB, true
 }
 
@@ -1784,6 +1907,9 @@ func (p *Plugin) generateMapConversion(
 	}
 	forward, backward = p.generateMapLoops(field, src, dst, data)
 	if len(field.Type.TypeArgs) >= 2 {
+		if key.ResolvePrimitive(field.Type.TypeArgs[0], data.table) == "uuid" {
+			forward = strings.ReplaceAll(forward, "[k]", "[k.to_string()]")
+		}
 		backward = p.checkMapKeys(field.Type.TypeArgs[0], backward, data)
 	}
 	if !field.Optional {
@@ -1814,15 +1940,14 @@ func (p *Plugin) checkMapKeys(
 	if members, ok := stringEnumMembers(keyRef, data); ok {
 		return checkMapKey(backward, members)
 	}
-	if _, ref, ok := resolution.Dealias(keyRef, data.table); ok {
-		keyRef = ref
+	primitive := key.ResolvePrimitive(keyRef, data.table)
+	if primitive == "uuid" {
+		return parseMapKey(backward)
 	}
-	switch keyRef.Name {
-	case "int8", "int16", "uint8", "uint16":
-	default:
-		return backward
+	if narrow := narrowType(primitive); narrow != "" {
+		return narrowMapKey(backward, narrow)
 	}
-	return narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
+	return backward
 }
 
 // narrowMapKey rewrites a map's backward loop so that it narrows each protobuf key to
@@ -1831,7 +1956,16 @@ func narrowMapKey(backward, keyType string) string {
 	check := fmt.Sprintf(`
         auto [key, key_err] = x::pb::narrow<%s>(k);
         if (key_err) return {{}, key_err};`, keyType)
-	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k] = ", "[key] = ")
+	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k]", "[key]")
+}
+
+// parseMapKey rewrites a map's backward loop so that it parses each protobuf key as a
+// UUID and returns the error of a key that does not parse.
+func parseMapKey(backward string) string {
+	check := `
+        auto [key, key_err] = x::uuid::UUID::parse(k);
+        if (key_err) return {{}, key_err};`
+	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k]", "[key]")
 }
 
 // checkMapKey rewrites a map's backward loop so that it returns a validation error for
@@ -1891,46 +2025,146 @@ func (p *Plugin) generateMapLoops(
 		return "// TODO: map without enough type args", "// TODO: map without enough type args"
 	}
 
-	valueType := typeRef.TypeArgs[1]
+	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
-		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
-        auto [pb_v, err] = %s_to_proto(v);
-        if (err) return {{}, err};
-        (*pb.mutable_%s())[k] = pb_v;
-    }`, src, name, accessorName)
-		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
-        auto [cpp_v, err] = %s_from_proto(v);
-        if (err) return {{}, err};
-        %s[k] = cpp_v;
-    }`, accessorName, name, dst)
-		return forward, backward
+		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
 	}
-	// An alias value converts as the type it stands for.
-	value, valueRef, dealiased := resolution.Dealias(valueType, data.table)
-
-	if dealiased && valueRef.Name == "record" {
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	switch primitive {
+	case "uuid":
+		return uuidMapLoops(src, dst, accessorName)
+	case "record":
 		data.AddInternal("x/cpp/json/struct.h")
 		return recordMapLoops(src, dst, accessorName)
+	case "any":
+		data.AddInternal("x/cpp/json/json.h")
+		return anyMapLoops(src, dst, accessorName)
+	case "bytes":
+		return bytesMapLoops(src, dst, accessorName)
 	}
+	// An alias value converts as the type it stands for.
+	value, _, dealiased := resolution.Dealias(valueType, data.table)
 
 	if dealiased {
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
 			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
 		}
+		if _, isEnum := value.Form.(resolution.EnumForm); isEnum {
+			return enumMapLoops(src, dst, accessorName, value, data)
+		}
 	}
 
+	return primitiveMapLoops(src, dst, accessorName, primitive)
+}
+
+// instanceMapLoops translates a map whose values are the generic instance name.
+func instanceMapLoops(
+	src, dst, accessorName, name string,
+) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_proto(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, name, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_proto(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
+	return forward, backward
+}
+
+// primitiveMapLoops translates a map whose values are primitive. A value that proto
+// holds in a wider type is narrowed.
+func primitiveMapLoops(
+	src, dst, accessorName, primitive string,
+) (forward, backward string) {
 	forward = fmt.Sprintf(
 		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
 		src,
 		accessorName,
 	)
+	if narrow := narrowType(primitive); narrow != "" {
+		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = x::pb::narrow<%s>(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, narrow, dst)
+		return forward, backward
+	}
 	backward = fmt.Sprintf(
 		"for (const auto& [k, v] : pb.%s()) %s[k] = v;",
 		accessorName,
 		dst,
 	)
 
+	return forward, backward
+}
+
+// uuidMapLoops translates a map whose values are UUIDs, which proto holds as strings.
+func uuidMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v.to_string()",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = x::uuid::UUID::parse(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, dst)
+	return forward, backward
+}
+
+// enumMapLoops translates a map whose values are the enum value.
+func enumMapLoops(
+	src, dst, accessorName string,
+	value resolution.Type,
+	data *templateData,
+) (forward, backward string) {
+	funcName := enumFuncNamespace(value, data) + casing.TypeSnake(value.Name)
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_pb(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, funcName, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_pb(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, funcName, dst)
+	return forward, backward
+}
+
+// anyMapLoops translates a map whose values are any, which proto holds as JSON bytes.
+func anyMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v.dump()",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(
+		"for (const auto& [k, v] : pb.%s()) "+
+			"%s[k] = x::json::json::parse(v, nullptr, false);",
+		accessorName,
+		dst,
+	)
+	return forward, backward
+}
+
+// bytesMapLoops translates a map whose values are bytes, which proto holds as strings.
+func bytesMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) "+
+			"(*pb.mutable_%s())[k].assign(v.begin(), v.end())",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(
+		"for (const auto& [k, v] : pb.%s()) %s[k].assign(v.begin(), v.end());",
+		accessorName,
+		dst,
+	)
 	return forward, backward
 }
 
@@ -2036,26 +2270,65 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 func (p *Plugin) generateNestedArrayConversion(
 	cppFieldName, pbAccessorName string,
 	typeRef resolution.TypeRef,
+	isOptional bool,
 	data *templateData,
 ) (forward, backward string) {
-	if forward, backward, ok := p.structNestedArrayConversion(
-		cppFieldName,
+	src, dst := "this->"+cppFieldName, "cpp."+cppFieldName+"."
+	if isOptional {
+		src, dst = "*this->"+cppFieldName, "cpp."+cppFieldName+"->"
+	}
+	forward, backward, ok := p.structNestedArrayConversion(
+		src,
+		dst,
 		pbAccessorName,
 		typeRef,
 		data,
-	); ok {
-		return forward, backward
-	}
-
-	forward = fmt.Sprintf(`for (const auto& item : this->%s) {
+	)
+	if !ok {
+		forward = fmt.Sprintf(`for (const auto& item : %s) {
         auto* wrapper = pb.add_%s();
         for (const auto& v : item) wrapper->add_values(v);
-    }`, cppFieldName, pbAccessorName)
-
-	backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s())
-        cpp.%s.push_back({wrapper.values().begin(), wrapper.values().end()});`, pbAccessorName, cppFieldName)
-
+    }`, src, pbAccessorName)
+		backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s())
+        %spush_back({wrapper.values().begin(), wrapper.values().end()});`, pbAccessorName, dst)
+		if narrow := nestedNarrowType(typeRef, data.table); narrow != "" {
+			backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s()) {
+        auto& inner = %semplace_back();
+        for (const auto& v : wrapper.values()) {
+            auto [n, err] = x::pb::narrow<%s>(v);
+            if (err) return {{}, err};
+            inner.push_back(n);
+        }
+    }`, pbAccessorName, dst, narrow)
+		}
+	}
+	if !isOptional {
+		return forward, backward
+	}
+	// Proto holds an optional nested array as a plain repeated field, so an empty one
+	// reads back as absent.
+	forward = fmt.Sprintf(`if (this->%s.has_value()) {
+        %s
+    }`, cppFieldName, forward)
+	backward = fmt.Sprintf(`if (!pb.%s().empty()) {
+        cpp.%s.emplace();
+        %s
+    }`, pbAccessorName, cppFieldName, backward)
 	return forward, backward
+}
+
+// nestedNarrowType returns the C++ type of the inner element of the nested array
+// typeRef when proto holds that element in a wider integer, and "" otherwise.
+func nestedNarrowType(typeRef resolution.TypeRef, table *resolution.Table) string {
+	elemType, ok := arrays.ElementType(typeRef, table)
+	if !ok {
+		return ""
+	}
+	innerElem, ok := arrays.ElementType(elemType, table)
+	if !ok {
+		return ""
+	}
+	return narrowType(key.ResolvePrimitive(innerElem, table))
 }
 
 // structNestedArrayConversion translates an array of arrays of structs (e.g., Member
@@ -2063,7 +2336,7 @@ func (p *Plugin) generateNestedArrayConversion(
 // helpers, so the nested conversion type-checks and propagates errors. It returns false
 // when the inner element is not a struct.
 func (p *Plugin) structNestedArrayConversion(
-	cppFieldName, pbAccessorName string,
+	src, dst, pbAccessorName string,
 	typeRef resolution.TypeRef,
 	data *templateData,
 ) (forward, backward string, ok bool) {
@@ -2089,19 +2362,19 @@ func (p *Plugin) structNestedArrayConversion(
 		}
 	}
 	innerCppType := p.typeRefToCppForTranslator(innerElem, data)
-	forward = fmt.Sprintf(`for (const auto& item : this->%s) {
+	forward = fmt.Sprintf(`for (const auto& item : %s) {
         auto* wrapper = pb.add_%s();
         for (const auto& v : item) {
             auto [v_pb, err] = v.to_proto();
             if (err) return {{}, err};
             *wrapper->add_values() = v_pb;
         }
-    }`, cppFieldName, pbAccessorName)
+    }`, src, pbAccessorName)
 	backward = fmt.Sprintf(`for (const auto& wrapper : pb.%s()) {
         std::vector<%s> inner;
         if (auto err = x::pb::from_proto_repeated<%s>(inner, wrapper.values())) return {{}, err};
-        cpp.%s.push_back(std::move(inner));
-    }`, pbAccessorName, innerCppType, innerCppType, cppFieldName)
+        %spush_back(std::move(inner));
+    }`, pbAccessorName, innerCppType, innerCppType, dst)
 	return forward, backward, true
 }
 
@@ -2173,6 +2446,7 @@ func (p *Plugin) processArrayWrapperForTranslation(
 		PBNamespace:         pbNamespace,
 		ElementType:         elemCppType,
 		ElementNeedsConvert: elementNeedsConvert,
+		ElementNarrowType:   narrowType(key.ResolvePrimitive(elemType, data.table)),
 	}
 }
 
@@ -2277,6 +2551,9 @@ type arrayWrapperTranslatorData struct {
 	PBNamespace         string
 	ElementType         string
 	ElementNeedsConvert bool
+	// ElementNarrowType is the C++ type of an integer element that proto holds in a
+	// wider integer, or "" for any other element.
+	ElementNarrowType string
 }
 
 type translatorData struct {

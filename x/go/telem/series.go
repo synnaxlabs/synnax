@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -50,7 +51,19 @@ type Series struct {
 	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
 	// Clock is the key of the clock that timed the samples. Zero means no clock.
 	Clock uint32 `json:"clock,omitzero"`
+	// Unit is the key of the unit of the samples. Zero means no unit, and UnknownUnit
+	// a unit that nobody knows any more.
+	Unit uint16 `json:"unit_key,omitzero"`
 }
+
+// UnknownUnit is the Series.Unit of samples whose unit is lost, as after a repair of
+// damaged storage. No unit has this key.
+const UnknownUnit uint16 = math.MaxUint16
+
+// NamedUnit is the Series.Unit of samples that the Core converted into a unit that
+// their channel never had, because the reader named it by text. No unit has this key,
+// and storage never holds it.
+const NamedUnit uint16 = math.MaxUint16 - 1
 
 // Multiple returns the number of alignment steps between consecutive samples.
 func (s Series) Multiple() uint32 { return max(s.AlignmentMultiple, 1) }
@@ -73,6 +86,26 @@ func (s Series) Len() int64 {
 		}
 	}
 	return s.DataType.Density().SampleCount(s.Size())
+}
+
+// SplitAt returns the first n samples of s, and the rest. Both share the data of s, and
+// keep its time range. It panics when s holds fewer than n samples.
+func (s Series) SplitAt(n int64) (head, tail Series) {
+	offset := int(n) * int(s.DataType.Density())
+	if s.DataType.IsVariable() {
+		offset = 0
+		for i := range n {
+			_, size := UnmarshalVariableSample(s.Data[offset:])
+			if size == 0 {
+				panic(fmt.Sprintf("split at sample %d of a series of %d", n, i))
+			}
+			offset += size
+		}
+	}
+	head, tail = s, s
+	head.Data, tail.Data = s.Data[:offset:offset], s.Data[offset:]
+	tail.Alignment = s.Alignment.AddSamples(uint32(n) * s.Multiple())
+	return head, tail
 }
 
 // Validate checks that the series data buffer is structurally valid for its declared
@@ -241,6 +274,7 @@ func (s Series) Last() Series {
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
+		Unit:      s.Unit,
 	}
 }
 
@@ -302,6 +336,7 @@ func (s Series) Downsample(factor uint32) Series {
 			Alignment:         s.Alignment.AddSamples(uint32(skip)),
 			AlignmentMultiple: factor,
 			Clock:             s.Clock,
+			Unit:              s.Unit,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -336,6 +371,7 @@ func (s Series) DeepCopy() Series {
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 
@@ -379,7 +415,7 @@ func (s Series) DataString() string {
 		return truncateAndFormatSlice(s.Unmarshal[bool]())
 	case TimestampT:
 		return formatTimeStampDeltas(s.Unmarshal[TimeStamp]())
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return fmt.Sprintf("%v", s.Data)
@@ -449,19 +485,6 @@ func (m MultiSeries) AlignmentBounds() AlignmentBounds {
 	}
 }
 
-// TimeRange returns the time range of the MultiSeries, where the start time is the
-// start time of the first series, and the end time is the end time of the last series.
-// The start time is inclusive and the end time is exclusive.
-func (m MultiSeries) TimeRange() TimeRange {
-	if len(m.Series) != 0 {
-		return TimeRange{
-			Start: m.Series[0].TimeRange.Start,
-			End:   m.Series[len(m.Series)-1].TimeRange.End,
-		}
-	}
-	return TimeRangeZero
-}
-
 // Append appends a series of any data type to the MultiSeries.
 func (m MultiSeries) Append(series Series) MultiSeries {
 	m.Series = append(m.Series, series)
@@ -471,34 +494,4 @@ func (m MultiSeries) Append(series Series) MultiSeries {
 // Len returns the aggregate length of all series in the MultiSeries.
 func (m MultiSeries) Len() int64 {
 	return lo.SumBy(m.Series, func(s Series) int64 { return s.Len() })
-}
-
-// dataType returns the data type of the multi series, or the empty data type when it
-// is empty. It panics when the series hold different data types.
-func (m MultiSeries) dataType() DataType {
-	if len(m.Series) == 0 {
-		return ""
-	}
-	dt := m.Series[0].DataType
-	for _, s := range m.Series[1:] {
-		if s.DataType != dt {
-			panic(fmt.Sprintf("multi series holds both %v and %v", dt, s.DataType))
-		}
-	}
-	return dt
-}
-
-// Data returns a byte slice containing the aggregated data of all series in the
-// MultiSeries. It allocates a new byte slice, and is computationally expensive. It
-// panics when the series hold different data types.
-func (m MultiSeries) Data() []byte {
-	if len(m.Series) == 0 {
-		return nil
-	}
-	m.dataType()
-	data := make([]byte, 0, m.Len())
-	for _, s := range m.Series {
-		data = append(data, s.Data...)
-	}
-	return data
 }

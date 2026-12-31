@@ -31,7 +31,7 @@ var _ = Describe("Literal expressions in flows", func() {
 		expected float64,
 	) {
 		GinkgoHelper()
-		dataType := MustBeOk(dt.ToTelem())
+		dataType := MustBeOK(dt.ToTelem())
 		h := newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
 			trigger: {types.FromTelem(sample.DataType), 100},
 			"out":   {dt, 200},

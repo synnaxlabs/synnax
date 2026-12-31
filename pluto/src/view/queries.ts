@@ -102,6 +102,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
       "where",
       "sort",
       "layout",
+      "grouping",
     ]);
     if (edits.length > 0) await client.views.dispatch(key, edits);
   },

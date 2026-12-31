@@ -17,6 +17,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "gmock/gmock.h"
@@ -166,6 +168,83 @@ TEST(CrashDeathTest, ConcurrentFatalSignalsTerminateCleanly) {
         },
         KilledBySignal(SIGABRT),
         HasSubstr("SIGABRT")
+    );
+}
+
+/// @brief an exception whose what() raises SIGABRT, as glibc does when the terminate
+/// handler allocates on a corrupted heap.
+struct AbortingException : std::exception {
+    [[nodiscard]] const char *what() const noexcept override {
+        std::raise(SIGABRT);
+        return "unreachable";
+    }
+};
+
+CRASH_TEST_NOINLINE void crash_test_aborting_thrower() {
+    throw AbortingException();
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_unhandled_aborting_throw() noexcept {
+    crash_test_aborting_thrower();
+}
+
+/// @brief it should still end the process when a fatal signal hits the thread that is
+/// already handling a crash, instead of parking that thread forever.
+TEST(CrashDeathTest, FatalSignalInsideTerminateHandlerTerminates) {
+    EXPECT_EXIT(
+        {
+            // A hang dies by SIGALRM, so it fails the test instead of timing it out.
+            alarm(10);
+            x::crash::install("test-driver");
+            crash_test_unhandled_aborting_throw();
+        },
+        KilledBySignal(SIGABRT),
+        AllOf(
+            HasSubstr("test-driver terminated: unhandled exception"),
+            HasSubstr("crashed while handling a crash: SIGABRT")
+        )
+    );
+}
+
+/// @brief a noexcept call that throws, so std::terminate runs again.
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_throw_through_noexcept() noexcept {
+    crash_test_thrower();
+}
+
+/// @brief an exception whose what() calls std::terminate inside the terminate handler.
+struct TerminatingException : std::exception {
+    [[nodiscard]] const char *what() const noexcept override {
+        crash_test_throw_through_noexcept();
+        return "unreachable";
+    }
+};
+
+CRASH_TEST_NOINLINE void crash_test_terminating_thrower() {
+    throw TerminatingException();
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_unhandled_terminating_throw() noexcept {
+    crash_test_terminating_thrower();
+}
+
+/// @brief it should still end the process when the terminate handler runs again on the
+/// thread that is already handling a crash.
+TEST(CrashDeathTest, TerminateInsideTerminateHandlerTerminates) {
+    EXPECT_EXIT(
+        {
+            // A hang dies by SIGALRM, so it fails the test instead of timing it out.
+            alarm(10);
+            x::crash::install("test-driver");
+            crash_test_unhandled_terminating_throw();
+        },
+        KilledBySignal(SIGABRT),
+        AllOf(
+            HasSubstr("test-driver terminated: unhandled exception"),
+            HasSubstr("crashed while handling a crash: unhandled exception")
+        )
     );
 }
 

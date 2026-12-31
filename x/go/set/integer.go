@@ -24,10 +24,8 @@ type integer interface {
 // intRange is a set that includes every integer from start to last, both inclusive.
 // last is inclusive so that a range can hold the largest value of T.
 type intRange[T integer] struct {
-	// start is the first integer in intRange.
 	start T
-	// last is the last integer in intRange.
-	last T
+	last  T
 }
 
 func (r intRange[T]) size() T { return r.last - r.start + 1 }

@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
@@ -35,10 +36,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -101,8 +105,8 @@ func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
-		Name: "Before",
+		Rack: new(svc.Rack.EmbeddedKey),
+		Name: "Before " + uuid.New().String(),
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -114,7 +118,9 @@ func createTask(ctx SpecContext) task.Task {
 // key.
 func createSecret(ctx SpecContext) secret.Key {
 	GinkgoHelper()
-	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "Key"}}}
+	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{
+		Name: "Key " + uuid.New().String(),
+	}}}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
 	})).To(Succeed())
@@ -125,8 +131,8 @@ func createSecret(ctx SpecContext) secret.Key {
 func alertsNaming(routingKey secret.Key) task.Task {
 	return task.Task{
 		Type:   pagerduty.AlertTaskType,
-		Rack:   svc.Rack.EmbeddedKey,
-		Name:   "Alerts",
+		Rack:   new(svc.Rack.EmbeddedKey),
+		Name:   "Alerts " + uuid.New().String(),
 		Config: msgpack.EncodedJSON{"routing_key": routingKey.String()},
 	}
 }
@@ -173,9 +179,10 @@ var _ = Describe("Dispatch rename", func() {
 			t.ResourceID(),
 			statusOf(ctx, t),
 		)
-		MustSucceed(dispatch(AuthedCtx(ctx, u), renameTo(t.Key, "After")))
+		name := "After " + uuid.New().String()
+		MustSucceed(dispatch(AuthedCtx(ctx, u), renameTo(t.Key, name)))
 		renamed := retrieveTask(ctx, t.Key)
-		Expect(renamed.Name).To(Equal("After"))
+		Expect(renamed.Name).To(Equal(name))
 		Expect(renamed.Config).To(Equal(t.Config))
 	})
 	taskID := func(_ SpecContext, t task.Task) resource.ID { return t.ResourceID() }
@@ -191,11 +198,218 @@ var _ = Describe("Dispatch rename", func() {
 			grant(ctx, access.ActionUpdate, u.ResourceID(), granted(ctx, t))
 			Expect(dispatch(AuthedCtx(ctx, u), renameTo(t.Key, "After"))).
 				Error().To(denied(u, access.ActionUpdate, refused(ctx, t)))
-			Expect(retrieveTask(ctx, t.Key).Name).To(Equal("Before"))
+			Expect(retrieveTask(ctx, t.Key).Name).To(Equal(t.Name))
 		},
 		Entry("without update on the task", statusOf, taskID),
 		Entry("without update on its status", taskID, statusOf),
 	)
+})
+
+var _ = Describe("Tare", func() {
+	var (
+		u  user.User
+		t  task.Task
+		ch channel.Channel
+	)
+	tareRequest := func() apitask.TareRequest {
+		return apitask.TareRequest{Key: t.Key, Tares: []task.Tare{{
+			Channel: ch.Key(),
+			Offset:  2.5,
+			Input:   "input",
+			Time:    telem.TimeStamp(telem.Second),
+		}}}
+	}
+	BeforeEach(func(ctx SpecContext) {
+		u, t = createUser(ctx), createTask(ctx)
+		ch = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, node.DB, svc.Channel, &ch)
+	})
+	It("Should store the tares, then clear them", func(ctx SpecContext) {
+		grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		req := tareRequest()
+		MustSucceed(tare(AuthedCtx(ctx, u), req))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(Equal(req.Tares))
+		MustSucceed(tare(AuthedCtx(ctx, u), apitask.TareRequest{
+			Key:   t.Key,
+			Clear: channel.Keys{ch.Key()},
+		}))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(BeEmpty())
+	})
+	It("Should refuse a subject that cannot update the task", func(ctx SpecContext) {
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		Expect(tare(AuthedCtx(ctx, u), tareRequest())).
+			Error().To(denied(u, access.ActionUpdate, t.ResourceID()))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(BeEmpty())
+	})
+	It("Should let the Driver of a rack store a tare", func(ctx SpecContext) {
+		req := tareRequest()
+		MustSucceed(tare(SubjectCtx(ctx, svc.Rack.EmbeddedKey.ResourceID()), req))
+		Expect(retrieveTask(ctx, t.Key).Tares).To(Equal(req.Tares))
+	})
+	It("Should not count a tare as a use of its channel", func(ctx SpecContext) {
+		grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), ch.ResourceID())
+		MustSucceed(tare(AuthedCtx(ctx, u), tareRequest()))
+		Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			uses, err := svc.Channel.Uses(ctx, snap, channel.Keys{ch.Key()})
+			Expect(uses).To(HaveExactElements(BeEmpty()))
+			return err
+		})).To(Succeed())
+	})
+})
+
+var _ = Describe("Provision", func() {
+	var (
+		u   user.User
+		dev ljdevice.Device
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = createUser(ctx)
+		dev = ljdevice.Device{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "T7 " + uuid.New().String(),
+			Serial:     rand.Uint32(),
+			Connection: ljdevice.ConnectionUSB,
+			Model:      ljdevice.ModelT7,
+			Identifier: "p" + uuid.New().String()[:8],
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+	})
+	newTask := func() *task.Task {
+		return &task.Task{
+			Name: uuid.New().String(),
+			Type: "labjack_read",
+			Config: msgpack.EncodedJSON{
+				"device": dev.Key.String(),
+				"channels": []any{map[string]any{
+					"key": "a", "type": "analog", "port": "AIN0",
+				}},
+			},
+		}
+	}
+	named := func(ctx SpecContext, name string) int {
+		GinkgoHelper()
+		return MustSucceed(svc.Channel.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Count(ctx, node.DB))
+	}
+	allow := func(ctx SpecContext, types ...resource.Type) {
+		GinkgoHelper()
+		for _, t := range types {
+			id := resource.ID{Type: t}
+			grant(ctx, access.ActionCreate, u.ResourceID(), id)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), id)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), id)
+		}
+	}
+
+	It("Should create a task with its channels, then edit it", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+			resource.TypeRack, resource.TypeLabjackDevice,
+		)
+		res := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Task: newTask(),
+		}))
+		Expect(named(ctx, dev.Identifier+"_AIN0")).To(Equal(1))
+		edited := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Key: res.Task.Key,
+			Actions: []task.Action{task.NewSetAction(task.SetPayload{
+				Path: []string{"config", "channels", "a", "port"}, Value: "AIN2",
+			})},
+		}))
+		Expect(edited.Task.Key).To(Equal(res.Task.Key))
+		Expect(edited.Task.ConfigHash).ToNot(Equal(res.Task.ConfigHash))
+		Expect(named(ctx, dev.Identifier+"_AIN2")).To(BeZero())
+	})
+
+	It("Should return no unchanged task to a subject that cannot read it", func(
+		ctx SpecContext,
+	) {
+		t := newTask()
+		t.Config["channels"] = []any{}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, t)
+		})).To(Succeed())
+		deploy := apitask.ProvisionRequest{Key: t.Key}
+		Expect(provision(AuthedCtx(ctx, u), deploy)).
+			Error().To(denied(u, access.ActionRetrieve, t.ResourceID()))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), t.ResourceID())
+		res := MustSucceed(provision(AuthedCtx(ctx, u), deploy))
+		Expect(res.Task.Key).To(Equal(t.Key))
+	})
+
+	It("Should store nothing for a subject that cannot create channels", func(
+		ctx SpecContext,
+	) {
+		allow(
+			ctx,
+			resource.TypeTask, resource.TypeStatus, resource.TypeRack,
+			resource.TypeLabjackDevice,
+		)
+		Expect(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+			Task: newTask(),
+		})).Error().To(MatchError(access.ErrDenied))
+		Expect(named(ctx, dev.Identifier+"_AIN0")).To(BeZero())
+	})
+
+	DescribeTable(
+		"Should refuse a request with",
+		func(
+			ctx SpecContext, req apitask.ProvisionRequest, msg string,
+		) {
+			Expect(provision(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation), MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry(
+			"no task and no key",
+			apitask.ProvisionRequest{},
+			"either a task or a key",
+		),
+		Entry("both a task and a key", apitask.ProvisionRequest{
+			Task: &task.Task{}, Key: uuid.New(),
+		}, "either a task or a key"),
+		Entry("actions for a new task", apitask.ProvisionRequest{
+			Task: &task.Task{}, Actions: []task.Action{{}},
+		}, "actions"),
+	)
+
+	It("Should give the slots of a task to a retrieve that asks for them", func(
+		ctx SpecContext,
+	) {
+		allow(ctx, resource.TypeTask)
+		ready, draft := newTask(), newTask()
+		delete(draft.Config, "device")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).
+				CreateMany(ctx, &[]task.Task{*ready, *draft})
+		})).To(Succeed())
+		slotsOf := func(name string, include bool) []task.ChannelSlot {
+			GinkgoHelper()
+			res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+				Where:               &task.Where{Name: &filter.String{Eq: &name}},
+				IncludeChannelSlots: include,
+			}))
+			Expect(res.Tasks).To(HaveLen(1))
+			return res.Tasks[0].ChannelSlots
+		}
+		Expect(slotsOf(ready.Name, true)).To(HaveExactElements(
+			HaveField("Name", dev.Identifier+"_AIN0"),
+		))
+		Expect(slotsOf(ready.Name, false)).To(BeEmpty())
+		Expect(slotsOf(draft.Name, true)).To(BeEmpty())
+	})
 })
 
 var _ = Describe("Dispatch", func() {
@@ -219,8 +433,8 @@ var _ = Describe("Dispatch", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
-			Name: "Alerts",
+			Rack: new(svc.Rack.EmbeddedKey),
+			Name: "Alerts " + uuid.New().String(),
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -319,6 +533,76 @@ var _ = Describe("Dispatch", func() {
 			Expect(retrieveTask(ctx, t.Key).Config["auto_start"]).To(BeTrue())
 		},
 	)
+	Describe("A move between a project and the Core-wide tasks", func() {
+		var (
+			u    user.User
+			t    task.Task
+			proj project.Project
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u, t = createUser(ctx), createDraft(ctx)
+			proj = project.Project{Name: uuid.New().String()}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Project.NewWriter(tx).Create(ctx, &proj)
+			})).To(Succeed())
+		})
+		setProject := func() task.Action {
+			return task.NewSetAction(task.SetPayload{
+				Path:  []string{"project"},
+				Value: proj.Key,
+			})
+		}
+		clearProject := func() task.Action {
+			return task.NewRemoveAction(task.RemovePayload{Key: "project"})
+		}
+		move := func(ctx SpecContext, a task.Action) error {
+			_, err := dispatch(AuthedCtx(ctx, u), apitask.DispatchRequest{
+				Key:     t.Key,
+				Actions: []task.Action{a},
+			})
+			return err
+		}
+		// place moves the task into the project as the Core, with no access check.
+		place := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Task.NewWriter(tx).Apply(ctx, t.Key, setProject())
+				return err
+			})).To(Succeed())
+		}
+		It("Should move the task with update on it and on the project", func(
+			ctx SpecContext,
+		) {
+			grant(
+				ctx,
+				access.ActionUpdate,
+				u.ResourceID(),
+				t.ResourceID(),
+				proj.ResourceID(),
+			)
+			Expect(move(ctx, setProject())).To(Succeed())
+			Expect(retrieveTask(ctx, t.Key).Project).To(Equal(&proj.Key))
+			Expect(move(ctx, clearProject())).To(Succeed())
+			Expect(retrieveTask(ctx, t.Key).Project).To(BeNil())
+		})
+		It("Should refuse a move into a project without update on it", func(
+			ctx SpecContext,
+		) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+			Expect(move(ctx, setProject())).
+				To(denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveTask(ctx, t.Key).Project).To(BeNil())
+		})
+		It("Should refuse a move out of a project without update on it", func(
+			ctx SpecContext,
+		) {
+			place(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), t.ResourceID())
+			Expect(move(ctx, clearProject())).
+				To(denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveTask(ctx, t.Key).Project).To(Equal(&proj.Key))
+		})
+	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := createUser(ctx)
 		key := uuid.New()
@@ -339,8 +623,8 @@ var _ = Describe("Create", func() {
 		return task.Task{
 			Key:  uuid.New(),
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
-			Name: "Created",
+			Rack: new(svc.Rack.EmbeddedKey),
+			Name: "Created " + uuid.New().String(),
 		}
 	}
 	// createNeeds returns what a create of t needs: create on t and its new status, and
@@ -375,8 +659,8 @@ var _ = Describe("Create", func() {
 		}
 
 		It("Should return the same task for a retry", func(ctx SpecContext) {
-			first := MustSucceed(send(ctx, "Created"))
-			second := MustSucceed(send(ctx, "Created"))
+			first := MustSucceed(send(ctx, t.Name))
+			second := MustSucceed(send(ctx, t.Name))
 			Expect(second.Tasks).To(HaveLen(1))
 			Expect(second.Tasks[0].Key).To(Equal(t.Key))
 			Expect(first.Tasks[0].Status).ToNot(BeNil())
@@ -389,48 +673,48 @@ var _ = Describe("Create", func() {
 		})
 
 		It("Should send no broadcast for a retry", func(ctx SpecContext) {
-			MustSucceed(send(ctx, "Created"))
+			MustSucceed(send(ctx, t.Name))
 			rec := &Recorder[task.Key, task.Action]{}
 			DeferCleanup(svc.Task.OnAction(rec.Record))
-			MustSucceed(send(ctx, "Created"))
+			MustSucceed(send(ctx, t.Name))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		})
 
 		It("Should return a not found error for a deleted task", func(ctx SpecContext) {
-			MustSucceed(send(ctx, "Created"))
+			MustSucceed(send(ctx, t.Name))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
 			})).To(Succeed())
-			Expect(send(ctx, "Created")).Error().To(MatchError(query.ErrNotFound))
+			Expect(send(ctx, t.Name)).Error().To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should fail a retry whose stored status does not decode", func(
 			ctx SpecContext,
 		) {
-			MustSucceed(send(ctx, "Created"))
+			MustSucceed(send(ctx, t.Name))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
 					Owner:   new(t.ResourceID()),
-					Name:    "Created",
+					Name:    t.Name,
 					Variant: status.VariantError,
 					Time:    telem.Now(),
 					Details: "not task details",
 				})
 			})).To(Succeed())
-			Expect(send(ctx, "Created")).Error().
+			Expect(send(ctx, t.Name)).Error().
 				To(MatchError(ContainSubstring("msgpack")))
 		})
 
 		It("Should deny a retry without retrieve on the task", func(ctx SpecContext) {
 			u = createUser(ctx)
 			grantAll(ctx, u, createNeeds(t)...)
-			MustSucceed(send(ctx, "Created"))
-			Expect(send(ctx, "Created")).Error().
+			MustSucceed(send(ctx, t.Name))
+			Expect(send(ctx, t.Name)).Error().
 				To(Denied(u, access.ActionRetrieve, t.ResourceID()))
 		})
 
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, "Created"))
+			MustSucceed(send(ctx, t.Name))
 			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
 		})
 	})
@@ -492,6 +776,35 @@ var _ = Describe("Create", func() {
 				Exists(ctx, node.DB)).To(BeFalse())
 		},
 	)
+
+	It("Should store a config that names a channel only for a subject that can "+
+		"retrieve the channel", func(ctx SpecContext) {
+		u := createUser(ctx)
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		t := task.Task{
+			Key:  uuid.New(),
+			Type: "opc_read",
+			Rack: new(svc.Rack.EmbeddedKey),
+			Name: "Read " + uuid.New().String(),
+			Config: msgpack.EncodedJSON{"channels": []any{
+				map[string]any{"key": "a", "channel": ch.Key()},
+			}},
+		}
+		grantAll(ctx, u, createNeeds(t)...)
+		req := apitask.CreateRequest{Tasks: []task.Task{t}}
+		id := channel.ResourceID(ch.Key())
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(denied(u, access.ActionRetrieve, id))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), id)
+		MustSucceed(create(AuthedCtx(ctx, u), req))
+	})
 
 	It(
 		"Should create a task whose config names a secret the subject can retrieve",
@@ -596,12 +909,12 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeTask,
 		})
-		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+		createUsing := func(ic icd.ICD, r *rack.Key) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Type: kafka.WriteTaskType,
 				Rack: r,
-				Name: "Setpoints",
+				Name: "Setpoints " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
 					"key":     "plant",
 					"topic":   "plant",
@@ -616,7 +929,7 @@ var _ = Describe("Retrieve", func() {
 		}
 		createICD := func() icd.ICD {
 			GinkgoHelper()
-			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{{
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 				Key:     uuid.New(),
 				Name:    "Setpoint",
 				Payload: icd.Payload{Variant: icd.JSONPayload{}},
@@ -627,9 +940,9 @@ var _ = Describe("Retrieve", func() {
 			return ic
 		}
 		used := createICD()
-		saved := createUsing(used, svc.Rack.EmbeddedKey)
-		draft := createUsing(used, 0)
-		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createICD(), new(svc.Rack.EmbeddedKey))
 		createTask(ctx)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
 			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},
@@ -637,6 +950,54 @@ var _ = Describe("Retrieve", func() {
 		Expect(res.Tasks).To(ConsistOf(
 			HaveField("Key", saved.Key),
 			HaveField("Key", draft.Key),
+		))
+	})
+
+	It("Should keep only the tasks whose config uses the given devices", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+			Type: resource.TypeTask,
+		})
+		createDevice := func(serial uint32) ljdevice.Key {
+			GinkgoHelper()
+			dev := ljdevice.Device{
+				Rack:       svc.Rack.EmbeddedKey,
+				Name:       uuid.New().String(),
+				Serial:     serial,
+				Connection: ljdevice.ConnectionUSB,
+				Model:      ljdevice.ModelT7,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+			})).To(Succeed())
+			return dev.Key
+		}
+		createUsing := func(device ljdevice.Key, r *rack.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Type:   "labjack_read",
+				Rack:   r,
+				Name:   "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"device": device.String()},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		used := createDevice(470020001)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createDevice(470020002), new(svc.Rack.EmbeddedKey))
+		createTask(ctx)
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+			Where: &task.Where{Devices: []resource.ID{ljdevice.ResourceID(used)}},
+		}))
+		Expect(res.Tasks).To(ConsistOf(
+			HaveField("Key", saved),
+			HaveField("Key", draft),
 		))
 	})
 
@@ -666,7 +1027,7 @@ var _ = Describe("Retrieve", func() {
 		u := createUser(ctx)
 		match := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Cryostat pressure",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -716,8 +1077,8 @@ func createRunningTask(ctx SpecContext, running bool) task.Task {
 	})).To(Succeed())
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: r.Key,
-		Name: "Running",
+		Rack: new(r.Key),
+		Name: "Running " + uuid.New().String(),
 		Status: &task.Status{
 			Variant: status.VariantSuccess,
 			Message: "Task is running",
@@ -792,10 +1153,12 @@ var _ = Describe("Delete", func() {
 	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
 		GinkgoHelper()
 		s := MustSucceed(apitask.NewService(apitask.ServiceConfig{
-			DB:     node.DB,
-			Task:   svc.Task,
-			Status: svc.Status,
-			RBAC:   svc.RBAC,
+			DB:        node.DB,
+			Task:      svc.Task,
+			Status:    svc.Status,
+			RBAC:      svc.RBAC,
+			Provision: svc.TaskProvision,
+			Move:      svc.TaskMove,
 			Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
 				DB:      node.DB,
 				Task:    svc.Task,
@@ -828,10 +1191,8 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)...)
 		ch := channel.Channel{
-			Name:        "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)

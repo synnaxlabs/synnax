@@ -14,7 +14,7 @@ from functools import partial
 from operator import eq
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.wait_accuracy_samples import _WaitSamples
 from tests.driver.task import DriverTask, status_text
 from tests.hitl import latency
@@ -49,7 +49,7 @@ class CRIORoundTrip(_ArcOnCRIO):
 
     def setup(self) -> None:
         create_virtual_channel(self.client, "crio_rt_in", data_type=sy.DataType.FLOAT64)
-        create_indexed_pair(self.client, "crio_rt_out", data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, "crio_rt_out", data_type=sy.DataType.FLOAT64)
         super().setup()
 
     def verify_sequence_execution(self) -> None:

@@ -49,6 +49,7 @@ var _ = Describe("Resume", func() {
 				Expect(h.Close()).To(Succeed())
 				h = MustSucceed(budget.OpenHeld(fs, name))
 				w = MustSucceed(segment.Resume(
+					segment.NewReader(nil),
 					h,
 					segment.Committed{Config: c, Length: int64(length), TailCRC: crc},
 				))
@@ -79,6 +80,31 @@ var _ = Describe("Resume", func() {
 		600,
 		2*segment.BlockSize,
 	)
+
+	wide, wideStarts := frames(
+		[]int{1},
+		10,
+		3*segment.BlockSize,
+		7,
+		9,
+		segment.BlockSize,
+	)
+	sparse, sparseStarts := frames([]int{1}, repeat(30_000, 12)...)
+	crossing, crossingStarts := frames(
+		[]int{1},
+		segment.BlockSize-6,
+		100,
+		66_000,
+		segment.BlockSize,
+	)
+	ending, endingStarts := frames(
+		[]int{1},
+		segment.BlockSize-8,
+		100,
+		66_000,
+		segment.BlockSize,
+	)
+	empty, emptyStarts := frames([]int{1}, 0, 9, 0, 70_000, 0, 0, segment.BlockSize)
 
 	shortSizes := make([]int, 20_000)
 	for i := range shortSizes {
@@ -131,6 +157,59 @@ var _ = Describe("Resume", func() {
 			starts[4],
 			starts[5],
 		),
+		Entry(
+			"keyframes, after the first one in the last block",
+			keyframeCfg,
+			variable,
+			starts[2],
+		),
+		Entry(
+			"keyframes, after one over three blocks",
+			keyframeCfg,
+			wide,
+			wideStarts[2],
+			wideStarts[3],
+		),
+		Entry(
+			"keyframes, in each unfinished block",
+			keyframeCfg,
+			variable,
+			starts[1],
+			starts[2],
+			starts[3],
+			starts[4],
+			starts[5],
+		),
+		Entry(
+			"keyframes, with one only in the blocks before",
+			keyframeCfg,
+			sparse,
+			sparseStarts[1],
+			sparseStarts[2],
+			sparseStarts[9],
+		),
+		Entry(
+			"keyframes, after a length that crosses a block end",
+			keyframeCfg,
+			crossing,
+			crossingStarts[2],
+			crossingStarts[3],
+		),
+		Entry(
+			"keyframes, after a length that ends a block",
+			keyframeCfg,
+			ending,
+			endingStarts[2],
+			endingStarts[3],
+		),
+		Entry(
+			"keyframes, after empty samples",
+			keyframeCfg,
+			empty,
+			emptyStarts[1],
+			emptyStarts[4],
+			emptyStarts[5],
+		),
 	)
 
 	// committed writes stream to the segment name of c and returns its commit.
@@ -160,6 +239,7 @@ var _ = Describe("Resume", func() {
 		flip(varCfg, "3.seg", starts[3]+4)
 		h := MustSucceed(budget.OpenHeld(fs, "3.seg"))
 		Expect(segment.Resume(
+			segment.NewReader(nil),
 			h,
 			segment.Committed{Config: varCfg, Length: length, TailCRC: crc},
 		)).Error().
@@ -173,6 +253,7 @@ var _ = Describe("Resume", func() {
 		c := cfg
 		c.MaxLength = length + 2
 		w := MustSucceed(segment.Resume(
+			segment.NewReader(nil),
 			h,
 			segment.Committed{Config: c, Length: length, TailCRC: crc},
 		))
@@ -188,7 +269,7 @@ var _ = Describe("Resume", func() {
 			c := cfg
 			c.MaxLength = limit
 			Expect(
-				segment.Resume(h, segment.Committed{Config: c}),
+				segment.Resume(segment.NewReader(nil), h, segment.Committed{Config: c}),
 			).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),

@@ -115,9 +115,7 @@ class ImportExport(ConsoleCase):
         group_name = f"group_{random_name()}"
         self.console.layout.rename_in_place(layers.item("open"), group_name)
         schematic.wait_for_stored(
-            lambda s: (
-                getattr(stored_node(s, "open").config, "name", None) == group_name
-            ),
+            lambda s: stored_node(s, "open").name == group_name,
             what="the group name",
         )
         box = schematic.node("pump").bounding_box()
@@ -137,10 +135,7 @@ class ImportExport(ConsoleCase):
         locked, opened = _exported(exported, "locked"), _exported(exported, "open")
         assert locked.get("locked") is True, f"Expected the lock in {locked}"
         assert opened.get("locked") in (None, False), f"Expected no lock in {opened}"
-        config = opened.get("config")
-        assert isinstance(config, dict) and config.get("name") == group_name, (
-            f"Expected the group name in {opened}"
-        )
+        assert opened.get("name") == group_name, f"Expected the group name in {opened}"
         pump = _exported(exported, "pump").get("config")
         assert isinstance(pump, dict) and pump.get("mirrored") is True, (
             f"Expected the flip in {pump}"

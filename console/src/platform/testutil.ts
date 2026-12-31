@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, type Synnax, UnexpectedError } from "@synnaxlabs/client";
+import {
+  type panel,
+  type project,
+  type resource,
+  type Synnax,
+  UnexpectedError,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
@@ -15,7 +21,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import {
+  createConsoleWrapper,
+  resolveFocusedTab,
+  resolvePendingOpen,
+} from "@/testutil";
 
 /** Creates a project with a name that is unique to the call. */
 export const createProject = async (client: Synnax): Promise<project.Project> =>
@@ -41,35 +51,27 @@ export const createProjectHarness = async (
 
 /** The hook that creates a resource in a project and opens a tab for it. */
 type UseCreate = (props?: {
-  project?: project.Key;
-}) => (params?: { key?: string; name?: string }) => void;
+  tabKey?: panel.TabKey;
+}) => (params?: { key?: string; name?: string; project?: project.Key }) => void;
 
 export interface UseCreateSuiteConfig {
   /** The hook under test. */
   useCreate: UseCreate;
   /** Retrieves the created resource from the Core. */
-  retrieve: (client: Synnax, key: string) => Promise<{ key: string; name: string }>;
+  retrieve: (
+    client: Synnax,
+    key: string,
+  ) => Promise<{ key: string; name: string; project?: project.Key }>;
   /** Returns the ID of the resource with the key, whose type the opened tab holds. */
-  resourceID: (key: string) => { type: string };
+  resourceID: (key: string) => resource.ID;
   /** The name of a resource that the hook creates with no name. */
   defaultName: string;
-  /**
-   * Whether the hook selects the project it creates the resource in. When true, the
-   * suite also tests which project the hook selects.
-   */
-  selectsProject: boolean;
 }
 
 /** Tests the behavior that every `useCreate` hook of a project resource shares. */
 export const describeUseCreate = (
   name: string,
-  {
-    useCreate,
-    retrieve,
-    resourceID,
-    defaultName,
-    selectsProject,
-  }: UseCreateSuiteConfig,
+  { useCreate, retrieve, resourceID, defaultName }: UseCreateSuiteConfig,
 ): void => {
   const client = createTestClient();
   const renderCreate = (
@@ -89,52 +91,44 @@ export const describeUseCreate = (
       projectB = await createProject(client);
     });
 
-    if (selectsProject)
-      describe("project resolution", () => {
-        it("prefers the prop project over the active project", async () => {
-          const harness = await createProjectHarness(client, projectA);
-          const { result } = renderCreate(harness, { project: projectB.key });
-          const key = uuid.create();
-          await act(async () => {
-            result.current({ key, name: "ProvidedProject" });
-          });
-          await waitFor(async () =>
-            expect((await retrieve(client, key)).name).toEqual("ProvidedProject"),
-          );
-          expect(Session.Project.selectSelected(harness.store.getState())).toEqual(
-            projectB.key,
-          );
-        });
+    describe("project resolution", () => {
+      const expectCreated = async (
+        { store }: ProjectHarness,
+        key: string,
+        { key: projectKey }: project.Project,
+      ) => {
+        await waitFor(async () =>
+          expect((await retrieve(client, key)).project).toEqual(projectKey),
+        );
+        await waitFor(() =>
+          expect(Session.Project.selectSelected(store.getState())).toEqual(projectKey),
+        );
+      };
 
-        it("falls back to the active project when no prop is given", async () => {
-          const harness = await createProjectHarness(client, projectA);
-          const { result } = renderCreate(harness);
-          const key = uuid.create();
-          await act(async () => {
-            result.current({ key, name: "ActiveProject" });
-          });
-          await waitFor(async () =>
-            expect((await retrieve(client, key)).name).toEqual("ActiveProject"),
-          );
-          expect(Session.Project.selectSelected(harness.store.getState())).toEqual(
-            projectA.key,
-          );
+      it("opens the resource in the project of the call", async () => {
+        const harness = await createProjectHarness(client, projectA);
+        const { result } = renderCreate(harness);
+        const key = uuid.create();
+        await act(async () => {
+          result.current({ key, name: "CallProject", project: projectB.key });
         });
-
-        it("does not flip the active project when created in the active one", async () => {
-          const harness = await createProjectHarness(client, projectA);
-          const beforeActive = Session.Project.selectSelected(harness.store.getState());
-          const { result } = renderCreate(harness, { project: projectA.key });
-          const key = uuid.create();
-          await act(async () => {
-            result.current({ key, name: "SameProject" });
-          });
-          await waitFor(async () => await retrieve(client, key));
-          expect(Session.Project.selectSelected(harness.store.getState())).toBe(
-            beforeActive,
-          );
+        await expectCreated(harness, key, projectB);
+        expect(await resolvePendingOpen(harness.store)).toEqual({
+          project: projectB.key,
+          resource: resourceID(key),
         });
       });
+
+      it("falls back to the active project when no project is given", async () => {
+        const harness = await createProjectHarness(client, projectA);
+        const { result } = renderCreate(harness);
+        const key = uuid.create();
+        await act(async () => {
+          result.current({ key, name: "ActiveProject" });
+        });
+        await expectCreated(harness, key, projectA);
+      });
+    });
 
     describe("init defaults", () => {
       it(`defaults the name to '${defaultName}' when init omits one`, async () => {
@@ -163,7 +157,7 @@ export const describeUseCreate = (
     });
 
     describe("without a project", () => {
-      it("throws when neither a prop nor an active project is available", async () => {
+      it("throws when neither the call nor the session names a project", async () => {
         const harness = await createProjectHarness(client);
         const { result } = renderCreate(harness);
         expect(() => result.current({ key: uuid.create() })).toThrow(UnexpectedError);
@@ -187,15 +181,35 @@ export const describeUseCreate = (
         expect(tab.resource.type).toEqual(resourceID(key).type);
       });
 
+      it("opens the resource in the tab of the prop", async () => {
+        const harness = await createProjectHarness(client, projectA);
+        const tabKey = uuid.create();
+        const { result } = renderCreate(harness, { tabKey });
+        const key = uuid.create();
+        await act(async () => {
+          result.current({ key, name: "InTab" });
+        });
+        const tab = await resolveFocusedTab(
+          harness.store,
+          client,
+          (t) => t.variant === "resource" && t.resource.key === key,
+        );
+        expect(tab.key).toEqual(tabKey);
+      });
+
       it("places no tab when the Core refuses the create", async () => {
         const harness = await createProjectHarness(client, projectA);
         const useRefused = () => ({
-          create: useCreate({ project: uuid.create() }),
+          create: useCreate(),
           statuses: Status.useNotifications().statuses,
         });
         const { result } = renderHook(useRefused, { wrapper: harness.wrapper });
         await act(async () => {
-          result.current.create({ key: uuid.create(), name: "Refused" });
+          result.current.create({
+            key: uuid.create(),
+            name: "Refused",
+            project: uuid.create(),
+          });
         });
         await waitFor(() =>
           expect(result.current.statuses).toContainEqual(

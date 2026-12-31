@@ -10,11 +10,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
-from uuid import uuid4
 
 from pydantic import BaseModel
 
@@ -36,9 +35,10 @@ from synnax.framer.codec import (
     LOW_PERF_SPECIAL_CHAR,
     WSCodec,
 )
+from synnax.framer.common import drop, drop_on_failure
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
-from x.control import Authority, CrudeAuthority
+from x.control import Authority, CrudeAuthority, WriterSubject
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -68,15 +68,6 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
-class WriterSubject(BaseModel):
-    """The control subject that a writer opens with. The Core names a subject that has
-    no name after the user or API key that the client logged in with."""
-
-    key: str
-    name: str = ""
-    group: int = 0
-
-
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
     control_subject: WriterSubject | None = None
@@ -86,7 +77,11 @@ class WriterConfig(BaseModel):
     err_on_unauthorized: bool = False
     enable_auto_commit: bool = True
     auto_index_persist_interval: TimeSpan = TimeSpan.SECOND
-    auto_index: bool = False
+    time_groups: list[list[channel.Key]] | None = None
+    arrival_timed: bool = False
+    time_of: channel.Key | None = None
+    # The unit of the samples of each channel, as text.
+    units: dict[channel.Key, str] = {}
 
 
 class WriterRequest(BaseModel):
@@ -100,6 +95,11 @@ class WriterResponse(BaseModel):
     end: Timestamp
     err: ExceptionPayload
     authorized: bool
+    unsaved: bool = False
+    # The keys that the time of the channels is under, in the reply to an open.
+    clocks: list[channel.Key] | None = None
+    # The key of the control subject, in the reply to an open.
+    subject_key: str = ""
 
 
 class CommitResult(BaseModel):
@@ -112,6 +112,10 @@ class CommitResult(BaseModel):
     """False if the writer lacked control of a channel with samples to commit, or if
     the Core refused a write since the last commit. Each refused write is reported at
     one commit only. The writer stays open so that it can regain control."""
+    unsaved: bool = False
+    """True if the Core streamed a write since the last commit and did not save it,
+    because its disk was full. Each such write is reported at one commit only. The
+    writer saves again once the disk has room."""
 
 
 class _WSWriterCodec(WSCodec):
@@ -161,7 +165,7 @@ class WriterClosed(Error): ...
 
 def open_config(
     *,
-    keys: list[channel.Key],
+    adapter: WriteFrameAdapter,
     start: CrudeTimestamp | None,
     name: str,
     group: int,
@@ -170,19 +174,24 @@ def open_config(
     err_on_unauthorized: bool,
     enable_auto_commit: bool,
     auto_index_persist_interval: TimeSpan,
-    auto_index: bool,
+    arrival_timed: bool,
 ) -> WriterConfig:
-    """Returns the config that opens a writer under a new control subject."""
+    """Returns the config that opens a writer on the channels of adapter, under a new
+    control subject.
+    """
     return WriterConfig(
-        control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
-        keys=keys,
+        control_subject=WriterSubject(name=name, group=group),
+        keys=adapter.keys,
         start=None if start is None else Timestamp(start),
         authorities=normalize(authorities),
         mode=_parse_writer_mode(mode),
         err_on_unauthorized=err_on_unauthorized,
         enable_auto_commit=enable_auto_commit,
         auto_index_persist_interval=auto_index_persist_interval,
-        auto_index=auto_index,
+        time_groups=adapter.time_groups,
+        arrival_timed=arrival_timed,
+        time_of=adapter.time_of,
+        units=adapter.units,
     )
 
 
@@ -199,18 +208,16 @@ def _authority_request(
     if isinstance(value, int) and authority is None:
         cfg = WriterConfig(keys=[], authorities=[value])
     else:
-        auth_map: dict[channel.Key | str | channel.Payload, CrudeAuthority]
         if isinstance(value, (channel.Key, str)):
             if authority is None:
                 raise ValueError(
                     "authority must be provided when setting a single channel"
                 )
-            auth_map = {value: authority}
+            resolved = {adapter.adapt_to_key(value): authority}
         elif isinstance(value, dict):
-            auth_map = value
+            resolved = adapter.adapt_dict_keys(value)
         else:
             raise ValueError(f"unexpected authority value type: {type(value)}")
-        resolved = adapter.adapt_dict_keys(auth_map)
         cfg = WriterConfig(
             keys=list(resolved.keys()),
             authorities=list(resolved.values()),
@@ -233,8 +240,8 @@ class Writer:
     https://docs.synnaxlabs.com/reference/client/write-data. A rough summary of the
     write process is detailed below:
 
-    1. The writer is opened with a list of channel keys (or names). Each index starts
-    at the first timestamp written to it, and a write fails if it overlaps existing
+    1. The writer is opened with a list of channel keys (or names). The data
+    starts at the first time written, and a write fails if it overlaps existing
     telemetry. If the writer is opened successfully, the caller is then free to write
     frames to the writer.
 
@@ -263,6 +270,7 @@ class Writer:
     _stream: Stream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None = None
 
     start: CrudeTimestamp | None
@@ -280,7 +288,7 @@ class Writer:
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
         auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
-        auto_index: bool = False,
+        arrival_timed: bool = False,
         group: int = 0,
     ) -> None:
         self.start = start
@@ -289,7 +297,7 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream(_ENDPOINT, WriterRequest, WriterResponse)
         config = open_config(
-            keys=self._adapter.keys,
+            adapter=adapter,
             start=start,
             name=name,
             group=group,
@@ -298,10 +306,20 @@ class Writer:
             err_on_unauthorized=err_on_unauthorized,
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
-            auto_index=auto_index,
+            arrival_timed=arrival_timed,
         )
         self._stream.send(WriterRequest(command=WriterCommand.OPEN, config=config))
-        self._stream.receive()
+        opened = self._stream.receive()
+        adapter.set_clocks(opened.clocks or [])
+        self._subject_key = opened.subject_key
+
+    @property
+    def subject_key(self) -> str:
+        """The key that the Core made for the control subject of the writer. The writer
+        holds a channel when the subject in the control state of the channel has this
+        key.
+        """
+        return self._subject_key
 
     @overload
     def write(
@@ -314,6 +332,12 @@ class Writer:
     def write(
         self,
         channels_or_data: CrudeFrame[K],
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        channels_or_data: Mapping[channel.Key | str, CrudeSeries],
     ) -> None: ...
 
     def write(
@@ -341,20 +365,21 @@ class Writer:
             4. A dictionary of channel ids to series i.e. write the series for the
             given channel id.
             5. A pandas DataFrame where the columns are the channel ids and the rows
-            are the series to write.
+            are the series to write. A blank or NaN cell raises a ValueError, except a
+            None for a JSON channel. To store NaN, use a dictionary.
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
+
+        In each format, "time" holds the time of the samples. A write of a writer that
+        opened with arrival_timed holds none.
 
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
-            1. An index channel and each of its data channels have the same number of
-            samples, and each channel of the writer that shares the index is in the
-            write.
-            2. The writer writes an index channel before or together with its data
-            channels, unless auto_index is on.
-            3. The values of an index channel increase monotonically.
+            1. The time and each channel of a write have the same number of samples.
+            2. Each time of a channel is after the one before it in the same writer.
 
+        :raises ValidationError: If "time" is the time of no channel in the write.
         :raises: If the writer has accumulated an error. Once write throws,
         all subsequent calls to write and/or commit will also fail. At this point,
         the writer must be closed and re-opened in order to continue writing.
@@ -474,7 +499,11 @@ class Writer:
         if self._close_exc is not None:
             raise self._close_exc
         res = self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
@@ -550,6 +579,7 @@ class AsyncWriter:
     _stream: AsyncStream[WriterRequest, WriterResponse]
     _adapter: WriteFrameAdapter
     _registry: Registry
+    _subject_key: str
     _close_exc: Exception | None
     # _busy is True while a call runs. A canceled call that has a reply leaves it True,
     # because the next command would read the reply of the canceled one.
@@ -576,14 +606,18 @@ class AsyncWriter:
     async def _open(self, config: WriterConfig) -> None:
         client = self._client.with_codec(_WSWriterCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, WriterRequest, WriterResponse)
-        try:
+        async with drop_on_failure(self._stream):
             await self._stream.send(
                 WriterRequest(command=WriterCommand.OPEN, config=config)
             )
-            await self._stream.receive()
-        except BaseException:
-            await self._drop()
-            raise
+            opened = await self._stream.receive()
+            self._adapter.set_clocks(opened.clocks or [])
+            self._subject_key = opened.subject_key
+
+    @property
+    def subject_key(self) -> str:
+        """The key of the control subject of the writer. See Writer.subject_key."""
+        return self._subject_key
 
     @overload
     async def write(
@@ -596,6 +630,12 @@ class AsyncWriter:
     async def write(
         self,
         channels_or_data: CrudeFrame[K],
+    ) -> None: ...
+
+    @overload
+    async def write(
+        self,
+        channels_or_data: Mapping[channel.Key | str, CrudeSeries],
     ) -> None: ...
 
     async def write(
@@ -611,7 +651,7 @@ class AsyncWriter:
             writer must be closed and re-opened in order to continue writing.
         """
         with self._call(has_reply=False):
-            if not self._adapter.is_cached(channels_or_data):
+            if not self._adapter.is_cached(channels_or_data, is_write=True):
                 await asyncio.to_thread(self._adapter.resolve, channels_or_data, series)
             # A conversion warning names the caller only when adapt runs here.
             frame = self._adapter.adapt(channels_or_data, series)
@@ -694,7 +734,11 @@ class AsyncWriter:
         """
         with self._call(has_reply=True):
             res = await self._exec(WriterRequest(command=WriterCommand.COMMIT))
-        return CommitResult(end=res.end, authorized=res.authorized)
+        return CommitResult(
+            end=res.end,
+            authorized=res.authorized,
+            unsaved=res.unsaved,
+        )
 
     async def close(self) -> None:
         """Closes the writer, raising any accumulated error encountered during
@@ -727,7 +771,7 @@ class AsyncWriter:
         except asyncio.CancelledError:
             if self._close_exc is None:
                 self._close_exc = WriterClosed()
-            await self._drop()
+            await drop(self._stream)
             raise
         finally:
             if self._close_exc is None:
@@ -735,13 +779,6 @@ class AsyncWriter:
             await self._stream.close()
         if not isinstance(self._close_exc, WriterClosed):
             raise self._close_exc
-
-    async def _drop(self) -> None:
-        # Skips the wait for the closing handshake, which a Core that does not answer
-        # makes long.
-        with suppress(TimeoutError):
-            async with asyncio.timeout(0):
-                await self._stream.close()
 
     def _check_open(self) -> None:
         if self._close_exc is not None:

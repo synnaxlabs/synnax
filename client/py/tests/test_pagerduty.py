@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -23,7 +23,8 @@ ROUTING_KEY = UUID("6f1c2a4e-8b3d-4c5f-9a7e-0d2b4c6e8f1a")
 def routing_key(client: sy.Synnax) -> secret.Key:
     """A stored secret that holds a PagerDuty routing key."""
     return client.secrets.create(
-        name="PagerDuty routing key", value="12345678901234567890123456789012"
+        name=f"PagerDuty routing key {uuid4()}",
+        value="12345678901234567890123456789012",
     ).key
 
 
@@ -176,7 +177,7 @@ class TestPagerDutyAlertTask:
         assert "class_" not in alert
 
     def test_create_and_retrieve_alert_task(
-        self, client: sy.Synnax, routing_key: secret.Key, task_targets: TaskTargets
+        self, routing_key: secret.Key, task_targets: TaskTargets
     ) -> None:
         """Test that AlertTask can be created and retrieved from the database."""
         task = sy.pagerduty.AlertTask(
@@ -191,26 +192,10 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-pagerduty-alert",
-            type="pagerduty_alert",
-            config=task.config,
-        )
-        tsk = sy.pagerduty.AlertTask(created)
-        assert tsk.config.routing_key == routing_key
-        assert tsk.config.auto_start == task.config.auto_start
-        assert len(tsk.config.alerts) == len(task.config.alerts)
-        for orig, retr in zip(task.config.alerts, tsk.config.alerts, strict=True):
-            assert retr.status == orig.status
-            assert retr.disabled == orig.disabled
-            assert retr.errors_critical == orig.errors_critical
-            assert retr.component == orig.component
-            assert retr.group == orig.group
-            assert retr.class_ == orig.class_
+        task_targets.assert_round_trip(task, "test-pagerduty-alert")
 
     def test_alert_task_serialization_round_trip(
-        self, client: sy.Synnax, routing_key: secret.Key, task_targets: TaskTargets
+        self, routing_key: secret.Key, task_targets: TaskTargets
     ) -> None:
         """Test that task can be serialized and deserialized correctly."""
         original = sy.pagerduty.AlertTask(
@@ -234,20 +219,4 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        task_targets.attach(original.config)
-        created = client.tasks.create(
-            name="test-round-trip",
-            type="pagerduty_alert",
-            config=original.config,
-        )
-        retrieved = sy.pagerduty.AlertTask(created)
-        assert retrieved.config.routing_key == routing_key
-        assert retrieved.config.auto_start == original.config.auto_start
-        assert len(retrieved.config.alerts) == len(original.config.alerts)
-        for orig, retr in zip(
-            original.config.alerts, retrieved.config.alerts, strict=True
-        ):
-            assert retr.status == orig.status
-            assert retr.disabled == orig.disabled
-            assert retr.errors_critical == orig.errors_critical
-            assert retr.component == orig.component
+        task_targets.assert_round_trip(original, "test-round-trip")

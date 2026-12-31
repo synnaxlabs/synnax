@@ -464,8 +464,7 @@ export class CaptureSession {
         ? [".lyra-notification, .console-notifications { display: none !important; }"]
         : []),
     ];
-    if (hideRules.length > 0)
-      await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
+    await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
         const style = document.createElement("style");
         style.textContent = ${JSON.stringify(hideRules.join("\n"))};
         document.head.appendChild(style);

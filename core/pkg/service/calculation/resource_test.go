@@ -32,11 +32,7 @@ var _ = Describe("Resources", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
 		channels := openChannels(ctx, node)
-		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
+		svc := openCalculations(ctx, node, channels)
 		provider = svc.Resources()
 		creator = calctestutil.Creator{DB: node.DB, Channel: channels, Calculation: svc}
 	})
@@ -109,5 +105,9 @@ var _ = Describe("Resources", func() {
 	It("Should leave every calculation out of List", func(ctx SpecContext) {
 		create(ctx, "pump_rate")
 		Expect(provider.List(ctx, node.DB, 10, nil)).To(BeEmpty())
+	})
+
+	It("Should leave every calculation out of Placed", func(ctx SpecContext) {
+		Expect(provider.Placed(ctx, node.DB)).To(BeEmpty())
 	})
 })

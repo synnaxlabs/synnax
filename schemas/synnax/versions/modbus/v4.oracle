@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/modbus_server/v0"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v2"
 
 RegisterValue = v3.RegisterValue
@@ -18,7 +19,30 @@ RegisterString = v3.RegisterString
 
 BaseReadChannel = v1.BaseReadChannel
 
-ReadChannel = v3.ReadChannel
+ReadChannel union on type extends v3.ReadChannel {
+    holding_register {
+        scale scale.Key?         {
+            @doc value """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
+    }
+    input_register {
+        scale scale.Key?         {
+            @doc value """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
+    }
+}
 
 BaseWriteChannel = v1.BaseWriteChannel
 

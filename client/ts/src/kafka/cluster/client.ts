@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/kafka/cluster/actions";
 import {
   type Action,
@@ -57,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * cluster is invalid or its key exists, if its rack does not run Kafka, or if its
  * password or certificates do not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -65,16 +64,6 @@ export class Client extends statused.Client<
   New,
   "clusters"
 > {
-  /**
-   * Builds requests that move clusters between groups. The group must sit under
-   * the rack of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "kafka_cluster",
@@ -94,6 +83,5 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 }

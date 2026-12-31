@@ -13,6 +13,7 @@ import (
 	"reflect"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -47,19 +48,27 @@ func fitDigitalRead(c *DigitalReadConfig) {
 	)
 }
 
-// aiDisabled reports whether ch is disabled. Every analog input variant has a Disabled
-// field, but the built-in temperature variant does not embed BaseAIChannel, so the
-// union has no Base accessor.
-func aiDisabled(ch AIChannel) bool {
+// aiDisabled reports whether ch is disabled.
+func aiDisabled(ch AIChannel) bool { return aiField[bool](ch, "Disabled") }
+
+// aiDevice returns the key of the device of ch, or nil when ch names none.
+func aiDevice(ch AIChannel) *device.Key { return aiField[*device.Key](ch, "Device") }
+
+// aiField returns the field of ch with the given name, or the zero F when ch has no
+// variant. Every analog input variant has the fields of BaseAIChannel, but the built-in
+// temperature variant does not embed it, so the union has no Base accessor.
+func aiField[F any](ch AIChannel, name string) F {
 	v := reflect.ValueOf(ch.Variant)
 	if v.Kind() != reflect.Struct {
-		return false
+		var zero F
+		return zero
 	}
-	disabled := v.FieldByName("Disabled")
-	if !disabled.IsValid() {
-		panic(errors.Newf("analog input variant %T has no Disabled field", ch.Variant))
+	if field := v.FieldByName(name); field.IsValid() {
+		if f, ok := reflect.TypeAssert[F](field); ok {
+			return f
+		}
 	}
-	return disabled.Bool()
+	panic(errors.Newf("analog input variant %T has no %s field", ch.Variant, name))
 }
 
 var (

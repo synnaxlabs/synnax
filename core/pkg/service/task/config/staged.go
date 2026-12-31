@@ -52,22 +52,17 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 	return migrate.New(
 		name,
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			staged, err := stagedValues[V](tx, prefix)
-			if err != nil || len(staged) == 0 {
+			staged, cfgs, err := stagedConfigs[E, V](ctx, tx, prefix)
+			if err != nil {
 				return err
 			}
 			for key := range staged {
-				if err = tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
+				if err := tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
 					return err
 				}
 			}
-			var cfgs []E
-			if err = gorp.NewRetrieve[uuid.UUID, E]().
-				Where(gorp.MatchKeys[uuid.UUID, E](lo.Keys(staged)...)).
-				SkipMissingKeys().
-				Entries(&cfgs).
-				Exec(ctx, tx); err != nil || len(cfgs) == 0 {
-				return err
+			if len(cfgs) == 0 {
+				return nil
 			}
 			tasks, err := names(
 				ctx,
@@ -77,16 +72,53 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 			if err != nil {
 				return errors.Wrap(err, "task names")
 			}
-			for i := range cfgs {
-				key := cfgs[i].GorpKey()
-				err = move(ctx, tx, ins, tasks[key], cfgs[i], staged[key])
-				if err != nil {
+			for _, c := range cfgs {
+				key := c.GorpKey()
+				if err := move(ctx, tx, ins, tasks[key], c, staged[key]); err != nil {
 					return errors.Wrapf(err, "config %s", key)
 				}
 			}
 			return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cfgs...)
 		},
 	)
+}
+
+// EachStaged calls visit with each config that has a value staged as JSON under prefix
+// plus its key, and with that value.
+func EachStaged[E gorp.Entry[uuid.UUID], V any](
+	ctx context.Context,
+	tx gorp.Tx,
+	prefix string,
+	visit func(cfg E, staged V),
+) error {
+	staged, cfgs, err := stagedConfigs[E, V](ctx, tx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, c := range cfgs {
+		visit(c, staged[c.GorpKey()])
+	}
+	return nil
+}
+
+// stagedConfigs returns each value staged under prefix, by the key of its config, and
+// the configs that exist.
+func stagedConfigs[E gorp.Entry[uuid.UUID], V any](
+	ctx context.Context,
+	tx gorp.Tx,
+	prefix string,
+) (map[uuid.UUID]V, []E, error) {
+	staged, err := stagedValues[V](tx, prefix)
+	if err != nil || len(staged) == 0 {
+		return nil, nil, err
+	}
+	var cfgs []E
+	err = gorp.NewRetrieve[uuid.UUID, E]().
+		Where(gorp.MatchKeys[uuid.UUID, E](lo.Keys(staged)...)).
+		SkipMissingKeys().
+		Entries(&cfgs).
+		Exec(ctx, tx)
+	return staged, cfgs, err
 }
 
 func stagedValues[V any](tx gorp.Tx, prefix string) (map[uuid.UUID]V, error) {
@@ -107,7 +139,7 @@ func stagedValues[V any](tx gorp.Tx, prefix string) (map[uuid.UUID]V, error) {
 		}
 		staged[key] = v
 	}
-	if err = errors.Combine(iter.Error(), iter.Close()); err != nil {
+	if err := errors.Combine(iter.Error(), iter.Close()); err != nil {
 		return nil, err
 	}
 	return staged, nil

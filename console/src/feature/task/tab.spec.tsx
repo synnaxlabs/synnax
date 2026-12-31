@@ -164,10 +164,7 @@ describe("task tab", () => {
       ),
     );
 
-    const project = await client.projects.create({
-      name: uniqueName("proj"),
-    });
-    await restore({ client, project: project.key, resource: created.resourceID });
+    await restore({ client, resource: created.resourceID });
 
     // Read back through a second client: the restoring client write-throughs its own
     // cache, so retrieving on it would pass even if the Core never got it.
@@ -180,6 +177,22 @@ describe("task tab", () => {
     // The running instance died with the row, so core seeds the restored task as
     // never deployed instead of carrying the corpse's status forward.
     expect(restored.status?.variant).toEqual("disabled");
+  });
+
+  it("should number a restored task whose name another one took", async () => {
+    const { restore } = Task.TAB;
+    assert(restore != null);
+    const draft = { name: uniqueName("taken"), type: "rack_status", config: {} };
+    const { key, resourceID } = await client.tasks.create(draft);
+    await client.tasks.retrieve({ key });
+    await client.tasks.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tasks.watch(key).getCached())).toBe(true),
+    );
+    await client.tasks.create(draft);
+    await restore({ client, resource: resourceID });
+    const restored = await createTestClient().tasks.retrieve({ key });
+    expect(restored.name).toEqual(`${draft.name} (1)`);
   });
 
   describe("an EtherCAT task", () => {
@@ -219,8 +232,7 @@ describe("task tab", () => {
           true,
         ),
       );
-      const project = await client.projects.create({ name: uniqueName("proj") });
-      await restore({ client, project: project.key, resource: created.resourceID });
+      await restore({ client, resource: created.resourceID });
       return created.key;
     };
 

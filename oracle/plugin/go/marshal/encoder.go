@@ -24,12 +24,16 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
+	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
+
+var goPrimitives = goprimitives.Mapper()
 
 type concreteCodec struct {
 	GoName     string
@@ -278,8 +282,8 @@ var reservedNames = set.New(
 
 // receiverName derives a Go-idiomatic short receiver name from a type name. It takes
 // the lowercase initials of each word in the PascalCase name (e.g., "TimeRange" ->
-// "tr", "XY" -> "xy", "Status" -> "s"). Names that conflict with generated local
-// variables get a "v" suffix.
+// "tr", "XY" -> "xy", "Status" -> "s"). A Go keyword or builtin gets a "Val" suffix,
+// and a name that conflicts with generated local variables gets a "v" suffix.
 func receiverName(goName string) string {
 	var initials []byte
 	for i, c := range goName {
@@ -287,7 +291,7 @@ func receiverName(goName string) string {
 			initials = append(initials, byte((c|0x20)&0xff)) // lowercase
 		}
 	}
-	name := string(initials)
+	name := keywords.Escape(string(initials))
 	if reservedNames.Contains(name) {
 		return name + "v"
 	}
@@ -403,10 +407,12 @@ func (b *encoderBuilder) processFields(
 			if f.Type.TypeParam.HasDefault() {
 				f.Type = *f.Type.TypeParam.Default
 			} else {
+				// An optional field holds a *T, which takes the EncodeOrc of T but
+				// whose address, a **T, has no DecodeOrc, so it goes as JSON both ways.
 				if err := b.processTypeParamField(
 					getPath,
 					setPath,
-					marshalDirective == "json_only",
+					marshalDirective == "json_only" || f.Optional,
 				); err != nil {
 					return err
 				}
@@ -674,15 +680,9 @@ func buildUnionCodec(
 	goName := naming.GetGoName(entry)
 	b.imports["github.com/synnaxlabs/x/errors"] = ""
 
-	var baseEmbeds []string
-	for _, ext := range form.Extends {
-		parent, ok := ext.Resolve(table)
-		if !ok {
-			return concreteCodec{}, errors.Newf(
-				"union %s: unresolved base %s", entry.Name, ext.Name,
-			)
-		}
-		baseEmbeds = append(baseEmbeds, naming.GetGoName(parent))
+	baseEmbeds, err := baseEmbedNames(entry, form, table)
+	if err != nil {
+		return concreteCodec{}, err
 	}
 
 	var enc []string
@@ -727,6 +727,27 @@ func buildUnionCodec(
 		EncodeBody: strings.Join(enc, "\n"),
 		DecodeBody: strings.Join(dec, "\n"),
 	}, nil
+}
+
+// baseEmbedNames returns the Go names of the bases that the union entry extends.
+func baseEmbedNames(
+	entry resolution.Type,
+	form resolution.UnionForm,
+	table *resolution.Table,
+) ([]string, error) {
+	var names []string
+	for _, ext := range form.Extends {
+		parent, ok := ext.Resolve(table)
+		if !ok {
+			return nil, errors.Newf(
+				"union %s: unresolved base %s",
+				entry.Name,
+				ext.Name,
+			)
+		}
+		names = append(names, naming.GetGoName(parent))
+	}
+	return names, nil
 }
 
 // variantCase returns the encode and decode statements of the switch case for the
@@ -846,7 +867,7 @@ func (b *encoderBuilder) processOptional(
 		return errors.Newf("cannot resolve type %q (field=%s)", f.Type.Name, f.Name)
 	}
 
-	actual := b.unwrapType(resolved)
+	actual := typemap.UnwrapType(resolved, b.table)
 
 	// Optional arrays/maps. A fixed-size array is a value, so it takes a pointer.
 	_, fixed := resolution.ArraySize(f.Type, b.table)
@@ -1093,11 +1114,11 @@ func (b *encoderBuilder) processMap(
 ) error {
 	ind := b.indent()
 	keyType, ok := keyRef.Resolve(b.table)
-	if !ok {
+	if !ok && (!keyRef.IsTypeParam() || !b.hasTypeParams) {
 		return errors.Newf("cannot resolve map key type %s", keyRef.Name)
 	}
 	valType, ok := valRef.Resolve(b.table)
-	if !ok {
+	if !ok && (!valRef.IsTypeParam() || !b.hasTypeParams) {
 		return errors.Newf("cannot resolve map value type %s", valRef.Name)
 	}
 	goKeyType, err := typemap.GoTypeRefName(keyRef, b.table, b.goTypeName)
@@ -1289,7 +1310,11 @@ func (b *encoderBuilder) jsonLeaf(ind, valPath, setPath string) {
 func (b *encoderBuilder) processLeaf(
 	typ resolution.Type, getPath, setPath string,
 ) error {
-	primName, goTypeCast, err := b.resolveLeaf(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return err
 	}
@@ -1321,6 +1346,11 @@ func (b *encoderBuilder) processLeaf(
 			return errors.Newf("unsupported primitive type: %s", primName)
 		}
 		writerMethod := strings.ToUpper(goPrim[:1]) + goPrim[1:]
+		if goTypeCast == "" && goPrim != primName {
+			if goTypeCast, err = primitiveGoType(primName, b.imports); err != nil {
+				return err
+			}
+		}
 		b.addIntLeaf(
 			ind,
 			valPath,
@@ -1328,7 +1358,6 @@ func (b *encoderBuilder) processLeaf(
 			goTypeCast,
 			writerMethod,
 			goPrim,
-			goPrim+"(%s)",
 		)
 	}
 	return nil
@@ -1350,21 +1379,17 @@ func numericGoType(primName string) (string, bool) {
 }
 
 func (b *encoderBuilder) addIntLeaf(
-	ind, getPath, setPath, goTypeCast, writerMethod, goPrimType, encodeCast string,
+	ind, getPath, setPath, goTypeCast, writerMethod, goPrim string,
 ) {
 	b.encodeLines = append(b.encodeLines,
-		ind+fmt.Sprintf("w.%s(%s)", writerMethod, fmt.Sprintf(encodeCast, getPath)))
-	cast := goPrimType
-	if goTypeCast != "" {
-		cast = goTypeCast
-	}
+		ind+fmt.Sprintf("w.%s(%s(%s))", writerMethod, goPrim, getPath))
 	if goTypeCast != "" {
 		b.decodeLine(
 			ind + fmt.Sprintf(
 				"{ rawV, err := r.%s(); if err != nil { return err }; %s = %s(rawV) }",
 				writerMethod,
 				setPath,
-				cast,
+				goTypeCast,
 			),
 		)
 	} else {
@@ -1399,10 +1424,6 @@ func (b *encoderBuilder) canResolve(ref resolution.TypeRef) bool {
 	return ok
 }
 
-func (b *encoderBuilder) unwrapType(typ resolution.Type) resolution.Type {
-	return typemap.UnwrapType(typ, b.table)
-}
-
 // takeNonNil reports whether the value about to be encoded is known non-nil, and clears
 // the flag so the value's elements write their own presence bits.
 func (b *encoderBuilder) takeNonNil() bool {
@@ -1411,42 +1432,33 @@ func (b *encoderBuilder) takeNonNil() bool {
 	return known
 }
 
-func (b *encoderBuilder) resolveLeaf(
-	typ resolution.Type,
-) (primName, goTypeCast string, err error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
-}
-
-// recordGoType returns the Go type of a `record` nested in a generic container, and
-// adds its import to imports. A `record` field is a msgpack.EncodedJSON (a typed
-// map[string]any), and a nested one must match it, or the codec emits a map[string]any
-// that the declared type cannot take. The import keeps any alias the file already gave
-// it (flex methods register "xmsgpack"), so the file never imports it twice.
-func recordGoType(imports map[string]string) string {
-	const importPath = "github.com/synnaxlabs/x/encoding/msgpack"
+// primitiveGoType returns the Go type that the types plugin gives the primitive prim,
+// and adds its import to imports. The import keeps any alias the file already gave it
+// (flex methods register "xmsgpack" for the package of `record`), so the file never
+// imports it twice.
+func primitiveGoType(prim string, imports map[string]string) (string, error) {
+	if _, ok := typemap.PrimitiveGoType(prim); !ok {
+		return "", errors.Newf("unsupported primitive type: %s", prim)
+	}
+	mapping := goPrimitives.Map(prim)
+	if len(mapping.Imports) == 0 {
+		return mapping.TargetType, nil
+	}
+	importPath := mapping.Imports[0].Path
 	alias, registered := imports[importPath]
 	if !registered {
 		imports[importPath] = ""
 	}
 	if alias == "" {
-		alias = "msgpack"
+		return mapping.TargetType, nil
 	}
-	return alias + ".EncodedJSON"
+	_, name, _ := strings.Cut(mapping.TargetType, ".")
+	return alias + "." + name, nil
 }
 
 func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
-		if prim.Name == "record" {
-			return recordGoType(b.imports), nil
-		}
-		goType, ok := typemap.PrimitiveGoType(prim.Name)
-		if !ok {
-			return "", errors.Newf("unsupported primitive type: %s", prim.Name)
-		}
-		if typemap.IsUUID(prim.Name) {
-			b.imports["uuid"] = ""
-		}
-		return goType, nil
+		return primitiveGoType(prim.Name, b.imports)
 	}
 	goName := naming.GetGoName(typ)
 	goPath := output.GetPath(typ, "go")

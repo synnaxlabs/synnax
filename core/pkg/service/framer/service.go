@@ -21,12 +21,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -46,12 +48,24 @@ type (
 	WriterMode              = writer.Mode
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
+	WriterLate              = writer.Late
 	StreamWriter            = writer.StreamWriter
+	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
+	HistoryChange           = framer.HistoryChange
+	MixedUnitsError         = framer.MixedUnitsError
+	UnitReader              = framer.UnitReader
+	UnitSelection           = framer.UnitSelection
+	Usage                   = framer.Usage
+	// ControlState is the control state of a channel: the subject that controls it, and
+	// the authority of the subject.
+	ControlState = control.State[channel.Key]
+	// ControlUpdate is a batch of transfers of control that occurred atomically.
+	ControlUpdate = control.Update[channel.Key]
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -69,6 +83,9 @@ const (
 	IteratorCommandError           = iterator.CommandError
 	IteratorCommandSetBounds       = iterator.CommandSetBounds
 	IteratorAutoSpan               = iterator.AutoSpan
+	HistoryAdded                   = framer.HistoryAdded
+	HistoryDeleted                 = framer.HistoryDeleted
+	HistoryLost                    = framer.HistoryLost
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit
@@ -76,6 +93,7 @@ const (
 	WriterCommandEndDomain         = writer.CommandEndDomain
 	WriterModePersistStream        = writer.ModePersistStream
 	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterLateOutcomeOld           = writer.LateOutcomeOld
 	WriterModeStreamOnly           = writer.ModeStreamOnly
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
@@ -109,11 +127,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
-	// PointerLogEnabled is true when the time-series engine is on its pointer log
-	// layout.
-	//
-	// [OPTIONAL] - Defaults to false.
-	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -142,7 +155,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
 	c.Reserved = override.Nil(c.Reserved, other.Reserved)
-	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -151,7 +163,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -169,31 +181,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation:   cfg.Child("writer"),
-		Framer:            cfg.Framer,
-		Channel:           cfg.Channel,
-		DB:                cfg.DB,
-		Reserved:          cfg.Reserved,
-		PointerLogEnabled: cfg.PointerLogEnabled,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
-		Instrumentation: cfg.Child("calculation"),
+		Instrumentation: cfg.Child("writer"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
 		DB:              cfg.DB,
-		Channel:         cfg.Channel,
-		Calculation:     cfg.Calculation,
-		Framer:          cfg.Framer,
-		Writer:          s.writer,
-		ChannelGraph:    cfg.ChannelGraph,
-	}); !ok(err, s.calculation) {
-		return nil, err
-	}
-	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
-		Instrumentation: cfg.Child("streamer"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		Calculation:     s.calculation,
+		Reserved:        cfg.Reserved,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -206,12 +198,33 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
+		Instrumentation: cfg.Child("calculation"),
+		DB:              cfg.DB,
+		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
+		Framer:          cfg.Framer,
+		Writer:          s.writer,
+		Iterator:        s.iterator,
+		ChannelGraph:    cfg.ChannelGraph,
+	}); !ok(err, s.calculation) {
+		return nil, err
+	}
+	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
+		Instrumentation: cfg.Child("streamer"),
+		DB:              cfg.DB,
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		Calculation:     s.calculation,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	return s, nil
 }
 
 // OpenWriter opens a buffered Writer for the channels in cfg starting at cfg.Start. The
-// caller must Close the returned Writer to release its control over the written region.
-// It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
+// caller must Close the returned Writer to release its control over its channels. It
+// returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
 // any channel in cfg.Keys is reserved.
 func (s *Service) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	return s.writer.Open(ctx, cfg)
@@ -225,6 +238,14 @@ func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
 	return s.writer.NewStream(ctx, cfg)
+}
+
+// NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
+// what the open settled.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context, cfg WriterConfig,
+) (StreamWriter, writer.Opened, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg
@@ -246,6 +267,82 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. The keys with no samples there form one group.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that selection names, or the unit that the channel has now. It fails as
+// framer.Service.NewUnitReader does.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	return s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+}
+
+// FixUnits returns a selection that names the unit of each of keys: the one that
+// selection names, or the one that the channel has now. Readers that open with it at
+// different times give the same numbers. It returns an error wrapping
+// validate.ErrValidation when selection is not valid, or names a unit that a channel
+// does not have.
+func (s *Service) FixUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (UnitSelection, error) {
+	r, err := s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+	if err != nil {
+		return UnitSelection{}, err
+	}
+	return r.Selection(), nil
+}
+
+// MixedUnits returns two units, as text, when the samples of ch in ranges do not come
+// as numbers in one unit under selection, and none otherwise. It returns the errors of
+// FixUnits.
+func (s *Service) MixedUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	ch channel.Channel,
+	ranges []telem.TimeRange,
+) ([]string, error) {
+	if len(ch.Units) == 0 {
+		return nil, nil
+	}
+	var keys []uint16
+	if ch.Virtual {
+		keys = append(keys, uint16(ch.Unit))
+	}
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.StoredUnits(ctx, ch.Key(), tr)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range stored {
+			keys = append(keys, uint16(key))
+		}
+	}
+	return selection.Mixed(ch.Distribution(), keys)
+}
+
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
 // occur, driven through confluence inlet requests and outlet responses. It returns an
 // error if cfg is invalid or any channel in cfg.Keys cannot be resolved.
@@ -256,14 +353,85 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
-// DeleteTimeRange deletes all samples stored for the given channels within tr. It
-// returns an error if a channel is currently under the control of a writer over tr.
+// DeleteTimeRange deletes all samples stored for the given channels within tr and
+// outside each of keep, except the newest saved sample of a channel that a writer
+// records. It returns an error if a persist only writer holds part of the time to
+// delete, and one that wraps validate.ErrValidation if that time holds both samples
+// that a writer records and stored samples that are newer than them. It also fails as
+// channel.Service.CheckOwedTimes does.
+//
+// It deletes the times between keep in as few steps as storage can, from the newest to
+// the oldest. A step deletes all of its times or none, and a step that fails ends the
+// call. The same call again deletes the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
+	keep ...telem.TimeRange,
 ) error {
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
+		return err
+	}
+	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
+}
+
+// PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep
+// takes and frees, and how much of it lies in each of inside. It reads no sample, so
+// the sizes are estimates. It deletes nothing and never makes a write wait.
+func (s *Service) PreviewDelete(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+	keep, inside []telem.TimeRange,
+) (framer.DeletePreview, error) {
+	return s.cfg.Framer.PreviewDelete(ctx, keys, deleted(tr, keep), inside)
+}
+
+// deleted returns the times that a delete of tr takes when it keeps each of keep, in
+// order.
+func deleted(tr telem.TimeRange, keep []telem.TimeRange) []telem.TimeRange {
+	// Storage refuses a tr that is not valid, so it must get it.
+	if len(keep) == 0 || !tr.Valid() {
+		return []telem.TimeRange{tr}
+	}
+	return telem.SubtractTimeRanges([]telem.TimeRange{tr}, keep)
+}
+
+// DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
+// when there is none. It reads no sample, so it estimates the size of a time range that
+// starts or ends inside a stretch of samples. A channel with no stored data uses
+// nothing.
+func (s *Service) DiskUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (framer.DiskUsage, error) {
+	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
+}
+
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlStates() }
+
+// OnControlUpdate registers handler to receive every transfer of control between
+// writers. A writer waits for the handler, so the handler must be fast. The returned
+// function unregisters the handler.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.cfg.Framer.OnControlUpdate(handler)
+}
+
+// OnHistoryChange registers handler to receive every HistoryChange to channels stored
+// on this Core. A writer or a delete waits for the handler, so the handler must be
+// fast. The returned function unregisters the handler.
+func (s *Service) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	return s.cfg.Framer.OnHistoryChange(handler)
 }
 
 // Run runs the calculations that streamers request until ctx ends. A calculation

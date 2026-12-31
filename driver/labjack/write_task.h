@@ -9,19 +9,34 @@
 
 #pragma once
 
+#include <format>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/labjack/json.gen.h"
+#include "client/cpp/scale/scale.h"
 #include "client/cpp/synnax.h"
+#include "x/cpp/curve/inverse.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/spatial/types.gen.h"
 
+#include "driver/common/claims.h"
+#include "driver/common/holders.h"
+#include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
+#include "driver/labjack/registers.h"
 
 namespace driver::labjack {
+/// @returns the range in volts of the analog outputs of the device model.
+inline x::spatial::ClosedBounds output_range(const std::string &model) {
+    return {.lower = 0, .upper = model == T8 ? 10.0 : 5.0};
+}
+
 /// @brief configuration for an output channel on a LabJack device.
 struct OutputChan {
     /// @brief the parsed generated wire configuration for the channel.
@@ -32,9 +47,19 @@ struct OutputChan {
     synnax::channel::Channel state_ch;
     /// @brief the name of the command channel.
     std::string cmd_ch_name;
+    /// @brief the unit of the command channel.
+    synnax::channel::Unit cmd_ch_unit;
+    /// @brief the key of the scale that turns the volts of the output into the unit of
+    /// its commands, or nullopt when a command is the value of the port.
+    std::optional<synnax::scale::Key> scale;
+    /// @brief the inverse of scale over the range of the output.
+    std::optional<x::curve::Inverse> inverse;
 
-    explicit OutputChan(const ::synnax::labjack::BaseWriteChannel &cfg):
-        cfg(cfg), enabled(!cfg.disabled) {}
+    explicit OutputChan(
+        const ::synnax::labjack::BaseWriteChannel &cfg,
+        const std::optional<synnax::scale::Key> scale = std::nullopt
+    ):
+        cfg(cfg), enabled(!cfg.disabled), scale(scale) {}
 
     /// @brief binds cluster information about the channel after it has been
     /// externally fetched.
@@ -49,11 +74,14 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     std::map<synnax::channel::Key, std::unique_ptr<OutputChan>> outputs;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
+    /// @brief the name of the device.
+    std::string device_name;
 
     WriteTaskConfig(WriteTaskConfig &&other) noexcept:
         ::synnax::labjack::WriteConfig(std::move(other)),
         outputs(std::move(other.outputs)),
-        serial(std::move(other.serial)) {}
+        serial(std::move(other.serial)),
+        device_name(std::move(other.device_name)) {}
 
     WriteTaskConfig(const WriteTaskConfig &) = delete;
 
@@ -65,12 +93,26 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     ):
         ::synnax::labjack::WriteConfig(::synnax::labjack::WriteConfig::parse(parser)) {
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
-        for (const auto &parsed: this->channels) {
+        common::ChannelClaims states, cmds;
+        for (size_t i = 0; i < this->channels.size(); i++) {
             auto ch = std::visit(
-                [](const auto &c) { return std::make_unique<OutputChan>(c); },
-                parsed
+                [](const auto &c) {
+                    if constexpr (requires { c.scale; })
+                        return std::make_unique<OutputChan>(c, c.scale);
+                    else
+                        return std::make_unique<OutputChan>(c);
+                },
+                this->channels[i]
             );
             if (!ch->enabled) continue;
+            const auto path = "channels." + std::to_string(i);
+            const auto &port = ch->cfg.port;
+            if (changes_device(port))
+                parser.field_err(
+                    path + ".port",
+                    register_name(port) +
+                        " changes the device itself. Select an output port."
+                );
             if (ch->cfg.cmd_channel == 0 || ch->cfg.state_channel == 0) {
                 parser.field_err(
                     "channels",
@@ -78,8 +120,19 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 );
                 continue;
             }
-            state_to_cmd[ch->cfg.state_channel] = ch->cfg.cmd_channel;
-            this->outputs[ch->cfg.cmd_channel] = std::move(ch);
+            const auto cmd = ch->cfg.cmd_channel;
+            const auto state = ch->cfg.state_channel;
+            if (!states.claim(
+                    client->channels,
+                    parser,
+                    path + ".state_channel",
+                    state,
+                    port
+                ) ||
+                !cmds.claim(client->channels, parser, path + ".cmd_channel", cmd, port))
+                continue;
+            this->outputs.emplace(cmd, std::move(ch));
+            state_to_cmd[state] = cmd;
         }
         if (this->outputs.empty()) {
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -95,6 +148,7 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             return;
         }
         this->serial = std::to_string(dev.serial);
+        this->device_name = dev.name;
         std::vector<synnax::channel::Key> keys;
         keys.reserve(2 * this->outputs.size());
         for (const auto &[_, ch]: this->outputs) {
@@ -109,12 +163,21 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             );
             return;
         }
+        std::vector<common::ScaledOutput> scaled;
         for (const auto &c: sy_channels) {
             if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end())
                 this->outputs[it->second]->bind_remote_info(c);
-            if (const auto it = this->outputs.find(c.key); it != this->outputs.end())
-                it->second->cmd_ch_name = c.name;
+            const auto it = this->outputs.find(c.key);
+            if (it == this->outputs.end()) continue;
+            it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
+            if (const auto &scale = it->second->scale; scale.has_value())
+                scaled.push_back({c, *scale, output_range(dev.model)});
         }
+        auto [inverses, scale_err] = common::invert_scales(client->scales, scaled);
+        if (scale_err) parser.field_err("channels", scale_err.data());
+        for (auto &[key, inverse]: inverses)
+            this->outputs.at(key)->inverse = std::move(inverse);
     }
 
     /// @brief parses the configuration from the given Synnax task.
@@ -137,7 +200,8 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 {ch->cfg.cmd_channel,
                  ch->state_ch,
                  x::telem::FLOAT64_T,
-                 ch->cmd_ch_name}
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
             );
         return outs;
     }
@@ -150,34 +214,70 @@ class WriteSink final : public common::Sink {
     const WriteTaskConfig cfg;
     /// @brief acquires the device on each start.
     const std::shared_ptr<device::Manager> devs;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
     /// @brief the device that the task writes to. Set on start and released on stop.
     std::shared_ptr<device::Device> dev;
+    /// @brief the claim on each output. Set on start and released on stop.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     /// @brief the buffer of ports to use for the next write.
     std::vector<const char *> ports_buf;
     /// @brief the buffer of values to use for the next write.
     std::vector<double> values_buf;
 
-    /// @brief acquires the device and writes the current state of every output. A
-    /// device that lost power also lost its outputs, so every connect writes them.
-    x::errors::Error connect() {
+    /// @brief acquires the device.
+    x::errors::Error acquire() {
         auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
         this->dev = std::move(d);
-        if (const auto write_err = this->write_curr_state_to_dev()) {
-            this->dev.reset();
-            return write_err;
-        }
         return x::errors::NIL;
     }
 
+    /// @brief claims each output of the task by its address, since one output has
+    /// several names, such as FIO4 and DIO4.
+    x::errors::Error claim_outputs() {
+        std::vector<const char *> ports;
+        ports.reserve(this->cfg.outputs.size());
+        for (const auto &[_, ch]: this->cfg.outputs)
+            ports.push_back(ch->cfg.port.c_str());
+        std::vector<int> addrs(ports.size());
+        if (auto err = this->dev->names_to_addrs(
+                ports.size(),
+                ports.data(),
+                addrs.data(),
+                nullptr
+            ))
+            return err;
+        std::vector<common::OutputClaims::Output> outs;
+        outs.reserve(ports.size());
+        for (std::size_t i = 0; i < ports.size(); i++)
+            outs.push_back({
+                .serial = this->cfg.serial,
+                .device = this->cfg.device_name,
+                .key = std::to_string(addrs[i]),
+                .name = ports[i],
+            });
+        auto [taken, err] = this->outputs.claim(this->task, outs);
+        this->claims = std::move(taken);
+        return err;
+    }
+
 public:
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
     explicit WriteSink(
         const std::shared_ptr<device::Manager> &devs,
-        WriteTaskConfig cfg
+        WriteTaskConfig cfg,
+        synnax::task::Task task,
+        common::OutputClaims outputs
     ):
         Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
         cfg(std::move(cfg)),
-        devs(devs) {}
+        devs(devs),
+        task(std::move(task)),
+        outputs(std::move(outputs)) {}
 
     void reset_buffer(const size_t alloc) {
         this->ports_buf.clear();
@@ -186,26 +286,22 @@ public:
         this->values_buf.reserve(alloc);
     }
 
-    /// @brief claims the device and pulls values to their initial state.
+    /// @brief claims the device and the outputs. The outputs keep the values the device
+    /// has until a command comes.
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
-        return this->connect();
+        if (auto err = this->acquire()) return err;
+        auto err = this->claim_outputs();
+        if (err) this->dev.reset();
+        return err;
     }
 
-    /// @brief releases the claim on the device.
+    /// @brief releases the claims on the device and the outputs.
     x::errors::Error stop() override {
+        this->claims.clear();
         this->dev.reset();
         return x::errors::NIL;
-    }
-
-    x::errors::Error write_curr_state_to_dev() {
-        this->reset_buffer(this->cfg.outputs.size());
-        for (const auto &[_, ch]: this->cfg.outputs) {
-            this->ports_buf.push_back(ch->cfg.port.c_str());
-            this->values_buf.push_back(
-                x::telem::cast<double>(this->chan_state[ch->cfg.state_channel])
-            );
-        }
-        return this->write_buf_to_dev();
     }
 
     /// @brief flushes the current value buffer to the LabJack device, executing the
@@ -221,18 +317,48 @@ public:
         );
     }
 
-    /// @brief writes the commands in the frame. After a temporary error, the sink
-    /// releases the device, and the next write claims it again.
+    /// @brief writes the commands in the frame, and only to the commanded outputs.
+    /// After a temporary error, the sink releases the device, and the next write
+    /// claims it again. Skips a command that no signal of its output gives, and warns
+    /// with it.
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->dev == nullptr)
-            if (const auto err = this->connect()) return err;
+            if (const auto err = this->acquire()) return err;
         const auto &commands = this->convert(frame);
         this->reset_buffer(this->cfg.outputs.size());
-        for (const auto &[cmd_key, ch]: this->cfg.outputs)
-            if (const auto *value = commands.find(cmd_key, x::telem::FLOAT64_T)) {
-                this->ports_buf.push_back(ch->cfg.port.c_str());
-                this->values_buf.push_back(x::telem::cast<double>(*value));
+        std::string skipped;
+        for (const auto &[cmd_key, ch]: this->cfg.outputs) {
+            const auto *value = commands.find(cmd_key, x::telem::FLOAT64_T);
+            if (value == nullptr) continue;
+            const auto command = x::telem::cast<double>(*value);
+            const auto signal = ch->inverse.has_value() ? ch->inverse->evaluate(command)
+                                                        : command;
+            if (!signal.has_value()) {
+                const auto [lower, upper] = ch->inverse->values();
+                skipped += std::format(
+                    "Channel {} takes {:g} to {:g} through its scale, and the command "
+                    "was {:g}. ",
+                    ch->cmd_ch_name,
+                    lower,
+                    upper,
+                    command
+                );
+                this->refuse(cmd_key);
+                continue;
             }
+            this->ports_buf.push_back(ch->cfg.port.c_str());
+            this->values_buf.push_back(*signal);
+        }
+        if (!skipped.empty())
+            this->warn(with_invalid(
+                this->take_warning(),
+                {
+                    .message = "Skipped out-of-range command",
+                    .description = skipped +
+                                   "Send a value inside the range, or pick another "
+                                   "scale.",
+                }
+            ));
         if (this->ports_buf.empty()) return x::errors::NIL;
         if (const auto err = this->write_buf_to_dev()) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) this->dev.reset();

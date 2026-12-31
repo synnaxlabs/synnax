@@ -99,10 +99,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const tank = await watchTank();
   try {
     const redeploy = controls(page).getByRole("button", { name: "Redeploy" });
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
     await session.zoom(editor(page), 1.4);
     await session.click(editor(page));
     await session.press("ControlOrMeta+a");

@@ -19,7 +19,8 @@ import (
 
 	"github.com/synnaxlabs/arc/program"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -67,8 +68,8 @@ type Base struct {
 	Name string `json:"name" msgpack:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
 	Source Source `json:"source" msgpack:"source"`
-	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	// Folder is the key of the folder that holds the Arc.
+	Folder *uuid.UUID `json:"folder,omitzero" msgpack:"folder,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -77,6 +78,12 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
+	// Units are the units that the numbers of the Arc are in, at most one for each
+	// channel. 65535 is no unit: the numbers are from before the channel had one. A
+	// channel of reads or writes with none here has the unit of its new samples.
+	Units []channel.UnitUse `json:"units" msgpack:"units"`
+	// Project is the project that holds the Arc. Absent when the Arc is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

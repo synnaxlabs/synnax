@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, opcua, rack, type task } from "@synnaxlabs/client";
-import { map } from "@synnaxlabs/x";
+import { opcua, rack, task } from "@synnaxlabs/client";
+import { map, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Device } from "@/feature/opcua/device";
@@ -48,28 +48,9 @@ const validateNodeIDs = ({
 
 export const READ_TYPE = `${PREFIX}_read`;
 
-export interface ReadConfig extends opcua.ReadConfig {}
-
 const readConfigZ = opcua.readConfigZ;
 
-const validateIndexChannels = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<ReadChannel[]>) => {
-  const indexChannelIndexes = channels
-    .map(({ isIndex }, i) => (isIndex ? i : -1))
-    .filter((i) => i !== -1);
-  if (indexChannelIndexes.length <= 1) return;
-  indexChannelIndexes.forEach((i) => {
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Only one channel can be marked as an index channel",
-      path: [i, "isIndex"],
-      input: channels,
-    });
-  });
-};
+const STRUCTURE_FIELD_ERROR = "Array sampling cannot read structure fields";
 
 const ARRAY_SIZE_ERROR = "Array size must be a positive integer";
 
@@ -80,6 +61,10 @@ const deploySamplingZ = z.discriminatedUnion("type", [
   }),
 ]);
 
+/** @returns the name of a channel's node with its ID, or its ID when it has no name. */
+const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
+  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
+
 export const deployReadConfigZ = opcua.readConfigZ
   .safeExtend({
     device: Task.deviceKeyZ,
@@ -87,25 +72,32 @@ export const deployReadConfigZ = opcua.readConfigZ
     sampling: deploySamplingZ,
     channels: opcua.readChannelZ
       .array()
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(nodeLabel))
       .check(Task.validateEnabledChannel)
-      .check(validateNodeIDs)
-      .check(validateIndexChannels),
+      .check(validateNodeIDs),
   })
   .check((ctx) => {
     const { value, issues } = ctx;
-    const { sampling, channels, sampleRate, streamRate } = value;
+    const { sampling, channels, sampleRate, streamRate, time } = value;
     if (sampling.type === "array") {
       channels.forEach(({ disabled, field }, i) => {
         if (disabled || field === "") return;
         issues.push({
           continue: true,
           code: "custom",
-          message: "Array sampling cannot read structure fields",
+          message: STRUCTURE_FIELD_ERROR,
           path: ["channels", i, "nodeId"],
           input: value,
         });
       });
+      if (time != null && time.field !== "")
+        issues.push({
+          continue: true,
+          code: "custom",
+          message: STRUCTURE_FIELD_ERROR,
+          path: ["time"],
+          input: value,
+        });
       if (sampleRate < sampling.size)
         issues.push({
           continue: true,
@@ -124,8 +116,16 @@ export const deployReadConfigZ = opcua.readConfigZ
         path: ["streamRate"],
         input: value,
       });
-    else Task.validateStreamRate(ctx);
+    else task.validateReadConfigStreamRate(ctx);
   });
+
+/** The rule of the two rates. Array sampling does not use the stream rate. */
+export const READ_RATES: Task.SaveRule<z.infer<typeof readConfigZ>> = {
+  paths: [...Task.READ_RATES.paths, "sampling"],
+  check: (ctx) => {
+    if (ctx.value.sampling.type !== "array") Task.READ_RATES.check(ctx);
+  },
+};
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
@@ -143,35 +143,8 @@ export const deployWriteConfigZ = opcua.writeConfigZ.extend({
   device: Task.deviceKeyZ,
   channels: opcua.writeChannelZ
     .array()
-    .check(Task.validateChannels)
+    .check(Task.validateWriteChannels(nodeLabel))
     .check(Task.validateEnabledChannel)
-    .check(({ value: channels, issues }) => {
-      const channelsToIndexMap = new Map<channel.Key, number>();
-      channels.forEach(({ cmdChannel }, i) => {
-        if (cmdChannel === 0) return;
-        if (!channelsToIndexMap.has(cmdChannel)) {
-          channelsToIndexMap.set(cmdChannel, i);
-          return;
-        }
-        const index = channelsToIndexMap.get(cmdChannel) as number;
-        const code = "custom";
-        const message = `Synnax channel with key ${cmdChannel} is used for multiple channels`;
-        issues.push({
-          continue: true,
-          code,
-          message,
-          path: [index, "cmdChannel"],
-          input: channels,
-        });
-        issues.push({
-          continue: true,
-          code,
-          message,
-          path: [i, "cmdChannel"],
-          input: channels,
-        });
-      });
-    })
     .check(validateNodeIDs),
 });
 

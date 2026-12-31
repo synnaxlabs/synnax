@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
 	"github.com/synnaxlabs/synnax/pkg/api/arc/pb"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	arcpb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	grpcarc "github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/x/filter"
@@ -84,7 +85,7 @@ var _ = Describe("Calculations", func() {
 		) (arc.CalculationsResponse, error) {
 			received = req
 			return arc.CalculationsResponse{
-				Calculations: []svcarc.Calculation{{Channel: 3}},
+				Calculations: []svcarc.Calculation{{Channel: 3, Primary: 4}},
 				Channels:     channel.Keys{1, 2, 3},
 				Omitted:      channel.Keys{2},
 			}, nil
@@ -96,7 +97,26 @@ var _ = Describe("Calculations", func() {
 		Expect(received.Channels).To(Equal(channel.Keys{1, 2}))
 		Expect(res.Calculations).To(HaveLen(1))
 		Expect(res.Calculations[0].Channel).To(Equal(uint32(3)))
+		Expect(res.Calculations[0].Primary).To(Equal(uint32(4)))
 		Expect(res.Channels).To(Equal([]uint32{1, 2, 3}))
 		Expect(res.Omitted).To(Equal([]uint32{2}))
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created Arc with a bad key", func(ctx SpecContext) {
+		transport.ArcCreate.BindHandler(func(
+			context.Context,
+			arc.CreateRequest,
+		) (arc.CreateResponse, error) {
+			return arc.CreateResponse{}, nil
+		})
+		Expect(grpcarc.NewArcCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcarc.CreateRequest{Arcs: []*arcpb.Arc{{
+				Base:    &arcpb.Base{Key: "bad"},
+				Variant: &arcpb.Arc_Module{Module: &arcpb.ArcModulePayload{}},
+			}}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["arcs"`)))
 	})
 })

@@ -19,7 +19,6 @@
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
-#include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
@@ -30,18 +29,8 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
     return ReadEndpoint{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
-        .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<::x::http::Path>("path", ""),
-        .headers = parser.field<std::vector<::x::http::Header>>(
-            "headers",
-            std::vector<::x::http::Header>{}
-        ),
-        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
-            "query_params",
-            std::vector<::x::http::QueryParam>{}
-        ),
-        .body = parser.field<std::string>("body", ""),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
+        .request = parser.field<std::optional<::synnax::icd::WriteMessage>>("request"),
         .messages = parser.field<std::vector<::synnax::icd::ReadMessage>>(
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
@@ -53,12 +42,8 @@ inline x::json::json ReadEndpoint::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["disabled"] = this->disabled;
-    j["method"] = this->method;
-    j["path"] = this->path;
-    j["headers"] = x::json::to_array(this->headers);
-    j["query_params"] = x::json::to_array(this->query_params);
-    j["body"] = this->body;
     if (this->icd.has_value()) j["icd"] = this->icd->to_json();
+    if (this->request.has_value()) j["request"] = this->request->to_json();
     j["messages"] = x::json::to_array(this->messages);
     return j;
 }
@@ -100,17 +85,6 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
     return WriteEndpoint{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
-        .method = parser.field<std::string>("method", "POST"),
-        .idempotent = parser.field<bool>("idempotent", false),
-        .path = parser.field<::x::http::Path>("path", ""),
-        .headers = parser.field<std::vector<::x::http::Header>>(
-            "headers",
-            std::vector<::x::http::Header>{}
-        ),
-        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
-            "query_params",
-            std::vector<::x::http::QueryParam>{}
-        ),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
         .message = parser.field<std::optional<::synnax::icd::WriteMessage>>("message"),
     };
@@ -120,11 +94,6 @@ inline x::json::json WriteEndpoint::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["disabled"] = this->disabled;
-    j["method"] = this->method;
-    j["idempotent"] = this->idempotent;
-    j["path"] = this->path;
-    j["headers"] = x::json::to_array(this->headers);
-    j["query_params"] = x::json::to_array(this->query_params);
     if (this->icd.has_value()) j["icd"] = this->icd->to_json();
     if (this->message.has_value()) j["message"] = this->message->to_json();
     return j;

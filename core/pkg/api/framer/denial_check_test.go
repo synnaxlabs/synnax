@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -123,16 +122,10 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 		first, secret := virtual(ctx), virtual(ctx)
 		calc := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Name))
 		u := createUserGranted(ctx, data(first), data(calc))
-		client, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{first.Key()},
-		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		client, done := serveStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{Keys: channel.Keys{first.Key()}},
+		)
 		Expect(client.Send(apiframer.StreamerRequest{
 			Keys: channel.Keys{first.Key(), calc.Key()},
 		})).To(Succeed())
@@ -140,30 +133,11 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 		Expect(client.CloseSend()).To(Succeed())
 	})
 
-	It("Should name an index that the read also names", func(ctx SpecContext) {
-		index := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
-		indexed := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &indexed)
-		})).To(Succeed())
-		u := createUserGranted(ctx, data(indexed), channel.ResourceID(indexed.Key()))
-		Expect(apiSvc.Read(subjectCtx(ctx, u.ResourceID()), apiframer.ReadRequest{
-			Keys:               channel.Keys{indexed.Key(), index.Key()},
-			TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
-			TimestampsIncluded: true,
-		})).Error().To(MatchError(
-			access.Denied(u.ResourceID(), access.ActionRetrieve, data(index)),
+	It("Should name a channel that the read itself names", func(ctx SpecContext) {
+		seen, secret := virtual(ctx), virtual(ctx)
+		u := createUserGranted(ctx, data(seen), channel.ResourceID(seen.Key()))
+		Expect(read(ctx, u.ResourceID(), seen.Key(), secret.Key())).To(MatchError(
+			access.Denied(u.ResourceID(), access.ActionRetrieve, data(secret)),
 		))
 	})
 })

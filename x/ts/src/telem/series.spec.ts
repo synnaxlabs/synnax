@@ -81,6 +81,47 @@ describe("Series", () => {
     });
   });
 
+  describe("unit", () => {
+    it("should default to no unit", () => {
+      const s = new Series(new Float32Array([1]));
+      expect(s.unitKey).toEqual(0);
+      expect(s.unit).toEqual("");
+      expect(s.targetUnit).toBeUndefined();
+    });
+
+    const UNITS = { unitKey: 5, unit: "V", targetUnit: "psi" };
+
+    it("should carry the unit into a derived series", () => {
+      const s = new Series({ data: new Float32Array([1, 2, 3]), ...UNITS });
+      const derived = [
+        new Series(s),
+        s.slice(1),
+        s.sub(1, 2),
+        s.convert(DataType.FLOAT64),
+        s.reAlign(3n),
+        new Series({ data: ["a", "b"], ...UNITS }).slice(1),
+      ];
+      derived.forEach((d) => expect(d).toMatchObject(UNITS));
+    });
+
+    it("should carry the unit into a compacted series", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32, ...UNITS });
+      s.write(new Series({ data: new Float32Array([1, 2]) }));
+      const compacted = s.compact();
+      expect(compacted).not.toBe(s);
+      expect(compacted).toMatchObject(UNITS);
+    });
+
+    it("should carry the key of the unit through its crude form", () => {
+      const s = Series.z.parse({
+        dataType: "float32",
+        data: new Uint8Array(4),
+        unitKey: 7,
+      });
+      expect(s.unitKey).toEqual(7);
+    });
+  });
+
   describe("construction", () => {
     const CRUDE_SPEC: Array<[CrudeSeries, number]> = [
       [1, 1],
@@ -217,7 +258,7 @@ describe("Series", () => {
     test("from buffer without data type provided", () => {
       expect(() => {
         new Series({ data: new ArrayBuffer(4) });
-      }).toThrow();
+      }).toThrow("cannot infer data type from an ArrayBuffer");
     });
 
     test("valid from js array", () => {
@@ -344,7 +385,9 @@ describe("Series", () => {
     });
 
     it("should throw when a UUID series gets a string that is not a UUID", () => {
-      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
+      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow(
+        "Invalid UUID",
+      );
     });
 
     it("should convert timestamps to numbers when the data type is not a bigint type", () => {
@@ -482,7 +525,7 @@ describe("Series", () => {
       it("should throw an error when attempting to allocate an array of length 0", () => {
         expect(() => {
           Series.alloc({ capacity: 0, dataType: DataType.FLOAT32 });
-        }).toThrow();
+        }).toThrow("cannot allocate an array of length 0");
       });
     });
   });
@@ -522,7 +565,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(3, true);
-      }).toThrow();
+      }).toThrow("no value at index 3");
     });
 
     it("should return the correct value for a string series", () => {
@@ -554,7 +597,7 @@ describe("Series", () => {
       const series = new Series({ data: SAMPLE_UUID_BYTES, dataType: DataType.UUID });
       expect(series.at(2)).toBeUndefined();
       expect(series.at(5)).toBeUndefined();
-      expect(() => series.at(2, true)).toThrow();
+      expect(() => series.at(2, true)).toThrow("no value at index 2");
     });
 
     it("should return the correct value for a JSON series", () => {
@@ -576,7 +619,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(3, true);
-      }).toThrow();
+      }).toThrow("no value at index 3");
     });
 
     it("should throw an error if the index is out of bounds for a JSON series", () => {
@@ -589,7 +632,7 @@ describe("Series", () => {
       });
       expect(() => {
         series.at(2, true);
-      }).toThrow();
+      }).toThrow("no value at index 2");
     });
   });
 
@@ -757,7 +800,7 @@ describe("Series", () => {
         data: ["apple"],
         dataType: DataType.STRING,
       });
-      expect(() => series.asString(5, true)).toThrow();
+      expect(() => series.asString(5, true)).toThrow("no value at index 5");
     });
 
     it("should return the UUID string for a UUID series", () => {
@@ -821,6 +864,29 @@ describe("Series", () => {
         sampleOffset: offset,
       });
       expect(series.min).toBe(offset);
+    });
+
+    it("returns the empty min and max when sampleOffset is a bigint", () => {
+      const series = new Series({
+        data: new Float32Array([]),
+        dataType: DataType.FLOAT32,
+        sampleOffset: 10n,
+      });
+      expect(series.min).toBe(Infinity);
+      expect(series.max).toBe(-Infinity);
+      expect(series.bounds).toEqual({ lower: Infinity, upper: -Infinity });
+    });
+
+    it("keeps a non-finite sample when sampleOffset is a bigint", () => {
+      const series = new Series({
+        data: new Float32Array([NaN, Infinity]),
+        dataType: DataType.FLOAT32,
+        sampleOffset: 10n,
+      });
+      expect(series.at(0)).toBeNaN();
+      expect(series.at(1)).toBe(Infinity);
+      expect(series.min).toBe(Infinity);
+      expect(series.max).toBe(-Infinity);
     });
 
     it("stringifies as an integer in asString when sampleOffset is a bigint", () => {
@@ -1288,7 +1354,7 @@ describe("Series", () => {
       expect(s.at(2)).toEqual("carrot");
       expect(s.at(-3)).toEqual("apple");
       expect(s.at(-4)).toBeUndefined();
-      expect(() => s.at(3, true)).toThrow();
+      expect(() => s.at(3, true)).toThrow("no value at index 3");
     });
 
     it("should read every sample of a large series in order", () => {
@@ -1402,6 +1468,130 @@ describe("Series", () => {
       const s = new Series({ data: buf, dataType: DataType.BYTES });
       expect(s.length).toEqual(2);
     });
+
+    // The middle sample is empty, and the others are not valid UTF-8.
+    const SAMPLES = [
+      new Uint8Array([0xff, 0x00, 0xfe]),
+      new Uint8Array(),
+      new Uint8Array([0x80, 0x7b]),
+    ];
+    const ENCODED = [3, 0, 0, 0, 0xff, 0x00, 0xfe, 0, 0, 0, 0, 2, 0, 0, 0, 0x80, 0x7b];
+    const create = (): Series =>
+      new Series({ data: new Uint8Array(ENCODED), dataType: DataType.BYTES });
+
+    it("should prefix each sample with its length", () => {
+      const s = new Series({ data: SAMPLES, dataType: DataType.BYTES });
+      expect(s.length).toEqual(3);
+      expect(Array.from(new Uint8Array(s.buffer))).toEqual(ENCODED);
+    });
+
+    it("should infer the data type from a list of byte arrays", () => {
+      const s = new Series(SAMPLES);
+      expect(s.dataType.equals(DataType.BYTES)).toBe(true);
+      expect(Array.from(s)).toEqual(SAMPLES);
+    });
+
+    it("should encode only the bytes that a view covers", () => {
+      const view = new Uint8Array([1, 2, 3, 4]).subarray(1, 3);
+      const s = new Series({ data: [view], dataType: DataType.BYTES });
+      expect(s.at(0)).toEqual(new Uint8Array([2, 3]));
+    });
+
+    it.each([
+      ["a string", "abc"],
+      ["a list of strings", ["abc"]],
+      ["a list of numbers", [1, 2]],
+      ["a list with one sample that is not bytes", [new Uint8Array([1]), "abc"]],
+    ])("should throw when constructed from %s", (_, data) => {
+      expect(() => new Series({ data, dataType: DataType.BYTES })).toThrow(
+        "a bytes series accepts only Uint8Array samples",
+      );
+    });
+
+    describe.each([DataType.BYTES, DataType.STRING, DataType.JSON])(
+      "encoded data of a %s series",
+      (dataType) => {
+        it.each([
+          ["is shorter than a length prefix", [1, 2, 3]],
+          ["ends inside a sample", [5, 0, 0, 0, 1, 2]],
+          ["ends inside a length prefix", [1, 0, 0, 0, 1, 0, 0]],
+        ])("should throw when it %s", (_, encoded) => {
+          const data = new Uint8Array(encoded);
+          const message = `cannot construct a ${dataType.toString()} Series from ${data.byteLength} bytes: the length prefixes of the samples do not cover the bytes exactly`;
+          expect(() => new Series({ data, dataType })).toThrow(RangeError);
+          expect(() => new Series({ data, dataType })).toThrow(message);
+          expect(() => new Series({ data: data.buffer, dataType })).toThrow(message);
+        });
+      },
+    );
+
+    it("should check only the bytes that an encoded view covers", () => {
+      const data = new Uint8Array([9, ...ENCODED, 9]).subarray(1, -1);
+      const s = new Series({ data, dataType: DataType.BYTES });
+      expect(Array.from(s)).toEqual(SAMPLES);
+    });
+
+    it("should not check trusted data", () => {
+      const data = new Uint8Array([1, 2, 3]).buffer;
+      const s = new Series({ data, dataType: DataType.BYTES, trusted: true });
+      expect(s.length).toEqual(0);
+    });
+
+    it("should read each sample by index without losing a byte", () => {
+      const s = create();
+      SAMPLES.forEach((sample, i) => expect(s.at(i)).toEqual(sample));
+      expect(s.at(-1)).toEqual(SAMPLES[2]);
+    });
+
+    it("should handle an index out of bounds", () => {
+      const s = create();
+      expect(s.at(3)).toBeUndefined();
+      expect(s.at(-4)).toBeUndefined();
+      expect(() => s.at(3, true)).toThrow("no value at index 3");
+    });
+
+    it("should iterate over the samples without losing a byte", () => {
+      expect(Array.from(create())).toEqual(SAMPLES);
+      expect([...new MultiSeries([create(), create()])]).toEqual([
+        ...SAMPLES,
+        ...SAMPLES,
+      ]);
+    });
+
+    it("should return samples that do not share memory with the series", () => {
+      const s = create();
+      (s.at(0) as Uint8Array).fill(1);
+      for (const sample of s) (sample as Uint8Array).fill(1);
+      expect(Array.from(s)).toEqual(SAMPLES);
+    });
+
+    it("should read samples written to an allocated series", () => {
+      const s = Series.alloc({ capacity: 64, dataType: DataType.BYTES });
+      expect(s.write(create())).toEqual(3);
+      expect(Array.from(s)).toEqual(SAMPLES);
+      expect(s.at(-1)).toEqual(SAMPLES[2]);
+    });
+
+    it("should read the samples of a slice", () => {
+      expect(Array.from(create().slice(1, 3))).toEqual(SAMPLES.slice(1));
+    });
+
+    it("should show the samples as text in toString", () => {
+      const data = Array.from({ length: 11 }, (_, i) =>
+        new TextEncoder().encode(`s${i}`),
+      );
+      const s = new Series({ data, dataType: DataType.BYTES });
+      expect(s.toString()).toEqual(
+        "Series(bytes 11 [s0,s1,s2,s3,s4,...,s6,s7,s8,s9,s10])",
+      );
+      expect(s.slice(0, 2).toString()).toEqual("Series(bytes 2 [s0,s1])");
+    });
+
+    it("should throw when reinterpreted as strings", () => {
+      expect(() => create().as("string")).toThrow(
+        "cannot convert series of type bytes to string",
+      );
+    });
   });
 
   describe("binarySearch", () => {
@@ -1511,7 +1701,7 @@ describe("Series", () => {
         const s = new Series(["a", "b", "c"]);
         expect(() => {
           s.as("number");
-        }).toThrow();
+        }).toThrow("cannot convert series of type string to number");
       });
     });
 
@@ -1539,7 +1729,7 @@ describe("Series", () => {
         const s = new Series([1, 2, 3]);
         expect(() => {
           s.as("bigint");
-        }).toThrow();
+        }).toThrow("cannot convert series of type float64 to bigint");
       });
     });
 
@@ -1556,13 +1746,13 @@ describe("Series", () => {
         const s = new Series([1, 2, 3]);
         expect(() => {
           s.as("boolean");
-        }).toThrow();
+        }).toThrow("cannot convert series of type float64 to boolean");
       });
       it("should throw an error if the series is a string", () => {
         const s = new Series(["a", "b", "c"]);
         expect(() => {
           s.as("boolean");
-        }).toThrow();
+        }).toThrow("cannot convert series of type string to boolean");
       });
     });
 
@@ -1997,8 +2187,8 @@ describe("Series", () => {
         alignmentMultiple: 10n,
       });
 
-      expect(() => series.atAlignment(150n, true)).toThrow();
-      expect(() => series.atAlignment(90n, true)).toThrow();
+      expect(() => series.atAlignment(150n, true)).toThrow("no value at index 5");
+      expect(() => series.atAlignment(90n, true)).toThrow("no value at index -1");
     });
 
     it("should work with very large alignmentMultiple values", () => {
@@ -2048,6 +2238,26 @@ describe("Series", () => {
       expect(series.atAlignment(75n)).toBe(200);
       expect(series.atAlignment(100n)).toBe(300);
       expect(series.atAlignment(125n)).toBe(400);
+    });
+  });
+
+  describe("toBytes", () => {
+    it("should return the bytes of each sample", () => {
+      const s = new Series(["a", "é", ""]);
+      expect(s.toBytes()).toEqual([
+        new Uint8Array([97]),
+        new Uint8Array([195, 169]),
+        new Uint8Array([]),
+      ]);
+    });
+
+    it("should join the samples of a multi-series", () => {
+      const m = new MultiSeries([new Series(["a"]), new Series(["b", "c"])]);
+      expect(m.toBytes().map((b) => b[0])).toEqual([97, 98, 99]);
+    });
+
+    it("should throw for samples with a fixed length", () => {
+      expect(() => new Series([1, 2]).toBytes()).toThrow("as bytes");
     });
   });
 
@@ -2672,14 +2882,14 @@ describe("MultiSeries", () => {
       const multi = new MultiSeries([a, b]);
       expect(multi.at(-7)).toBeUndefined();
       expect(multi.at(-12)).toBeUndefined();
-      expect(() => multi.at(-7, true)).toThrow();
+      expect(() => multi.at(-7, true)).toThrow("no value at index -1");
     });
 
     it("should throw an error if the index is not found and required is true", () => {
       const a = new Series(new Float32Array([1, 2, 3]));
       const b = new Series(new Float32Array([4, 5, 6]));
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.at(10, true)).toThrow();
+      expect(() => multi.at(10, true)).toThrow("no value at index 4");
     });
   });
 
@@ -2717,7 +2927,7 @@ describe("MultiSeries", () => {
         alignment: 1n,
       });
       const multi = new MultiSeries([a]);
-      expect(() => multi.atAlignment(45n, true)).toThrow();
+      expect(() => multi.atAlignment(45n, true)).toThrow("no value at alignment 45");
     });
   });
 
@@ -2865,14 +3075,18 @@ describe("MultiSeries", () => {
       const a = new Series(["cat", "dog"]);
       const b = new Series(["impala", "zebra"]);
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.as("bigint")).toThrow();
+      expect(() => multi.as("bigint")).toThrow(
+        "cannot convert series of type string to bigint",
+      );
     });
 
     it("should throw when casting a non-boolean series to boolean", () => {
       const a = new Series(new Float32Array([1, 2]));
       const b = new Series(new Float32Array([3, 4]));
       const multi = new MultiSeries([a, b]);
-      expect(() => multi.as("boolean")).toThrow();
+      expect(() => multi.as("boolean")).toThrow(
+        "cannot convert series of type float32 to boolean",
+      );
     });
   });
 
@@ -3147,6 +3361,46 @@ describe("MultiSeries", () => {
       expect(() => multiSeries.dataType).toThrow(
         "cannot widen string and float32 into one data type",
       );
+    });
+  });
+
+  describe("units", () => {
+    const inUnit = (unit: string, targetUnit?: string): Series =>
+      new Series({ data: new Float32Array([1, 2]), unit, targetUnit });
+
+    it("should return the one unit of the series", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("psi")]);
+      expect(multi.unit).toEqual("psi");
+      expect(multi.data).toEqual(new Float32Array([1, 2, 1, 2]));
+    });
+
+    it("should have no unit when it holds no series", () => {
+      expect(new MultiSeries().unit).toEqual("");
+    });
+
+    it("should have no unit when a series has none", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("")]);
+      expect(multi.unit).toEqual("");
+      expect(multi.data).toHaveLength(4);
+    });
+
+    it("should refuse to join the data of two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit(""), inUnit("V")]);
+      const message =
+        "cannot read samples in V and in psi as one array: read them in V, or read each series on its own";
+      expect(() => multi.data).toThrow(message);
+      expect(() => multi.unit).toThrow(message);
+    });
+
+    it("should refuse the data of one series that does not convert to the unit of the read", () => {
+      const multi = new MultiSeries([inUnit("V", "psi")]);
+      expect(() => multi.data).toThrow("cannot read samples in V and in psi");
+    });
+
+    it("should read single samples in two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("V", "psi")]);
+      expect(multi.at(3)).toEqual(2);
+      expect(Array.from(multi)).toEqual([1, 2, 1, 2]);
     });
   });
 

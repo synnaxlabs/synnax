@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
-	apiarcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	apiarcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -68,7 +68,9 @@ var (
 	creator    calctestutil.Creator
 	taskSvc    *task.Service
 	statusSvc  *status.Service
-	apiSvc     *apiarc.Service
+	// apiConfig is the config of apiSvc, for a spec that opens a service of its own.
+	apiConfig apiarc.ServiceConfig
+	apiSvc    *apiarc.Service
 	// The routes, bound as the API layer binds them.
 	create     freighter.UnaryHandler[apiarc.CreateRequest, apiarc.CreateResponse]
 	del        freighter.UnaryHandler[apiarc.DeleteRequest, struct{}]
@@ -77,22 +79,22 @@ var (
 		apiarc.UpdateTaskRequest,
 		apiarc.UpdateTaskResponse,
 	]
-	createDirectory freighter.UnaryHandler[
-		apiarc.CreateDirectoryRequest,
-		apiarc.CreateDirectoryResponse,
+	createFolder freighter.UnaryHandler[
+		apiarc.CreateFolderRequest,
+		apiarc.CreateFolderResponse,
 	]
-	dispatchDirectory freighter.UnaryHandler[
-		apiarc.DispatchDirectoryRequest,
-		apiarc.DispatchDirectoryResponse,
+	dispatchFolder freighter.UnaryHandler[
+		apiarc.DispatchFolderRequest,
+		apiarc.DispatchFolderResponse,
 	]
-	deleteDirectory freighter.UnaryHandler[apiarc.DeleteDirectoryRequest, struct{}]
-	retrieve        freighter.UnaryHandler[
+	deleteFolder freighter.UnaryHandler[apiarc.DeleteFolderRequest, struct{}]
+	retrieve     freighter.UnaryHandler[
 		apiarc.RetrieveRequest,
 		apiarc.RetrieveResponse,
 	]
-	retrieveDirectories freighter.UnaryHandler[
-		apiarcdirectory.RetrieveRequest,
-		apiarcdirectory.RetrieveResponse,
+	retrieveFolders freighter.UnaryHandler[
+		apiarcfolder.RetrieveRequest,
+		apiarcfolder.RetrieveResponse,
 	]
 	calculations freighter.UnaryHandler[
 		apiarc.CalculationsRequest,
@@ -101,8 +103,8 @@ var (
 	author   user.User
 	rackSvc  *rack.Service
 	testRack *rack.Rack
-	// root is the directory that holds every Arc.
-	root directory.Key
+	// root is the folder that holds every Arc.
+	root folder.Key
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -130,6 +132,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
@@ -140,7 +143,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
+	apiConfig = apiarc.ServiceConfig{
 		DB:          db,
 		Arc:         arcSvc,
 		Status:      statusSvc,
@@ -159,20 +162,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Framer: svc.Framer,
 			Clock:  stopClock,
 		})),
-	}))
+	}
+	apiSvc = MustSucceed(apiarc.NewService(apiConfig))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	updateTask = bind.WritePrepared(binder, apiSvc.PrepareUpdateTask, apiSvc.UpdateTask)
-	createDirectory = bind.Write(binder, apiSvc.CreateDirectory)
-	dispatchDirectory = bind.Write(binder, apiSvc.DispatchDirectory)
-	deleteDirectory = bind.Write(binder, apiSvc.DeleteDirectory)
+	createFolder = bind.Write(binder, apiSvc.CreateFolder)
+	dispatchFolder = bind.Write(binder, apiSvc.DispatchFolder)
+	deleteFolder = bind.Write(binder, apiSvc.DeleteFolder)
 	retrieve = apiSvc.Compiled(bind.Read(binder, apiSvc.Retrieve))
-	retrieveDirectories = bind.Read(binder, apiSvc.RetrieveDirectories)
+	retrieveFolders = bind.Read(binder, apiSvc.RetrieveFolders)
 	calculations = apiSvc.Calculations(bind.Read(binder, apiSvc.CheckCalculations))
-	var r directory.Directory
-	Expect(arcSvc.NewDirectoryRetrieve().
-		Where(directory.MatchNested(false)).
+	var r folder.Folder
+	Expect(arcSvc.NewFolderRetrieve().
+		Where(folder.MatchNested(false)).
 		Entry(&r).
 		Exec(ctx, db)).To(Succeed())
 	root = r.Key

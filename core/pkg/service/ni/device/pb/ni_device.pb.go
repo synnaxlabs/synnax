@@ -18,10 +18,9 @@
 package pb
 
 import (
-	pb2 "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	pb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	pb1 "github.com/synnaxlabs/x/filter/pb"
-	pb3 "github.com/synnaxlabs/x/spatial/pb"
+	pb2 "github.com/synnaxlabs/x/spatial/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -99,37 +98,28 @@ func (TerminalConfig) EnumDescriptor() ([]byte, []int) {
 type AIChannelType int32
 
 const (
-	AIChannelType_AI_CHANNEL_TYPE_UNSPECIFIED                      AIChannelType = 0
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE                       AIChannelType = 1
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL                         AIChannelType = 2
-	AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE                        AIChannelType = 3
-	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT                       AIChannelType = 4
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE            AIChannelType = 5
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN    AIChannelType = 6
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE                    AIChannelType = 7
-	AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE                    AIChannelType = 8
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE         AIChannelType = 9
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN AIChannelType = 10
-	AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE                    AIChannelType = 11
-	AIChannelType_AI_CHANNEL_TYPE_AI_RTD                           AIChannelType = 12
-	AIChannelType_AI_CHANNEL_TYPE_AI_STRAIN_GAUGE                  AIChannelType = 13
-	AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN                  AIChannelType = 14
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE                  AIChannelType = 15
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE           AIChannelType = 16
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN   AIChannelType = 17
-	AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE                 AIChannelType = 18
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE       AIChannelType = 19
-	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_CHARGE                  AIChannelType = 20
-	AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE                        AIChannelType = 21
-	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS                   AIChannelType = 22
-	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL       AIChannelType = 23
-	AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE                  AIChannelType = 24
-	AIChannelType_AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL    AIChannelType = 25
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX                AIChannelType = 26
-	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX                AIChannelType = 27
-	AIChannelType_AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL      AIChannelType = 28
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS                   AIChannelType = 29
-	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT            AIChannelType = 30
+	AIChannelType_AI_CHANNEL_TYPE_UNSPECIFIED                AIChannelType = 0
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE                 AIChannelType = 1
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL                   AIChannelType = 2
+	AIChannelType_AI_CHANNEL_TYPE_AI_BRIDGE                  AIChannelType = 3
+	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT                 AIChannelType = 4
+	AIChannelType_AI_CHANNEL_TYPE_AI_FORCE_IEPE              AIChannelType = 5
+	AIChannelType_AI_CHANNEL_TYPE_AI_MICROPHONE              AIChannelType = 6
+	AIChannelType_AI_CHANNEL_TYPE_AI_RESISTANCE              AIChannelType = 7
+	AIChannelType_AI_CHANNEL_TYPE_AI_RTD                     AIChannelType = 8
+	AIChannelType_AI_CHANNEL_TYPE_AI_STRAIN_GAUGE            AIChannelType = 9
+	AIChannelType_AI_CHANNEL_TYPE_AI_TEMP_BUILTIN            AIChannelType = 10
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMOCOUPLE            AIChannelType = 11
+	AIChannelType_AI_CHANNEL_TYPE_AI_VELOCITY_IEPE           AIChannelType = 12
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE AIChannelType = 13
+	AIChannelType_AI_CHANNEL_TYPE_AI_ACCEL_CHARGE            AIChannelType = 14
+	AIChannelType_AI_CHANNEL_TYPE_AI_CHARGE                  AIChannelType = 15
+	AIChannelType_AI_CHANNEL_TYPE_AI_CURRENT_RMS             AIChannelType = 16
+	AIChannelType_AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE            AIChannelType = 17
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_IEX          AIChannelType = 18
+	AIChannelType_AI_CHANNEL_TYPE_AI_THERMISTOR_VEX          AIChannelType = 19
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_RMS             AIChannelType = 20
+	AIChannelType_AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT      AIChannelType = 21
 )
 
 // Enum value maps for AIChannelType.
@@ -140,65 +130,47 @@ var (
 		2:  "AI_CHANNEL_TYPE_AI_ACCEL",
 		3:  "AI_CHANNEL_TYPE_AI_BRIDGE",
 		4:  "AI_CHANNEL_TYPE_AI_CURRENT",
-		5:  "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE",
-		6:  "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN",
-		7:  "AI_CHANNEL_TYPE_AI_FORCE_IEPE",
-		8:  "AI_CHANNEL_TYPE_AI_MICROPHONE",
-		9:  "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE",
-		10: "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN",
-		11: "AI_CHANNEL_TYPE_AI_RESISTANCE",
-		12: "AI_CHANNEL_TYPE_AI_RTD",
-		13: "AI_CHANNEL_TYPE_AI_STRAIN_GAUGE",
-		14: "AI_CHANNEL_TYPE_AI_TEMP_BUILTIN",
-		15: "AI_CHANNEL_TYPE_AI_THERMOCOUPLE",
-		16: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE",
-		17: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN",
-		18: "AI_CHANNEL_TYPE_AI_VELOCITY_IEPE",
-		19: "AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE",
-		20: "AI_CHANNEL_TYPE_AI_ACCEL_CHARGE",
-		21: "AI_CHANNEL_TYPE_AI_CHARGE",
-		22: "AI_CHANNEL_TYPE_AI_CURRENT_RMS",
-		23: "AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL",
-		24: "AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE",
-		25: "AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL",
-		26: "AI_CHANNEL_TYPE_AI_THERMISTOR_IEX",
-		27: "AI_CHANNEL_TYPE_AI_THERMISTOR_VEX",
-		28: "AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL",
-		29: "AI_CHANNEL_TYPE_AI_VOLTAGE_RMS",
-		30: "AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT",
+		5:  "AI_CHANNEL_TYPE_AI_FORCE_IEPE",
+		6:  "AI_CHANNEL_TYPE_AI_MICROPHONE",
+		7:  "AI_CHANNEL_TYPE_AI_RESISTANCE",
+		8:  "AI_CHANNEL_TYPE_AI_RTD",
+		9:  "AI_CHANNEL_TYPE_AI_STRAIN_GAUGE",
+		10: "AI_CHANNEL_TYPE_AI_TEMP_BUILTIN",
+		11: "AI_CHANNEL_TYPE_AI_THERMOCOUPLE",
+		12: "AI_CHANNEL_TYPE_AI_VELOCITY_IEPE",
+		13: "AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE",
+		14: "AI_CHANNEL_TYPE_AI_ACCEL_CHARGE",
+		15: "AI_CHANNEL_TYPE_AI_CHARGE",
+		16: "AI_CHANNEL_TYPE_AI_CURRENT_RMS",
+		17: "AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE",
+		18: "AI_CHANNEL_TYPE_AI_THERMISTOR_IEX",
+		19: "AI_CHANNEL_TYPE_AI_THERMISTOR_VEX",
+		20: "AI_CHANNEL_TYPE_AI_VOLTAGE_RMS",
+		21: "AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT",
 	}
 	AIChannelType_value = map[string]int32{
-		"AI_CHANNEL_TYPE_UNSPECIFIED":                      0,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE":                       1,
-		"AI_CHANNEL_TYPE_AI_ACCEL":                         2,
-		"AI_CHANNEL_TYPE_AI_BRIDGE":                        3,
-		"AI_CHANNEL_TYPE_AI_CURRENT":                       4,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE":            5,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN":    6,
-		"AI_CHANNEL_TYPE_AI_FORCE_IEPE":                    7,
-		"AI_CHANNEL_TYPE_AI_MICROPHONE":                    8,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE":         9,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN": 10,
-		"AI_CHANNEL_TYPE_AI_RESISTANCE":                    11,
-		"AI_CHANNEL_TYPE_AI_RTD":                           12,
-		"AI_CHANNEL_TYPE_AI_STRAIN_GAUGE":                  13,
-		"AI_CHANNEL_TYPE_AI_TEMP_BUILTIN":                  14,
-		"AI_CHANNEL_TYPE_AI_THERMOCOUPLE":                  15,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE":           16,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN":   17,
-		"AI_CHANNEL_TYPE_AI_VELOCITY_IEPE":                 18,
-		"AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE":       19,
-		"AI_CHANNEL_TYPE_AI_ACCEL_CHARGE":                  20,
-		"AI_CHANNEL_TYPE_AI_CHARGE":                        21,
-		"AI_CHANNEL_TYPE_AI_CURRENT_RMS":                   22,
-		"AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL":       23,
-		"AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE":                  24,
-		"AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL":    25,
-		"AI_CHANNEL_TYPE_AI_THERMISTOR_IEX":                26,
-		"AI_CHANNEL_TYPE_AI_THERMISTOR_VEX":                27,
-		"AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL":      28,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE_RMS":                   29,
-		"AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT":            30,
+		"AI_CHANNEL_TYPE_UNSPECIFIED":                0,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE":                 1,
+		"AI_CHANNEL_TYPE_AI_ACCEL":                   2,
+		"AI_CHANNEL_TYPE_AI_BRIDGE":                  3,
+		"AI_CHANNEL_TYPE_AI_CURRENT":                 4,
+		"AI_CHANNEL_TYPE_AI_FORCE_IEPE":              5,
+		"AI_CHANNEL_TYPE_AI_MICROPHONE":              6,
+		"AI_CHANNEL_TYPE_AI_RESISTANCE":              7,
+		"AI_CHANNEL_TYPE_AI_RTD":                     8,
+		"AI_CHANNEL_TYPE_AI_STRAIN_GAUGE":            9,
+		"AI_CHANNEL_TYPE_AI_TEMP_BUILTIN":            10,
+		"AI_CHANNEL_TYPE_AI_THERMOCOUPLE":            11,
+		"AI_CHANNEL_TYPE_AI_VELOCITY_IEPE":           12,
+		"AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE": 13,
+		"AI_CHANNEL_TYPE_AI_ACCEL_CHARGE":            14,
+		"AI_CHANNEL_TYPE_AI_CHARGE":                  15,
+		"AI_CHANNEL_TYPE_AI_CURRENT_RMS":             16,
+		"AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE":            17,
+		"AI_CHANNEL_TYPE_AI_THERMISTOR_IEX":          18,
+		"AI_CHANNEL_TYPE_AI_THERMISTOR_VEX":          19,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE_RMS":             20,
+		"AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT":      21,
 	}
 )
 
@@ -386,20 +358,10 @@ type Device struct {
 	// identifier is the prefix of the device's channel names. Absent while the device is
 	// unconfigured.
 	Identifier *string `protobuf:"bytes,10,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
-	// analog_input are the channels of the analog input ports.
-	AnalogInput *AnalogInputPorts `protobuf:"bytes,11,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
-	// analog_output maps an analog output port number to its channels.
-	AnalogOutput map[uint32]*AnalogOutputChannels `protobuf:"bytes,12,rep,name=analog_output,json=analogOutput,proto3" json:"analog_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// counter_input maps a counter number to its channels.
-	CounterInput map[uint32]*CounterInputChannels `protobuf:"bytes,13,rep,name=counter_input,json=counterInput,proto3" json:"counter_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// digital_input maps a digital port number to its input channels.
-	DigitalInput map[uint32]*DigitalInputChannels `protobuf:"bytes,14,rep,name=digital_input,json=digitalInput,proto3" json:"digital_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// digital_output maps a digital port number to its output channels.
-	DigitalOutput map[uint32]*DigitalOutputChannels `protobuf:"bytes,15,rep,name=digital_output,json=digitalOutput,proto3" json:"digital_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// status is the current operational status of the device.
-	Status *pb.Status `protobuf:"bytes,16,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the device sits in, if any.
-	Group         *string `protobuf:"bytes,17,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -502,41 +464,6 @@ func (x *Device) GetIdentifier() string {
 		return *x.Identifier
 	}
 	return ""
-}
-
-func (x *Device) GetAnalogInput() *AnalogInputPorts {
-	if x != nil {
-		return x.AnalogInput
-	}
-	return nil
-}
-
-func (x *Device) GetAnalogOutput() map[uint32]*AnalogOutputChannels {
-	if x != nil {
-		return x.AnalogOutput
-	}
-	return nil
-}
-
-func (x *Device) GetCounterInput() map[uint32]*CounterInputChannels {
-	if x != nil {
-		return x.CounterInput
-	}
-	return nil
-}
-
-func (x *Device) GetDigitalInput() map[uint32]*DigitalInputChannels {
-	if x != nil {
-		return x.DigitalInput
-	}
-	return nil
-}
-
-func (x *Device) GetDigitalOutput() map[uint32]*DigitalOutputChannels {
-	if x != nil {
-		return x.DigitalOutput
-	}
-	return nil
 }
 
 func (x *Device) GetStatus() *pb.Status {
@@ -1004,299 +931,6 @@ func (x *Where) GetGrouped() bool {
 	return false
 }
 
-// AnalogInputPorts holds the channels that a device reads analog input into.
-type AnalogInputPorts struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the analog input channels.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
-	// temperature is the channel that holds the built-in temperature of the device.
-	Temperature *uint32 `protobuf:"varint,2,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
-	// channels maps a port number to the channel that holds its samples.
-	Channels      map[uint32]uint32 `protobuf:"bytes,3,rep,name=channels,proto3" json:"channels,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AnalogInputPorts) Reset() {
-	*x = AnalogInputPorts{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AnalogInputPorts) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AnalogInputPorts) ProtoMessage() {}
-
-func (x *AnalogInputPorts) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AnalogInputPorts.ProtoReflect.Descriptor instead.
-func (*AnalogInputPorts) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *AnalogInputPorts) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
-func (x *AnalogInputPorts) GetTemperature() uint32 {
-	if x != nil && x.Temperature != nil {
-		return *x.Temperature
-	}
-	return 0
-}
-
-func (x *AnalogInputPorts) GetChannels() map[uint32]uint32 {
-	if x != nil {
-		return x.Channels
-	}
-	return nil
-}
-
-// AnalogOutputChannels holds the channels of one analog output port.
-type AnalogOutputChannels struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channel.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
-	// command is the channel that commands the port.
-	Command *uint32 `protobuf:"varint,2,opt,name=command,proto3,oneof" json:"command,omitempty"`
-	// state is the channel that holds the state of the port.
-	State         *uint32 `protobuf:"varint,3,opt,name=state,proto3,oneof" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AnalogOutputChannels) Reset() {
-	*x = AnalogOutputChannels{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AnalogOutputChannels) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AnalogOutputChannels) ProtoMessage() {}
-
-func (x *AnalogOutputChannels) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AnalogOutputChannels.ProtoReflect.Descriptor instead.
-func (*AnalogOutputChannels) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *AnalogOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
-}
-
-func (x *AnalogOutputChannels) GetCommand() uint32 {
-	if x != nil && x.Command != nil {
-		return *x.Command
-	}
-	return 0
-}
-
-func (x *AnalogOutputChannels) GetState() uint32 {
-	if x != nil && x.State != nil {
-		return *x.State
-	}
-	return 0
-}
-
-// CounterInputChannels holds the channels of one counter input.
-type CounterInputChannels struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the counter.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
-	// channel is the channel that holds the samples of the counter.
-	Channel       *uint32 `protobuf:"varint,2,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CounterInputChannels) Reset() {
-	*x = CounterInputChannels{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CounterInputChannels) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CounterInputChannels) ProtoMessage() {}
-
-func (x *CounterInputChannels) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CounterInputChannels.ProtoReflect.Descriptor instead.
-func (*CounterInputChannels) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *CounterInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
-func (x *CounterInputChannels) GetChannel() uint32 {
-	if x != nil && x.Channel != nil {
-		return *x.Channel
-	}
-	return 0
-}
-
-// DigitalInputChannels holds the channels of one digital input port.
-type DigitalInputChannels struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the port.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
-	// lines maps a line number to the channel that holds its samples.
-	Lines         map[uint32]uint32 `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DigitalInputChannels) Reset() {
-	*x = DigitalInputChannels{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DigitalInputChannels) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DigitalInputChannels) ProtoMessage() {}
-
-func (x *DigitalInputChannels) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DigitalInputChannels.ProtoReflect.Descriptor instead.
-func (*DigitalInputChannels) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *DigitalInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
-func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
-	if x != nil {
-		return x.Lines
-	}
-	return nil
-}
-
-// DigitalOutputChannels holds the channels of one digital output port.
-type DigitalOutputChannels struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channels.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
-	// lines maps a line number to the channels that write to it.
-	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DigitalOutputChannels) Reset() {
-	*x = DigitalOutputChannels{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DigitalOutputChannels) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DigitalOutputChannels) ProtoMessage() {}
-
-func (x *DigitalOutputChannels) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DigitalOutputChannels.ProtoReflect.Descriptor instead.
-func (*DigitalOutputChannels) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DigitalOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
-}
-
-func (x *DigitalOutputChannels) GetLines() map[uint32]*pb2.CommandStatePair {
-	if x != nil {
-		return x.Lines
-	}
-	return nil
-}
-
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1312,7 +946,7 @@ type StatusDetails struct {
 
 func (x *StatusDetails) Reset() {
 	*x = StatusDetails{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[13]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1324,7 +958,7 @@ func (x *StatusDetails) String() string {
 func (*StatusDetails) ProtoMessage() {}
 
 func (x *StatusDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[13]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1337,7 +971,7 @@ func (x *StatusDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusDetails.ProtoReflect.Descriptor instead.
 func (*StatusDetails) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StatusDetails) GetRack() uint32 {
@@ -1385,7 +1019,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1397,7 +1031,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1410,7 +1044,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{14}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Identity) GetRack() uint32 {
@@ -1469,24 +1103,14 @@ type Configuration struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// identifier is the prefix of the device's channel names. Absent while the device is
 	// unconfigured.
-	Identifier *string `protobuf:"bytes,2,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
-	// analog_input are the channels of the analog input ports.
-	AnalogInput *AnalogInputPorts `protobuf:"bytes,3,opt,name=analog_input,json=analogInput,proto3" json:"analog_input,omitempty"`
-	// analog_output maps an analog output port number to its channels.
-	AnalogOutput map[uint32]*AnalogOutputChannels `protobuf:"bytes,4,rep,name=analog_output,json=analogOutput,proto3" json:"analog_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// counter_input maps a counter number to its channels.
-	CounterInput map[uint32]*CounterInputChannels `protobuf:"bytes,5,rep,name=counter_input,json=counterInput,proto3" json:"counter_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// digital_input maps a digital port number to its input channels.
-	DigitalInput map[uint32]*DigitalInputChannels `protobuf:"bytes,6,rep,name=digital_input,json=digitalInput,proto3" json:"digital_input,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// digital_output maps a digital port number to its output channels.
-	DigitalOutput map[uint32]*DigitalOutputChannels `protobuf:"bytes,7,rep,name=digital_output,json=digitalOutput,proto3" json:"digital_output,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Identifier    *string `protobuf:"bytes,2,opt,name=identifier,proto3,oneof" json:"identifier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Configuration) Reset() {
 	*x = Configuration{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1498,7 +1122,7 @@ func (x *Configuration) String() string {
 func (*Configuration) ProtoMessage() {}
 
 func (x *Configuration) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1511,7 +1135,7 @@ func (x *Configuration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Configuration.ProtoReflect.Descriptor instead.
 func (*Configuration) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Configuration) GetName() string {
@@ -1526,41 +1150,6 @@ func (x *Configuration) GetIdentifier() string {
 		return *x.Identifier
 	}
 	return ""
-}
-
-func (x *Configuration) GetAnalogInput() *AnalogInputPorts {
-	if x != nil {
-		return x.AnalogInput
-	}
-	return nil
-}
-
-func (x *Configuration) GetAnalogOutput() map[uint32]*AnalogOutputChannels {
-	if x != nil {
-		return x.AnalogOutput
-	}
-	return nil
-}
-
-func (x *Configuration) GetCounterInput() map[uint32]*CounterInputChannels {
-	if x != nil {
-		return x.CounterInput
-	}
-	return nil
-}
-
-func (x *Configuration) GetDigitalInput() map[uint32]*DigitalInputChannels {
-	if x != nil {
-		return x.DigitalInput
-	}
-	return nil
-}
-
-func (x *Configuration) GetDigitalOutput() map[uint32]*DigitalOutputChannels {
-	if x != nil {
-		return x.DigitalOutput
-	}
-	return nil
 }
 
 // AnalogInputPort is an analog input port of an NI device.
@@ -1584,7 +1173,7 @@ type AnalogInputPort struct {
 
 func (x *AnalogInputPort) Reset() {
 	*x = AnalogInputPort{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1596,7 +1185,7 @@ func (x *AnalogInputPort) String() string {
 func (*AnalogInputPort) ProtoMessage() {}
 
 func (x *AnalogInputPort) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1609,7 +1198,7 @@ func (x *AnalogInputPort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalogInputPort.ProtoReflect.Descriptor instead.
 func (*AnalogInputPort) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{16}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AnalogInputPort) GetPort() uint32 {
@@ -1662,7 +1251,7 @@ type AnalogOutputPort struct {
 
 func (x *AnalogOutputPort) Reset() {
 	*x = AnalogOutputPort{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[17]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1674,7 +1263,7 @@ func (x *AnalogOutputPort) String() string {
 func (*AnalogOutputPort) ProtoMessage() {}
 
 func (x *AnalogOutputPort) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[17]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1687,7 +1276,7 @@ func (x *AnalogOutputPort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalogOutputPort.ProtoReflect.Descriptor instead.
 func (*AnalogOutputPort) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{17}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AnalogOutputPort) GetPort() uint32 {
@@ -1724,7 +1313,7 @@ type CounterPort struct {
 
 func (x *CounterPort) Reset() {
 	*x = CounterPort{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[18]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +1325,7 @@ func (x *CounterPort) String() string {
 func (*CounterPort) ProtoMessage() {}
 
 func (x *CounterPort) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[18]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1749,7 +1338,7 @@ func (x *CounterPort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CounterPort.ProtoReflect.Descriptor instead.
 func (*CounterPort) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{18}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CounterPort) GetPort() uint32 {
@@ -1783,7 +1372,7 @@ type DigitalPort struct {
 
 func (x *DigitalPort) Reset() {
 	*x = DigitalPort{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[19]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1795,7 +1384,7 @@ func (x *DigitalPort) String() string {
 func (*DigitalPort) ProtoMessage() {}
 
 func (x *DigitalPort) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[19]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1808,7 +1397,7 @@ func (x *DigitalPort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DigitalPort.ProtoReflect.Descriptor instead.
 func (*DigitalPort) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{19}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DigitalPort) GetPort() uint32 {
@@ -1869,20 +1458,20 @@ type Hardware struct {
 	// not support the attribute.
 	AoMaxRate *float64 `protobuf:"fixed64,10,opt,name=ao_max_rate,json=aoMaxRate,proto3,oneof" json:"ao_max_rate,omitempty"`
 	// ai_voltage_ranges are the analog input voltage ranges of the device.
-	AiVoltageRanges []*pb3.ClosedBounds `protobuf:"bytes,11,rep,name=ai_voltage_ranges,json=aiVoltageRanges,proto3" json:"ai_voltage_ranges,omitempty"`
+	AiVoltageRanges []*pb2.ClosedBounds `protobuf:"bytes,11,rep,name=ai_voltage_ranges,json=aiVoltageRanges,proto3" json:"ai_voltage_ranges,omitempty"`
 	// ai_current_ranges are the analog input current ranges of the device.
-	AiCurrentRanges []*pb3.ClosedBounds `protobuf:"bytes,12,rep,name=ai_current_ranges,json=aiCurrentRanges,proto3" json:"ai_current_ranges,omitempty"`
+	AiCurrentRanges []*pb2.ClosedBounds `protobuf:"bytes,12,rep,name=ai_current_ranges,json=aiCurrentRanges,proto3" json:"ai_current_ranges,omitempty"`
 	// ao_voltage_ranges are the analog output voltage ranges of the device.
-	AoVoltageRanges []*pb3.ClosedBounds `protobuf:"bytes,13,rep,name=ao_voltage_ranges,json=aoVoltageRanges,proto3" json:"ao_voltage_ranges,omitempty"`
+	AoVoltageRanges []*pb2.ClosedBounds `protobuf:"bytes,13,rep,name=ao_voltage_ranges,json=aoVoltageRanges,proto3" json:"ao_voltage_ranges,omitempty"`
 	// ao_current_ranges are the analog output current ranges of the device.
-	AoCurrentRanges []*pb3.ClosedBounds `protobuf:"bytes,14,rep,name=ao_current_ranges,json=aoCurrentRanges,proto3" json:"ao_current_ranges,omitempty"`
+	AoCurrentRanges []*pb2.ClosedBounds `protobuf:"bytes,14,rep,name=ao_current_ranges,json=aoCurrentRanges,proto3" json:"ao_current_ranges,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Hardware) Reset() {
 	*x = Hardware{}
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[20]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1894,7 +1483,7 @@ func (x *Hardware) String() string {
 func (*Hardware) ProtoMessage() {}
 
 func (x *Hardware) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[20]
+	mi := &file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1907,7 +1496,7 @@ func (x *Hardware) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hardware.ProtoReflect.Descriptor instead.
 func (*Hardware) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{20}
+	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Hardware) GetAnalogInputs() []*AnalogInputPort {
@@ -1980,28 +1569,28 @@ func (x *Hardware) GetAoMaxRate() float64 {
 	return 0
 }
 
-func (x *Hardware) GetAiVoltageRanges() []*pb3.ClosedBounds {
+func (x *Hardware) GetAiVoltageRanges() []*pb2.ClosedBounds {
 	if x != nil {
 		return x.AiVoltageRanges
 	}
 	return nil
 }
 
-func (x *Hardware) GetAiCurrentRanges() []*pb3.ClosedBounds {
+func (x *Hardware) GetAiCurrentRanges() []*pb2.ClosedBounds {
 	if x != nil {
 		return x.AiCurrentRanges
 	}
 	return nil
 }
 
-func (x *Hardware) GetAoVoltageRanges() []*pb3.ClosedBounds {
+func (x *Hardware) GetAoVoltageRanges() []*pb2.ClosedBounds {
 	if x != nil {
 		return x.AoVoltageRanges
 	}
 	return nil
 }
 
-func (x *Hardware) GetAoCurrentRanges() []*pb3.ClosedBounds {
+func (x *Hardware) GetAoCurrentRanges() []*pb2.ClosedBounds {
 	if x != nil {
 		return x.AoCurrentRanges
 	}
@@ -2012,8 +1601,7 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xa8\n" +
-	"\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xd6\x03\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2027,33 +1615,16 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
 	"identifier\x18\n" +
 	" \x01(\tH\x03R\n" +
-	"identifier\x88\x01\x01\x12I\n" +
-	"\fanalog_input\x18\v \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12S\n" +
-	"\ranalog_output\x18\f \x03(\v2..service.ni_device.pb.Device.AnalogOutputEntryR\fanalogOutput\x12S\n" +
-	"\rcounter_input\x18\r \x03(\v2..service.ni_device.pb.Device.CounterInputEntryR\fcounterInput\x12S\n" +
-	"\rdigital_input\x18\x0e \x03(\v2..service.ni_device.pb.Device.DigitalInputEntryR\fdigitalInput\x12V\n" +
-	"\x0edigital_output\x18\x0f \x03(\v2/.service.ni_device.pb.Device.DigitalOutputEntryR\rdigitalOutput\x126\n" +
-	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x04R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\x11 \x01(\tH\x05R\x05group\x88\x01\x01\x1ak\n" +
-	"\x11AnalogOutputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.AnalogOutputChannelsR\x05value:\x028\x01\x1ak\n" +
-	"\x11CounterInputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.CounterInputChannelsR\x05value:\x028\x01\x1ak\n" +
-	"\x11DigitalInputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.DigitalInputChannelsR\x05value:\x028\x01\x1am\n" +
-	"\x12DigitalOutputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12A\n" +
-	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\t\n" +
+	"identifier\x88\x01\x01\x126\n" +
+	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x04R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\f \x01(\tH\x05R\x05group\x88\x01\x01B\t\n" +
 	"\a_serialB\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
 	"\t_hardwareB\r\n" +
 	"\v_identifierB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"@\n" +
+	"\x06_groupJ\x04\b\r\x10\x0e\"@\n" +
 	"\tWhereList\x123\n" +
 	"\x06values\x18\x01 \x03(\v2\x1b.service.ni_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2070,7 +1641,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2!.service.ni_device.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xbb\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xc1\x06\n" +
 	"\x05Where\x121\n" +
 	"\x03and\x18\x01 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x03and\x12/\n" +
 	"\x02or\x18\x02 \x01(\v2\x1f.service.ni_device.pb.WhereListR\x02or\x122\n" +
@@ -2100,48 +1671,7 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\b_chassisB\t\n" +
 	"\a_nestedB\n" +
 	"\n" +
-	"\b_grouped\"\xfd\x01\n" +
-	"\x10AnalogInputPorts\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12%\n" +
-	"\vtemperature\x18\x02 \x01(\rH\x01R\vtemperature\x88\x01\x01\x12P\n" +
-	"\bchannels\x18\x03 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
-	"\rChannelsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_indexB\x0e\n" +
-	"\f_temperature\"\x9c\x01\n" +
-	"\x14AnalogOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12\x1d\n" +
-	"\acommand\x18\x02 \x01(\rH\x01R\acommand\x88\x01\x01\x12\x19\n" +
-	"\x05state\x18\x03 \x01(\rH\x02R\x05state\x88\x01\x01B\x0e\n" +
-	"\f_state_indexB\n" +
-	"\n" +
-	"\b_commandB\b\n" +
-	"\x06_state\"f\n" +
-	"\x14CounterInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12\x1d\n" +
-	"\achannel\x18\x02 \x01(\rH\x01R\achannel\x88\x01\x01B\b\n" +
-	"\x06_indexB\n" +
-	"\n" +
-	"\b_channel\"\xc2\x01\n" +
-	"\x14DigitalInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12K\n" +
-	"\x05lines\x18\x02 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
-	"\n" +
-	"LinesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_index\"\xfb\x01\n" +
-	"\x15DigitalOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12L\n" +
-	"\x05lines\x18\x02 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
-	"\n" +
-	"LinesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12:\n" +
-	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01B\x0e\n" +
-	"\f_state_index\"Y\n" +
+	"\b_groupedJ\x04\b\x0f\x10\x10\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
@@ -2157,29 +1687,12 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\a_serialB\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
-	"\t_hardware\"\xcb\a\n" +
+	"\t_hardware\"W\n" +
 	"\rConfiguration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\n" +
 	"identifier\x18\x02 \x01(\tH\x00R\n" +
-	"identifier\x88\x01\x01\x12I\n" +
-	"\fanalog_input\x18\x03 \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12Z\n" +
-	"\ranalog_output\x18\x04 \x03(\v25.service.ni_device.pb.Configuration.AnalogOutputEntryR\fanalogOutput\x12Z\n" +
-	"\rcounter_input\x18\x05 \x03(\v25.service.ni_device.pb.Configuration.CounterInputEntryR\fcounterInput\x12Z\n" +
-	"\rdigital_input\x18\x06 \x03(\v25.service.ni_device.pb.Configuration.DigitalInputEntryR\fdigitalInput\x12]\n" +
-	"\x0edigital_output\x18\a \x03(\v26.service.ni_device.pb.Configuration.DigitalOutputEntryR\rdigitalOutput\x1ak\n" +
-	"\x11AnalogOutputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.AnalogOutputChannelsR\x05value:\x028\x01\x1ak\n" +
-	"\x11CounterInputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.CounterInputChannelsR\x05value:\x028\x01\x1ak\n" +
-	"\x11DigitalInputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
-	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.DigitalInputChannelsR\x05value:\x028\x01\x1am\n" +
-	"\x12DigitalOutputEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\rR\x03key\x12A\n" +
-	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\r\n" +
+	"identifier\x88\x01\x01B\r\n" +
 	"\v_identifier\"\xde\x02\n" +
 	"\x0fAnalogInputPort\x12\x12\n" +
 	"\x04port\x18\x01 \x01(\rR\x04port\x12O\n" +
@@ -2227,40 +1740,31 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x13TERMINAL_CONFIG_RSE\x10\x02\x12\x18\n" +
 	"\x14TERMINAL_CONFIG_NRSE\x10\x03\x12\x18\n" +
 	"\x14TERMINAL_CONFIG_DIFF\x10\x04\x12\x1f\n" +
-	"\x1bTERMINAL_CONFIG_PSEUDO_DIFF\x10\x05*\xd7\t\n" +
+	"\x1bTERMINAL_CONFIG_PSEUDO_DIFF\x10\x05*\xa1\x06\n" +
 	"\rAIChannelType\x12\x1f\n" +
 	"\x1bAI_CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAI_CHANNEL_TYPE_AI_VOLTAGE\x10\x01\x12\x1c\n" +
 	"\x18AI_CHANNEL_TYPE_AI_ACCEL\x10\x02\x12\x1d\n" +
 	"\x19AI_CHANNEL_TYPE_AI_BRIDGE\x10\x03\x12\x1e\n" +
-	"\x1aAI_CHANNEL_TYPE_AI_CURRENT\x10\x04\x12)\n" +
-	"%AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE\x10\x05\x121\n" +
-	"-AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN\x10\x06\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_FORCE_IEPE\x10\a\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_MICROPHONE\x10\b\x12,\n" +
-	"(AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE\x10\t\x124\n" +
-	"0AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN\x10\n" +
-	"\x12!\n" +
-	"\x1dAI_CHANNEL_TYPE_AI_RESISTANCE\x10\v\x12\x1a\n" +
-	"\x16AI_CHANNEL_TYPE_AI_RTD\x10\f\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_STRAIN_GAUGE\x10\r\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_TEMP_BUILTIN\x10\x0e\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_THERMOCOUPLE\x10\x0f\x12*\n" +
-	"&AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE\x10\x10\x122\n" +
-	".AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN\x10\x11\x12$\n" +
-	" AI_CHANNEL_TYPE_AI_VELOCITY_IEPE\x10\x12\x12.\n" +
-	"*AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE\x10\x13\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_ACCEL_CHARGE\x10\x14\x12\x1d\n" +
-	"\x19AI_CHANNEL_TYPE_AI_CHARGE\x10\x15\x12\"\n" +
-	"\x1eAI_CHANNEL_TYPE_AI_CURRENT_RMS\x10\x16\x12.\n" +
-	"*AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL\x10\x17\x12#\n" +
-	"\x1fAI_CHANNEL_TYPE_AI_FREQ_VOLTAGE\x10\x18\x121\n" +
-	"-AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL\x10\x19\x12%\n" +
-	"!AI_CHANNEL_TYPE_AI_THERMISTOR_IEX\x10\x1a\x12%\n" +
-	"!AI_CHANNEL_TYPE_AI_THERMISTOR_VEX\x10\x1b\x12/\n" +
-	"+AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL\x10\x1c\x12\"\n" +
-	"\x1eAI_CHANNEL_TYPE_AI_VOLTAGE_RMS\x10\x1d\x12)\n" +
-	"%AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT\x10\x1e*\x91\x01\n" +
+	"\x1aAI_CHANNEL_TYPE_AI_CURRENT\x10\x04\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_FORCE_IEPE\x10\x05\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_MICROPHONE\x10\x06\x12!\n" +
+	"\x1dAI_CHANNEL_TYPE_AI_RESISTANCE\x10\a\x12\x1a\n" +
+	"\x16AI_CHANNEL_TYPE_AI_RTD\x10\b\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_STRAIN_GAUGE\x10\t\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_TEMP_BUILTIN\x10\n" +
+	"\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_THERMOCOUPLE\x10\v\x12$\n" +
+	" AI_CHANNEL_TYPE_AI_VELOCITY_IEPE\x10\f\x12.\n" +
+	"*AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE\x10\r\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_ACCEL_CHARGE\x10\x0e\x12\x1d\n" +
+	"\x19AI_CHANNEL_TYPE_AI_CHARGE\x10\x0f\x12\"\n" +
+	"\x1eAI_CHANNEL_TYPE_AI_CURRENT_RMS\x10\x10\x12#\n" +
+	"\x1fAI_CHANNEL_TYPE_AI_FREQ_VOLTAGE\x10\x11\x12%\n" +
+	"!AI_CHANNEL_TYPE_AI_THERMISTOR_IEX\x10\x12\x12%\n" +
+	"!AI_CHANNEL_TYPE_AI_THERMISTOR_VEX\x10\x13\x12\"\n" +
+	"\x1eAI_CHANNEL_TYPE_AI_VOLTAGE_RMS\x10\x14\x12)\n" +
+	"%AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT\x10\x15*\x91\x01\n" +
 	"\rAOChannelType\x12\x1f\n" +
 	"\x1bAO_CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAO_CHANNEL_TYPE_AO_CURRENT\x10\x01\x12\x1f\n" +
@@ -2295,110 +1799,71 @@ func file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_service_ni_device_pb_ni_device_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_core_pkg_service_ni_device_pb_ni_device_proto_goTypes = []any{
-	(TerminalConfig)(0),           // 0: service.ni_device.pb.TerminalConfig
-	(AIChannelType)(0),            // 1: service.ni_device.pb.AIChannelType
-	(AOChannelType)(0),            // 2: service.ni_device.pb.AOChannelType
-	(CIChannelType)(0),            // 3: service.ni_device.pb.CIChannelType
-	(*Device)(nil),                // 4: service.ni_device.pb.Device
-	(*WhereList)(nil),             // 5: service.ni_device.pb.WhereList
-	(*UuidList)(nil),              // 6: service.ni_device.pb.UuidList
-	(*UuidSet)(nil),               // 7: service.ni_device.pb.UuidSet
-	(*RackKeyList)(nil),           // 8: service.ni_device.pb.RackKeyList
-	(*RackKeySet)(nil),            // 9: service.ni_device.pb.RackKeySet
-	(*GroupKeyList)(nil),          // 10: service.ni_device.pb.GroupKeyList
-	(*Where)(nil),                 // 11: service.ni_device.pb.Where
-	(*AnalogInputPorts)(nil),      // 12: service.ni_device.pb.AnalogInputPorts
-	(*AnalogOutputChannels)(nil),  // 13: service.ni_device.pb.AnalogOutputChannels
-	(*CounterInputChannels)(nil),  // 14: service.ni_device.pb.CounterInputChannels
-	(*DigitalInputChannels)(nil),  // 15: service.ni_device.pb.DigitalInputChannels
-	(*DigitalOutputChannels)(nil), // 16: service.ni_device.pb.DigitalOutputChannels
-	(*StatusDetails)(nil),         // 17: service.ni_device.pb.StatusDetails
-	(*Identity)(nil),              // 18: service.ni_device.pb.Identity
-	(*Configuration)(nil),         // 19: service.ni_device.pb.Configuration
-	(*AnalogInputPort)(nil),       // 20: service.ni_device.pb.AnalogInputPort
-	(*AnalogOutputPort)(nil),      // 21: service.ni_device.pb.AnalogOutputPort
-	(*CounterPort)(nil),           // 22: service.ni_device.pb.CounterPort
-	(*DigitalPort)(nil),           // 23: service.ni_device.pb.DigitalPort
-	(*Hardware)(nil),              // 24: service.ni_device.pb.Hardware
-	nil,                           // 25: service.ni_device.pb.Device.AnalogOutputEntry
-	nil,                           // 26: service.ni_device.pb.Device.CounterInputEntry
-	nil,                           // 27: service.ni_device.pb.Device.DigitalInputEntry
-	nil,                           // 28: service.ni_device.pb.Device.DigitalOutputEntry
-	nil,                           // 29: service.ni_device.pb.AnalogInputPorts.ChannelsEntry
-	nil,                           // 30: service.ni_device.pb.DigitalInputChannels.LinesEntry
-	nil,                           // 31: service.ni_device.pb.DigitalOutputChannels.LinesEntry
-	nil,                           // 32: service.ni_device.pb.Configuration.AnalogOutputEntry
-	nil,                           // 33: service.ni_device.pb.Configuration.CounterInputEntry
-	nil,                           // 34: service.ni_device.pb.Configuration.DigitalInputEntry
-	nil,                           // 35: service.ni_device.pb.Configuration.DigitalOutputEntry
-	(*pb.Status)(nil),             // 36: service.status.pb.Status
-	(*pb1.String)(nil),            // 37: x.filter.pb.String
-	(*pb3.ClosedBounds)(nil),      // 38: x.spatial.pb.ClosedBounds
-	(*pb2.CommandStatePair)(nil),  // 39: service.channel.pb.CommandStatePair
+	(TerminalConfig)(0),      // 0: service.ni_device.pb.TerminalConfig
+	(AIChannelType)(0),       // 1: service.ni_device.pb.AIChannelType
+	(AOChannelType)(0),       // 2: service.ni_device.pb.AOChannelType
+	(CIChannelType)(0),       // 3: service.ni_device.pb.CIChannelType
+	(*Device)(nil),           // 4: service.ni_device.pb.Device
+	(*WhereList)(nil),        // 5: service.ni_device.pb.WhereList
+	(*UuidList)(nil),         // 6: service.ni_device.pb.UuidList
+	(*UuidSet)(nil),          // 7: service.ni_device.pb.UuidSet
+	(*RackKeyList)(nil),      // 8: service.ni_device.pb.RackKeyList
+	(*RackKeySet)(nil),       // 9: service.ni_device.pb.RackKeySet
+	(*GroupKeyList)(nil),     // 10: service.ni_device.pb.GroupKeyList
+	(*Where)(nil),            // 11: service.ni_device.pb.Where
+	(*StatusDetails)(nil),    // 12: service.ni_device.pb.StatusDetails
+	(*Identity)(nil),         // 13: service.ni_device.pb.Identity
+	(*Configuration)(nil),    // 14: service.ni_device.pb.Configuration
+	(*AnalogInputPort)(nil),  // 15: service.ni_device.pb.AnalogInputPort
+	(*AnalogOutputPort)(nil), // 16: service.ni_device.pb.AnalogOutputPort
+	(*CounterPort)(nil),      // 17: service.ni_device.pb.CounterPort
+	(*DigitalPort)(nil),      // 18: service.ni_device.pb.DigitalPort
+	(*Hardware)(nil),         // 19: service.ni_device.pb.Hardware
+	(*pb.Status)(nil),        // 20: service.status.pb.Status
+	(*pb1.String)(nil),       // 21: x.filter.pb.String
+	(*pb2.ClosedBounds)(nil), // 22: x.spatial.pb.ClosedBounds
 }
 var file_core_pkg_service_ni_device_pb_ni_device_proto_depIdxs = []int32{
-	24, // 0: service.ni_device.pb.Device.hardware:type_name -> service.ni_device.pb.Hardware
-	12, // 1: service.ni_device.pb.Device.analog_input:type_name -> service.ni_device.pb.AnalogInputPorts
-	25, // 2: service.ni_device.pb.Device.analog_output:type_name -> service.ni_device.pb.Device.AnalogOutputEntry
-	26, // 3: service.ni_device.pb.Device.counter_input:type_name -> service.ni_device.pb.Device.CounterInputEntry
-	27, // 4: service.ni_device.pb.Device.digital_input:type_name -> service.ni_device.pb.Device.DigitalInputEntry
-	28, // 5: service.ni_device.pb.Device.digital_output:type_name -> service.ni_device.pb.Device.DigitalOutputEntry
-	36, // 6: service.ni_device.pb.Device.status:type_name -> service.status.pb.Status
-	11, // 7: service.ni_device.pb.WhereList.values:type_name -> service.ni_device.pb.Where
-	6,  // 8: service.ni_device.pb.UuidSet.in:type_name -> service.ni_device.pb.UuidList
-	8,  // 9: service.ni_device.pb.RackKeySet.in:type_name -> service.ni_device.pb.RackKeyList
-	5,  // 10: service.ni_device.pb.Where.and:type_name -> service.ni_device.pb.WhereList
-	5,  // 11: service.ni_device.pb.Where.or:type_name -> service.ni_device.pb.WhereList
-	11, // 12: service.ni_device.pb.Where.not:type_name -> service.ni_device.pb.Where
-	7,  // 13: service.ni_device.pb.Where.key:type_name -> service.ni_device.pb.UuidSet
-	37, // 14: service.ni_device.pb.Where.name:type_name -> x.filter.pb.String
-	37, // 15: service.ni_device.pb.Where.serial:type_name -> x.filter.pb.String
-	37, // 16: service.ni_device.pb.Where.resource_name:type_name -> x.filter.pb.String
-	37, // 17: service.ni_device.pb.Where.alias:type_name -> x.filter.pb.String
-	37, // 18: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
-	9,  // 19: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
-	7,  // 20: service.ni_device.pb.Where.chassis:type_name -> service.ni_device.pb.UuidSet
-	10, // 21: service.ni_device.pb.Where.groups:type_name -> service.ni_device.pb.GroupKeyList
-	29, // 22: service.ni_device.pb.AnalogInputPorts.channels:type_name -> service.ni_device.pb.AnalogInputPorts.ChannelsEntry
-	30, // 23: service.ni_device.pb.DigitalInputChannels.lines:type_name -> service.ni_device.pb.DigitalInputChannels.LinesEntry
-	31, // 24: service.ni_device.pb.DigitalOutputChannels.lines:type_name -> service.ni_device.pb.DigitalOutputChannels.LinesEntry
-	24, // 25: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
-	12, // 26: service.ni_device.pb.Configuration.analog_input:type_name -> service.ni_device.pb.AnalogInputPorts
-	32, // 27: service.ni_device.pb.Configuration.analog_output:type_name -> service.ni_device.pb.Configuration.AnalogOutputEntry
-	33, // 28: service.ni_device.pb.Configuration.counter_input:type_name -> service.ni_device.pb.Configuration.CounterInputEntry
-	34, // 29: service.ni_device.pb.Configuration.digital_input:type_name -> service.ni_device.pb.Configuration.DigitalInputEntry
-	35, // 30: service.ni_device.pb.Configuration.digital_output:type_name -> service.ni_device.pb.Configuration.DigitalOutputEntry
-	0,  // 31: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	0,  // 32: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
-	1,  // 33: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
-	0,  // 34: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
-	2,  // 35: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
-	3,  // 36: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
-	20, // 37: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
-	21, // 38: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
-	22, // 39: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
-	22, // 40: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
-	23, // 41: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
-	38, // 42: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	38, // 43: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	38, // 44: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
-	38, // 45: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
-	13, // 46: service.ni_device.pb.Device.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
-	14, // 47: service.ni_device.pb.Device.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
-	15, // 48: service.ni_device.pb.Device.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
-	16, // 49: service.ni_device.pb.Device.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
-	39, // 50: service.ni_device.pb.DigitalOutputChannels.LinesEntry.value:type_name -> service.channel.pb.CommandStatePair
-	13, // 51: service.ni_device.pb.Configuration.AnalogOutputEntry.value:type_name -> service.ni_device.pb.AnalogOutputChannels
-	14, // 52: service.ni_device.pb.Configuration.CounterInputEntry.value:type_name -> service.ni_device.pb.CounterInputChannels
-	15, // 53: service.ni_device.pb.Configuration.DigitalInputEntry.value:type_name -> service.ni_device.pb.DigitalInputChannels
-	16, // 54: service.ni_device.pb.Configuration.DigitalOutputEntry.value:type_name -> service.ni_device.pb.DigitalOutputChannels
-	55, // [55:55] is the sub-list for method output_type
-	55, // [55:55] is the sub-list for method input_type
-	55, // [55:55] is the sub-list for extension type_name
-	55, // [55:55] is the sub-list for extension extendee
-	0,  // [0:55] is the sub-list for field type_name
+	19, // 0: service.ni_device.pb.Device.hardware:type_name -> service.ni_device.pb.Hardware
+	20, // 1: service.ni_device.pb.Device.status:type_name -> service.status.pb.Status
+	11, // 2: service.ni_device.pb.WhereList.values:type_name -> service.ni_device.pb.Where
+	6,  // 3: service.ni_device.pb.UuidSet.in:type_name -> service.ni_device.pb.UuidList
+	8,  // 4: service.ni_device.pb.RackKeySet.in:type_name -> service.ni_device.pb.RackKeyList
+	5,  // 5: service.ni_device.pb.Where.and:type_name -> service.ni_device.pb.WhereList
+	5,  // 6: service.ni_device.pb.Where.or:type_name -> service.ni_device.pb.WhereList
+	11, // 7: service.ni_device.pb.Where.not:type_name -> service.ni_device.pb.Where
+	7,  // 8: service.ni_device.pb.Where.key:type_name -> service.ni_device.pb.UuidSet
+	21, // 9: service.ni_device.pb.Where.name:type_name -> x.filter.pb.String
+	21, // 10: service.ni_device.pb.Where.serial:type_name -> x.filter.pb.String
+	21, // 11: service.ni_device.pb.Where.resource_name:type_name -> x.filter.pb.String
+	21, // 12: service.ni_device.pb.Where.alias:type_name -> x.filter.pb.String
+	21, // 13: service.ni_device.pb.Where.model:type_name -> x.filter.pb.String
+	9,  // 14: service.ni_device.pb.Where.rack:type_name -> service.ni_device.pb.RackKeySet
+	7,  // 15: service.ni_device.pb.Where.chassis:type_name -> service.ni_device.pb.UuidSet
+	10, // 16: service.ni_device.pb.Where.groups:type_name -> service.ni_device.pb.GroupKeyList
+	19, // 17: service.ni_device.pb.Identity.hardware:type_name -> service.ni_device.pb.Hardware
+	0,  // 18: service.ni_device.pb.AnalogInputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	0,  // 19: service.ni_device.pb.AnalogInputPort.default_terminal_config:type_name -> service.ni_device.pb.TerminalConfig
+	1,  // 20: service.ni_device.pb.AnalogInputPort.types:type_name -> service.ni_device.pb.AIChannelType
+	0,  // 21: service.ni_device.pb.AnalogOutputPort.terminal_configs:type_name -> service.ni_device.pb.TerminalConfig
+	2,  // 22: service.ni_device.pb.AnalogOutputPort.types:type_name -> service.ni_device.pb.AOChannelType
+	3,  // 23: service.ni_device.pb.CounterPort.types:type_name -> service.ni_device.pb.CIChannelType
+	15, // 24: service.ni_device.pb.Hardware.analog_inputs:type_name -> service.ni_device.pb.AnalogInputPort
+	16, // 25: service.ni_device.pb.Hardware.analog_outputs:type_name -> service.ni_device.pb.AnalogOutputPort
+	17, // 26: service.ni_device.pb.Hardware.counter_inputs:type_name -> service.ni_device.pb.CounterPort
+	17, // 27: service.ni_device.pb.Hardware.counter_outputs:type_name -> service.ni_device.pb.CounterPort
+	18, // 28: service.ni_device.pb.Hardware.digital_ports:type_name -> service.ni_device.pb.DigitalPort
+	22, // 29: service.ni_device.pb.Hardware.ai_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 30: service.ni_device.pb.Hardware.ai_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 31: service.ni_device.pb.Hardware.ao_voltage_ranges:type_name -> x.spatial.pb.ClosedBounds
+	22, // 32: service.ni_device.pb.Hardware.ao_current_ranges:type_name -> x.spatial.pb.ClosedBounds
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ni_device_pb_ni_device_proto_init() }
@@ -2410,22 +1875,17 @@ func file_core_pkg_service_ni_device_pb_ni_device_proto_init() {
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[3].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[7].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc), len(file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   32,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

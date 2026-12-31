@@ -7,62 +7,41 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { observe, xy } from "@synnaxlabs/x";
+import { xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
+import type { Reported } from "@/schematic/reported";
+
 /**
- * Starts holds, for each node that reports them, the point on the pipe at each of its
- * ports where the pipe's ends look starts, from the top left of the node's box, in
- * diagram units. A tank reports the face of each nozzle's neck, clear of the nozzle's
- * fillets, where the pipe and its look begin.
+ * Starts returns the point on the pipe at each port of a node where the pipe's ends
+ * look starts, from the top left of the node's box, in diagram units. A tank reports
+ * the face of each nozzle's neck, clear of the nozzle's fillets, where the pipe and its
+ * look begin. The first call measures the node, so a call before every symbol has drawn
+ * lays the page out once per symbol.
  */
-export interface Starts {
-  subscribe: (onChange: () => void) => () => void;
-  get: () => ReadonlyMap<string, ReadonlyMap<string, xy.XY>>;
-  set: (node: string, starts: ReadonlyMap<string, xy.XY>) => void;
-  delete: (node: string) => void;
-}
+export type Starts = () => ReadonlyMap<string, xy.XY>;
 
-const same = (a: ReadonlyMap<string, xy.XY>, b: ReadonlyMap<string, xy.XY>): boolean =>
-  a.size === b.size &&
-  [...a].every(([port, at]) => {
-    const other = b.get(port);
-    return other != null && xy.equals(other, at);
-  });
-
-/** createStarts creates an empty store, which notifies only when a node's starts
- * change. */
-export const createStarts = (): Starts => {
-  let current = new Map<string, ReadonlyMap<string, xy.XY>>();
-  const listeners = new observe.Observer<void>();
-  const publish = (next: Map<string, ReadonlyMap<string, xy.XY>>): void => {
-    current = next;
-    listeners.notify();
-  };
-  return {
-    subscribe: (onChange) => listeners.onChange(onChange),
-    get: () => current,
-    set: (node, starts) => {
-      const prev = current.get(node) ?? new Map<string, xy.XY>();
-      if (same(prev, starts)) return;
-      publish(new Map(current).set(node, starts));
-    },
-    delete: (node) => {
-      if (!current.has(node)) return;
-      const next = new Map(current);
-      next.delete(node);
-      publish(next);
-    },
-  };
-};
-
-const Context = createContext<Starts | null>(null);
+const Context = createContext<Reported.Store<Starts> | null>(null);
 Context.displayName = "Handle.StartsContext";
 
 /** StartsProvider gives the nodes of a schematic the store they report starts to. */
 export const StartsProvider = Context;
 
 const round = (v: number): number => Math.round(v * 100) / 100;
+
+/** measure moves each point from the top left of inner to that of the node's box, from
+ * which the schematic reads a start, as it reads a keepout. */
+const measure = (
+  nodeEl: HTMLElement,
+  inner: Element,
+  points: Array<[string, xy.XY]>,
+): ReadonlyMap<string, xy.XY> => {
+  const box = nodeEl.getBoundingClientRect();
+  const own = inner.getBoundingClientRect();
+  const scale = nodeEl.offsetWidth === 0 ? 1 : box.width / nodeEl.offsetWidth;
+  const origin = { x: (own.left - box.left) / scale, y: (own.top - box.top) / scale };
+  return new Map(points.map(([port, at]) => [port, xy.translate(origin, at)]));
+};
 
 /**
  * useReportStarts reports the point on the pipe at each port of the node that holds
@@ -83,17 +62,13 @@ export const useReportStarts = (
     const nodeEl = el?.closest<HTMLElement>(".react-flow__node");
     const node = nodeEl?.dataset.id;
     if (store == null || el == null || nodeEl == null || node == null) return;
-    // The schematic reads a start from the top left of the node's box, as it reads a
-    // keepout, so inner's place in the box is measured.
-    const box = nodeEl.getBoundingClientRect();
-    const own = el.getBoundingClientRect();
-    const scale = nodeEl.offsetWidth === 0 ? 1 : box.width / nodeEl.offsetWidth;
-    const origin = { x: (own.left - box.left) / scale, y: (own.top - box.top) / scale };
     const points = JSON.parse(key) as Array<[string, xy.XY]>;
-    store.set(
-      node,
-      new Map(points.map(([port, at]) => [port, xy.translate(origin, at)])),
-    );
+    if (points.length === 0) return;
+    let measured: ReadonlyMap<string, xy.XY> | null = null;
+    store.set(node, () => {
+      if (measured == null) measured = measure(nodeEl, el, points);
+      return measured;
+    });
     return () => store.delete(node);
   }, [store, inner, key]);
 };

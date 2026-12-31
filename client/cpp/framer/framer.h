@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -27,11 +28,21 @@
 #include "client/cpp/framer/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
+#include "x/cpp/telem/alignment.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/framer/framer.pb.h"
+namespace grpc::framer {
+class IteratorRequest;
+class IteratorResponse;
+class LateSamples;
+class StreamerRequest;
+class StreamerResponse;
+class WriterConfig;
+class WriterRequest;
+class WriterResponse;
+}
 
 namespace synnax::framer {
 /// @brief validates that the authorities vector is compatible with the keys vector.
@@ -144,6 +155,8 @@ class Codec {
         /// @brief the agreed clock of each requested key, in key order. Zero is no
         /// clock.
         std::vector<std::uint32_t> clocks;
+        /// @brief the agreed unit of each requested key, in key order. Zero is no unit.
+        std::vector<std::uint16_t> units;
         /// @brief the declared clock keys, ascending.
         std::vector<channel::Key> declared;
         /// @brief the ascending union of the requested and the declared keys.
@@ -173,10 +186,13 @@ class Codec {
     /// @brief one series of a frame being encoded.
     struct Entry {
         channel::Key key;
+        /// @brief the position of the series in the frame. The times follow the
+        /// channel series.
         std::size_t raw;
         /// @brief the position of key in the requested keys, or -1 for a declared
         /// clock.
         std::int64_t index;
+        const x::telem::Series *series;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
@@ -201,7 +217,27 @@ class Codec {
     /// @brief used to retrieve channels when updating the codec state.
     channel::Client channel_client;
 
+    /// @brief the versions that decode() adds to its errors. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
+
     void throw_if_uninitialized() const;
+
+    /// @brief decodes the frame of a response of the Core.
+    /// @returns an empty frame for an empty buffer.
+    [[nodiscard]] std::pair<x::telem::Frame, x::errors::Error>
+    decode_buffer(const std::string &buffer);
+
+    /// @brief instantiates a dynamic codec that adds versions to the errors of
+    /// decode().
+    Codec(
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        channel_client(std::move(channel_client)), versions(std::move(versions)) {}
+
+    friend class Client;
+    friend class Streamer;
+    friend class Iterator;
 
 public:
     Codec() = default;
@@ -225,9 +261,12 @@ public:
     /// @param canceler ends the channel retrieve from another thread, which then
     /// returns x::errors::CANCELLED. Null leaves the update to
     /// synnax::Config::canceler.
+    /// @param types the data type to encode for each channel that it names, in place
+    /// of the type of the channel.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
-        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr,
+        const std::unordered_map<channel::Key, x::telem::DataType> &types = {}
     );
 
     /// @brief updates the codec to decode frames of the given channels without
@@ -239,8 +278,14 @@ public:
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
     /// @param output The byte array to encode the frame into.
-    /// @returns an error if the frame cannot be encoded.
-    x::errors::Error encode(const x::telem::Frame &frame, std::vector<uint8_t> &output);
+    /// @param group_clocks the clock of each time group of the writer, by position. The
+    /// codec writes each time of the frame under the clock of its group.
+    /// @returns an x::errors::VALIDATION error if the frame cannot be encoded.
+    x::errors::Error encode(
+        const x::telem::Frame &frame,
+        std::vector<uint8_t> &output,
+        const std::vector<std::uint32_t> &group_clocks = {}
+    );
 
     /// @brief Decodes a frame from a byte vector.
     /// @param data The byte vector to decode.
@@ -254,6 +299,10 @@ public:
     [[nodiscard]] std::pair<x::telem::Frame, x::errors::Error>
     decode(const std::uint8_t *data, std::size_t size);
 };
+
+/// @brief the unit of each channel, by the key of the channel. The Core reads only the
+/// key of each unit: a unit with a text and no key names unit 0.
+using Units = std::unordered_map<channel::Key, channel::Unit>;
 
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {
@@ -271,6 +320,15 @@ public:
     /// an empty frame. The stream continues, and the missed changes never arrive. The
     /// Core reports misses only to a streamer opened with this set.
     std::function<void()> on_missed;
+    /// @brief the unit to get the samples of each channel in. A channel with no entry
+    /// takes the unit it has when the streamer opens. Samples that do not convert come
+    /// back as they are, with the key of their own unit.
+    Units units;
+
+    /// @brief replaces the channels to stream. A channel that stays keeps its unit when
+    /// units does not name it.
+    void
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -307,10 +365,12 @@ public:
     /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
+    /// @param units - the unit to get the samples of each channel in. A channel with no
+    /// entry keeps the unit that it had, and a new one takes the unit it has now.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
     /// but it is safe to call concurrently with read().
     [[nodiscard]] x::errors::Error
-    set_channels(const std::vector<channel::Key> &channels);
+    set_channels(const std::vector<channel::Key> &channels, const Units &units = {});
 
     /// @brief closes the streamer and releases any resources associated with it. If
     /// any errors occurred during the stream, they will be returned. A streamer
@@ -328,29 +388,20 @@ public:
     void close_send() const;
 
 private:
-    /// @brief true if the streamer has been closed.
-    bool closed = false;
-
     StreamerConfig cfg;
 
     /// @brief custom framing codec.
     Codec codec;
 
-    /// @brief throws if methods have been called on the streamer before it is open.
-    void assert_open() const;
-
-    /// @returns err with the versions of the Core and this client.
-    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
-
     /// @brief constructs the streamer from a configured stream and moves ownership.
-    explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
+    explicit Streamer(
+        std::unique_ptr<StreamerStream> stream,
+        StreamerConfig config,
+        Codec codec
+    );
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
-
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -366,8 +417,9 @@ struct IteratorConfig {
     std::vector<channel::Key> channels;
     /// @brief the time range to iterate over.
     x::telem::TimeRange bounds;
-    /// @brief the number of samples per channel that a step with AUTO_SPAN aims to
-    /// read. A step reads more to keep samples with equal timestamps together.
+    /// @brief the most samples per channel that a step with AUTO_SPAN reads. A step
+    /// over many channels reads fewer, and any step reads more to keep samples with
+    /// equal timestamps together.
     std::int64_t chunk_size = 100000;
 };
 
@@ -381,7 +433,8 @@ public:
     Iterator() = default;
 
     /// @brief the frame that the last call to next() or prev() read. Each call to a
-    /// method of the iterator replaces it.
+    /// method of the iterator replaces it. The alignments of a calculated channel
+    /// compare only inside one frame.
     x::telem::Frame value;
 
     /// @brief reads the next span of telemetry for each channel into value.
@@ -438,10 +491,6 @@ private:
     /// @brief the stream transport for the iterator.
     std::unique_ptr<IteratorStream> stream;
 
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
-
     /// @brief sends req and reads the frames of its data responses into value until
     /// its ack arrives.
     /// @returns the ack of the request.
@@ -450,11 +499,7 @@ private:
     /// @brief appends the frame of a data response to value.
     x::errors::Error read_data(const grpc::framer::IteratorResponse &res);
 
-    explicit Iterator(
-        std::unique_ptr<IteratorStream> stream,
-        Codec codec,
-        std::shared_ptr<const connection::Versions> versions
-    );
+    explicit Iterator(std::unique_ptr<IteratorStream> stream, Codec codec);
 
     friend class Client;
 };
@@ -471,6 +516,37 @@ enum WriterMode : uint8_t {
     StreamOnly = 3
 };
 
+/// @brief what the Core did with late samples. A newer Core can send other values.
+enum class LateOutcome : std::int32_t {
+    /// @brief the samples are neither stored nor streamed, since their time does not
+    /// fit.
+    LeftOut = 0,
+    /// @brief the samples are not streamed, since each is more than 1 s older than the
+    /// last command of another subject on its channel. They are stored when the writer
+    /// persists.
+    Old = 1,
+};
+
+/// @brief samples of one clock that a write did not stream for their time.
+struct LateSamples {
+    /// @brief the clock of the samples.
+    channel::Key clock = 0;
+    /// @brief the data channels of the samples.
+    std::vector<channel::Key> keys;
+    /// @brief the number of samples of each channel.
+    std::int64_t samples = 0;
+    /// @brief the last late time.
+    x::telem::Timestamp stamp;
+    /// @brief the time that stamp had to come after, or the time of the last command of
+    /// another subject when outcome is LateOutcome::Old.
+    x::telem::Timestamp last;
+    /// @brief what the Core did with the samples.
+    LateOutcome outcome = LateOutcome::LeftOut;
+
+    /// @brief parses one entry of late samples from a writer response.
+    [[nodiscard]] static LateSamples from_proto(const grpc::framer::LateSamples &pb);
+};
+
 /// @brief configuration for opening a new Writer. For more information on writers,
 /// see https://docs.synnaxlabs.com/reference/client/write-data.
 struct WriterConfig {
@@ -478,10 +554,10 @@ struct WriterConfig {
     std::vector<channel::Key> channels;
 
     /// @brief sets where the time range that the writer claims begins. The claim keeps
-    /// late data and deletes of other callers out. With no start, the writer claims no
-    /// time until its first write, in every mode. A writer fails to open when stored
-    /// data on any of its channels holds start. A writer that writes data channels
-    /// without their index needs a start, and it must be a sample of that index.
+    /// late data of other callers out, and that of a writer that only persists also
+    /// keeps their deletes out. With no start, the writer claims no time until its
+    /// first write, in every mode. A writer fails to open when stored data on any of
+    /// its channels holds start.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
@@ -490,9 +566,10 @@ struct WriterConfig {
     /// is empty, then all writes are executed with AUTHORITY_ABSOLUTE authority.
     std::vector<x::control::Authority> authorities;
 
-    /// @brief sets identifying information for the writer. The subject's key and
-    /// name will be used to identify the writer in control transfer scenarios.
-    x::control::Subject subject;
+    /// @brief says what opens the writer: a name, and the resource that it writes for
+    /// as source. Control states and transfers show both. The Core makes the key of the
+    /// subject.
+    x::control::WriterSubject subject;
 
     /// @brief sets whether the writer is configured to persist data, stream it, or
     /// both. Options are:
@@ -517,14 +594,41 @@ struct WriterConfig {
     /// Defaults to 1s when auto-commit is enabled.
     x::telem::TimeSpan auto_index_persist_interval = 1 * x::telem::SECOND;
 
-    /// @brief when true, Synnax automatically generates timestamps for any index
-    /// channel that is not included in a write call. The first sample in each write is
-    /// stamped at the time the write is received, and subsequent samples are spaced 1
-    /// nanosecond apart. Generated timestamps are guaranteed to be strictly monotonic
-    /// across all writes on the writer. If the writer is opened with data channels
-    /// whose index channels are not included, those index channels are added
-    /// implicitly.
-    bool auto_index = false;
+    /// @brief splits the channels of the writer into groups that each take one time.
+    /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
+    /// position of the group in this list. The Core picks the clock that stores the
+    /// time of a group.
+    std::vector<std::vector<channel::Key>> time_groups;
+
+    /// @brief the channel whose stored stamps the channels of the writer take. Zero
+    /// names no channel. The channels of the writer are then time group 0, and each
+    /// frame holds its time: the stamps of stored samples of time_of. The Core refuses
+    /// a write with a time at which time_of has no stored sample, and fails a write
+    /// with synnax::errors::DISK_FULL while its disk is full.
+    channel::Key time_of = 0;
+
+    /// @brief when true, the Core stamps each frame when it arrives, and a frame that
+    /// holds time fails.
+    bool arrival_timed = false;
+
+    /// @brief the data type that the writer writes for each channel, by key. A channel
+    /// with no entry takes the type it has when the writer opens.
+    std::unordered_map<channel::Key, x::telem::DataType> data_types;
+
+    /// @brief the unit of the samples that the writer writes to each channel. A channel
+    /// with no entry takes the unit it has when the writer opens.
+    Units units;
+
+    /// @brief when set, a write whose time does not fit no longer fails the writer: a
+    /// time that is not after the last sample that the writer stored in the clock, or
+    /// that reaches samples that are stored already. The Core leaves out the samples
+    /// that do not fit, does not stream an old command, and handles the rest as always.
+    /// The writer then calls on_late for the samples that the Core did not stream, on
+    /// the thread that reads the reply: the one that calls Writer::wait, or else
+    /// commit, close, or a set_authority with ack. A clock can have a call for each
+    /// outcome, and more when its channels differ in the samples. on_late must not call
+    /// the writer. A synnax::framer::PersistOnly writer cannot set it.
+    std::function<void(const LateSamples &)> on_late;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
@@ -537,13 +641,16 @@ private:
 
 /// @brief the result of a commit.
 struct CommitResult {
-    /// @brief the end of the committed time range, the latest across the writer's index
+    /// @brief the end of the committed time range, the latest across the writer's time
     /// groups. When a refused write landed in no channel of a group, the next commit
     /// commits nothing in that group, and that group counts the end of its last commit.
     x::telem::Timestamp end;
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
     bool authorized = false;
+    /// @brief true if the Core streamed a write since the last commit and did not save
+    /// it, because its disk was full. Each such write is reported once.
+    bool unsaved = false;
 
     /// @brief parses a commit result from a writer response. A response from a Core
     /// that does not send the unauthorized field reads as authorized.
@@ -561,7 +668,10 @@ struct CommitResult {
 /// @note The writer is not safe for concurrent use, except for wait.
 class Writer {
 public:
-    Writer() = default;
+    Writer();
+    ~Writer();
+    Writer(Writer &&) noexcept;
+    Writer &operator=(Writer &&) noexcept;
 
     /// @brief writes the given frame of telemetry to the Synnax cluster.
     /// @param fr the frame to write. This frame must adhere to a set of
@@ -570,10 +680,11 @@ public:
     /// 1. The frame must have at most 1 series per channel.
     /// 2. The frame may not have series for any channel not specified in the
     /// WriterConfig when opening the writer.
-    /// 3. All series' that are written to the same index must have the same number
-    /// of samples.
-    /// 4. When writing to an index, the series' for the index must have
-    /// monotonically increasing int64 unix epoch timestamps.
+    /// 3. A time added with x::telem::Frame::emplace_time must name a group of
+    /// WriterConfig::time_groups by its position, or 0 for a writer with
+    /// WriterConfig::time_of, once per frame, and hold timestamp or int64 samples that
+    /// increase.
+    /// 4. The time and each series of a group must have the same number of samples.
     ///
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
@@ -624,6 +735,13 @@ public:
     /// it can regain control.
     [[nodiscard]] std::pair<CommitResult, x::errors::Error> commit_result();
 
+    /// @brief the key that the Core made for the control subject of the writer. The
+    /// writer holds a channel when the subject in the control state of the channel has
+    /// this key. Empty for a writer that did not open.
+    [[nodiscard]] const std::string &subject_key() const {
+        return this->opened_subject_key;
+    }
+
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
     /// Later calls to write, commit, and set_authority return the close error, or
@@ -644,37 +762,15 @@ public:
 private:
     [[nodiscard]] x::errors::Error close(const x::errors::Error &err);
 
+    /// @brief calls WriterConfig::on_late for each entry of late samples in res.
+    void report_late(const grpc::framer::WriterResponse &res) const;
+
     /// @brief guards the reads of the stream and end_err.
     std::unique_ptr<std::mutex> recv_mu = std::make_unique<std::mutex>();
 
     /// @brief hands the response of an acked command from wait() to exec.
-    struct Ack {
-        std::mutex mu;
-        std::condition_variable cv;
-        /// @brief the command whose response exec waits for.
-        std::optional<std::int32_t> command;
-        std::optional<grpc::framer::WriterResponse> res;
-        /// @brief true once wait() stops reading.
-        bool done = false;
-        /// @brief the responses that the Core still owes to a set_authority sent
-        /// without ack. The Core answers every set_authority, so exec and wait() skip
-        /// them.
-        std::size_t unacked = 0;
-
-        /// @brief reports whether res answers a set_authority sent without ack, and
-        /// counts it read. Requires mu.
-        bool skip(const grpc::framer::WriterResponse &res) {
-            if (this->unacked == 0 ||
-                res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
-                return false;
-            this->unacked--;
-            return true;
-        }
-        /// @brief true once wait() reads an error response. The Core then refuses
-        /// every later write without a response, so write returns the error.
-        std::atomic<bool> failed = false;
-    };
-    std::unique_ptr<Ack> pending = std::make_unique<Ack>();
+    struct Ack;
+    std::unique_ptr<Ack> pending;
     /// @brief the error that ended the stream, once read.
     x::errors::Error end_err = x::errors::NIL;
 
@@ -683,11 +779,16 @@ private:
 
     /// @brief the configuration used to open the writer.
     WriterConfig cfg;
+    /// @brief the key of the control subject, from the reply to the open.
+    std::string opened_subject_key;
 
     /// @brief the custom synnax frame codec for encoding/decoding frames.
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
+    /// @brief the clock of each time group of cfg, by position, or the one clock of a
+    /// writer with time_of, from the reply to the open. Empty for any other writer.
+    std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;

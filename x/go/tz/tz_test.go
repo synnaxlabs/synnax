@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:words Inuvik
+
 package tz_test
 
 import (
@@ -31,6 +33,12 @@ import (
 var (
 	winter = time.Date(2026, time.March, 7, 15, 4, 5, 0, time.UTC)
 	summer = time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
+)
+
+// nextWinter and nextSummer are after some zones ended their clock changes in 2026.
+var (
+	nextWinter = time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC)
+	nextSummer = time.Date(2027, time.July, 15, 12, 0, 0, 0, time.UTC)
 )
 
 func zoneAt(loc *time.Location, t time.Time) (string, int) { return t.In(loc).Zone() }
@@ -121,6 +129,47 @@ var _ = Describe("Database", func() {
 			Expect(offset).To(Equal(-5 * 3600))
 		})
 
+		DescribeTable(
+			"Should keep a zone that ended its clock changes in 2026",
+			func(name string, t time.Time, abbreviation string, offset int) {
+				gotAbbreviation, gotOffset := zoneAt(MustSucceed(db.Load(name)), t)
+				Expect(gotAbbreviation).To(Equal(abbreviation))
+				Expect(gotOffset).To(Equal(offset))
+			},
+			Entry("Cuba in winter", "America/Havana", nextWinter, "CDT", -4*3600),
+			Entry("Cuba in summer", "America/Havana", nextSummer, "CDT", -4*3600),
+			Entry("Manitoba in winter", "America/Winnipeg", nextWinter, "EST", -5*3600),
+			Entry("Manitoba in summer", "America/Winnipeg", nextSummer, "EST", -5*3600),
+			Entry(
+				"the Manitoba alias in winter",
+				"Canada/Central",
+				nextWinter,
+				"EST",
+				-5*3600,
+			),
+			Entry(
+				"the Manitoba alias in summer",
+				"Canada/Central",
+				nextSummer,
+				"EST",
+				-5*3600,
+			),
+			Entry(
+				"the Northwest Territories in winter",
+				"America/Inuvik",
+				nextWinter,
+				"CST",
+				-6*3600,
+			),
+			Entry(
+				"the Northwest Territories in summer",
+				"America/Inuvik",
+				nextSummer,
+				"CST",
+				-6*3600,
+			),
+		)
+
 		It("Should return the same location for a name loaded twice", func() {
 			Expect(db.Load("Europe/Berlin")).
 				To(BeIdenticalTo(MustSucceed(db.Load("europe/berlin"))))
@@ -133,7 +182,7 @@ var _ = Describe("Database", func() {
 					MatchError(ContainSubstring(strconv.Quote(name))),
 				))
 			},
-			Entry("an unknown zone", "America/Denvr"),
+			Entry("an unknown zone", "America/Nowhere"),
 			Entry("an empty name", ""),
 			Entry("an abbreviation the database does not define", "PST"),
 		)

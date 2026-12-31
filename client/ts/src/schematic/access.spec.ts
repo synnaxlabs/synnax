@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -17,7 +18,7 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 const client = createTestClient();
 
 const createSchematic = async () => {
-  const proj = await client.projects.create({ name: "test" });
+  const proj = await client.projects.create({ name: `test ${id.create()}` });
   return await client.schematics.create({ project: proj.key, name: "test" });
 };
 
@@ -54,7 +55,7 @@ describe("schematic", () => {
         actions: ["create", "update"],
       });
       const proj = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await userClient.schematics.create({ project: proj.key, name: "test" });
     });
@@ -65,7 +66,7 @@ describe("schematic", () => {
         objects: [schematic.resourceID("")],
         actions: ["create"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.schematics.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -78,7 +79,7 @@ describe("schematic", () => {
         actions: [],
       });
       const proj = await client.projects.create({
-        name: "test",
+        name: `test ${id.create()}`,
       });
       await expect(
         userClient.schematics.create({ project: proj.key, name: "test" }),

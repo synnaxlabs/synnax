@@ -8,88 +8,63 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { control as xControl, direction, primitive } from "@synnaxlabs/x";
-import type { ReactNode } from "react";
+import { primitive } from "@synnaxlabs/x";
+import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
-import { CSS } from "@/css";
+import { Control } from "@/schematic/control";
+import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
-import { Control } from "@/telem/control";
-import { control } from "@/telem/control/aether";
+import { Control as BaseControl } from "@/telem/control";
+
+export const { usePart } = BaseControl.Parts;
 
 export const stateConfigZ = schematic.controlStateConfigZ;
 export type StateConfig = schematic.ControlStateConfig;
 
-export const STATE_CLASS = CSS.B("control-state");
-
 export interface State {
+  nodeKey: string;
   config: StateConfig;
-  /** channels are the channels that the chip acquires and the indicator reports. */
+  /** channels are the channels that the symbol sends commands to. */
   channels: channel.Key[];
-  onChange?: (next: { control: StateConfig }) => void;
-  /**
-   * True when the Core deleted a channel of the symbol. The chip and the indicator
-   * hide.
-   */
+  /** deleted is true when the Core deleted a channel of the symbol. The icon hides. */
   deleted?: boolean;
-  /** Shown after the chip and the indicator, even with no channel. */
-  children?: ReactNode;
 }
 
-interface InternalProps extends Flex.BoxProps {
-  config: StateConfig;
-  channels: channel.Key[];
-  deleted: boolean;
-}
+/**
+ * @returns whether a symbol draws its control state.
+ * @param channels - The channels that the symbol sends commands to.
+ * @param deleted - Whether the Core deleted a channel of the symbol.
+ */
+export const isDrawn = (channels: channel.Key[], deleted: boolean): boolean =>
+  !deleted && channels.some(primitive.isNonZero);
 
-const Internal = ({
-  config: { hidden, chipHidden, indicatorHidden, authority, orientation },
-  channels,
-  deleted,
-  children,
-  ...rest
-}: InternalProps) => {
-  const controlShown = !hidden && !deleted && channels.length > 0;
-  const chip = {
-    source: control.authoritySource({ channels }),
-    sink: control.acquireChannelControl({
-      channels,
-      authority: authority ?? xControl.ABSOLUTE_AUTHORITY,
-    }),
-  };
-  const indicator = { statusSource: control.authoritySource({ channels }) };
+interface InternalProps
+  extends
+    Pick<Control.IconProps, "part" | "concealed">,
+    Omit<ComponentPropsWithoutRef<"button">, "color" | "onClick" | "part"> {}
+
+const Internal = (props: InternalProps): ReactElement => {
+  const { side, floating } = Grid.useSlot();
+  // The setting can leave every size as it is, so nothing else measures the icon.
+  Keepout.useRefit(props.part, props.concealed);
   return (
-    <Flex.Box
-      direction={direction.swap(orientation)}
-      align="center"
-      className={STATE_CLASS}
-      gap="small"
-      {...rest}
-    >
-      {controlShown && !chipHidden && <Control.Chip size="small" {...chip} />}
-      {controlShown && !indicatorHidden && <Control.Indicator {...indicator} />}
-      {children}
-    </Flex.Box>
+    <Control.Icon
+      side={side}
+      floating={floating}
+      // The grid gives a press handler to an item only while a person can drag it.
+      movable={props.onPointerDown != null}
+      {...props}
+    />
   );
 };
 
+/** State is the icon of who has control of a symbol that sends commands. */
 export const State = Grid.createItem<State>(
-  ({ config, channels: all, onChange, deleted = false, children }) => {
-    // The chip and the indicator report control of the channels, so with none, or with
-    // a deleted one, only the children show.
-    const channels = all.filter(primitive.isNonZero);
-    if ((channels.length === 0 || deleted) && children == null) return null;
+  ({ nodeKey, config, channels, deleted = false }) => {
+    if (!isDrawn(channels, deleted)) return null;
     return (
-      <Grid.Item
-        itemKey="control"
-        location={config.orientation}
-        onLocationChange={(loc) =>
-          onChange?.({ control: { ...config, orientation: loc } })
-        }
-      >
-        <Internal config={config} channels={channels} deleted={deleted}>
-          {children}
-        </Internal>
+      <Grid.Item itemKey="control" location="bottom" floating>
+        <Internal part={nodeKey} concealed={config.hidden} />
       </Grid.Item>
     );
   },

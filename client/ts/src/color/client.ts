@@ -34,6 +34,7 @@ import {
 import {
   compareCursors,
   cursor,
+  type Lines,
   LIST_FIELDS,
   matches,
   retrieveInputZ,
@@ -41,13 +42,20 @@ import {
   shortcutZ,
 } from "@/color/where.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_color_action_set";
 export const DELETE_CHANNEL_NAME = "sy_color_delete";
 
-const createReqZ = z.object({ colors: namedZ.array(), dispatchKey: z.string() });
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+const createReqZ = z.object({
+  colors: namedZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ colors: namedZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const retrieveBuiltinsResZ = z.object({ colors: namedZ.array() });
@@ -80,7 +88,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
   private readonly dispatcher: actions.Controller<Key, Named, Action>;
   /** Builds requests that move named colors between palettes. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor({ unary, cache }: ClientConfig) {
@@ -88,6 +95,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       name: "named colors",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+      inline: ({ light, project }) => ({
+        value: { type: "fixed", value: light },
+        project,
+      }),
     });
     // Every write to a named color reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Named, Action>({
@@ -96,7 +107,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/color/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -108,8 +119,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (named, req) => matches(group.MEMBER_LINES, named, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (named, req) => matches(LINES, named, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
     });
     this.unary = unary;
@@ -121,33 +132,30 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
     this.setGroup = group.createSetGroup(unary, this.setGroupRequest);
   }
 
-  async create(named: New, opts?: query.WriteOptions<Named[]>): Promise<Named>;
-  async create(named: New[], opts?: query.WriteOptions<Named[]>): Promise<Named[]>;
+  async create(named: New, opts?: query.CreateOptions<Named[]>): Promise<Named>;
+  async create(named: New[], opts?: query.CreateOptions<Named[]>): Promise<Named[]>;
   async create(
     named: New | New[],
-    opts: query.WriteOptions<Named[]> = {},
+    opts: query.CreateOptions<Named[]> = {},
   ): Promise<Named | Named[]> {
     const isMany = Array.isArray(named);
     const optimistic = array
       .toArray(named)
       .map((n) => zod.parse(namedZ, n, { label: "named color" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.unary.send(
-              "/color/create",
-              { colors: optimistic, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.colors);
-    return isMany ? res.colors : res.colors[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.unary.send(
+            "/color/create",
+            { colors: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).colors,
+    );
+    return isMany ? created : created[0];
   }
 
   /**

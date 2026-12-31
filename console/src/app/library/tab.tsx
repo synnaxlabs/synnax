@@ -9,8 +9,8 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { Page } from "@/platform/page";
 import { Panel } from "@/platform/panel";
-import { Session } from "@/session";
 
 const TAB_TYPE = "library";
 
@@ -27,20 +27,6 @@ export const TABS = { [TAB_TYPE]: TAB } satisfies Panel.Tabs;
 /** The key of the Labels section. */
 export const LABELS_SECTION = "labels";
 
-/**
- * Returns a function that opens the Library tab in a draft of the user, or selects it
- * when a draft holds it. The tab shows the given section, else the section the window
- * showed last.
- */
-export const useOpen = (section?: string): (() => void) => {
-  const openTab = Panel.useOpenTab();
-  const dispatch = Session.useDispatch();
-  return () => {
-    if (section != null)
-      dispatch(Session.Nav.selectSection({ page: "library", section }));
-    openTab(
-      { variant: "view", type: TAB_TYPE },
-      { singleton: true, draft: { name: "Library" } },
-    );
-  };
-};
+/** Returns a function that opens the Library tab. See {@link Page.useOpen}. */
+export const useOpen = (section?: string): (() => void) =>
+  Page.useOpen(TAB_TYPE, section);

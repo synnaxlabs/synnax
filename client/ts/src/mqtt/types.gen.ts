@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { icd } from "@/icd";
 import { mqttBroker } from "@/mqtt/broker";
+import { scale } from "@/scale";
 import { task } from "@/task";
 
 export const SPARKPLUG_DATA_TYPES = [
@@ -73,6 +74,69 @@ export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
+const noneWriteCommandZSchema = z.object({
+  type: z.literal("none"),
+});
+type NoneWriteCommandZSchema = typeof noneWriteCommandZSchema;
+export interface NoneWriteCommandZ extends NoneWriteCommandZSchema {}
+/**
+ * NoneWriteCommand has no command channel. A deploy creates one with a default name and
+ * stores its key in a channel command.
+ */
+export const noneWriteCommandZ: NoneWriteCommandZ = noneWriteCommandZSchema;
+export interface NoneWriteCommand extends z.infer<typeof noneWriteCommandZ> {}
+
+const channelWriteCommandZSchema = z.object({
+  type: z.literal("channel"),
+  /** channel is the Synnax channel whose writes trigger the command. */
+  channel: channel.keyZ,
+});
+type ChannelWriteCommandZSchema = typeof channelWriteCommandZSchema;
+export interface ChannelWriteCommandZ extends ChannelWriteCommandZSchema {}
+/** ChannelWriteCommand sends the writes to an existing channel as commands. */
+export const channelWriteCommandZ: ChannelWriteCommandZ = channelWriteCommandZSchema;
+export interface ChannelWriteCommand extends z.infer<typeof channelWriteCommandZ> {}
+
+const createWriteCommandZSchema = z.object({
+  type: z.literal("create"),
+  /** name is the name of the command channel to create. */
+  name: z.string().min(1, "Name is required"),
+});
+type CreateWriteCommandZSchema = typeof createWriteCommandZSchema;
+export interface CreateWriteCommandZ extends CreateWriteCommandZSchema {}
+/**
+ * CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
+ */
+export const createWriteCommandZ: CreateWriteCommandZ = createWriteCommandZSchema;
+export interface CreateWriteCommand extends z.infer<typeof createWriteCommandZ> {}
+
+export const WRITE_COMMAND_TYPES = ["none", "channel", "create"] as const;
+const writeCommandTypeZSchema = z.enum(WRITE_COMMAND_TYPES);
+type WriteCommandTypeZSchema = typeof writeCommandTypeZSchema;
+export interface WriteCommandTypeZ extends WriteCommandTypeZSchema {}
+export const writeCommandTypeZ: WriteCommandTypeZ = writeCommandTypeZSchema;
+export type WriteCommandType = z.infer<typeof writeCommandTypeZ>;
+
+const writeCommandZSchema = z.discriminatedUnion("type", [
+  noneWriteCommandZ,
+  channelWriteCommandZ,
+  createWriteCommandZ,
+]);
+type WriteCommandZSchema = typeof writeCommandZSchema;
+export interface WriteCommandZ extends WriteCommandZSchema {}
+/** WriteCommand is the command channel of a Sparkplug B write target. */
+export const writeCommandZ: WriteCommandZ = writeCommandZSchema;
+export type WriteCommand = NoneWriteCommand | ChannelWriteCommand | CreateWriteCommand;
+
+export const WRITE_COMMAND_SCHEMAS: {
+  [K in WriteCommandType]: z.ZodType<Extract<WriteCommand, { type: K }>>;
+} = {
+  none: noneWriteCommandZ,
+  channel: channelWriteCommandZ,
+  create: createWriteCommandZ,
+};
+
 const noneEdgeCommandZSchema = z.object({
   type: z.literal("none"),
 });
@@ -101,9 +165,8 @@ const createEdgeCommandZSchema = z.object({
 type CreateEdgeCommandZSchema = typeof createEdgeCommandZSchema;
 export interface CreateEdgeCommandZ extends CreateEdgeCommandZSchema {}
 /**
- * CreateEdgeCommand names a command channel that does not exist yet. The Console
- * creates it at configure and stores its key in a channel command. The Core refuses to
- * configure a tag that still holds this command.
+ * CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
  */
 export const createEdgeCommandZ: CreateEdgeCommandZ = createEdgeCommandZSchema;
 export interface CreateEdgeCommand extends z.infer<typeof createEdgeCommandZ> {}
@@ -173,8 +236,19 @@ const sparkplugReadEntryZSchema = baseReadEntryZ.extend({
   channel: channel.keyZ.default(0),
   /** name is the human-readable name of the channel. */
   name: z.string().default(""),
-  /** dataType is the data type of the channel. */
-  dataType: z.string().default("float64"),
+  /**
+   * dataType is the data type of the values of the tag. Absent takes the type of the
+   * channel that the entry holds, or float64 for a new channel. With a scale, a new
+   * channel is a float64.
+   */
+  dataType: zod.nullToUndefined(z.string()),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type SparkplugReadEntryZSchema = typeof sparkplugReadEntryZSchema;
 export interface SparkplugReadEntryZ extends SparkplugReadEntryZSchema {}
@@ -246,10 +320,8 @@ const sparkplugWriteTargetZSchema = baseWriteTargetZ.extend({
   tag: z.string().default(""),
   /** tagType is the Sparkplug B data type the command value is sent as. */
   tagType: sparkplugDataTypeZ.default("double"),
-  /** channel is the Synnax command channel whose writes trigger the command. */
-  channel: channel.keyZ.default(0),
-  /** name is the human-readable name of the command channel. */
-  name: z.string().default(""),
+  /** command is the Synnax channel whose writes trigger the command. */
+  command: writeCommandZ.prefault({ type: "none" }),
 });
 type SparkplugWriteTargetZSchema = typeof sparkplugWriteTargetZSchema;
 export interface SparkplugWriteTargetZ extends SparkplugWriteTargetZSchema {}

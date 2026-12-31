@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Table as Base } from "@synnaxlabs/pluto";
+import { Table } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Group } from "@/platform/group";
@@ -20,7 +20,7 @@ const tree = Group.createPanelTree({
   typeName: "Table",
   icon: <Icon.Table />,
   resourceID: table.resourceID,
-  useUpdate: Base.useRename,
+  useUpdate: Table.useRename,
   ContextMenu,
   retriever: (client) => client.tables,
 });

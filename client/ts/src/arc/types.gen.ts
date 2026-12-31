@@ -16,6 +16,7 @@ import { graph } from "@/arc/graph";
 import { program } from "@/arc/program";
 import { text } from "@/arc/text";
 import { channel } from "@/channel";
+import { project } from "@/project";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
@@ -64,8 +65,20 @@ export interface Change extends z.infer<typeof changeZ> {}
 const calculationZSchema = z.object({
   /** channel is the key of the calculated channel. */
   channel: channel.keyZ,
+  /**
+   * primary is the key of the input whose stamps time the channel: each output takes
+   * the clock of the series of primary that it came from. It is zero when the channel
+   * has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+   * clock.
+   */
+  primary: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
+  /**
+   * cumulative is true when a value of the channel depends on every sample since the
+   * calculation started, so a read of stored samples cannot give a live value.
+   */
+  cumulative: z.boolean().default(false),
 });
 type CalculationZSchema = typeof calculationZSchema;
 export interface CalculationZ extends CalculationZSchema {}
@@ -130,7 +143,8 @@ export type Where = {
   not?: Where;
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
-  directories?: string[];
+  folders?: string[];
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -138,8 +152,10 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** directories matches the Arcs in any of the given directories. */
-    directories: zod.nullToUndefined(z.uuid().array()),
+    /** folders matches the Arcs in any of the given folders. */
+    folders: zod.nullToUndefined(z.uuid().array()),
+    /** projects matches the Arcs in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -161,8 +177,8 @@ const baseZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
+  /** folder is the key of the folder that holds the Arc. */
+  folder: z.uuid().optional(),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -175,6 +191,14 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /**
+   * units are the units that the numbers of the Arc are in, at most one for each
+   * channel. 65535 is no unit: the numbers are from before the channel had one. A
+   * channel of reads or writes with none here has the unit of its new samples.
+   */
+  units: channel.unitUseZ.array().default(() => []),
+  /** project is the project that holds the Arc. Absent when the Arc is global. */
+  project: project.keyZ.optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

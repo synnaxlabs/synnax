@@ -368,7 +368,7 @@ reserve_error(const std::string &name, const unsigned int index, const int ret) 
     if (ret == -EBUSY)
         return x::errors::Error(
             errors::ACTIVATION_ERROR,
-            "another program uses " + name + ". Stop it, then start the task again"
+            "another program uses " + name + ". Stop it, then start the task again."
         );
     if (ret == -ENODEV)
         return x::errors::Error(
@@ -376,7 +376,7 @@ reserve_error(const std::string &name, const unsigned int index, const int ret) 
             std::format(
                 "no network port is attached to {}. Set MASTER{}_DEVICE in the IgH "
                 "configuration to the MAC address of the port, then restart IgH "
-                "with 'sudo systemctl restart ethercat'",
+                "with 'sudo systemctl restart ethercat'.",
                 name,
                 index
             )
@@ -476,7 +476,7 @@ x::errors::Error Master::initialize() {
             errors::MASTER_INIT_ERROR,
             "failed to open " + this->name() +
                 ". Check that libethercat comes from the EtherLab version of the "
-                "ec_master kernel module"
+                "ec_master kernel module."
         );
 
     const auto release = [this](const x::errors::Error &err) {
@@ -796,7 +796,7 @@ x::errors::Error Master::write(
             errors::SETTING_CONFLICT,
             "the IgH master cannot change " + param.to_string() + " of module " +
                 std::to_string(position) + " (" + slave.name +
-                ") while other tasks run the bus. Stop them, then start this task first"
+                ") while other tasks run the bus. Stop them, then start this task first."
         );
     };
     for (const auto &param: parameters) {
@@ -854,6 +854,9 @@ x::errors::Error Master::write(
 
 std::pair<uint32_t, x::errors::Error>
 Master::read(const uint16_t position, const uint16_t index, const uint8_t sub_index) {
+    // libethercat dereferences the master of each call.
+    if (this->ec_master == nullptr)
+        return {0, coe::read_error(index, sub_index, errors::SDOFailure{})};
     return sdo_reader(*this->api, this->ec_master, ring_position(position))(
         index,
         sub_index
@@ -1404,14 +1407,15 @@ bool Master::silent(const uint16_t position) const {
            state.wc_state == EC_WC_ZERO;
 }
 
-void Master::recover(const x::breaker::Breaker &breaker) {
+bool Master::recover(const x::breaker::Breaker &breaker) {
     const auto now = this->cfg.clock.steady();
-    if (!this->faulted || !breaker.running() || now < this->next_reset) return;
+    if (!this->faulted || !breaker.running() || now < this->next_reset) return false;
     if (const int ret = this->api->master_reset(this->ec_master); ret != 0)
         LOG(WARNING) << "[ethercat.igh] master " << this->master_index
                      << " failed to reset: " << reason(ret);
     this->resets++;
     this->next_reset = now + RESET_RETRY.interval(this->resets).chrono();
+    return false;
 }
 
 x::errors::Error

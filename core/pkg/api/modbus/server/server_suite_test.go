@@ -10,7 +10,6 @@
 package server_test
 
 import (
-	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,8 +21,6 @@ import (
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/net"
@@ -76,21 +73,4 @@ func tcp(host string) server.Connection {
 		Address: net.Address{Host: host},
 		UnitID:  255,
 	}}
-}
-
-// createChannels creates count virtual float64 channels and returns their keys.
-func createChannels(ctx context.Context, count int) channel.Keys {
-	GinkgoHelper()
-	channels := make([]channel.Channel, count)
-	for i := range channels {
-		channels[i] = channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-			Virtual:  true,
-		}
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Channel.NewWriter(tx).CreateMany(ctx, &channels)
-	})).To(Succeed())
-	return channel.KeysFromChannels(channels)
 }

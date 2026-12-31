@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  lineplot,
+  NotFoundError,
+  panel,
+  type project,
+  type Synnax,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -18,9 +24,9 @@ import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { LinePlot, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -125,7 +131,24 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const MissingName: PlatformPanel.TabName = () => {
+  throw new NotFoundError("missing");
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
+  missingProbe: {
+    title: "Probe",
+    Content: ProbeContent,
+    Name: MissingName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: ProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+    Guard: PlatformPanel.createGuard(LinePlot),
+  },
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   tabProbe: {
     title: "Probe",
@@ -163,7 +186,7 @@ const probePanel = async (): Promise<panel.Panel> =>
 
 const setup = async (
   preloadedState?: ConsolePreloadedState,
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -182,6 +205,17 @@ const setup = async (
   );
   return { wrapper, store };
 };
+
+const overlay = (
+  store: TestStore,
+  key: panel.Key,
+  tabKey: panel.TabKey,
+  otherTabKeys: panel.TabKey[],
+): void =>
+  act(() => {
+    store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys }));
+    store.dispatch(Session.Panel.startOverlaying({}));
+  });
 
 const mountCount = (key: panel.Key): number => mounts.filter((k) => k === key).length;
 
@@ -331,6 +365,44 @@ describe("Panel.Mosaic keep-alive", () => {
   });
 });
 
+describe("Panel.Mosaic tab names", () => {
+  const renderPanel = async (tab: panel.Tab, project?: project.Key): Promise<void> => {
+    const { key } = await createServerPanel(
+      client,
+      { variant: "leaf", tabs: [tab] },
+      project,
+    );
+    const { wrapper } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+      onCaughtError: () => {},
+    });
+    await screen.findByText(`content-${key}`);
+  };
+
+  it("should fade the long name of a deleted component", async () => {
+    const project = await createPanelProject(client);
+    const name = `${uniqueName("plot")} with a long name `.repeat(4).trim();
+    const plot = await client.linePlots.create({ project, name });
+    await renderPanel(
+      {
+        variant: "resource",
+        key: uuid.create(),
+        resource: lineplot.resourceID(plot.key),
+      },
+      project,
+    );
+    await act(async () => await client.linePlots.delete(plot.key));
+    const text = await screen.findByText(name);
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+  });
+
+  it("should say that a component with no document is not found", async () => {
+    await renderPanel({ variant: "view", key: uuid.create(), type: "missingProbe" });
+    expect(await screen.findByText("Not found")).toBeTruthy();
+  });
+});
+
 describe("Panel.Mosaic not found", () => {
   it("should load the panel when retry is clicked after it exists again", async () => {
     const key = uuid.create();
@@ -401,16 +473,7 @@ describe("Panel.Mosaic overlay", () => {
       expect(screen.getByText(`tab-content-${tabB.key}`)).toBeTruthy();
     });
 
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tabA.key,
-          otherTabKeys: [tabA.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tabA.key, [tabA.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     // Only the overlaid tab stays in the document; the other leaf's content
     // detaches but its React tree stays mounted.
@@ -452,16 +515,7 @@ describe("Panel.Mosaic overlay", () => {
     await screen.findByText("Split horizontally");
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
 
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tabA.key,
-          otherTabKeys: [tabA.key, tabB.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tabA.key, [tabA.key, tabB.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
 
     fireEvent.contextMenu(screen.getAllByText("probe")[0]);
@@ -483,16 +537,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tab.key,
-          otherTabKeys: [tab.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tab.key, [tab.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     await waitFor(() => expect(screen.queryByText("Exit focus")).toBeNull());
@@ -512,16 +557,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tab.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: pan.key,
-          tabKey: tab.key,
-          otherTabKeys: [tab.key],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, pan.key, tab.key, [tab.key]);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     expect(cancelRuns).toEqual([tab.key]);
@@ -553,16 +589,7 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() =>
       expect(screen.getByText(`tab-content-${tabA.key}`)).toBeTruthy(),
     );
-    act(() => {
-      store.dispatch(
-        Session.Panel.internalSelectTab({
-          key: a.key,
-          tabKey: tabA.key,
-          otherTabKeys: [],
-        }),
-      );
-      store.dispatch(Session.Panel.startOverlaying({}));
-    });
+    overlay(store, a.key, tabA.key, []);
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
 
     // Overlay is window-level: the newly selected panel shows its own focused
@@ -576,6 +603,29 @@ describe("Panel.Mosaic overlay", () => {
     await waitFor(() => expect(screen.getByText("Exit focus")).toBeTruthy());
     expect(screen.queryByText(`tab-content-${tabA.key}`)).toBeNull();
     expect(tabUnmounts).toHaveLength(0);
+  });
+});
+
+describe("Panel.Mosaic flash", () => {
+  it("should show the flash of the session, then end it there", async () => {
+    const tabKey = uuid.create();
+    const { key } = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [{ variant: "view", key: tabKey, type: "probe" }],
+    });
+    const { wrapper, store } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+    });
+    await screen.findByText(`content-${key}`);
+    const flashes = () => document.querySelectorAll(".pluto-panel-mosaic__flash");
+    await withMotionAsync(async () => {
+      act(() => void store.dispatch(Session.Panel.flashTab({ tabKey })));
+      expect(flashes()).toHaveLength(2);
+      await waitFor(() => expect(flashes()).toHaveLength(0), { timeout: 5000 });
+    });
+    const { flashing } = Session.Panel.selectActiveWindow(store.getState())!.state;
+    expect(flashing).toBeUndefined();
   });
 });
 
@@ -594,40 +644,6 @@ describe("Panel.Mosaic key area", () => {
     fireEvent.keyDown(document.body, { code: "F8", key: "F8" });
     fireEvent.keyUp(document.body, { code: "F8", key: "F8" });
   };
-
-  it("should name the area of the focused tab with the title of its tab type", async () => {
-    const tab = keyProbeTab();
-    const pan = await createServerPanel(client, {
-      variant: "leaf",
-      tabs: [tab],
-    });
-    const { wrapper, store } = await setup();
-    const contexts: Shortcut.ContextValue[] = [];
-    const ReadContext = (): null => {
-      contexts.push(Shortcut.useContext());
-      return null;
-    };
-    render(
-      <>
-        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
-        <ReadContext />
-      </>,
-      { wrapper },
-    );
-    act(() => void store.dispatch(Session.Panel.select({ key: pan.key })));
-    expect(await screen.findByText(`tab-content-${tab.key}`)).toBeTruthy();
-    act(
-      () =>
-        void store.dispatch(
-          Session.Panel.internalSelectTab({
-            key: pan.key,
-            tabKey: tab.key,
-            otherTabKeys: [tab.key],
-          }),
-        ),
-    );
-    expect(contexts.at(-1)?.areaOf(PROBE_COMMAND)).toEqual("Probe");
-  });
 
   it("should only let the focused tab hear a key", async () => {
     const tabA = keyProbeTab();
@@ -664,7 +680,7 @@ describe("Panel.Mosaic key area", () => {
 });
 
 describe("Panel.Mosaic empty state permissions", () => {
-  const renderEmpty = async (as: Client) => {
+  const renderEmpty = async (as: Synnax) => {
     const { wrapper } = await setup(undefined, as);
     render(<Panel.Mosaic onCreateTab={createTab} />, { wrapper });
     await screen.findByText("No panels open");

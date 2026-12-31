@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import type { connection, Synnax } from "@synnaxlabs/client";
 import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
@@ -52,7 +52,7 @@ const BINDINGS = Command.createBindings(Modals.COMMANDS);
 // stack needs a Redux Provider even though modals themselves live in a separate store.
 const store = createMinimalStore({
   reducer: Session.reducer,
-  preloadedState: deep.freeze(deep.copy(Session.ZERO_STATE)),
+  preloadedState: deep.copy(Session.ZERO_STATE),
 });
 
 export interface ModalWrapperOptions {
@@ -143,6 +143,15 @@ export const pressEscape = async (): Promise<void> => {
   });
 };
 
+/** Focuses the field and presses Enter through the browser driver, as a user does. */
+export const pressEnterIn = async (field: HTMLElement): Promise<void> => {
+  await act(async () => {
+    const { userEvent } = await import("vitest/browser");
+    field.focus();
+    await userEvent.keyboard("{Enter}");
+  });
+};
+
 /**
  * Pulls the close callback the store bound into the topmost modal's rendered content.
  */
@@ -154,7 +163,7 @@ export const closeOf = (
 
 export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** Client backing the Console wrapper; null (default) for Core-free specs. */
-  client?: Client | null;
+  client?: Synnax | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
   /** Extra Aether components merged over the default Console test registry. */
@@ -254,7 +263,7 @@ export interface OpenModalOptions<P> extends Pick<
   RenderModalOpenerOptions,
   "extra" | "createWrapper" | "clock"
 > {
-  client?: Client | null;
+  client?: Synnax | null;
   params?: P;
 }
 
@@ -291,12 +300,12 @@ export const pressSubmit = (): void => {
  * Finds the rendered button whose subtree contains the given text. Pluto buttons nest
  * their label, so role-name queries often miss them.
  */
-export const findButton = (text: string): HTMLButtonElement => {
+export const findButton = (text: string | RegExp): HTMLButtonElement => {
   const btn = screen
     .getAllByText(text)
     .map((el) => el.closest<HTMLButtonElement>("button"))
     .find((b) => b != null);
-  if (btn == null) throw new Error(`button with text ${text} not found`);
+  if (btn == null) throw new Error(`button with text ${String(text)} not found`);
   return btn;
 };
 
@@ -348,6 +357,22 @@ export const findSurface = (): HTMLElement => {
   if (surface == null) throw new Error("modal surface not found");
   return surface;
 };
+
+/**
+ * Waits for an open modal to hold the text, and returns its native dialog. It does not
+ * wait for the modal to draw, which can come frames after the text, so a page that
+ * stalls in between does not fail the wait. The dialog can still be unseen, and a role
+ * query skips an unseen element, so query its content by text.
+ */
+export const findModalWithText = async (text: string): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const dialog = screen
+      .queryAllByText(text)
+      .map((el) => el.closest<HTMLElement>("dialog[open]"))
+      .find((d) => d != null);
+    if (dialog == null) throw new Error(`no open modal holds the text ${text}`);
+    return dialog;
+  });
 
 /**
  * Whether the top open modal draws. A pending modal holds the page but draws nothing. A

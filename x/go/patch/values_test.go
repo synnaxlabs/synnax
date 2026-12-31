@@ -56,6 +56,10 @@ var _ = Describe("Values", func() {
 		Entry("an insert after a missing value", patch.Insert{
 			Path: []string{"tags"}, Value: "c", After: after("z"),
 		}),
+		Entry("an insert of a typed value", insert(tag("c"))),
+		Entry("a set of an entry to a typed value", patch.Set{
+			Path: []string{"tags", "a"}, Value: tag("a"),
+		}),
 		Entry("an insert of a held value", insert("a")),
 		Entry("an insert of a number", insert(1.0)),
 		Entry("an insert of an empty string", insert("")),

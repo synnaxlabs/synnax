@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -40,7 +40,7 @@ import (
 
 type interned struct {
 	name    string
-	entries []enumerationv0.Entry
+	entries []enumerationv1.Entry
 }
 
 // change is one change that InternStates notes.
@@ -80,17 +80,17 @@ func plantOf(fields ...v0.JSONFieldVariant) v0.ICD {
 func fieldsOf(ic v1.ICD, i int) []v1.JSONField {
 	GinkgoHelper()
 	p, ok := ic.Messages[i].Payload.Variant.(v1.JSONPayload)
-	return MustBeOk(p, ok).Fields
+	return MustBeOK(p, ok).Fields
 }
 
-func entry(value float64, name string) enumerationv0.Entry {
-	return enumerationv0.Entry{Value: value, Name: name}
+func entry(value float64, name string) enumerationv1.Entry {
+	return enumerationv1.Entry{Value: value, Name: name}
 }
 
 // keyless returns entries with no keys, as a match for interned entries, whose keys are
 // new.
-func keyless(entries []enumerationv0.Entry) []enumerationv0.Entry {
-	return lo.Map(entries, func(e enumerationv0.Entry, _ int) enumerationv0.Entry {
+func keyless(entries []enumerationv1.Entry) []enumerationv1.Entry {
+	return lo.Map(entries, func(e enumerationv1.Entry, _ int) enumerationv1.Entry {
 		e.Key = ""
 		return e
 	})
@@ -109,18 +109,18 @@ var _ = Describe("InternStates", func() {
 	intern := func(
 		_ context.Context,
 		name string,
-		entries []enumerationv0.Entry,
-	) (enumerationv0.Enumeration, error) {
+		entries []enumerationv1.Entry,
+	) (enumerationv1.Enumeration, error) {
 		if refusal != nil {
-			return enumerationv0.Enumeration{}, refusal
+			return enumerationv1.Enumeration{}, refusal
 		}
 		calls = append(calls, interned{name: name, entries: keyless(entries)})
-		return enumerationv0.Enumeration{
+		return enumerationv1.Enumeration{
 			Key:  uuid.New(),
 			Name: name,
 			Entries: lo.Map(
 				entries,
-				func(e enumerationv0.Entry, _ int) enumerationv0.Entry {
+				func(e enumerationv1.Entry, _ int) enumerationv1.Entry {
 					e.Key = strconv.FormatFloat(e.Value, 'g', -1, 64)
 					return e
 				},
@@ -154,7 +154,7 @@ var _ = Describe("InternStates", func() {
 			})
 			Expect(calls).To(Equal([]interned{{
 				name:    "Plant: temp",
-				entries: []enumerationv0.Entry{entry(1.5, "LOW"), entry(2.5, "HIGH")},
+				entries: []enumerationv1.Entry{entry(1.5, "LOW"), entry(2.5, "HIGH")},
 			}}))
 			lifted, ok := f.(v1.FloatJSONField)
 			Expect(ok).To(BeTrue())
@@ -171,7 +171,7 @@ var _ = Describe("InternStates", func() {
 	)
 
 	DescribeTable("Should make an entry of each value of a number or boolean field",
-		func(ctx SpecContext, f v0.JSONFieldVariant, want []enumerationv0.Entry) {
+		func(ctx SpecContext, f v0.JSONFieldVariant, want []enumerationv1.Entry) {
 			liftField(ctx, f)
 			Expect(calls).To(HaveLen(1))
 			Expect(calls[0].entries).To(Equal(want))
@@ -182,11 +182,11 @@ var _ = Describe("InternStates", func() {
 				{Label: "OFF", Value: -1},
 				{Label: "MAX", Value: 1 << 53},
 			},
-		}, []enumerationv0.Entry{entry(-1, "OFF"), entry(1<<53, "MAX")}),
+		}, []enumerationv1.Entry{entry(-1, "OFF"), entry(1<<53, "MAX")}),
 		Entry("unsigned", v0.UnsignedJSONField{
 			JSONBaseField: jsonBaseOf("level"),
 			EnumValues:    []payload.UnsignedEntry{{Label: "FULL", Value: 100}},
-		}, []enumerationv0.Entry{entry(100, "FULL")}),
+		}, []enumerationv1.Entry{entry(100, "FULL")}),
 		Entry("boolean", v0.BooleanJSONField{
 			JSONBaseField: jsonBaseOf("on"),
 			EnumValues: []payload.BooleanEntry{
@@ -194,14 +194,14 @@ var _ = Describe("InternStates", func() {
 				{Label: "YES", Value: true},
 				{Label: "Y", Value: true},
 			},
-		}, []enumerationv0.Entry{entry(0, "NO"), entry(1, "YES")}),
+		}, []enumerationv1.Entry{entry(0, "NO"), entry(1, "YES")}),
 	)
 
 	DescribeTable("Should drop a label whose value no entry holds, and note it",
 		func(ctx SpecContext, f v0.JSONFieldVariant, note string) {
 			liftField(ctx, f)
 			Expect(calls).To(HaveLen(1))
-			Expect(calls[0].entries).To(Equal([]enumerationv0.Entry{entry(0, "OK")}))
+			Expect(calls[0].entries).To(Equal([]enumerationv1.Entry{entry(0, "OK")}))
 			Expect(notes).To(Equal([]change{{"messages.0.payload.fields.0", note}}))
 		},
 		Entry("a NaN float", v0.FloatJSONField{
@@ -249,7 +249,7 @@ var _ = Describe("InternStates", func() {
 				{Label: "OFF", Value: 2},
 			},
 		})
-		Expect(calls[0].entries).To(Equal([]enumerationv0.Entry{entry(0, "OFF")}))
+		Expect(calls[0].entries).To(Equal([]enumerationv1.Entry{entry(0, "OFF")}))
 		lifted, ok := f.(v1.IntegerJSONField)
 		Expect(ok).To(BeTrue())
 		Expect(lifted.States.Words).To(Equal([]v1.Word{{Text: "OFF", Entry: "0"}}))
@@ -447,7 +447,7 @@ var _ = Describe("InternStates", func() {
 				EnumValues:    []payload.FloatEntry{{Label: "LOW", Value: 1}},
 			})
 			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
-			field := MustBeOk(p, ok).Fields[0]
+			field := MustBeOK(p, ok).Fields[0]
 			ic := MustSucceed(v1.MigrateICD(ctx, old))
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(SatisfyAll(
 				MatchError(refusal),
@@ -485,7 +485,7 @@ var _ = Describe("InternStates", func() {
 				JSONBaseField: jsonBaseOf("temp"),
 			})))
 			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
-			field := MustBeOk(p, ok).Fields[0]
+			field := MustBeOK(p, ok).Fields[0]
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(MatchError(
 				"ICD " + ic.Key.String() + " field " + field.Base().Key.String() +
 					": field is string, but its v0 shape is float",
@@ -529,7 +529,7 @@ var _ = Describe("Migrated states", func() {
 		f, ok := lo.Find(fieldsOf(ic, 0), func(f v1.JSONField) bool {
 			return f.Base().Name == name
 		})
-		return MustBeOk(f, ok)
+		return MustBeOK(f, ok)
 	}
 	enumerationOf := func(
 		ctx SpecContext,
@@ -556,7 +556,7 @@ var _ = Describe("Migrated states", func() {
 		out := make(map[string]float64, len(st.Words))
 		for _, w := range st.Words {
 			v, ok := values[w.Entry]
-			out[w.Text] = MustBeOk(v, ok)
+			out[w.Text] = MustBeOK(v, ok)
 		}
 		return out
 	}
@@ -630,7 +630,7 @@ var _ = Describe("Migrated states", func() {
 						e.ContextMap(),
 					).To(HaveKeyWithValue("icd", stored.Key.String()))
 					change, ok := e.ContextMap()["change"].(string)
-					return MustBeOk(change, ok)
+					return MustBeOK(change, ok)
 				},
 			)
 			Expect(changed).To(ConsistOf(

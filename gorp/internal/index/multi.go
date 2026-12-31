@@ -378,14 +378,7 @@ func (m *Multi[S, K, V]) HeldValues(
 	}
 	d, staged := m.overlay.get(scope)
 	// kept reports whether a committed holder keeps its values under the changes.
-	kept := func(k K) bool {
-		if staged {
-			if _, changed := d.state[k]; changed {
-				return false
-			}
-		}
-		return in(k)
-	}
+	kept := func(k K) bool { return (!staged || !d.changes(k)) && in(k) }
 	held := make(set.Set[V])
 	for _, v := range values {
 		if m.forward[v].some(kept) || (staged && d.forward[v].some(in)) {
@@ -406,14 +399,7 @@ func (m *Multi[S, K, V]) Values(scope S) (set.Set[V], error) {
 	}
 	d, staged := m.overlay.get(scope)
 	// kept reports whether a committed holder keeps its values under the changes.
-	kept := func(k K) bool {
-		if staged {
-			if _, changed := d.state[k]; changed {
-				return false
-			}
-		}
-		return true
-	}
+	kept := func(k K) bool { return !staged || !d.changes(k) }
 	values := make(set.Set[V], len(m.forward))
 	for v, h := range m.forward {
 		if h.some(kept) {

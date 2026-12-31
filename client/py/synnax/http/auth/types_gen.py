@@ -37,7 +37,7 @@ class BasicAuth(BaseModel):
 
     type: Literal["basic"] = "basic"
     username: str = Field(min_length=1)
-    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
+    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)] | None = None
 
 
 class APIKeyHeaderAuth(BaseModel):

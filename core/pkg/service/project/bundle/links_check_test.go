@@ -61,6 +61,8 @@ func (linkImporter) Match(map[string]any) bool { return false }
 
 func (linkImporter) RequiresLinks() bool { return false }
 
+func (linkImporter) Format(string) imex.Format { return imex.Format{} }
+
 var _ = Describe("Import link checks", func() {
 	uniqueName := channeltestutil.UniqueChannelName
 	createFolder := func(ctx SpecContext, name string) group.Key {
@@ -160,7 +162,7 @@ var _ = Describe("Import link checks", func() {
 				"2.json":        linkFile(w.files[1]...),
 			}
 			go func() {
-				_, err := s.Decode(ctx, files, "Links.zip", readAll)
+				_, err := s.Decode(ctx, files, "Links.zip", readAll, nil)
 				result <- err
 			}()
 			var err error

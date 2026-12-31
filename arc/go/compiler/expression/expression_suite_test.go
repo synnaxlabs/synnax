@@ -27,6 +27,8 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -130,10 +132,13 @@ func autoImportSTL(bCtx context.Context, root *symbol.Symbol) {
 	}
 }
 
+// compileWithAnalyzer compiles exprSource and expects its analysis to raise one
+// diagnostic of each of warnings and no other.
 func compileWithAnalyzer(
 	bCtx context.Context,
 	exprSource string,
 	channels []symbol.Symbol,
+	warnings ...diagnostics.Kind,
 ) ([]byte, types.Type) {
 	GinkgoHelper()
 	expr := MustSucceed(parser.ParseExpression(exprSource))
@@ -145,7 +150,15 @@ func compileWithAnalyzer(
 	analyzerCtx := acontext.NewRoot(bCtx, expr, root)
 	autoImportSTL(bCtx, analyzerCtx.Scope)
 	aexpression.Analyze(analyzerCtx)
-	Expect(analyzerCtx.Diagnostics.Ok()).To(BeTrue(), analyzerCtx.Diagnostics.String())
+	if len(warnings) == 0 {
+		Expect(analyzerCtx.Diagnostics).To(HaveNoDiagnostics())
+	} else {
+		matchers := make([]any, len(warnings))
+		for i, w := range warnings {
+			matchers[i] = HaveField("Code", w.Code)
+		}
+		Expect(*analyzerCtx.Diagnostics).To(ConsistOf(matchers...))
+	}
 	if analyzerCtx.Constraints.HasTypeVariables() {
 		Expect(analyzerCtx.Constraints.Unify()).To(Succeed())
 		for node, typ := range analyzerCtx.TypeMap {
@@ -269,7 +282,7 @@ func expectSeriesLiteralWithHint(
 	}
 	analyzerCtx := acontext.NewRoot(bCtx, parsedExpr, root)
 	aexpression.Analyze(analyzerCtx)
-	Expect(analyzerCtx.Diagnostics.Ok()).To(BeTrue(), analyzerCtx.Diagnostics.String())
+	Expect(analyzerCtx.Diagnostics).To(HaveNoDiagnostics())
 
 	if analyzerCtx.Constraints.HasTypeVariables() {
 		Expect(analyzerCtx.Constraints.Unify()).To(Succeed())

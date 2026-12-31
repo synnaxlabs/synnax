@@ -146,7 +146,7 @@ std::pair<bool, x::errors::Error> Keys::load() {
             false,
             x::errors::Error(
                 journal::CORRUPT,
-                this->path.string() + " is cut off after byte " +
+                "the file " + this->path.string() + " is cut off after byte " +
                     std::to_string(reader->pos())
             )
         };
@@ -183,11 +183,12 @@ Keys::save(const std::vector<std::pair<std::string, std::string>> &entries) {
 }
 
 x::errors::Error Keys::remove_temps() const {
+    const auto tmp = temp_path(this->path);
     std::error_code ec;
-    std::filesystem::remove(temp_path(this->path), ec);
-    if (ec) return fs_error("failed to remove " + temp_path(this->path).string(), ec);
+    std::filesystem::remove(tmp, ec);
+    if (ec) return fs_error("failed to remove " + tmp.string(), ec);
     // A writer creates the temp through a temp of its own.
-    return x::fs::remove_temps(temp_path(this->path));
+    return x::fs::remove_temps(tmp);
 }
 
 std::string Keys::get(const std::string &name) {

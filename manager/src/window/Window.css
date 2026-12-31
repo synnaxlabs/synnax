@@ -1,0 +1,71 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.manager-window {
+    height: 100vh;
+    color: var(--pluto-gray-l10);
+    background: var(--pluto-gray-l0);
+}
+
+.manager-window__bar {
+    flex-shrink: 0;
+    height: 42px;
+}
+
+.manager-window__question {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.manager-window__mark {
+    margin: 0;
+
+    & > svg {
+        width: 4.5rem;
+        height: 4.5rem;
+        color: var(--pluto-gray-l11);
+    }
+}
+
+.manager-window__mark--stop > svg {
+    color: var(--pluto-error-z);
+}
+
+.manager-window__mark--update > svg {
+    color: var(--pluto-secondary-z);
+}
+
+.manager-window__detail {
+    padding: 0 3rem;
+    text-align: center;
+}
+
+.manager-window__setup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3rem;
+}
+
+.manager-window__password {
+    width: 40rem;
+}
+
+.manager-window__summary {
+    width: 100%;
+    padding: 0 3rem;
+}
+
+.manager-window__check {
+    height: 4rem;
+}

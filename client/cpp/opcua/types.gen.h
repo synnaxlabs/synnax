@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -27,6 +28,7 @@
 namespace synnax::opcua {
 
 struct BaseChannel;
+struct TimeNode;
 struct ScanConfig;
 struct ReadChannel;
 struct WriteChannel;
@@ -45,10 +47,26 @@ struct BaseChannel {
     std::string node_id = "";
     /// @brief node_name is the browse name of the OPC UA node.
     std::string node_name = "";
-    /// @brief data_type is the data type of the Synnax channel.
-    ::x::telem::DataType data_type = ::x::telem::DataType("float32");
+    /// @brief data_type is the data type of the values of the node. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, a new channel is a float64.
+    std::optional<::x::telem::DataType> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief TimeNode is the OPC UA node that gives the time of each read of a task.
+struct TimeNode {
+    /// @brief node_id is the OPC UA node ID of the node that gives the time.
+    std::string node_id = "";
+    /// @brief node_name is the browse name of the node.
+    std::string node_name = "";
+    /// @brief field is the path to a member of the node's structure value. Names join
+    /// with '.', and '&' escapes the next character. Empty reads the whole value.
+    std::string field = "";
+
+    static TimeNode parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -87,11 +105,14 @@ Sampling parse_sampling(x::json::Parser parser);
 struct ReadChannel : public BaseChannel {
     /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief is_index is true when the channel's Synnax channel is the task's index.
-    bool is_index = false;
     /// @brief field is the path to a member of the node's structure value. Names join
     /// with '.', and '&' escapes the next character. Empty reads the whole value.
     std::string field = "";
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+    /// @brief raw says where the task saves the readings, if it does.
+    std::optional<::synnax::scale::RawReadings> raw;
 
     static ReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -114,6 +135,9 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
     Sampling sampling = Sampling{std::in_place_type<UnarySampling>};
     /// @brief channels are the OPC UA nodes the task acquires.
     std::vector<ReadChannel> channels;
+    /// @brief time is the node that gives the time of each read. When absent, the
+    /// Driver stamps each read.
+    std::optional<TimeNode> time;
     /// @brief nan_fill_enabled is true when a bad value of a float channel is written
     /// as NaN. When false, a bad value skips the read for every channel that shares its
     /// index.

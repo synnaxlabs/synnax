@@ -20,8 +20,8 @@ import { startSimulator } from "./simulator";
 import { choose, setText } from "./task";
 
 /**
- * The integration of the CAN videos. Only a Linux Driver runs it, so the CAN videos
- * record on Linux, with a virtual interface that is up:
+ * The integration of the CAN videos. They record on Linux, with a virtual interface
+ * that is up:
  * `sudo ip link add dev vcan0 type vcan && sudo ip link set vcan0 up`.
  */
 export const INTEGRATIONS = ["can"];

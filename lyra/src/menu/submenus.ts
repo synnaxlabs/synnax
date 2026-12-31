@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, state as xstate, type xy } from "@synnaxlabs/x";
+import { type destructor, state, type xy } from "@synnaxlabs/x";
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { context } from "@/context";
+import { useCombinedStateAndRef } from "@/hooks";
 
 /** How long the pointer rests on an item before its submenu opens. */
 const REST_MS = 100;
@@ -87,7 +88,7 @@ export interface Submenus {
   enter: (e: PointerEvent<HTMLElement>) => void;
   frame: (key: string) => {
     visible: boolean;
-    onVisibleChange: xstate.Setter<boolean>;
+    onVisibleChange: state.Setter<boolean>;
   };
 }
 
@@ -134,11 +135,10 @@ export const [SubContext, useSubContext] = context.create<SubContextValue>({
 export const useSubmenus = (): Submenus => {
   const [{ open, swap }, setState] = useState<State>(ZERO_STATE);
   const [aiming, setAiming] = useState(false);
-  const [hovered, setHovered] = useState<string | null>(null);
+  const [hovered, hover, hoveredRef] = useCombinedStateAndRef<string | null>(null);
   const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const aimTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const aim = useRef<Aim | null>(null);
-  const hoveredRef = useRef<string | null>(null);
   const contents = useRef(new Map<string, RefObject<HTMLElement | null>>());
 
   useEffect(
@@ -151,11 +151,6 @@ export const useSubmenus = (): Submenus => {
 
   const transitionTo = (next: string | null): void =>
     setState((prev) => transition(prev, next));
-
-  const hover = (key: string | null): void => {
-    hoveredRef.current = key;
-    setHovered(key);
-  };
 
   const endAim = (): void => {
     aim.current = null;
@@ -260,9 +255,9 @@ export const useSubmenus = (): Submenus => {
 
   const frame = (key: string) => ({
     visible: open === key,
-    onVisibleChange: (next: xstate.SetArg<boolean>) =>
+    onVisibleChange: (next: state.SetArg<boolean>) =>
       setState((prev) => {
-        const visible = xstate.resolve(next, prev.open === key);
+        const visible = state.resolve(next, prev.open === key);
         if (visible) return transition(prev, key);
         if (prev.open === key) return transition(prev, null);
         return prev;

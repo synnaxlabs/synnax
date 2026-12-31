@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -52,40 +54,46 @@ func released(name string) string {
 
 var _ = Describe("Files of core/v0.62.0", func() {
 	var (
+		node testutil.Node
 		l    *service.Layer
 		db   *gorp.DB
 		proj project.Project
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		db = node.DB
 		l = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Stand"}
+		proj = project.Project{Name: "Fridge"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
 
-	// issue creates channels until the Core has issued last, and returns the name of
-	// each channel that it created.
+	// issue stores a channel for each key of the host up to last, as a v0.62 Core gave
+	// them, and returns the name of each one.
 	issue := func(ctx SpecContext, last channel.Key) map[channel.Key]string {
 		GinkgoHelper()
 		names := make(map[channel.Key]string)
-		for {
-			ch := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+			first := distchannel.NewKey(last.Lease(), 1)
+			for key := first; key <= last; key++ {
+				ch := channel.Channel{
+					RawKey:   key,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				if err := w.Set(ctx, &ch); err != nil {
+					return err
+				}
+				names[key] = ch.Name
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			names[ch.Key()] = ch.Name
-			if ch.Key() >= last {
-				Expect(ch.Key()).To(Equal(last))
-				return names
-			}
-		}
+			return nil
+		})).To(Succeed())
+		// The open of a store that holds the channels counts their keys as issued.
+		Expect(node.Channel.Reserve(ctx, channel.Keys{last})).To(Succeed())
+		return names
 	}
 
 	// importFile imports the file at path as the import route does, into proj when
@@ -99,12 +107,12 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		}
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readAll)
 			write, err := imp.Decode(LoadEnvelope(path), name)
 			if err != nil {
 				return err
 			}
-			if err = imp.Err(); err != nil {
+			if err := imp.Err(); err != nil {
 				return err
 			}
 			id, err = write(ctx, tx, opts)
@@ -127,13 +135,19 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		return string(MustSucceed(json.Marshal(MustSucceed(exp.Export(id)))))
 	}
 
-	logChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+	retrieveLog := func(ctx SpecContext, key uuid.UUID) log.Log {
 		GinkgoHelper()
 		var lg log.Log
 		Expect(l.Log.NewRetrieve().
 			Where(log.MatchKeys(key)).
 			Entry(&lg).
 			Exec(ctx, db)).To(Succeed())
+		return lg
+	}
+
+	logChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+		GinkgoHelper()
+		lg := retrieveLog(ctx, key)
 		keys := make([]channel.Key, len(lg.Channels))
 		for i, e := range lg.Channels {
 			keys[i] = e.Channel
@@ -141,14 +155,19 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		return keys
 	}
 
-	plotChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+	retrievePlot := func(ctx SpecContext, key uuid.UUID) lineplot.LinePlot {
 		GinkgoHelper()
 		var lp lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().
 			Where(lineplot.MatchKeys(key)).
 			Entry(&lp).
 			Exec(ctx, db)).To(Succeed())
-		return lp.Channels.Y1
+		return lp
+	}
+
+	plotChannels := func(ctx SpecContext, key uuid.UUID) []channel.Key {
+		GinkgoHelper()
+		return retrievePlot(ctx, key).Channels.Y1
 	}
 
 	cellChannel := func(ctx SpecContext, key uuid.UUID) channel.Key {
@@ -158,7 +177,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			Where(table.MatchKeys(key)).
 			Entry(&tbl).
 			Exec(ctx, db)).To(Succeed())
-		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
+		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
 		return cell.Channel
 	}
@@ -174,6 +193,22 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		Expect(ok).To(BeTrue())
 		return src.Graph.Inputs["on_pt"]["channel"]
 	}
+
+	It("Should keep the text of a line plot as v0.62 drew it", func(ctx SpecContext) {
+		lp := retrievePlot(ctx, importReleased(ctx, "line_plot.json", true))
+		small := texttestutil.Fixed(12, 400)
+		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
+		Expect(lp.Axes.X1.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y1.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y2.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y3.LabelStyle).To(Equal(small))
+		Expect(lp.Axes.Y4.LabelStyle).To(Equal(small))
+	})
+
+	It("Should keep the text of a log as v0.62 drew it", func(ctx SpecContext) {
+		lg := retrieveLog(ctx, importReleased(ctx, "log.json", true))
+		Expect(lg.TextStyle).To(Equal(texttestutil.Fixed(13, 400)))
+	})
 
 	Describe("On a Core that issued the keys of the files", func() {
 		var names map[channel.Key]string
@@ -216,7 +251,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 
 		It("Should bind the channels of a project bundle", func(ctx SpecContext) {
 			b := MustSucceed(l.Bundle.Decode(
-				ctx, LoadBundle(released("project")), "Stand.zip", readAll,
+				ctx, LoadBundle(released("project")), "Stand.zip", readAll, nil,
 			))
 			tx := DeferClose(db.OpenTx())
 			imported := MustSucceed(l.Bundle.Import(ctx, tx, b))
@@ -236,9 +271,10 @@ var _ = Describe("Files of core/v0.62.0", func() {
 				To(BeEmpty())
 		})
 
-		It("Should clear the channel input of a graph Arc", func(ctx SpecContext) {
-			Expect(arcInput(ctx, importReleased(ctx, "arc_graph.json", false))).
-				To(BeNumerically("==", 0))
+		// The only node of the graph has no edges, so the text leaves it out.
+		It("Should write a graph Arc as text with no channel", func(ctx SpecContext) {
+			key := importReleased(ctx, "arc_graph.json", false)
+			Expect(sourceOf(ctx, node, key)).To(BeEmpty())
 		})
 	})
 })

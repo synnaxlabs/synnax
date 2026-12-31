@@ -9,13 +9,13 @@
 
 export * from "@/schematic/node/common/handle/Boundary";
 export * from "@/schematic/node/common/handle/Handle";
-export * from "@/schematic/node/common/handle/Linear";
 export {
   EndsProvider,
   type Held,
   type HeldLine,
   occupiedOf,
   OccupiedProvider,
+  useAllTubes,
   useEnds,
   useHeld,
   useTubes,
@@ -23,7 +23,6 @@ export {
 export * from "@/schematic/node/common/handle/position";
 export * from "@/schematic/node/common/handle/Rectangle";
 export {
-  createStarts,
   type Starts,
   StartsProvider,
   useReportStarts,

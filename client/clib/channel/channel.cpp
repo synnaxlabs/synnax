@@ -23,7 +23,6 @@ int32_t synnax_channel_retrieve_keys(
     const char *names,
     const size_t name_count,
     uint32_t *out_keys,
-    uint32_t *out_index_keys,
     char *out_dtypes,
     const size_t out_dtypes_size,
     SynnaxError *err
@@ -31,7 +30,7 @@ int32_t synnax_channel_retrieve_keys(
     clear_err(err);
     if (client == nullptr || names == nullptr || out_keys == nullptr)
         return validation_err(err, "null client, names, or out_keys");
-    try {
+    return guard(err, [&] {
         // LabVIEW's CLFN has no array-of-C-string-pointers type, so names arrives as a
         // single '\n'-delimited string (Array To Spreadsheet String); split it back
         // out.
@@ -44,10 +43,7 @@ int32_t synnax_channel_retrieve_keys(
             );
 
         auto [channels, c_err] = client->client.channels.retrieve(req);
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
 
         std::unordered_map<std::string, const synnax::channel::Channel *> by_name;
         by_name.reserve(channels.size());
@@ -63,12 +59,10 @@ int32_t synnax_channel_retrieve_keys(
             const auto it = by_name.find(req[i]);
             if (it == by_name.end()) {
                 out_keys[i] = 0;
-                if (out_index_keys != nullptr) out_index_keys[i] = 0;
                 if (!missing.empty()) missing += ", ";
                 missing += "\"" + req[i] + "\"";
             } else {
                 out_keys[i] = it->second->key;
-                if (out_index_keys != nullptr) out_index_keys[i] = it->second->index;
                 types += it->second->data_type.name();
             }
         }
@@ -83,25 +77,16 @@ int32_t synnax_channel_retrieve_keys(
         }
         if (!missing.empty()) {
             const auto nf = synnax::errors::not_found_error("channels", missing);
-            set_err(err, CODE_ERROR, nf.type(), nf.data());
-            return CODE_ERROR;
+            return client_err(err, nf);
         }
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t synnax_channel_create(
     const SynnaxClient *client,
     const char *names,
     const char *data_types,
-    const uint8_t *is_index,
-    const uint32_t *index,
     const uint8_t *is_virtual,
     const size_t count,
     uint32_t *out_keys,
@@ -111,7 +96,7 @@ int32_t synnax_channel_create(
     if (client == nullptr || out_keys == nullptr)
         return validation_err(err, "null client or out_keys");
     if (count == 0) return validation_err(err, "create requires at least one channel");
-    try {
+    return guard(err, [&] {
         const std::vector<std::string> name_list = split_newlines(names);
         const std::vector<std::string> dtype_list = split_newlines(data_types);
         if (name_list.size() != count || dtype_list.size() != count)
@@ -127,16 +112,11 @@ int32_t synnax_channel_create(
             synnax::channel::Channel ch;
             ch.name = name_list[i];
             ch.data_type = x::telem::DataType{dtype_list[i]};
-            ch.is_index = is_index != nullptr && is_index[i] != 0;
-            ch.index = index != nullptr ? index[i] : 0;
             ch.is_virtual = is_virtual != nullptr && is_virtual[i] != 0;
             chans.push_back(std::move(ch));
         }
         const auto c_err = client->client.channels.create(chans);
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
         for (size_t i = 0; i < count; i++) {
             if (chans[i].key == 0) {
                 set_err(
@@ -150,11 +130,5 @@ int32_t synnax_channel_create(
             out_keys[i] = chans[i].key;
         }
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }

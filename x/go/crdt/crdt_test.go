@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("CRDT", func() {
@@ -76,10 +77,9 @@ var _ = Describe("CRDT", func() {
 		It("Should report the id at a live index", func() {
 			t := crdt.New(1)
 			ops := t.Insert(0, "ab")
-			id, ok := t.IndexToID(1)
-			Expect(ok).To(BeTrue())
+			id := MustBeOK(t.IndexToID(1))
 			Expect(id).To(Equal(ops[1].ID))
-			_, ok = t.IndexToID(2)
+			_, ok := t.IndexToID(2)
 			Expect(ok).To(BeFalse())
 		})
 	})
@@ -209,6 +209,31 @@ var _ = Describe("CRDT", func() {
 			t.Delete(6, 5)
 			Expect(t.Collectable()).To(HaveLen(5))
 		})
+
+		DescribeTable(
+			"Should never anchor a new insert to a collectable tombstone",
+			func(edit func(t *crdt.Text), index int, expected string) {
+				t := crdt.New(1)
+				edit(t)
+				collectable := set.New(t.Collectable()...)
+				Expect(collectable).ToNot(BeEmpty())
+				ops := t.Insert(index, "N")
+				Expect(ops).To(HaveLen(1))
+				Expect(collectable.Contains(ops[0].Origin)).To(BeFalse())
+				Expect(t.String()).To(Equal(expected))
+			},
+			Entry("between a tombstone and its live parent", func(t *crdt.Text) {
+				t.Insert(0, "R")
+				t.Insert(0, "L")
+				t.Insert(1, "X")
+				t.Delete(1, 1)
+			}, 1, "LNR"),
+			Entry("at the start before a leftmost tombstone", func(t *crdt.Text) {
+				t.Insert(0, "R")
+				t.Insert(0, "X")
+				t.Delete(0, 1)
+			}, 0, "NR"),
+		)
 
 		It("Should not collect a tombstone a live character anchors to", func() {
 			t := crdt.New(1)

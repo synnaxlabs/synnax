@@ -11,66 +11,23 @@ package cesium_test
 
 import (
 	"context"
-	"path"
 	"sync"
-	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// nextLogFS blocks each open of the file of log 2, in any directory, until next closes,
-// and keeps in end the furthest end of a write to the file of log 1.
-type nextLogFS struct {
-	xfs.FS
-	next <-chan struct{}
-	end  *atomic.Int64
-}
-
-func (f nextLogFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return nextLogFS{FS: sub, next: f.next, end: f.end}, nil
-}
-
-func (f nextLogFS) Open(name string, flag int) (xfs.File, error) {
-	switch path.Base(name) {
-	case log.Name(2):
-		<-f.next
-	case log.Name(1):
-		file, err := f.FS.Open(name, flag)
-		if err != nil {
-			return nil, err
-		}
-		return liveLogFile{File: file, end: f.end}, nil
-	}
-	return f.FS.Open(name, flag)
-}
-
-type liveLogFile struct {
-	xfs.File
-	end *atomic.Int64
-}
-
-func (f liveLogFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	for end := off + int64(n); ; {
-		last := f.end.Load()
-		if end <= last || f.end.CompareAndSwap(last, end) {
-			break
-		}
-	}
-	return n, err
-}
+var errNoNextLog = errors.Wrap(syscall.ENOSPC, "no room for log 2")
 
 var _ = Describe("Check: a Sync that the full log refuses", func() {
 	const (
@@ -85,8 +42,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		return db, GoRun(ctx, db.Run)
@@ -140,44 +96,55 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 		"another writer through the switch to make them durable in the next log",
 		func(ctx SpecContext) {
 			mem := xfs.NewMem()
-			next, end := make(chan struct{}), &atomic.Int64{}
+			next := make(chan struct{})
 			var once sync.Once
 			prepare := func() { once.Do(func() { close(next) }) }
-			db, stop := openDB(ctx, nextLogFS{FS: mem, next: next, end: end})
+			disk := fstestutil.Intercept(mem)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen && c.Path == log.Name(2)
+			}, func(_ *fstestutil.Call, open func() error) error {
+				select {
+				case <-next:
+					return open()
+				default:
+					return errNoNextLog
+				}
+			})
+			end := syncedEnd(disk)
+			db, stop := openDB(ctx, disk)
 			// The open fills log 1 with zeros.
 			end.Store(0)
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			})
-			// The checkpointer of a DB that closes must get past the open of log 2.
 			DeferCleanup(prepare)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
+			types := testutil.Types(
+				testutil.Channel{
 					Key:      idxA,
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      dataA,
 					Index:    idxA,
 					DataType: telem.Int64T,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      idxB,
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      dataB,
 					Index:    idxB,
 					DataType: telem.Int64T,
 				},
-			)).To(Succeed())
+			)
 			a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keysA,
 				Clock:    idxA,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(write(ctx, a, keysA, 10, 11)).To(Succeed())
 			Expect(a.Sync(ctx)).To(Succeed())
@@ -185,23 +152,42 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				Channels: keysB,
 				Clock:    idxB,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
-			// Log 2 is not ready, so the log takes commits past three quarters, up to
-			// the delete reserve, then deletes into the reserve, where a Commit does
-			// not fit.
+			// Each key of gone holds one sample, so its Delete goes in the log.
+			gone := make([]cesium.ChannelKey, 1024)
+			goneTypes := testutil.Types(
+				testutil.Channel{Key: 99, IsIndex: true, DataType: telem.TimestampT},
+			)
+			goneSeries := make([]telem.Series, len(gone)+1)
+			goneSeries[0] = telem.NewSeriesSecondsTSV(30)
+			for i := range gone {
+				gone[i] = cesium.ChannelKey(100 + i)
+				goneTypes[gone[i]] = telem.Int64T
+				goneSeries[i+1] = telem.NewSeriesV[int64](30)
+			}
+			goneKeys := append([]cesium.ChannelKey{99}, gone...)
+			g := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: goneKeys,
+				Clock:    99,
+				Start:    30 * telem.SecondTS,
+				Types:    goneTypes,
+			}))
+			MustSucceed2(g.Write(ctx, telem.MultiFrame(goneKeys, goneSeries), nil))
+			MustSucceed2(g.Commit(ctx, nil))
+			Expect(g.Close(ctx)).To(Succeed())
+			// The disk has no room for log 2, so the log takes commits past three
+			// quarters, up to the delete reserve, then deletes into the reserve, where
+			// a Commit does not fit.
 			const fence = minLogFileSize - log.DeleteReserve
 			Expect(
 				fillLog(ctx, db, filler, endsPast(end, fence-4*log.BlockSize)),
 			).To(Succeed())
-			for key := cesium.ChannelKey(100); end.Load() <= fence; key++ {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key:      key,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
-				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+			for i := 0; end.Load() <= fence; i++ {
+				Expect(i).To(BeNumerically("<", len(gone)), "keys left to delete")
+				Expect(db.Delete(gone[i : i+1])).To(Succeed())
 			}
 			full := MatchError(
 				ContainSubstring("does not fit in log 1: log file is full"),
@@ -218,6 +204,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 					Channels: keysA,
 					Clock:    idxA,
 					Start:    20 * telem.SecondTS,
+					Types:    types,
 				})
 				if err != nil {
 					return err

@@ -44,7 +44,10 @@ func (logger) Errorf(
 	GinkgoWriter.Printf(format+"\n", args...)
 }
 
-func (logger) Fatalf(format string, args ...any) { Fail(fmt.Sprintf(format, args...)) }
+func (logger) Fatalf(format string, args ...any) {
+	GinkgoHelper()
+	Fail(fmt.Sprintf(format, args...))
+}
 
 // strict returns disk after a crash that keeps only its durable state.
 func strict(disk *fault.FS) *fault.FS {

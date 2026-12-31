@@ -32,16 +32,39 @@ const (
 	ConcurrencyShared Concurrency = versions.ConcurrencyShared
 )
 
-// Subject is an entity that can hold control authority over a resource. Typically
-// represents a user, process, or service.
+// Reference names a record that a subject points at, by its type and key.
+type Reference struct {
+	// Type is the type of the record, such as task or user.
+	Type string `json:"type" msgpack:"type"`
+	// Key is the key of the record.
+	Key string `json:"key" msgpack:"key"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r Reference) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("type", r.Type)
+	v.NotEmptyString("key", r.Key)
+	return v.Error()
+}
+
+// Subject is an entity that can hold control authority over a resource.
 type Subject struct {
-	// Key is a unique identifier for the subject.
+	// Key identifies the subject. The Core makes it when a writer opens, and it only
+	// tells subjects apart.
 	Key string `json:"key" msgpack:"key"`
 	// Name is a human-readable name for the subject.
 	Name string `json:"name" msgpack:"name"`
 	// Group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
 	Group uint32 `json:"group" msgpack:"group"`
+	// Source is what opened the writer, such as a schematic or a task, as the writer
+	// tells it. A script has none.
+	Source *Reference `json:"source,omitzero" msgpack:"source,omitempty"`
+	// Owner is the user or rack that logged in to open the writer. The Core fills it
+	// in, and leaves it out for a writer of its own.
+	Owner *Reference `json:"owner,omitzero" msgpack:"owner,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -50,6 +73,36 @@ func (s Subject) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("key", s.Key)
 	v.NotEmptyString("name", s.Name)
+	if s.Source != nil {
+		v.Exec(func() error { return validate.PathedError(s.Source.Validate(), "source") })
+	}
+	if s.Owner != nil {
+		v.Exec(func() error { return validate.PathedError(s.Owner.Validate(), "owner") })
+	}
+	return v.Error()
+}
+
+// WriterSubject is what a writer tells about its control subject when it opens. The
+// Core adds the key and the owner.
+type WriterSubject struct {
+	// Name is a human-readable name for the subject. When it is empty, the Core names
+	// the subject after the login that opens the writer.
+	Name string `json:"name" msgpack:"name"`
+	// Group is an optional identifier shared by subjects from the same logical group
+	// (e.g., all writers from the same Driver rack).
+	Group uint32 `json:"group" msgpack:"group"`
+	// Source is what opens the writer, such as a schematic or a task. A script has
+	// none. The Core lets one writer of a task control a channel at a time.
+	Source *Reference `json:"source,omitzero" msgpack:"source,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriterSubject) Validate() error {
+	v := validate.New()
+	if w.Source != nil {
+		v.Exec(func() error { return validate.PathedError(w.Source.Validate(), "source") })
+	}
 	return v.Error()
 }
 
@@ -71,7 +124,7 @@ type State[R any] struct {
 // resource is uncontrolled after the transfer.
 //
 // If both From and To are nil, no transfer occurred. If both From and To are not nil,
-// and From.Subject != To.Subject, a transfer occurred.
+// and their subject keys or authorities differ, a transfer occurred.
 type Transfer[R comparable] struct {
 	// From is the previous authority holder. Null on initial acquire.
 	From *State[R] `json:"from,omitzero" msgpack:"from,omitempty"`

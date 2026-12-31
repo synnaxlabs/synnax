@@ -158,6 +158,10 @@ func (*testService) Match(map[string]any) bool { return false }
 
 func (*testService) RequiresLinks() bool { return false }
 
+func (*testService) Format(string) imex.Format {
+	return imex.Format{Type: resource.TypeChannel, Version: 3}
+}
+
 func (s *testService) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -203,6 +207,8 @@ func (errorService) Match(map[string]any) bool { return false }
 
 func (errorService) RequiresLinks() bool { return false }
 
+func (errorService) Format(string) imex.Format { return imex.Format{} }
+
 func (errorService) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return nil, errors.New("importer error: forced failure")
 }
@@ -223,6 +229,8 @@ type noopImporter struct {
 func (noopImporter) Match(map[string]any) bool { return false }
 
 func (n noopImporter) RequiresLinks() bool { return n.required }
+
+func (n noopImporter) Format(string) imex.Format { return imex.Format{Type: n.typ} }
 
 func (n noopImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
@@ -275,6 +283,26 @@ func (n noopExporter) Export(
 		return imex.Envelope{}, err
 	}
 	return env, nil
+}
+
+// moveImporter keeps the move of the options of its last import.
+type moveImporter struct{ move gorp.MoveFunc }
+
+var _ imex.Importer = (*moveImporter)(nil)
+
+func (*moveImporter) Match(map[string]any) bool { return false }
+
+func (*moveImporter) RequiresLinks() bool { return false }
+
+func (*moveImporter) Format(string) imex.Format { return imex.Format{} }
+
+func (m *moveImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
+	return func(
+		_ context.Context, _ gorp.Tx, opts imex.ImportOptions,
+	) (resource.ID, error) {
+		m.move = opts.Move
+		return resource.ID{Type: "times", Key: "1"}, nil
+	}, nil
 }
 
 var _ = Describe("Service", func() {
@@ -550,6 +578,99 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Moves", func() {
+		moved := func() gorp.MoveFunc {
+			return func(
+				context.Context, gorp.Tx, uint8, []gorp.Target,
+			) (map[gorp.Target]gorp.Target, error) {
+				return nil, nil
+			}
+		}
+
+		It("Should set the move of the envelope for its importer", func(
+			ctx SpecContext,
+		) {
+			var asked imex.Envelope
+			moving := imex.NewService(imex.ServiceConfig{
+				Moves: func(env imex.Envelope, _ imex.ImportOptions) gorp.MoveFunc {
+					asked = env
+					return moved()
+				},
+			})
+			importer := &moveImporter{}
+			Expect(moving.RegisterImporter("times", importer)).To(Succeed())
+			env := sampleEnvelope("Times", "times")
+			MustSucceed(moving.Import(ctx, db, env, imex.ImportOptions{}))
+			Expect(importer.move).ToNot(BeNil())
+			Expect(asked.Name).To(Equal("Times"))
+			Expect(asked.Type).To(Equal("times"))
+		})
+
+		It("Should clear the move of a caller without the config", func(
+			ctx SpecContext,
+		) {
+			plain := imex.NewService()
+			importer := &moveImporter{}
+			Expect(plain.RegisterImporter("times", importer)).To(Succeed())
+			MustSucceed(plain.Import(
+				ctx, db, sampleEnvelope("Times", "times"),
+				imex.ImportOptions{Move: moved()},
+			))
+			Expect(importer.move).To(BeNil())
+		})
+	})
+
+	Describe("PlanMove", func() {
+		target := gorp.NewTarget("channel", uint32(7))
+
+		It("Should give the path that the config returns", func(ctx SpecContext) {
+			planning := imex.NewService(imex.ServiceConfig{
+				PlanMove: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					env imex.Envelope,
+					_ imex.ImportOptions,
+					t gorp.Target,
+				) (string, bool, error) {
+					return env.Type + "." + t.Key, true, nil
+				},
+			})
+			Expect(planning.RegisterImporter("times", &moveImporter{})).To(Succeed())
+			path, moves := MustSucceed2(planning.PlanMove(
+				ctx, db, sampleEnvelope("Times", "times"), imex.ImportOptions{}, target,
+			))
+			Expect(moves).To(BeTrue())
+			Expect(path).To(Equal("times.7"))
+			Expect(planning.PlanMove(
+				ctx, db, sampleEnvelope("Times", "none"), imex.ImportOptions{}, target,
+			)).Error().To(MatchError(ContainSubstring("no importer registered")))
+		})
+
+		It("Should move nothing without the config", func(ctx SpecContext) {
+			path, moves := MustSucceed2(imex.NewService().PlanMove(
+				ctx, db, sampleEnvelope("Times", "times"), imex.ImportOptions{}, target,
+			))
+			Expect(moves).To(BeFalse())
+			Expect(path).To(BeEmpty())
+		})
+	})
+
+	Describe("Format", func() {
+		It("Should return the format of the importer of the type", func() {
+			Expect(svc.Format(imex.Envelope{Type: string(resource.TypeChannel)})).
+				To(Equal(imex.Format{Type: resource.TypeChannel, Version: 3}))
+		})
+
+		It("Should refuse a type with no importer", func() {
+			Expect(svc.Format(imex.Envelope{Type: "nonexistent"})).Error().To(
+				SatisfyAll(
+					MatchError(ContainSubstring("no importer registered")),
+					MatchError(validate.ErrValidation),
+				),
+			)
+		})
+	})
+
 	Describe("RequiresLinks", func() {
 		var s *imex.Service
 		BeforeEach(func() {
@@ -631,6 +752,18 @@ var _ = Describe("Service", func() {
 				Expect(MustSucceed(ts.Retrieve(ctx, "Decoded Log")).Key).
 					To(Equal(id.Key))
 			},
+		)
+
+		DescribeTable(
+			"Should remove the whitespace at the ends of the name",
+			func(ctx SpecContext, name, file, expected string) {
+				env := sampleEnvelope(name, resource.TypeChannel)
+				write := MustSucceed(svc.Decode(ctx, env, file))
+				id := MustSucceed(write(ctx, db, imex.ImportOptions{}))
+				Expect(MustSucceed(ts.Retrieve(ctx, expected)).Key).To(Equal(id.Key))
+			},
+			Entry("of the envelope", " Trimmed\u00A0", "", "Trimmed"),
+			Entry("of the filename", "\t ", "dir/ From file .json", "From file"),
 		)
 
 		It(

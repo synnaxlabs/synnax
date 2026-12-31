@@ -90,7 +90,7 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 		gone   bool
 	)
 	for key, sr := range res.Frame.Entries() {
-		if record, ok := s.service.records[key]; ok {
+		if record, ok := s.service.cfg.Records[key]; ok {
 			keep := allowed
 			if record.Deleted {
 				keep = deleted
@@ -127,25 +127,27 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 // or a gone check can hide a change on any of them, and record channels store no
 // samples.
 func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
-	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
-	for key := range s.service.records {
+	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.cfg.Records))
+	for key := range s.service.cfg.Records {
 		ranges[key] = telem.TimeRange{}
 	}
 	return ranges
 }
 
-// allowed returns the check of the subject's current policies, adds them to held, and
-// returns whether they grant other access than the policies of the last check.
+// allowed returns the check of the subject's current rights. It adds the policies to
+// held, and returns whether they grant other access than the policies of the last
+// check.
 func (s *recordFilter) allowed(
 	ctx context.Context,
 ) (func(resource.ID) bool, bool, error) {
-	var policies []policy.Policy
-	if err := s.service.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		policies, err = s.service.access.NewEnforcer(snap).Policies(ctx, s.subject)
+	var rights rbac.Rights
+	if err := s.service.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		rights, err = s.service.cfg.RBAC.NewEnforcer(snap).Rights(ctx, s.subject)
 		return err
 	}); err != nil {
 		return nil, false, err
 	}
+	policies := rights.Policies()
 	// The policies come in no fixed order, and SameAccess compares them in order.
 	slices.SortFunc(policies, func(a, b policy.Policy) int {
 		return a.Key.Compare(b.Key)
@@ -155,12 +157,12 @@ func (s *recordFilter) allowed(
 	}
 	changed := !rbac.SameAccess(s.policies, policies)
 	s.policies = policies
-	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
+	return rights.Allowed(access.ActionRetrieve), changed, nil
 }
 
 func (s *recordFilter) carriesRecords(fr Frame) bool {
 	for key := range fr.Keys() {
-		if _, ok := s.service.records[key]; ok {
+		if _, ok := s.service.cfg.Records[key]; ok {
 			return true
 		}
 	}
@@ -207,6 +209,7 @@ func keepAllowed(
 		Alignment:         series.Alignment,
 		AlignmentMultiple: series.AlignmentMultiple,
 		Clock:             series.Clock,
+		Unit:              series.Unit,
 	}
 	variable := series.DataType.IsVariable()
 	anyGone := false

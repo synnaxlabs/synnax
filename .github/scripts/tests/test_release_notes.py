@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH, git, init_repo
+from scripts_common import FakeGH, git, init_repo, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release_notes.sh"
 PULL = "https://github.com/synnaxlabs/synnax/pull"
@@ -41,11 +40,7 @@ class Harness:
         self.commit("root")
         self.gh = FakeGH(path)
         self.gh.serve("api */releases/generate-notes", {"body": body})
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
 
     def git(self, *args: str) -> str:
         return git(self.path, *args)

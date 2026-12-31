@@ -11,7 +11,6 @@ package server
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -30,6 +29,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Server]
+	named      group.NamedTable[Key, *Server]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -37,6 +37,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a server whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -56,23 +63,22 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create normalizes the request paths and queries of s, stores it, and writes a
-// pending status when it has none. An existing status takes the name and rack of s. A
-// server with a nil key gets a new one. It returns a validation error when s is
-// invalid, its key exists, it holds a duplicate binding, or it names a rack or auth
-// secret that does not exist. After the transaction commits, Create broadcasts a
-// create action that carries the stored server.
+// Create stores s, and writes a pending status when it has none. An existing status
+// takes the name and rack of s. A server with a nil key gets a new one. It returns a
+// validation error when s is invalid, its key exists, its name is taken, or it names a
+// rack or auth secret that does not exist. After the transaction commits, Create
+// broadcasts a create action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := prepare(s); err != nil {
+	if err := s.Validate(); err != nil {
 		return err
 	}
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -86,29 +92,24 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path of the server that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
-// Apply returns the actions that the Core adds: a set of each binding request that
-// storing normalized. The broadcast carries them after the dispatched actions. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result is invalid, and an error wrapping query.ErrNotFound when no server is stored
-// under key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no server is stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
-		return nil, nil
+		return nil
 	}
-	var added []Action
 	if err := w.update(ctx, key, func(s Server) (Server, error) {
-		next, err := Reduce(s, acts...)
-		added = normalizing(next)
-		return next, err
+		return Reduce(s, acts...)
 	}); err != nil {
-		return nil, err
+		return err
 	}
-	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
-	return added, nil
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
@@ -133,14 +134,14 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = prepare(&updated); err != nil {
+			if err := updated.Validate(); err != nil {
 				return nil, err
 			}
 			next = updated
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

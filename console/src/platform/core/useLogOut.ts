@@ -14,9 +14,9 @@ import { deleteToken } from "@/platform/core/token";
 import { Session } from "@/session";
 
 /**
- * Logs out of the selected Core: ends its session, forgets the saved token and the
- * password, and clears the session state. The local state clears at once, and the Core
- * side follows; a session the Core cannot be asked to end idles out.
+ * Logs out of the selected Core: ends its session, forgets the saved token, the
+ * password, and who logged in, and clears the session state. The local state clears at
+ * once, and the Core side follows; a session the Core cannot be asked to end idles out.
  */
 export const useLogOut = (): (() => void) => {
   const client = Synnax.use();
@@ -31,7 +31,10 @@ export const useLogOut = (): (() => void) => {
       handleError(async () => await deleteToken(core), "Failed to forget the session");
     handleError(async () => await client?.auth.logOut(), "Failed to log out");
     clearSession();
-    if (core != null)
-      dispatch(Session.Core.set({ ...core, password: "", token: undefined }));
+    if (core == null) return;
+    dispatch(
+      Session.Core.set({ ...core, username: "", password: "", token: undefined }),
+    );
+    dispatch(Session.Core.setUser({ key: core.key, user: undefined }));
   };
 };

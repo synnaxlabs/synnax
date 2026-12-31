@@ -42,7 +42,7 @@ func table(b []byte) uint64                { return binary.LittleEndian.Uint64(b
 // at returns the file offset of field of record of section kind of head b.
 func at(b []byte, kind int, record, field uint64) uint64 {
 	off, _ := section(b, kind)
-	size := []uint64{0, 48, 1, 24, 20, 32, 36, 96, 4, 4}[kind]
+	size := []uint64{0, 48, 1, 24, 32, 32, 36, 96, 4, 4}[kind]
 	return off + record*size + field
 }
 
@@ -90,39 +90,52 @@ var headRefusals = []headRefusal{
 	{"keys out of order", func(b []byte) []byte {
 		put32(b, at(b, 4, 1, 0), 5)
 		return b
-	}, place.ErrCorrupt, "key 5 is not above key 5"},
+	}, place.ErrCorrupt, "channel record 1 of head 3 is out of order"},
 	{"segment index", func(b []byte) []byte {
 		put32(b, at(b, 4, 0, 4), 1)
 		return b
-	}, place.ErrCorrupt, "key 5 has segment records 1 to 2"},
-	{"a tombstone index", func(b []byte) []byte {
-		put32(b, at(b, 4, 0, 8), 1)
+	}, place.ErrCorrupt, "channel record 0 of head 3 is out of order"},
+	{"segment index past the last segment record", func(b []byte) []byte {
+		put32(b, at(b, 4, 2, 4), 99)
 		return b
-	}, place.ErrCorrupt, "names tombstones or parts"},
-	{"a part index", func(b []byte) []byte {
-		put32(b, at(b, 4, 2, 16), 0)
+	}, place.ErrCorrupt, "channel record 2 of head 3 is out of order"},
+	{"a newest part below the oldest", func(b []byte) []byte {
+		put32(b, at(b, 4, 2, 12), 0)
 		return b
-	}, place.ErrCorrupt, "names tombstones or parts"},
+	}, place.ErrCorrupt, "names parts 4294967295 to 0 of 0"},
+	{"a part range past the parts", func(b []byte) []byte {
+		put32(b, at(b, 4, 0, 8), 0)
+		put32(b, at(b, 4, 0, 12), 0)
+		return b
+	}, place.ErrCorrupt, "key 5 names parts 0 to 0 of 0"},
+	{"a channel record with parted bytes and no part", func(b []byte) []byte {
+		put64(b, at(b, 4, 1, 16), 8)
+		return b
+	}, place.ErrCorrupt, "key 6 has 8 parted bytes up to stamp 0 and no part"},
+	{"a channel record with a last stamp in parts and no part", func(b []byte) []byte {
+		put64(b, at(b, 4, 1, 24), 70)
+		return b
+	}, place.ErrCorrupt, "key 6 has 0 parted bytes up to stamp 70 and no part"},
+	{"a channel record with no segment and no part", func(b []byte) []byte {
+		put32(b, at(b, 4, 1, 4), 0)
+		return b
+	}, place.ErrCorrupt, "key 5 has no segment record and no part"},
 	{"segment flag", func(b []byte) []byte {
-		b[at(b, 5, 2, 27)] = 2
+		b[at(b, 5, 2, 27)] = 8
 		return b
 	}, place.ErrCorrupt, "segment 3 has unknown flags"},
-	{"segment reserved byte", func(b []byte) []byte {
-		b[at(b, 5, 2, 30)] = 1
-		return b
-	}, place.ErrCorrupt, "segment 3 has unknown flags or a set reserved byte"},
 	{"segments out of order", func(b []byte) []byte {
 		put64(b, at(b, 5, 0, 0), 13)
 		return b
-	}, place.ErrCorrupt, "segment 12 of key 5 is not above segment 13"},
+	}, place.ErrCorrupt, "segment 12 of head 3 is out of order"},
 	{"a segment named twice in a key", func(b []byte) []byte {
 		put64(b, at(b, 5, 1, 0), 2)
 		return b
-	}, place.ErrCorrupt, "segment 2 of key 5 is not above segment 2"},
+	}, place.ErrCorrupt, "segment 2 of head 3 is out of order"},
 	{"pointer index", func(b []byte) []byte {
 		put32(b, at(b, 5, 0, 20), 1)
 		return b
-	}, place.ErrCorrupt, "segment 2 has pointer records 1 to 1"},
+	}, place.ErrCorrupt, "segment 2 of head 3 is out of order"},
 	{"a clock the section leaves out", func(b []byte) []byte {
 		put32(b, at(b, 5, 2, 8), 8)
 		return b

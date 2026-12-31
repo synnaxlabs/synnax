@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// ChannelNameNote tells a person how to give a channel where the text has a value.
+const ChannelNameNote = "write the name of the channel"
+
 var (
 	// Syntax is source text that the parser rejects.
 	Syntax = diagnostics.Kind{
@@ -46,18 +49,6 @@ var (
     return f"value {}"
 }`,
 	}
-	// SubtractionSpacing is a binary minus with no space on one of its sides.
-	SubtractionSpacing = diagnostics.Kind{
-		Code:     "E1003",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "subtraction requires whitespace on both sides of '-'",
-		Problem: "Only possible when the flag for channel names with dashes is " +
-			"on. Then `a-b` is a channel name, so a subtraction needs a space on " +
-			"each side of the `-`.",
-		Example: `func f(a f64, b f64) f64 {
-    return a -b
-}`,
-	}
 	// ParenSpacing is a name with a space before its paren.
 	ParenSpacing = diagnostics.Kind{
 		Code:     "E1004",
@@ -68,6 +59,19 @@ var (
 		Example: `func greet (text str) str {
     return text
 }`,
+	}
+	// BraceSpacing is the name of a struct with a space before its brace.
+	BraceSpacing = diagnostics.Kind{
+		Code:     "E1005",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "space before '{'",
+		Problem: "The name of a struct has a space before its `{`. The `{` of a " +
+			"struct value must touch the name of the struct.",
+		Example: `struct tank {
+    pt chan f32,
+}
+
+tank_a := tank {pt = tank_pt}`,
 	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
@@ -198,6 +202,17 @@ func f(x f64) u8 {
     return t
 }`,
 	}
+	// SeriesLengthMismatch is an operation on series of different lengths.
+	SeriesLengthMismatch = diagnostics.Kind{
+		Code:     "E2012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "series length mismatch",
+		Problem: "An operation combines two series, and their literals give them " +
+			"different lengths.",
+		Example: `func f() {
+    x := [1, 2] + [1]
+}`,
+	}
 	// TruthyCondition is a number or a string used as a condition.
 	TruthyCondition = diagnostics.Kind{
 		Code:     "W2000",
@@ -241,6 +256,28 @@ func f(x f64) u8 {
 			"`5`, not `5000`.",
 		Example: `func f() {
     d i64 ms := i64(5s)
+}`,
+	}
+	// UnitConverted is a value that converts to another unit. The compiler reports it
+	// only when asked for each conversion.
+	UnitConverted = diagnostics.Kind{
+		Code:     "W2004",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted",
+		Problem: "A value converts to the unit of the value or the name that it goes " +
+			"with. The check of a program after a channel gets a unit reports it.",
+	}
+	// UnitConvertedTwice is a value that the code converts by hand before a write that
+	// converts it too.
+	UnitConvertedTwice = diagnostics.Kind{
+		Code:     "W2005",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted twice",
+		Problem: "The code multiplies or divides a value by the factor between two " +
+			"units, and the write converts it again. Remove the factor.",
+		Example: `func f() {
+    pressure f64 psi := 50psi
+    in_bar f64 bar := pressure * 0.0689
 }`,
 	}
 
@@ -385,6 +422,20 @@ func b() {
     a()
 }`,
 	}
+	// StructValue is a struct, or a value of one, that Arc does not accept.
+	StructValue = diagnostics.Kind{
+		Code:     "E3012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid struct",
+		Problem: "A struct value does not give each field of its struct one time, " +
+			"or a struct is in a place that does not accept it.",
+		Example: `struct tank {
+    pt    chan f32,
+    limit f32,
+}
+
+tank_a := tank{pt = tank_pt}`,
+	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
 		Code:     "W3000",
@@ -466,12 +517,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow or inline in a module.
+	// ModuleFlow is a top-level flow in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow or inline",
-		Problem:  "A module has a top-level flow or `inline`.",
+		Message:  "a module cannot have a top-level flow",
+		Problem:  "A module has a top-level flow.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -530,18 +581,6 @@ math.inf -> sensor_avg`,
 		Problem:  "The code uses a name that has a replacement.",
 		Example:  `sensor -> avg() -> sensor_avg`,
 	}
-	// UnreadableNamesake is a bare channel name that a channel in a folder also holds,
-	// where the code cannot read the path of that channel.
-	UnreadableNamesake = diagnostics.Kind{
-		Code:     "W4002",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "a channel of the same name cannot be read",
-		Problem: "A bare name reads the channel of that name that is not in a " +
-			"folder. Another channel of the name is in a folder, and the code " +
-			"cannot read its path.",
-		Example: `pressure -> sensor_avg`,
-	}
-
 	// AuthorityPlacement is an authority block after a function, flow, or sequence.
 	AuthorityPlacement = diagnostics.Kind{
 		Code:     "E5000",
@@ -624,13 +663,12 @@ source() -> sink()`,
 
 sensor > 10 => main()`,
 	}
-	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	// NamedFlowBody is a named stage or sequence written in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem: "A stage or sequence that is written after `inline`, after `:=`, or " +
-			"in a flow has a name.",
+		Problem:  "A stage or sequence that is written after `:=` or in a flow has a name.",
 		Example: `sequence main() {
     stage a {
         sensor -> select() -> {
@@ -747,18 +785,6 @@ sensor -> split() -> {
     }
 }`,
 	}
-	// InlineRequired is a stage or sequence that runs in place with no inline.
-	InlineRequired = diagnostics.Kind{
-		Code:     "E5018",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "missing inline",
-		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
-			"it. This is an anonymous stage or sequence, or the name of one with no " +
-			"trigger.",
-		Example: `sensor > 1 => stage {
-    1 -> valve_cmd
-}`,
-	}
 	// PartialStart is a line that names a member inside a stage.
 	PartialStart = diagnostics.Kind{
 		Code:     "E5019",
@@ -778,13 +804,16 @@ sensor -> split() -> {
 m := main()
 sensor > 10 => m.hold.watch`,
 	}
-	// DeclarationAfterStep is a variable declared after a step of its scope.
+	// DeclarationAfterStep is a variable with a value that is declared below another
+	// line.
 	DeclarationAfterStep = diagnostics.Kind{
-		Code:     "W5000",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "declare variables at the top of a stage or sequence",
-		Problem: "A stage or a sequence declares a variable after one of its " +
-			"steps. Declare each variable before the first step.",
+		Code:     "E5020",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "variable declared after other lines",
+		Problem: "A variable gets its value when its stage or sequence starts, not " +
+			"when the lines above it end. Declare it at the top, so the program " +
+			"reads in the order that it runs. In a sequence, `hf := hotfire()` is " +
+			"different. It is a step with a name, so write it where it runs.",
 		Example: `import time
 
 sequence main() {
@@ -814,6 +843,32 @@ stage drain() {
     sensor_avg -> sensor
 }`,
 	}
+	// StageHandler is a stage that goes to a parameter and to a step of that parameter.
+	StageHandler = diagnostics.Kind{
+		Code:     "W5002",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "stage ends at its first go to",
+		Problem: "A stage ends when a line such as `=> f` goes to a label, as it " +
+			"does at `next`. A line such as `=> f.pump` cannot run after that. To " +
+			"start a sequence and then go to one of its steps, write both lines at " +
+			"the top level, where lines stay active.",
+		Example: `sequence fill() {
+    stage open {
+        1 -> valve_cmd
+    }
+    stage pump {
+        0 -> valve_cmd
+    }
+}
+
+stage run(f sequence) {
+    sensor > 10 => f
+    sensor > 20 => f.pump
+}
+
+fill_a := fill()
+sensor > 5 => run(fill_a)`,
+	}
 )
 
 // All is each kind of the table.
@@ -821,8 +876,8 @@ var All = []diagnostics.Kind{
 	Syntax,
 	SourceLimit,
 	InvalidStringLiteral,
-	SubtractionSpacing,
 	ParenSpacing,
+	BraceSpacing,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,
@@ -835,10 +890,13 @@ var All = []diagnostics.Kind{
 	InvalidLiteral,
 	NaNComparison,
 	UnitMissing,
+	SeriesLengthMismatch,
 	TruthyCondition,
 	BoolCast,
 	UnitPrecisionLoss,
 	UnitDropped,
+	UnitConverted,
+	UnitConvertedTwice,
 	NotCallable,
 	FuncArgMissing,
 	FuncArgExtra,
@@ -851,6 +909,7 @@ var All = []diagnostics.Kind{
 	StatefulVariable,
 	AssignmentTarget,
 	CircularCall,
+	StructValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,
@@ -866,7 +925,6 @@ var All = []diagnostics.Kind{
 	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
-	UnreadableNamesake,
 	AuthorityPlacement,
 	AuthorityDefault,
 	AuthorityDuplicate,
@@ -885,8 +943,8 @@ var All = []diagnostics.Kind{
 	ChannelLimit,
 	UnsupportedChannel,
 	BodyDeclaration,
-	InlineRequired,
 	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
+	StageHandler,
 }

@@ -7,16 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type direction, type location, type patch, zod } from "@synnaxlabs/x";
+import { type direction, type location, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { group } from "@/group";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
   type InsertTabsPayload,
 } from "@/panel/actions.gen";
@@ -32,18 +30,12 @@ import {
 import type { LeafNode, Node, Panel, Tab } from "@/panel/types.gen";
 import { project } from "@/project";
 
-const NO_OP: HandlerResult = { inverse: [], targets: [] };
-
 // The fields that path actions edit, as the Core's document holds them. The Core
-// sends a cleared group or project as null.
+// sends a cleared project as null.
 const documentZ = z.object({
   name: z.string(),
-  group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
-
-const applyPath = (state: Draft<Panel>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const walkLeaf = (root: Draft<Node>, pathKey: number): Draft<LeafNode> | null => {
   const n = findNode(root, pathKey);
@@ -131,8 +123,8 @@ const splitLeafAt = (
   loc: location.Location,
   size: number,
 ): number | null => {
-  const node = findNode(state.root, leafPath);
-  if (node == null || node.variant !== "leaf") return null;
+  const node = walkLeaf(state.root, leafPath);
+  if (node == null) return null;
   const ds = directionAndSideForLocation(loc);
   if (ds == null) return null;
   const empty: Node = { variant: "leaf", tabs: [] };
@@ -173,7 +165,7 @@ const resolveTargetLeaf = (
     const path = tabLeafPath(root, targetTab);
     if (path != null) return { leaf: path, stale: false };
   }
-  if (targetLeaf != null && findNode(root, targetLeaf)?.variant === "leaf")
+  if (targetLeaf != null && walkLeaf(root, targetLeaf) != null)
     return { leaf: targetLeaf, stale: false };
   return {
     leaf: firstLeafPath(root),
@@ -212,7 +204,7 @@ const handlers: Handlers = {
       payload.index != null;
     const resolved = resolveTargetLeaf(state.root, payload);
     let targetLeaf = resolved.leaf;
-    if (targetLeaf == null) return NO_OP;
+    if (targetLeaf == null) return actions.NO_OP_RESULT;
     // The edge split is deferred to the first tab that actually lands, so a batch
     // whose every tab is a duplicate leaves no empty pane behind.
     let pendingSplit =
@@ -253,14 +245,14 @@ const handlers: Handlers = {
       if (index != null) index = at + 1;
       targets.push(tab.key);
     }
-    if (targets.length === 0) return NO_OP;
+    if (targets.length === 0) return actions.NO_OP_RESULT;
     collapseEmptyLeaves(state);
     return { inverse: [], targets };
   },
 
   removeTab: (state, payload) => {
     const removed = removeTab(state.root, payload.key);
-    if (removed == null) return NO_OP;
+    if (removed == null) return actions.NO_OP_RESULT;
     collapseEmptyLeaves(state);
     return { inverse: [], targets: [payload.key] };
   },
@@ -271,7 +263,7 @@ const handlers: Handlers = {
   // created by the preceding edge split).
   moveTab: (state, payload) => {
     const srcLeaf = tabLeafPath(state.root, payload.key);
-    if (srcLeaf == null) return NO_OP;
+    if (srcLeaf == null) return actions.NO_OP_RESULT;
     const srcNode = findNode(state.root, srcLeaf);
     const srcIdx =
       srcNode?.variant === "leaf"
@@ -280,19 +272,19 @@ const handlers: Handlers = {
     let targetLeaf = payload.targetLeaf;
     if (payload.location != null && payload.location !== "center") {
       const current = walkLeaf(state.root, targetLeaf);
-      if (current == null) return NO_OP;
+      if (current == null) return actions.NO_OP_RESULT;
       // Moving a leaf's only tab to an edge of its own leaf is degenerate: the
       // result would be the tab beside an empty pane.
       if (current.tabs.length === 1 && current.tabs[0].key === payload.key)
-        return NO_OP;
+        return actions.NO_OP_RESULT;
       const placed = splitLeafAt(state, targetLeaf, payload.location, 0.5);
-      if (placed == null) return NO_OP;
+      if (placed == null) return actions.NO_OP_RESULT;
       targetLeaf = placed;
     }
     const target = walkLeaf(state.root, targetLeaf);
-    if (target == null) return NO_OP;
+    if (target == null) return actions.NO_OP_RESULT;
     const removed = removeTab(state.root, payload.key);
-    if (removed == null) return NO_OP;
+    if (removed == null) return actions.NO_OP_RESULT;
     let idx = payload.index ?? target.tabs.length;
     // The index counts the moved tab as still present, so a same-leaf move
     // decrements it past the tab's own slot to stay valid after the remove.
@@ -308,16 +300,16 @@ const handlers: Handlers = {
   // single tab is a no-op (the result would be the tab beside an empty pane).
   splitTab: (state, payload) => {
     const leafPath = tabLeafPath(state.root, payload.key);
-    if (leafPath == null) return NO_OP;
+    if (leafPath == null) return actions.NO_OP_RESULT;
     const source = walkLeaf(state.root, leafPath);
-    if (source == null || source.tabs.length < 2) return NO_OP;
+    if (source == null || source.tabs.length < 2) return actions.NO_OP_RESULT;
     const location = payload.direction === "y" ? "bottom" : "right";
     const placed = splitLeafAt(state, leafPath, location, 0.5);
-    if (placed == null) return NO_OP;
+    if (placed == null) return actions.NO_OP_RESULT;
     const removed = removeTab(state.root, payload.key);
-    if (removed == null) return NO_OP;
+    if (removed == null) return actions.NO_OP_RESULT;
     const target = walkLeaf(state.root, placed);
-    if (target == null) return NO_OP;
+    if (target == null) return actions.NO_OP_RESULT;
     target.tabs.splice(0, 0, removed);
     collapseEmptyLeaves(state);
     return { inverse: [], targets: [payload.key] };
@@ -325,10 +317,10 @@ const handlers: Handlers = {
 
   resizeSplit: (state, payload) => {
     const node = findNode(state.root, payload.split);
-    if (node == null || node.variant !== "split") return NO_OP;
+    if (node == null || node.variant !== "split") return actions.NO_OP_RESULT;
     // An equal size must not touch the draft: the dispatch substrate detects
     // no-op vectors by reference equality and skips the server send.
-    if (node.size === payload.size) return NO_OP;
+    if (node.size === payload.size) return actions.NO_OP_RESULT;
     node.size = payload.size;
     return { inverse: [], targets: [String(payload.split)] };
   },
@@ -338,13 +330,13 @@ const handlers: Handlers = {
   // most one tab per panel, and callers select the existing tab instead.
   setTabResource: (state, payload) => {
     const existing = findTabByResource(state.root, payload.resource);
-    if (existing != null && existing.key !== payload.key) return NO_OP;
+    if (existing != null && existing.key !== payload.key) return actions.NO_OP_RESULT;
     const next: Tab = {
       variant: "resource",
       key: payload.key,
       resource: payload.resource,
     };
-    if (!replaceTab(state.root, payload.key, next)) return NO_OP;
+    if (!replaceTab(state.root, payload.key, next)) return actions.NO_OP_RESULT;
     return { inverse: [], targets: [payload.key] };
   },
 
@@ -352,10 +344,10 @@ const handlers: Handlers = {
   // any resource.
   setTabView: (state, payload) => {
     const next: Tab = { variant: "view", key: payload.key, ...payload.view };
-    if (!replaceTab(state.root, payload.key, next)) return NO_OP;
+    if (!replaceTab(state.root, payload.key, next)) return actions.NO_OP_RESULT;
     return { inverse: [], targets: [payload.key] };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 export const reduceAll = createReduceAll(handlers);

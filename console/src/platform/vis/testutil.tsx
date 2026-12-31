@@ -7,30 +7,112 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
+import { NotFoundError, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { Canvas } from "@synnaxlabs/pluto";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import type { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import type { FC } from "react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentType, FC } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import type { ContextMenuProps } from "@/platform/vis/ContextMenu";
+import { CaptureStatuses, openSubmenu } from "@/testutil";
 
-export interface DescribeContextMenuParams<R extends record.KeyedNamed<string>> {
+const pointerStateZ = z.looseObject({});
+
+class PointerStub extends aether.Leaf<typeof pointerStateZ> {
+  static readonly TYPE = canvas.Pointer.TYPE;
+  override schema = pointerStateZ;
+}
+
+const controllerStateZ = z.looseObject({
+  status: z.enum(["acquired", "released"]).optional(),
+  needsControlOf: z.number().array().default([]),
+  disabled: z.boolean().default(false),
+});
+
+const controllerMethodsZ = {
+  acquire: z.function({ input: z.tuple([]), output: z.void() }),
+  release: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+/**
+ * Stubs the control workers of a view that sends commands to the channels. It takes and
+ * returns control at once, returns it when the view disables control, and opens no
+ * writer.
+ */
+export const createControlRegistry = (
+  ...needsControlOf: number[]
+): aether.ComponentRegistry => {
+  class ControllerStub
+    extends aether.Composite<
+      typeof controllerStateZ,
+      object,
+      aether.Component,
+      typeof controllerMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof controllerMethodsZ>
+  {
+    override schema = controllerStateZ;
+    override methods = controllerMethodsZ;
+
+    override afterUpdate(): void {
+      if (this.state.needsControlOf.length !== needsControlOf.length)
+        this.setState((prev) => ({ ...prev, needsControlOf }));
+      if (this.state.disabled && this.state.status === "acquired") this.release();
+    }
+
+    acquire(): void {
+      this.setState((prev) => ({ ...prev, status: "acquired" }));
+    }
+
+    release(): void {
+      this.setState((prev) => ({ ...prev, status: "released" }));
+    }
+  }
+  return { Controller: ControllerStub, ControlStates: PointerStub };
+};
+
+/** The Aether component that {@link inPointer} mounts. */
+export const POINTER_REGISTRY: aether.ComponentRegistry = {
+  [PointerStub.TYPE]: PointerStub,
+};
+
+const BODY = { current: document.body };
+
+/**
+ * Puts a component in a pointer scope that covers the page. A visualization measures
+ * itself from the canvas that holds it, and most specs have none.
+ */
+export const inPointer = (Component: ComponentType): ComponentType => {
+  const InPointer = () => (
+    <Canvas.Pointer container={BODY}>
+      <Component />
+    </Canvas.Pointer>
+  );
+  return InPointer;
+};
+
+type Visualization = record.KeyedNamed<string> & project.Member;
+
+export interface DescribeContextMenuParams<R extends Visualization> {
   /** The namespace of the menu, which names the suite, such as "LinePlot". */
   namespace: string;
   /** What a test title calls the visualization, such as "line plot". */
   noun: string;
   ContextMenu: FC<ContextMenuProps<string, R>>;
-  /** Creates a visualization in the project. */
-  create: (client: Client, project: string) => Promise<R>;
-  retrieve: (client: Client, key: string) => Promise<unknown>;
+  /** Creates a visualization with the name in the project. */
+  create: (client: Synnax, project: string, name: string) => Promise<R>;
+  retrieve: (client: Synnax, key: string) => Promise<R>;
 }
 
 /** Tests the menu that `Vis.createContextMenu` creates for a visualization type. */
-export const describeContextMenu = <R extends record.KeyedNamed<string>>({
+export const describeContextMenu = <R extends Visualization>({
   namespace,
   noun,
   ContextMenu,
@@ -39,9 +121,24 @@ export const describeContextMenu = <R extends record.KeyedNamed<string>>({
 }: DescribeContextMenuParams<R>): void => {
   const client = createTestClient();
   const roles = new RoleClients(client);
-  const createInProject = async () => {
-    const proj = await client.projects.create({ name: uniqueName("project") });
-    return await create(client, proj.key);
+  const createProject = async () =>
+    await client.projects.create({ name: uniqueName("project") });
+  const createIn = async (project: string) =>
+    await create(client, project, uniqueName("vis"));
+  const createInProject = async () => await createIn((await createProject()).key);
+  const findProject = async (name: string): Promise<HTMLElement> => {
+    const menu = await openSubmenu("Move to project");
+    fireEvent.change(within(menu).getByPlaceholderText("Search projects..."), {
+      target: { value: name },
+    });
+    // Until the search answers, the list can unmount a row of its first page.
+    return await waitFor(() => {
+      const list = within(menu).getByRole("listbox");
+      const [option, ...rest] = within(list).queryAllByRole("option");
+      if (option?.textContent?.includes(name) !== true || rest.length > 0)
+        throw new Error(`the search for ${name} has not answered`);
+      return option;
+    });
   };
 
   describe(`${namespace}.ContextMenu`, () => {
@@ -71,6 +168,50 @@ export const describeContextMenu = <R extends record.KeyedNamed<string>>({
           NotFoundError.matches(e),
         );
       });
+    });
+
+    it(`should move the ${noun} to the picked project`, async () => {
+      const created = await createInProject();
+      const to = await createProject();
+      await renderResourceMenu(<ContextMenu keys={[created.key]} />, { client });
+      fireEvent.click(await findProject(to.name));
+      await waitFor(async () =>
+        expect((await retrieve(client, created.key)).project).toBe(to.key),
+      );
+    });
+
+    it(`should say why the Core refuses to move the ${noun} to a taken name`, async () => {
+      const created = await createInProject();
+      const to = await createProject();
+      await create(client, to.key, created.name);
+      let statuses: Status.NotificationSpec[] = [];
+      await renderResourceMenu(
+        <>
+          <ContextMenu keys={[created.key]} />
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+        </>,
+        { client },
+      );
+      fireEvent.click(await findProject(to.name));
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            message: "Failed to move to project",
+            description: `A ${noun} named ${created.name} already exists`,
+          }),
+        ]),
+      );
+      expect((await retrieve(client, created.key)).project).toBe(created.project);
+    });
+
+    it(`should show the project that holds the ${noun} checked and disabled`, async () => {
+      const from = await createProject();
+      await createProject();
+      const created = await createIn(from.key);
+      await renderResourceMenu(<ContextMenu keys={[created.key]} />, { client });
+      const current = await findProject(from.name);
+      expect(current.getAttribute("aria-selected")).toBe("true");
+      expect(current.getAttribute("aria-disabled")).toBe("true");
     });
 
     it("should withhold Rename and Delete from a viewer", async () => {

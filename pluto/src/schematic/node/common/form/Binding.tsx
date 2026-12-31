@@ -23,6 +23,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Flow } from "@/schematic/flow";
+import { Readout } from "@/vis/readout";
 
 type Binding = schematic.StateBinding;
 
@@ -48,6 +49,12 @@ export const useBinding = (key: string): [Binding, BindingChange] => {
     set(path.states, upsert(states, { ...find(states), ...patch }));
   };
   return [binding, handleChange];
+};
+
+/** @returns the unit of the numbers that binding reads, or empty text for none. */
+export const useUnits = ({ source, units }: Binding): string => {
+  const channel = source?.type === "channel" ? (source.key ?? 0) : 0;
+  return Readout.useUnit(channel, units).unit;
 };
 
 export interface BindingProps {
@@ -176,12 +183,17 @@ export const EntrySelect = ({
 
 interface NominalFieldProps {
   value?: number;
+  units: string;
   onChange: (bounds: closedBounds.ClosedBounds) => void;
 }
 
 /** Only the upper bound sets the nominal rate. The unused lower bound must still be
  * smaller when the nominal rate is zero. */
-export const NominalField = ({ value, onChange }: NominalFieldProps): ReactElement => (
+export const NominalField = ({
+  value,
+  units,
+  onChange,
+}: NominalFieldProps): ReactElement => (
   <Input.Item label="Nominal" padHelpText={false}>
     <Input.Numeric
       className={CSS.BE("binding", "nominal")}
@@ -190,22 +202,39 @@ export const NominalField = ({ value, onChange }: NominalFieldProps): ReactEleme
       onChange={(upper) => onChange({ lower: upper === 0 ? -1 : 0, upper })}
       bounds={{ lower: 0, upper: Infinity }}
       tooltip="Rate at full speed. Zero stops motion."
+      endContent={units === "" ? undefined : units}
     />
   </Input.Item>
 );
 
+/** Returns a number state to its default nominal rate. Shows only when the binding
+ * sets one. */
+export const ResetNominal = ({
+  binding: { bounds },
+  onChange,
+}: BindingProps): ReactElement | null => {
+  if (bounds == null) return null;
+  return (
+    <Button.Button
+      variant="text"
+      size="small"
+      onClick={() => onChange({ bounds: undefined })}
+      tooltip="Use the default nominal rate"
+    >
+      <Icon.Reset /> Reset
+    </Button.Button>
+  );
+};
+
 interface MotionSourcesProps {
   state: schematic.symbol.EnumerationState;
-  requiresState: boolean;
 }
 
 /** Keep the two sources together ahead of settings for either one. */
-export const MotionSources = ({
-  state,
-  requiresState,
-}: MotionSourcesProps): ReactElement => {
+export const MotionSources = ({ state }: MotionSourcesProps): ReactElement => {
   const [active, setActive] = useBinding(state.key);
   const [rate, setRate] = useBinding(Flow.RATE.key);
+  const units = useUnits(rate);
   const cls = CSS.BE("binding", "motion");
   return (
     <>
@@ -215,52 +244,21 @@ export const MotionSources = ({
           onChange={setActive}
           enumeration={active.enumeration ?? state.enumeration}
           localDefault={state.default}
-          placeholder={requiresState ? "Select state to animate" : "Optional with rate"}
+          placeholder="Select state to animate"
         />
       </Form.Section>
       <Form.Section
         title={Flow.RATE.name}
         className={cls}
-        actions={
-          rate.bounds != null && (
-            <Button.Button
-              variant="text"
-              size="small"
-              onClick={() => setRate({ bounds: undefined })}
-              tooltip="Use the default nominal rate"
-            >
-              <Icon.Reset /> Reset
-            </Button.Button>
-          )
-        }
+        actions={<ResetNominal binding={rate} onChange={setRate} />}
       >
-        <RateFields
-          state={Flow.RATE}
-          binding={rate}
-          onChange={setRate}
-          placeholder={requiresState ? "Optional" : "Optional with state"}
+        <SourceField binding={rate} onChange={setRate} placeholder="Optional" />
+        <NominalField
+          value={rate.bounds?.upper ?? Flow.RATE.bounds.upper}
+          units={units}
+          onChange={(bounds) => setRate({ bounds })}
         />
       </Form.Section>
     </>
   );
 };
-
-interface RateFieldsProps extends BindingProps {
-  placeholder?: string;
-  state: schematic.symbol.NumberState;
-}
-
-export const RateFields = ({
-  state,
-  binding,
-  onChange,
-  placeholder,
-}: RateFieldsProps): ReactElement => (
-  <>
-    <SourceField binding={binding} onChange={onChange} placeholder={placeholder} />
-    <NominalField
-      value={binding.bounds?.upper ?? state.bounds.upper}
-      onChange={(bounds) => onChange({ bounds })}
-    />
-  </>
-);

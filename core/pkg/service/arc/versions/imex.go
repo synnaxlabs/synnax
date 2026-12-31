@@ -13,15 +13,19 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strconv"
 	"uuid"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // PathVersion is the first version of an Arc file whose text reads a channel in a
@@ -32,21 +36,23 @@ const PathVersion = v5.Version
 func FileType(t Type) string { return v4.FileType(t) }
 
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
-// named after the envelope. cfg is the parser config of the Core that imports it. An
-// unknown version is a path-scoped validation error.
+// named after the envelope. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(
 	ctx context.Context,
 	env imex.Envelope,
-	cfg parser.Config,
 ) (Arc, error) {
 	var (
-		a   Arc
-		err error
+		a     Arc
+		units []channel.UnitUse
+		err   error
 	)
 	if env.Version > legacy.LastVersion {
 		var typed imex.Envelope
 		if typed, err = withVariantType(env); err == nil {
 			a, err = autoDecodeEnvelope(ctx, typed)
+		}
+		if err == nil {
+			units, err = decodeUnits(env)
 		}
 	} else {
 		var doc legacy.Document
@@ -60,12 +66,12 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
-	// A file written before inline was required has anonymous bodies with none.
-	a = v5.InlineArc(a, cfg)
 	// A file written before the paren rule can hold a space before a paren.
-	a = v5.TouchArc(a, cfg)
+	a = v5.TouchArc(a)
 	// A file written before a variable declared a body has a named top-level body.
-	a = v5.BodyVariableArc(a, cfg)
+	a = v5.BodyVariableArc(a)
+	// A file written before the rule can declare a variable below another line.
+	a = v5.HoistArc(a)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
@@ -74,12 +80,40 @@ func DecodeImExEnvelope(
 	// fallback the imex service applies. Console-era decodes drop it, so it is stamped
 	// here for every path.
 	b.Name = env.Name
+	b.Units = units
 	a.SetBase(b)
 	return a, nil
 }
 
+// decodeUnits returns the units in the file env. It leaves out one whose channel has no
+// match here.
+func decodeUnits(env imex.Envelope) ([]channel.UnitUse, error) {
+	file, err := env.Decode[v5.FileUnits]()
+	if err != nil {
+		return nil, err
+	}
+	var units []channel.UnitUse
+	for i, u := range file.Units {
+		if u.Unit != "" {
+			return nil, validate.PathedError(
+				errors.Wrapf(
+					validate.ErrValidation,
+					"unit %q needs a newer version of Synnax", u.Unit,
+				),
+				"units", strconv.Itoa(i), "unit",
+			)
+		}
+		if u.Channel != 0 {
+			units = append(units, channel.UnitUse{
+				Channel: u.Channel, Unit: channel.UnitKey(telem.UnknownUnit),
+			})
+		}
+	}
+	return units, nil
+}
+
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none.
+// with automation when it names none, and removes the units, which decodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {
@@ -89,6 +123,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	if err != nil {
 		return imex.Envelope{}, err
 	}
+	delete(body, "units")
 	if body["type"], err = json.Marshal(t); err != nil {
 		return imex.Envelope{}, err
 	}
@@ -97,7 +132,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 		return imex.Envelope{}, err
 	}
 	var typed imex.Envelope
-	if err = imex.Codec.Decode(raw, &typed); err != nil {
+	if err := imex.Codec.Decode(raw, &typed); err != nil {
 		return imex.Envelope{}, err
 	}
 	typed.Type = env.Type
@@ -109,7 +144,7 @@ func decodeConsole(ctx context.Context, env imex.Envelope) (legacy.Document, err
 	if err != nil {
 		return legacy.Document{}, err
 	}
-	if err = imex.RequireFields(body, "an Arc", "graph"); err != nil {
+	if err := imex.RequireFields(body, "an Arc", "graph"); err != nil {
 		return legacy.Document{}, err
 	}
 	if !isConsoleState(body) {

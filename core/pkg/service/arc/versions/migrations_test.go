@@ -14,22 +14,21 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 )
 
 var _ = Describe("NewMigrations", func() {
-	It("Should end the chain with the root, name, compile key, and text migrations",
+	It("Should end the chain with the root, name, compile key, and paren migrations",
 		func() {
-			chain := versions.NewMigrations(uuid.New(), parser.Config{})
+			chain := versions.NewMigrations(uuid.New())
 			Expect(chain[0].Key()).To(Equal("normalize_keys"))
 			Expect(chain[len(chain)-7].Key()).To(Equal("v61_arcs_root_directory"))
 			Expect(chain[len(chain)-6].Key()).To(Equal("v62_require_name"))
 			Expect(chain[len(chain)-5].Key()).To(Equal("v63_require_name"))
 			Expect(chain[len(chain)-4].Key()).To(Equal("v63_arc_compile_keys"))
-			Expect(chain[len(chain)-3].Key()).To(Equal("v63_inline_bodies"))
-			Expect(chain[len(chain)-2].Key()).To(Equal("v63_touch_parens"))
-			Expect(chain[len(chain)-1].Key()).To(Equal("v63_body_variables"))
+			Expect(chain[len(chain)-3].Key()).To(Equal("v63_touch_parens"))
+			Expect(chain[len(chain)-2].Key()).To(Equal("v63_body_variables"))
+			Expect(chain[len(chain)-1].Key()).To(Equal("v63_hoist_declarations"))
 		})
 })
 

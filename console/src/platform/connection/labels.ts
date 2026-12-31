@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection } from "@synnaxlabs/client";
+import { type connection, UntrustedCertificate } from "@synnaxlabs/client";
 
 /** How each non-error connection variant reads to the user. */
 export const VARIANT_LABELS: Record<connection.NonErrorStatus["variant"], string> = {
@@ -40,7 +40,8 @@ const reasonLabel = (reason: connection.Reason): string => {
  * Returns the short label for a connection status. An error status reads as the reason
  * the connection failed.
  */
-export const label = (status: connection.Status): string =>
-  status.variant === "error"
-    ? reasonLabel(status.details.reason)
-    : VARIANT_LABELS[status.variant];
+export const label = (status: connection.Status): string => {
+  if (status.variant !== "error") return VARIANT_LABELS[status.variant];
+  if (UntrustedCertificate.matches(status.details.error)) return "Not trusted";
+  return reasonLabel(status.details.reason);
+};

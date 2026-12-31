@@ -26,7 +26,7 @@ export const deployAlertTaskConfigZ = alertTaskConfigZ.extend({
   alerts: z
     .array(deployAlertConfigZ)
     .refine((alerts) => alerts.some(({ disabled }) => !disabled), {
-      message: "At least one alert must be enabled",
+      error: "At least one alert must be enabled",
     }),
 });
 

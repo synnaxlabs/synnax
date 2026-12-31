@@ -92,9 +92,10 @@ var _ = Describe("Idempotency", func() {
 		)
 	})
 
-	recordKey := func(typeName, scope, k string) []byte {
-		return []byte("gorp.idempotency." + typeName + "\x00" +
-			string(rune(len(scope))) + scope + k)
+	// recordKey returns the stored key of the record of typeName with scope "user" and
+	// key "a".
+	recordKey := func(typeName string) []byte {
+		return []byte("gorp.idempotency." + typeName + "\x00\x04usera")
 	}
 
 	record := func(at telem.TimeStamp, keys ...int32) gorp.IdempotencyRecord[int32] {
@@ -146,7 +147,7 @@ var _ = Describe("Idempotency", func() {
 		It("Should return a zero record for a record that does not decode", func(
 			ctx SpecContext,
 		) {
-			Expect(db.Set(ctx, recordKey("entry", "user", "a"), []byte{0xc1})).
+			Expect(db.Set(ctx, recordKey("entry"), []byte{0xc1})).
 				To(Succeed())
 			Expect(entries.Idempotency().Get(db, "user", "a")).
 				Error().To(MatchError(ContainSubstring("msgpack")))
@@ -160,7 +161,7 @@ var _ = Describe("Idempotency", func() {
 				"hash":       []byte{1},
 				"created_at": int64(1),
 			}))
-			Expect(db.Set(ctx, recordKey("uuidEntry", "user", "a"), b)).To(Succeed())
+			Expect(db.Set(ctx, recordKey("uuidEntry"), b)).To(Succeed())
 			Expect(uuids.Idempotency().Get(db, "user", "a")).
 				Error().To(MatchError(ContainSubstring("invalid key")))
 		})
@@ -168,7 +169,7 @@ var _ = Describe("Idempotency", func() {
 		It("Should fail a sweep over a record that does not decode", func(
 			ctx SpecContext,
 		) {
-			Expect(db.Set(ctx, recordKey("entry", "user", "a"), []byte{0xc1})).
+			Expect(db.Set(ctx, recordKey("entry"), []byte{0xc1})).
 				To(Succeed())
 			tx := DeferClose(db.OpenTx())
 			Expect(gorp.SweepIdempotency(ctx, tx, telem.Now())).Error().
@@ -304,7 +305,7 @@ var _ = Describe("Idempotency", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))
 			})).To(Succeed())
-			b, closer := MustSucceed2(db.Get(recordKey("entry", "user", "a")))
+			b, closer := MustSucceed2(db.Get(recordKey("entry")))
 			var stored map[string]any
 			Expect(msgpack.Codec.Decode(b, &stored)).To(Succeed())
 			Expect(closer.Close()).To(Succeed())
@@ -320,7 +321,7 @@ var _ = Describe("Idempotency", func() {
 				"hash":       []byte{1},
 				"created_at": int64(1),
 			}))
-			Expect(db.Set(ctx, recordKey("uuidEntry", "user", "a"), b)).To(Succeed())
+			Expect(db.Set(ctx, recordKey("uuidEntry"), b)).To(Succeed())
 			Expect(uuids.Idempotency().Get(db, "user", "a")).
 				Error().To(MatchError(ContainSubstring("invalid key")))
 		})

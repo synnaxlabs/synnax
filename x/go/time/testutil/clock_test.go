@@ -66,6 +66,46 @@ var _ = Describe("Clock", func() {
 		})
 	})
 
+	Describe("Deadlines", func() {
+		It("Should return the deadline of each timer that waits, in schedule order",
+			func() {
+				clock := timetestutil.NewClock(time.Unix(0, 0))
+				late, early := time.Unix(30, 0), time.Unix(10, 0)
+				lateT := clock.RunAt(late, func() {})
+				earlyT := clock.RunAt(early, func() {})
+				DeferCleanup(func() { lateT.Stop(); earlyT.Stop() })
+				Expect(clock.Deadlines()).To(Equal([]time.Time{late, early}))
+			},
+		)
+		It("Should leave out a timer that fired", func() {
+			clock := timetestutil.NewClock(time.Unix(0, 0))
+			clock.RunAt(time.Unix(10, 0), func() {})
+			t := clock.RunAt(time.Unix(30, 0), func() {})
+			DeferCleanup(func() { t.Stop() })
+			clock.Advance(10 * time.Second)
+			Expect(clock.Deadlines()).To(Equal([]time.Time{time.Unix(30, 0)}))
+		})
+		It("Should leave out a stopped timer, as Pending does", func() {
+			clock := timetestutil.NewClock(time.Unix(0, 0))
+			stopped := clock.RunAt(time.Unix(10, 0), func() {})
+			t := clock.RunAt(time.Unix(30, 0), func() {})
+			DeferCleanup(func() { t.Stop() })
+			Expect(stopped.Stop()).To(BeTrue())
+			Expect(clock.Deadlines()).To(Equal([]time.Time{time.Unix(30, 0)}))
+			Expect(clock.Pending()).To(Equal(1))
+		})
+		It(
+			"Should return no deadline for a past deadline, which fires at once",
+			func() {
+				clock := timetestutil.NewClock(time.Unix(10, 0))
+				fired := make(chan struct{})
+				clock.RunAt(time.Unix(5, 0), func() { close(fired) })
+				Eventually(fired).Should(BeClosed())
+				Expect(clock.Deadlines()).To(BeEmpty())
+			},
+		)
+	})
+
 	Describe("RunAt", func() {
 		It("Should call scheduled functions when Advance crosses the deadline",
 			func() {

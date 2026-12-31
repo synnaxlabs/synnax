@@ -14,6 +14,8 @@ package apikey
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -30,6 +32,9 @@ import (
 )
 
 const prefix = "syk_"
+
+// useInterval is the least time between two stored uses of a key.
+const useInterval = telem.Hour
 
 // ServiceConfig is the configuration for opening a [Service].
 type ServiceConfig struct {
@@ -77,7 +82,7 @@ type Service struct {
 	indexes indexes
 }
 
-var _ auth.Authenticator = (*Service)(nil)
+var _ auth.KeyAuthenticator = (*Service)(nil)
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
@@ -121,11 +126,8 @@ func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.
 // there is no limit.
 func (s *Service) MaxLifetime() telem.TimeSpan { return s.cfg.MaxLifetime }
 
-// Expires returns when a key created now with expiry stops logging in. An expiry with
-// no variant is the longest one. It returns a validation error when a lifetime is not
-// positive, a time is not in the future, or either is past the maximum lifetime.
-func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
-	now := s.now()
+// expires returns when a key created at now with expiry stops logging in.
+func (s *Service) expires(now telem.TimeStamp, expiry Expiry) (telem.TimeStamp, error) {
 	maxLifetime := s.cfg.MaxLifetime
 	capped := maxLifetime > 0
 	v := validate.New()
@@ -174,9 +176,9 @@ func (s *Service) longest(now telem.TimeStamp) telem.TimeStamp {
 }
 
 // renewedExpiry returns the expiry of k after a rotation at now: as far from now as
-// k's expiry was from its creation, at most the maximum lifetime.
+// k's expiry was from its last rotation, at most the maximum lifetime.
 func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
-	lifetime := k.Created.Span(k.Expires)
+	lifetime := k.Rotated.Span(k.Expires)
 	if k.Expires == telem.TimeStampMax ||
 		(s.cfg.MaxLifetime != 0 && lifetime > s.cfg.MaxLifetime) {
 		return s.longest(now)
@@ -226,7 +228,7 @@ func (s *Service) Authenticate(
 	return auth.Identity{
 		Subject:    p.Subject,
 		Credential: p.Key,
-		Version:    p.Created,
+		Version:    p.Rotated,
 	}, nil
 }
 
@@ -297,15 +299,50 @@ func (s *Service) Version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	var k APIKey
-	if err := s.NewRetrieve().
-		Where(MatchKeys(credential)).
-		Entry(&k).
+	var keys []APIKey
+	// Each request of a session from another method misses here. The error that Gorp
+	// builds for a missing key costs more than the read.
+	if err := gorp.BindValues(s.table.NewRetrieve(), &keys).
+		Where(gorp.MatchKeys[Key, *APIKey](credential)).
+		SkipMissingKeys().
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
+	if len(keys) == 0 {
+		return 0, query.ErrNotFound
+	}
+	k := keys[0]
 	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}
-	return k.Created, nil
+	return k.Rotated, nil
+}
+
+// MarkUsed implements [auth.KeyAuthenticator]. It stores a use only when the key has no
+// stored use in the hour before it, so a client that logs in often rarely causes a
+// write.
+func (s *Service) MarkUsed(
+	ctx context.Context,
+	tx gorp.Tx,
+	uses map[uuid.UUID]telem.TimeStamp,
+) error {
+	var keys []APIKey
+	if err := gorp.BindValues(s.table.NewRetrieve(), &keys).
+		Where(gorp.MatchKeys[Key, *APIKey](slices.Collect(maps.Keys(uses))...)).
+		SkipMissingKeys().
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var due []*APIKey
+	for i := range keys {
+		k, at := &keys[i], uses[keys[i].Key]
+		if k.LastUsed == nil || k.LastUsed.Span(at) >= useInterval {
+			k.LastUsed = &at
+			due = append(due, k)
+		}
+	}
+	if len(due) == 0 {
+		return nil
+	}
+	return s.table.NewCreate().Entries(&due).Exec(ctx, tx)
 }

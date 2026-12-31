@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -63,7 +64,7 @@ func newMessageTarget(
 	if err != nil {
 		return nil, errors.Wrap(err, path)
 	}
-	if err = validateTopic(target.Topic); err != nil {
+	if err := validateTopic(target.Topic); err != nil {
 		return nil, err
 	}
 	payloads, err := c.Payloads(target.Message, target.ICD, path)
@@ -102,7 +103,7 @@ func (t *messageTarget) publications(
 
 // skip counts in skips a command for t that err dropped.
 func skip(skips *driver.Skips, t target, err error) {
-	skips.Skip(time.Now(), fmt.Sprintf("Command for %s: %s", t, err))
+	skips.Skip(time.Now(), fmt.Sprintf("Command for %s: %s", t, task.ErrorText(err)))
 }
 
 // writeSink is the driver.Sink of an MQTT write task.

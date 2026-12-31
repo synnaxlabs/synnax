@@ -154,10 +154,10 @@ func migrateProjectLayouts(
 		return err
 	}
 	for _, s := range staged {
-		if err = createPanels(ctx, tx, s.projectID, s.slice, create); err != nil {
+		if err := createPanels(ctx, tx, s.projectID, s.slice, create); err != nil {
 			return err
 		}
-		if err = tx.Delete(ctx, s.key); err != nil {
+		if err := tx.Delete(ctx, s.key); err != nil {
 			return err
 		}
 	}
@@ -181,7 +181,7 @@ func scanStagedLayouts(
 		var slice legacySlice
 		if jerr := json.Unmarshal(iter.Value(), &slice); jerr != nil {
 			ins.L.Warn(
-				"skipping project with unparseable staged layout",
+				"skipping project with unparsable staged layout",
 				zap.String("key", string(key)),
 				zap.Error(jerr),
 			)

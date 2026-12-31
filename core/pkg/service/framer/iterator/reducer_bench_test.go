@@ -24,15 +24,15 @@ func BenchmarkIteratorReduced(b *testing.B) {
 	ctx := b.Context()
 	env := newBenchIterEnv(b)
 	defer env.close(b)
-	indexCh, data := env.createChannels(b, "reduce", 1)
-	env.writeData(b, indexCh, data, 100_000)
+	data := env.createChannels(b, "reduce", 1)
+	env.writeData(b, data, 100_000)
 	calc := env.createCalculation(b, "reduce_calc", "return reduce_sensor_0 * 2")
 	for _, limit := range []uint32{100, 10_000} {
 		b.Run(fmt.Sprintf("limit=%d", limit), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
-					Keys:   []channel.Key{calc.Key(), calc.Index()},
+					Keys:   []channel.Key{calc.Key()},
 					Bounds: telem.TimeRangeMax,
 					Reduction: telem.Reduction{Variant: telem.LimitReduction{
 						Aggregation: telem.AggregationMinMax,

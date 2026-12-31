@@ -14,7 +14,7 @@ import type Synnax from "@/client";
 import { user } from "@/user";
 
 /** The password of every test user that sets none of its own. */
-export const TEST_USER_PASSWORD = "test";
+export const TEST_USER_PASSWORD = "synnax-password";
 
 export interface CreateTestUserParams {
   /** The role the user holds. */

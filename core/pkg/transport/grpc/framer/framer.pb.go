@@ -33,6 +33,72 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// UnitSelection names the unit that a reader gets each channel in. A channel that it
+// does not name comes in the unit that the channel has when the reader opens.
+type UnitSelection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// stored gives each sample in the unit that it was recorded in.
+	Stored bool `protobuf:"varint,1,opt,name=stored,proto3" json:"stored,omitempty"`
+	// texts holds the unit of a channel as text, by the key of the channel.
+	Texts map[uint32]string `protobuf:"bytes,2,rep,name=texts,proto3" json:"texts,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// keys holds the unit of a channel as its key in the units of the channel, by the key
+	// of the channel.
+	Keys          map[uint32]uint32 `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnitSelection) Reset() {
+	*x = UnitSelection{}
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnitSelection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnitSelection) ProtoMessage() {}
+
+func (x *UnitSelection) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnitSelection.ProtoReflect.Descriptor instead.
+func (*UnitSelection) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *UnitSelection) GetStored() bool {
+	if x != nil {
+		return x.Stored
+	}
+	return false
+}
+
+func (x *UnitSelection) GetTexts() map[uint32]string {
+	if x != nil {
+		return x.Texts
+	}
+	return nil
+}
+
+func (x *UnitSelection) GetKeys() map[uint32]uint32 {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
 type IteratorRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Command       int32                  `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
@@ -41,13 +107,15 @@ type IteratorRequest struct {
 	Stamp         int64                  `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	Keys          []uint32               `protobuf:"varint,5,rep,packed,name=keys,proto3" json:"keys,omitempty"`
 	ChunkSize     int64                  `protobuf:"varint,6,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	Contiguous    bool                   `protobuf:"varint,7,opt,name=contiguous,proto3" json:"contiguous,omitempty"`
+	Units         *UnitSelection         `protobuf:"bytes,8,opt,name=units,proto3" json:"units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IteratorRequest) Reset() {
 	*x = IteratorRequest{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[0]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59,7 +127,7 @@ func (x *IteratorRequest) String() string {
 func (*IteratorRequest) ProtoMessage() {}
 
 func (x *IteratorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[0]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72,7 +140,7 @@ func (x *IteratorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IteratorRequest.ProtoReflect.Descriptor instead.
 func (*IteratorRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *IteratorRequest) GetCommand() int32 {
@@ -117,21 +185,38 @@ func (x *IteratorRequest) GetChunkSize() int64 {
 	return 0
 }
 
+func (x *IteratorRequest) GetContiguous() bool {
+	if x != nil {
+		return x.Contiguous
+	}
+	return false
+}
+
+func (x *IteratorRequest) GetUnits() *UnitSelection {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
 type IteratorResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Variant       int32                  `protobuf:"varint,1,opt,name=variant,proto3" json:"variant,omitempty"`
-	Command       int32                  `protobuf:"varint,2,opt,name=command,proto3" json:"command,omitempty"`
-	Frame         *pb.Frame              `protobuf:"bytes,3,opt,name=frame,proto3" json:"frame,omitempty"`
-	Ack           bool                   `protobuf:"varint,4,opt,name=ack,proto3" json:"ack,omitempty"`
-	Error         *errors.PBPayload      `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
-	Buffer        []byte                 `protobuf:"bytes,6,opt,name=buffer,proto3" json:"buffer,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Variant int32                  `protobuf:"varint,1,opt,name=variant,proto3" json:"variant,omitempty"`
+	Command int32                  `protobuf:"varint,2,opt,name=command,proto3" json:"command,omitempty"`
+	Frame   *pb.Frame              `protobuf:"bytes,3,opt,name=frame,proto3" json:"frame,omitempty"`
+	Ack     bool                   `protobuf:"varint,4,opt,name=ack,proto3" json:"ack,omitempty"`
+	Error   *errors.PBPayload      `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	Buffer  []byte                 `protobuf:"bytes,6,opt,name=buffer,proto3" json:"buffer,omitempty"`
+	// units is, in the reply to the open request only, a selection that gives another
+	// reader the same numbers.
+	Units         *UnitSelection `protobuf:"bytes,7,opt,name=units,proto3" json:"units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IteratorResponse) Reset() {
 	*x = IteratorResponse{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -143,7 +228,7 @@ func (x *IteratorResponse) String() string {
 func (*IteratorResponse) ProtoMessage() {}
 
 func (x *IteratorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -156,7 +241,7 @@ func (x *IteratorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IteratorResponse.ProtoReflect.Descriptor instead.
 func (*IteratorResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{1}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *IteratorResponse) GetVariant() int32 {
@@ -201,24 +286,53 @@ func (x *IteratorResponse) GetBuffer() []byte {
 	return nil
 }
 
+func (x *IteratorResponse) GetUnits() *UnitSelection {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
 type WriterConfig struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
 	Keys                     []uint32               `protobuf:"varint,1,rep,packed,name=keys,proto3" json:"keys,omitempty"`
 	Authorities              []uint32               `protobuf:"varint,2,rep,packed,name=authorities,proto3" json:"authorities,omitempty"`
 	Start                    int64                  `protobuf:"varint,3,opt,name=start,proto3" json:"start,omitempty"`
-	ControlSubject           *pb1.Subject           `protobuf:"bytes,4,opt,name=control_subject,json=controlSubject,proto3" json:"control_subject,omitempty"`
 	Mode                     int32                  `protobuf:"varint,5,opt,name=mode,proto3" json:"mode,omitempty"`
 	EnableAutoCommit         bool                   `protobuf:"varint,6,opt,name=enable_auto_commit,json=enableAutoCommit,proto3" json:"enable_auto_commit,omitempty"`
 	AutoIndexPersistInterval int64                  `protobuf:"varint,7,opt,name=auto_index_persist_interval,json=autoIndexPersistInterval,proto3" json:"auto_index_persist_interval,omitempty"`
 	ErrOnUnauthorized        bool                   `protobuf:"varint,8,opt,name=err_on_unauthorized,json=errOnUnauthorized,proto3" json:"err_on_unauthorized,omitempty"`
-	AutoIndex                bool                   `protobuf:"varint,9,opt,name=auto_index,json=autoIndex,proto3" json:"auto_index,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
+	// fails.
+	ArrivalTimed bool `protobuf:"varint,10,opt,name=arrival_timed,json=arrivalTimed,proto3" json:"arrival_timed,omitempty"`
+	// time_of is the channel whose stored stamps the channels of the writer take.
+	TimeOf uint32 `protobuf:"varint,11,opt,name=time_of,json=timeOf,proto3" json:"time_of,omitempty"`
+	// time_groups splits the channels of the writer into groups that each take one time.
+	TimeGroups []*TimeGroup `protobuf:"bytes,12,rep,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
+	// data_types names the data type that the writer writes for a channel, by key. A
+	// channel with no entry takes its data type at the open.
+	DataTypes map[uint32]string `protobuf:"bytes,13,rep,name=data_types,json=dataTypes,proto3" json:"data_types,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// skips_late keeps the writer open when the time of a write does not fit. The Core
+	// then leaves out the samples that do not fit, and stores and streams the rest. It
+	// also stores and does not stream each sample that is more than 1 s older than the
+	// last one of another control subject on its channel. The response names both in
+	// late.
+	SkipsLate      bool               `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
+	ControlSubject *pb1.WriterSubject `protobuf:"bytes,15,opt,name=control_subject,json=controlSubject,proto3" json:"control_subject,omitempty"`
+	// units names the unit of the samples that the writer writes to a channel, by key. A
+	// channel with no entry takes its unit at the open.
+	Units map[uint32]string `protobuf:"bytes,16,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// unit_keys names the unit as units does, by its key in the units of the channel. A
+	// label that is corrected keeps its key, so a writer that opens again with a key
+	// writes the unit that it wrote before.
+	UnitKeys      map[uint32]uint32 `protobuf:"bytes,17,rep,name=unit_keys,json=unitKeys,proto3" json:"unit_keys,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WriterConfig) Reset() {
 	*x = WriterConfig{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -230,7 +344,7 @@ func (x *WriterConfig) String() string {
 func (*WriterConfig) ProtoMessage() {}
 
 func (x *WriterConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -243,7 +357,7 @@ func (x *WriterConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterConfig.ProtoReflect.Descriptor instead.
 func (*WriterConfig) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *WriterConfig) GetKeys() []uint32 {
@@ -265,13 +379,6 @@ func (x *WriterConfig) GetStart() int64 {
 		return x.Start
 	}
 	return 0
-}
-
-func (x *WriterConfig) GetControlSubject() *pb1.Subject {
-	if x != nil {
-		return x.ControlSubject
-	}
-	return nil
 }
 
 func (x *WriterConfig) GetMode() int32 {
@@ -302,11 +409,105 @@ func (x *WriterConfig) GetErrOnUnauthorized() bool {
 	return false
 }
 
-func (x *WriterConfig) GetAutoIndex() bool {
+func (x *WriterConfig) GetArrivalTimed() bool {
 	if x != nil {
-		return x.AutoIndex
+		return x.ArrivalTimed
 	}
 	return false
+}
+
+func (x *WriterConfig) GetTimeOf() uint32 {
+	if x != nil {
+		return x.TimeOf
+	}
+	return 0
+}
+
+func (x *WriterConfig) GetTimeGroups() []*TimeGroup {
+	if x != nil {
+		return x.TimeGroups
+	}
+	return nil
+}
+
+func (x *WriterConfig) GetDataTypes() map[uint32]string {
+	if x != nil {
+		return x.DataTypes
+	}
+	return nil
+}
+
+func (x *WriterConfig) GetSkipsLate() bool {
+	if x != nil {
+		return x.SkipsLate
+	}
+	return false
+}
+
+func (x *WriterConfig) GetControlSubject() *pb1.WriterSubject {
+	if x != nil {
+		return x.ControlSubject
+	}
+	return nil
+}
+
+func (x *WriterConfig) GetUnits() map[uint32]string {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
+func (x *WriterConfig) GetUnitKeys() map[uint32]uint32 {
+	if x != nil {
+		return x.UnitKeys
+	}
+	return nil
+}
+
+// TimeGroup is a group of channels that take one time.
+type TimeGroup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Keys          []uint32               `protobuf:"varint,1,rep,packed,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TimeGroup) Reset() {
+	*x = TimeGroup{}
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TimeGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TimeGroup) ProtoMessage() {}
+
+func (x *TimeGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TimeGroup.ProtoReflect.Descriptor instead.
+func (*TimeGroup) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *TimeGroup) GetKeys() []uint32 {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
 }
 
 type WriterRequest struct {
@@ -321,7 +522,7 @@ type WriterRequest struct {
 
 func (x *WriterRequest) Reset() {
 	*x = WriterRequest{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -333,7 +534,7 @@ func (x *WriterRequest) String() string {
 func (*WriterRequest) ProtoMessage() {}
 
 func (x *WriterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,7 +547,7 @@ func (x *WriterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterRequest.ProtoReflect.Descriptor instead.
 func (*WriterRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WriterRequest) GetCommand() int32 {
@@ -386,14 +587,28 @@ type WriterResponse struct {
 	// unauthorized is true if this commit lacked control of a channel, or if a write
 	// since the last reported commit was refused. Each refusal is reported once. A Core
 	// without this field sends no value, which reads as authorized.
-	Unauthorized  bool `protobuf:"varint,6,opt,name=unauthorized,proto3" json:"unauthorized,omitempty"`
+	Unauthorized bool `protobuf:"varint,6,opt,name=unauthorized,proto3" json:"unauthorized,omitempty"`
+	// clocks holds, in the reply to the open command only, each distinct index of the
+	// writer's stored channels that the writer may write, in no set order. For a writer
+	// with time_groups, clocks holds the clock of each group instead, in the order of the
+	// groups. Groups that share an index share a clock.
+	Clocks []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
+	// late holds, for a writer with skips_late, the samples that a write did not stream
+	// for their time. A clock can have more than one entry.
+	Late []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
+	// subject_key is, in the reply to the open command only, the key of the control
+	// subject of the writer.
+	SubjectKey string `protobuf:"bytes,9,opt,name=subject_key,json=subjectKey,proto3" json:"subject_key,omitempty"`
+	// unsaved is true in the reply to a write that streamed and was not saved, since the
+	// disk was full, and in the reply to the next commit.
+	Unsaved       bool `protobuf:"varint,10,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WriterResponse) Reset() {
 	*x = WriterResponse{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -405,7 +620,7 @@ func (x *WriterResponse) String() string {
 func (*WriterResponse) ProtoMessage() {}
 
 func (x *WriterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -418,7 +633,7 @@ func (x *WriterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriterResponse.ProtoReflect.Descriptor instead.
 func (*WriterResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *WriterResponse) GetCommand() int32 {
@@ -456,6 +671,125 @@ func (x *WriterResponse) GetUnauthorized() bool {
 	return false
 }
 
+func (x *WriterResponse) GetClocks() []uint32 {
+	if x != nil {
+		return x.Clocks
+	}
+	return nil
+}
+
+func (x *WriterResponse) GetLate() []*LateSamples {
+	if x != nil {
+		return x.Late
+	}
+	return nil
+}
+
+func (x *WriterResponse) GetSubjectKey() string {
+	if x != nil {
+		return x.SubjectKey
+	}
+	return ""
+}
+
+func (x *WriterResponse) GetUnsaved() bool {
+	if x != nil {
+		return x.Unsaved
+	}
+	return false
+}
+
+// LateSamples describes samples of one clock that a write did not stream for their time.
+type LateSamples struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Clock uint32                 `protobuf:"varint,1,opt,name=clock,proto3" json:"clock,omitempty"`
+	// keys are the data channels of the samples.
+	Keys []uint32 `protobuf:"varint,2,rep,packed,name=keys,proto3" json:"keys,omitempty"`
+	// samples is the number of samples of each channel.
+	Samples int64 `protobuf:"varint,3,opt,name=samples,proto3" json:"samples,omitempty"`
+	// stamp is the last late stamp, and last the one that it had to come after, or the
+	// time of the last command of another subject when outcome is 1.
+	Stamp int64 `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
+	Last  int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
+	// outcome is 0 for samples that are neither stored nor streamed, and 1 for samples
+	// that are not streamed since they are old, and are stored when the writer persists.
+	Outcome       int32 `protobuf:"varint,6,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LateSamples) Reset() {
+	*x = LateSamples{}
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LateSamples) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LateSamples) ProtoMessage() {}
+
+func (x *LateSamples) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LateSamples.ProtoReflect.Descriptor instead.
+func (*LateSamples) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *LateSamples) GetClock() uint32 {
+	if x != nil {
+		return x.Clock
+	}
+	return 0
+}
+
+func (x *LateSamples) GetKeys() []uint32 {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *LateSamples) GetSamples() int64 {
+	if x != nil {
+		return x.Samples
+	}
+	return 0
+}
+
+func (x *LateSamples) GetStamp() int64 {
+	if x != nil {
+		return x.Stamp
+	}
+	return 0
+}
+
+func (x *LateSamples) GetLast() int64 {
+	if x != nil {
+		return x.Last
+	}
+	return 0
+}
+
+func (x *LateSamples) GetOutcome() int32 {
+	if x != nil {
+		return x.Outcome
+	}
+	return 0
+}
+
 type StreamerRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Keys             []uint32               `protobuf:"varint,1,rep,packed,name=keys,proto3" json:"keys,omitempty"`
@@ -465,13 +799,14 @@ type StreamerRequest struct {
 	AckRequested     bool                   `protobuf:"varint,6,opt,name=ack_requested,json=ackRequested,proto3" json:"ack_requested,omitempty"`
 	MissedRequested  bool                   `protobuf:"varint,7,opt,name=missed_requested,json=missedRequested,proto3" json:"missed_requested,omitempty"`
 	UntimedKeys      []uint32               `protobuf:"varint,8,rep,packed,name=untimed_keys,json=untimedKeys,proto3" json:"untimed_keys,omitempty"`
+	Units            *UnitSelection         `protobuf:"bytes,9,opt,name=units,proto3" json:"units,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
 
 func (x *StreamerRequest) Reset() {
 	*x = StreamerRequest{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -483,7 +818,7 @@ func (x *StreamerRequest) String() string {
 func (*StreamerRequest) ProtoMessage() {}
 
 func (x *StreamerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -496,7 +831,7 @@ func (x *StreamerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamerRequest.ProtoReflect.Descriptor instead.
 func (*StreamerRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StreamerRequest) GetKeys() []uint32 {
@@ -548,19 +883,28 @@ func (x *StreamerRequest) GetUntimedKeys() []uint32 {
 	return nil
 }
 
+func (x *StreamerRequest) GetUnits() *UnitSelection {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
 type StreamerResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Frame         *pb.Frame              `protobuf:"bytes,1,opt,name=frame,proto3" json:"frame,omitempty"`
-	Buffer        []byte                 `protobuf:"bytes,2,opt,name=buffer,proto3" json:"buffer,omitempty"`
-	Ack           bool                   `protobuf:"varint,3,opt,name=ack,proto3" json:"ack,omitempty"`
-	Missed        bool                   `protobuf:"varint,4,opt,name=missed,proto3" json:"missed,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Frame  *pb.Frame              `protobuf:"bytes,1,opt,name=frame,proto3" json:"frame,omitempty"`
+	Buffer []byte                 `protobuf:"bytes,2,opt,name=buffer,proto3" json:"buffer,omitempty"`
+	Ack    bool                   `protobuf:"varint,3,opt,name=ack,proto3" json:"ack,omitempty"`
+	Missed bool                   `protobuf:"varint,4,opt,name=missed,proto3" json:"missed,omitempty"`
+	// units is, in an ack only, a selection that gives another reader the same numbers.
+	Units         *UnitSelection `protobuf:"bytes,5,opt,name=units,proto3" json:"units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StreamerResponse) Reset() {
 	*x = StreamerResponse{}
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +916,7 @@ func (x *StreamerResponse) String() string {
 func (*StreamerResponse) ProtoMessage() {}
 
 func (x *StreamerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_framer_framer_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +929,7 @@ func (x *StreamerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamerResponse.ProtoReflect.Descriptor instead.
 func (*StreamerResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *StreamerResponse) GetFrame() *pb.Frame {
@@ -616,11 +960,29 @@ func (x *StreamerResponse) GetMissed() bool {
 	return false
 }
 
+func (x *StreamerResponse) GetUnits() *UnitSelection {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
 var File_core_pkg_transport_grpc_framer_framer_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\n" +
-	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\xb7\x01\n" +
+	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\x91\x02\n" +
+	"\rUnitSelection\x12\x16\n" +
+	"\x06stored\x18\x01 \x01(\bR\x06stored\x12;\n" +
+	"\x05texts\x18\x02 \x03(\v2%.grpc.framer.UnitSelection.TextsEntryR\x05texts\x128\n" +
+	"\x04keys\x18\x03 \x03(\v2$.grpc.framer.UnitSelection.KeysEntryR\x04keys\x1a8\n" +
+	"\n" +
+	"TextsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a7\n" +
+	"\tKeysEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01\"\x89\x02\n" +
 	"\x0fIteratorRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x12\n" +
 	"\x04span\x18\x02 \x01(\x03R\x04span\x12-\n" +
@@ -628,36 +990,76 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
 	"\x04keys\x18\x05 \x03(\rR\x04keys\x12\x1d\n" +
 	"\n" +
-	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\"\xc2\x01\n" +
+	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\x12\x1e\n" +
+	"\n" +
+	"contiguous\x18\a \x01(\bR\n" +
+	"contiguous\x120\n" +
+	"\x05units\x18\b \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units\"\xf4\x01\n" +
 	"\x10IteratorResponse\x12\x18\n" +
 	"\avariant\x18\x01 \x01(\x05R\avariant\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\x05R\acommand\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x10\n" +
 	"\x03ack\x18\x04 \x01(\bR\x03ack\x12'\n" +
 	"\x05error\x18\x05 \x01(\v2\x11.errors.PBPayloadR\x05error\x12\x16\n" +
-	"\x06buffer\x18\x06 \x01(\fR\x06buffer\"\xea\x02\n" +
+	"\x06buffer\x18\x06 \x01(\fR\x06buffer\x120\n" +
+	"\x05units\x18\a \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units\"\xf3\x06\n" +
 	"\fWriterConfig\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12 \n" +
 	"\vauthorities\x18\x02 \x03(\rR\vauthorities\x12\x14\n" +
-	"\x05start\x18\x03 \x01(\x03R\x05start\x12>\n" +
-	"\x0fcontrol_subject\x18\x04 \x01(\v2\x15.x.control.pb.SubjectR\x0econtrolSubject\x12\x12\n" +
+	"\x05start\x18\x03 \x01(\x03R\x05start\x12\x12\n" +
 	"\x04mode\x18\x05 \x01(\x05R\x04mode\x12,\n" +
 	"\x12enable_auto_commit\x18\x06 \x01(\bR\x10enableAutoCommit\x12=\n" +
 	"\x1bauto_index_persist_interval\x18\a \x01(\x03R\x18autoIndexPersistInterval\x12.\n" +
-	"\x13err_on_unauthorized\x18\b \x01(\bR\x11errOnUnauthorized\x12\x1d\n" +
+	"\x13err_on_unauthorized\x18\b \x01(\bR\x11errOnUnauthorized\x12#\n" +
+	"\rarrival_timed\x18\n" +
+	" \x01(\bR\farrivalTimed\x12\x17\n" +
+	"\atime_of\x18\v \x01(\rR\x06timeOf\x127\n" +
+	"\vtime_groups\x18\f \x03(\v2\x16.grpc.framer.TimeGroupR\n" +
+	"timeGroups\x12G\n" +
 	"\n" +
-	"auto_index\x18\t \x01(\bR\tautoIndex\"\x9d\x01\n" +
+	"data_types\x18\r \x03(\v2(.grpc.framer.WriterConfig.DataTypesEntryR\tdataTypes\x12\x1d\n" +
+	"\n" +
+	"skips_late\x18\x0e \x01(\bR\tskipsLate\x12D\n" +
+	"\x0fcontrol_subject\x18\x0f \x01(\v2\x1b.x.control.pb.WriterSubjectR\x0econtrolSubject\x12:\n" +
+	"\x05units\x18\x10 \x03(\v2$.grpc.framer.WriterConfig.UnitsEntryR\x05units\x12D\n" +
+	"\tunit_keys\x18\x11 \x03(\v2'.grpc.framer.WriterConfig.UnitKeysEntryR\bunitKeys\x1a<\n" +
+	"\x0eDataTypesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a8\n" +
+	"\n" +
+	"UnitsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
+	"\rUnitKeysEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\t\x10\n" +
+	"\"\x1f\n" +
+	"\tTimeGroup\x12\x12\n" +
+	"\x04keys\x18\x01 \x03(\rR\x04keys\"\x9d\x01\n" +
 	"\rWriterRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x19.grpc.framer.WriterConfigR\x06config\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
-	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\xa3\x01\n" +
+	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\xa4\x02\n" +
 	"\x0eWriterResponse\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x18\n" +
 	"\acounter\x18\x03 \x01(\x05R\acounter\x12'\n" +
 	"\x05error\x18\x04 \x01(\v2\x11.errors.PBPayloadR\x05error\x12\x10\n" +
 	"\x03end\x18\x05 \x01(\x03R\x03end\x12\"\n" +
-	"\funauthorized\x18\x06 \x01(\bR\funauthorized\"\x96\x02\n" +
+	"\funauthorized\x18\x06 \x01(\bR\funauthorized\x12\x16\n" +
+	"\x06clocks\x18\a \x03(\rR\x06clocks\x12,\n" +
+	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\x12\x1f\n" +
+	"\vsubject_key\x18\t \x01(\tR\n" +
+	"subjectKey\x12\x18\n" +
+	"\aunsaved\x18\n" +
+	" \x01(\bR\aunsaved\"\x95\x01\n" +
+	"\vLateSamples\x12\x14\n" +
+	"\x05clock\x18\x01 \x01(\rR\x05clock\x12\x12\n" +
+	"\x04keys\x18\x02 \x03(\rR\x04keys\x12\x18\n" +
+	"\asamples\x18\x03 \x01(\x03R\asamples\x12\x14\n" +
+	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
+	"\x04last\x18\x05 \x01(\x03R\x04last\x12\x18\n" +
+	"\aoutcome\x18\x06 \x01(\x05R\aoutcome\"\xc8\x02\n" +
 	"\x0fStreamerRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12+\n" +
 	"\x11downsample_factor\x18\x02 \x01(\rR\x10downsampleFactor\x12(\n" +
@@ -665,12 +1067,14 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x0eexclude_groups\x18\x05 \x03(\rR\rexcludeGroups\x12#\n" +
 	"\rack_requested\x18\x06 \x01(\bR\fackRequested\x12)\n" +
 	"\x10missed_requested\x18\a \x01(\bR\x0fmissedRequested\x12!\n" +
-	"\funtimed_keys\x18\b \x03(\rR\vuntimedKeys\"}\n" +
+	"\funtimed_keys\x18\b \x03(\rR\vuntimedKeys\x120\n" +
+	"\x05units\x18\t \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units\"\xaf\x01\n" +
 	"\x10StreamerResponse\x12'\n" +
 	"\x05frame\x18\x01 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
 	"\x06buffer\x18\x02 \x01(\fR\x06buffer\x12\x10\n" +
 	"\x03ack\x18\x03 \x01(\bR\x03ack\x12\x16\n" +
-	"\x06missed\x18\x04 \x01(\bR\x06missed2a\n" +
+	"\x06missed\x18\x04 \x01(\bR\x06missed\x120\n" +
+	"\x05units\x18\x05 \x01(\v2\x1a.grpc.framer.UnitSelectionR\x05units2a\n" +
 	"\x14FrameIteratorService\x12I\n" +
 	"\x04Exec\x12\x1c.grpc.framer.IteratorRequest\x1a\x1d.grpc.framer.IteratorResponse\"\x00(\x010\x012[\n" +
 	"\x12FrameWriterService\x12E\n" +
@@ -691,40 +1095,59 @@ func file_core_pkg_transport_grpc_framer_framer_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_framer_framer_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_core_pkg_transport_grpc_framer_framer_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_core_pkg_transport_grpc_framer_framer_proto_goTypes = []any{
-	(*IteratorRequest)(nil),  // 0: grpc.framer.IteratorRequest
-	(*IteratorResponse)(nil), // 1: grpc.framer.IteratorResponse
-	(*WriterConfig)(nil),     // 2: grpc.framer.WriterConfig
-	(*WriterRequest)(nil),    // 3: grpc.framer.WriterRequest
-	(*WriterResponse)(nil),   // 4: grpc.framer.WriterResponse
-	(*StreamerRequest)(nil),  // 5: grpc.framer.StreamerRequest
-	(*StreamerResponse)(nil), // 6: grpc.framer.StreamerResponse
-	(*pb.TimeRange)(nil),     // 7: x.telem.pb.TimeRange
-	(*pb.Frame)(nil),         // 8: x.telem.pb.Frame
-	(*errors.PBPayload)(nil), // 9: errors.PBPayload
-	(*pb1.Subject)(nil),      // 10: x.control.pb.Subject
+	(*UnitSelection)(nil),     // 0: grpc.framer.UnitSelection
+	(*IteratorRequest)(nil),   // 1: grpc.framer.IteratorRequest
+	(*IteratorResponse)(nil),  // 2: grpc.framer.IteratorResponse
+	(*WriterConfig)(nil),      // 3: grpc.framer.WriterConfig
+	(*TimeGroup)(nil),         // 4: grpc.framer.TimeGroup
+	(*WriterRequest)(nil),     // 5: grpc.framer.WriterRequest
+	(*WriterResponse)(nil),    // 6: grpc.framer.WriterResponse
+	(*LateSamples)(nil),       // 7: grpc.framer.LateSamples
+	(*StreamerRequest)(nil),   // 8: grpc.framer.StreamerRequest
+	(*StreamerResponse)(nil),  // 9: grpc.framer.StreamerResponse
+	nil,                       // 10: grpc.framer.UnitSelection.TextsEntry
+	nil,                       // 11: grpc.framer.UnitSelection.KeysEntry
+	nil,                       // 12: grpc.framer.WriterConfig.DataTypesEntry
+	nil,                       // 13: grpc.framer.WriterConfig.UnitsEntry
+	nil,                       // 14: grpc.framer.WriterConfig.UnitKeysEntry
+	(*pb.TimeRange)(nil),      // 15: x.telem.pb.TimeRange
+	(*pb.Frame)(nil),          // 16: x.telem.pb.Frame
+	(*errors.PBPayload)(nil),  // 17: errors.PBPayload
+	(*pb1.WriterSubject)(nil), // 18: x.control.pb.WriterSubject
 }
 var file_core_pkg_transport_grpc_framer_framer_proto_depIdxs = []int32{
-	7,  // 0: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
-	8,  // 1: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
-	9,  // 2: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
-	10, // 3: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.Subject
-	2,  // 4: grpc.framer.WriterRequest.config:type_name -> grpc.framer.WriterConfig
-	8,  // 5: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
-	9,  // 6: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
-	8,  // 7: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
-	0,  // 8: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
-	3,  // 9: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
-	5,  // 10: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
-	1,  // 11: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
-	4,  // 12: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
-	6,  // 13: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
-	11, // [11:14] is the sub-list for method output_type
-	8,  // [8:11] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	10, // 0: grpc.framer.UnitSelection.texts:type_name -> grpc.framer.UnitSelection.TextsEntry
+	11, // 1: grpc.framer.UnitSelection.keys:type_name -> grpc.framer.UnitSelection.KeysEntry
+	15, // 2: grpc.framer.IteratorRequest.bounds:type_name -> x.telem.pb.TimeRange
+	0,  // 3: grpc.framer.IteratorRequest.units:type_name -> grpc.framer.UnitSelection
+	16, // 4: grpc.framer.IteratorResponse.frame:type_name -> x.telem.pb.Frame
+	17, // 5: grpc.framer.IteratorResponse.error:type_name -> errors.PBPayload
+	0,  // 6: grpc.framer.IteratorResponse.units:type_name -> grpc.framer.UnitSelection
+	4,  // 7: grpc.framer.WriterConfig.time_groups:type_name -> grpc.framer.TimeGroup
+	12, // 8: grpc.framer.WriterConfig.data_types:type_name -> grpc.framer.WriterConfig.DataTypesEntry
+	18, // 9: grpc.framer.WriterConfig.control_subject:type_name -> x.control.pb.WriterSubject
+	13, // 10: grpc.framer.WriterConfig.units:type_name -> grpc.framer.WriterConfig.UnitsEntry
+	14, // 11: grpc.framer.WriterConfig.unit_keys:type_name -> grpc.framer.WriterConfig.UnitKeysEntry
+	3,  // 12: grpc.framer.WriterRequest.config:type_name -> grpc.framer.WriterConfig
+	16, // 13: grpc.framer.WriterRequest.frame:type_name -> x.telem.pb.Frame
+	17, // 14: grpc.framer.WriterResponse.error:type_name -> errors.PBPayload
+	7,  // 15: grpc.framer.WriterResponse.late:type_name -> grpc.framer.LateSamples
+	0,  // 16: grpc.framer.StreamerRequest.units:type_name -> grpc.framer.UnitSelection
+	16, // 17: grpc.framer.StreamerResponse.frame:type_name -> x.telem.pb.Frame
+	0,  // 18: grpc.framer.StreamerResponse.units:type_name -> grpc.framer.UnitSelection
+	1,  // 19: grpc.framer.FrameIteratorService.Exec:input_type -> grpc.framer.IteratorRequest
+	5,  // 20: grpc.framer.FrameWriterService.Exec:input_type -> grpc.framer.WriterRequest
+	8,  // 21: grpc.framer.FrameStreamerService.Exec:input_type -> grpc.framer.StreamerRequest
+	2,  // 22: grpc.framer.FrameIteratorService.Exec:output_type -> grpc.framer.IteratorResponse
+	6,  // 23: grpc.framer.FrameWriterService.Exec:output_type -> grpc.framer.WriterResponse
+	9,  // 24: grpc.framer.FrameStreamerService.Exec:output_type -> grpc.framer.StreamerResponse
+	22, // [22:25] is the sub-list for method output_type
+	19, // [19:22] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_framer_framer_proto_init() }
@@ -738,7 +1161,7 @@ func file_core_pkg_transport_grpc_framer_framer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc), len(file_core_pkg_transport_grpc_framer_framer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

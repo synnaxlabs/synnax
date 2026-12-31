@@ -10,6 +10,8 @@
 package types_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/py/types"
@@ -42,7 +44,7 @@ var _ = Describe("FieldProcessor", func() {
 		GinkgoHelper()
 		form, ok := item.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		return MustBeOk(form.Field(name))
+		return MustBeOK(form.Field(name))
 	}
 
 	It("Should declare a field with its type and default", func() {
@@ -98,6 +100,26 @@ var _ = Describe("FieldProcessor", func() {
 			}
 		`)
 		Expect(fp.ProcessField(field(item, "tiles")).PyType).To(Equal("list[Tile]"))
+		Expect(fp.Imports()).To(
+			ContainSubstring("from synnax.test.types_gen import Tile"),
+		)
+	})
+
+	It("Should import the class that a value of a map default constructs", func() {
+		fp, item := processorFor(`
+			@py output "client/py/synnax/test"
+
+			Tile struct {
+				key string
+			}
+
+			Item struct {
+				tiles map<string, Tile> = { first = { key = "a" } }
+			}
+		`)
+		Expect(fp.ProcessField(field(item, "tiles")).Default).To(
+			ContainSubstring(`{"first": Tile(key="a")}`),
+		)
 		Expect(fp.Imports()).To(
 			ContainSubstring("from synnax.test.types_gen import Tile"),
 		)
@@ -160,6 +182,35 @@ var _ = Describe("FieldProcessor", func() {
 			ContainSubstring("from typing import Literal"),
 			ContainSubstring("from pydantic import BaseModel"),
 		))
+	})
+
+	Describe("AddSensitiveModel", func() {
+		const source = `
+			@py output "client/py/synnax/test"
+
+			Item struct {
+				key string
+			}
+		`
+
+		It("Should import SensitiveModel once and return its name", func() {
+			fp, _ := processorFor(source)
+			Expect(fp.AddSensitiveModel()).To(Equal("SensitiveModel"))
+			Expect(fp.AddSensitiveModel()).To(Equal("SensitiveModel"))
+			imports := MustSucceed(fp.Imports())
+			Expect(strings.Count(
+				imports, "from x.sensitive import SensitiveModel",
+			)).To(Equal(1))
+		})
+
+		It("Should return an alias when the module reserves the name", func() {
+			fp, _ := processorFor(source)
+			fp.Reserve("SensitiveModel")
+			Expect(fp.AddSensitiveModel()).To(Equal("SensitiveModel_"))
+			Expect(fp.Imports()).To(ContainSubstring(
+				"from x.sensitive import SensitiveModel as SensitiveModel_",
+			))
+		})
 	})
 
 	It("Should fail on a namespace type whose name the module binds", func() {

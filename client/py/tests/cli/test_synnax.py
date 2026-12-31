@@ -109,11 +109,12 @@ class TestCommand:
         assert result.returncode == 2
         assert "unrecognized arguments: extra" in result.stderr
 
-    def test_logout_fails_on_an_unreadable_config(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("command", ["login", "logout"])
+    def test_fails_on_an_unreadable_config(self, tmp_path: Path, command: str) -> None:
         """Should exit with 1 and one line when the config file cannot be read."""
         config = tmp_path / ".synnax" / "config.json"
         config.mkdir(parents=True)
-        result = run_sy("logout", home=tmp_path)
+        result = run_sy(command, home=tmp_path)
         assert result.returncode == 1
         assert "Traceback" not in result.stderr
         assert str(config) in result.stderr.strip().splitlines()[-1]
@@ -188,15 +189,6 @@ class TestCommand:
         saved = json.loads(text)["clusters"]["default"]
         assert (saved["options"]["host"], saved["options"]["port"]) == (host, port)
         assert saved["options"]["insecure"] is True
-
-    def test_login_fails_on_an_unreadable_config(self, tmp_path: Path) -> None:
-        """Should exit with 1 and one line when the config file cannot be read."""
-        config = tmp_path / ".synnax" / "config.json"
-        config.mkdir(parents=True)
-        result = run_sy("login", home=tmp_path)
-        assert result.returncode == 1
-        assert "Traceback" not in result.stderr
-        assert str(config) in result.stderr.strip().splitlines()[-1]
 
     def test_login_fails_when_core_is_unreachable(self, tmp_path: Path) -> None:
         """Should exit with 1 and one line when no Core listens at the address."""

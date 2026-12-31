@@ -70,14 +70,6 @@ func (b *base[T]) Notify(ctx context.Context, v T) {
 	}
 }
 
-// Noop is an observable that never calls its OnChange function and does not store any
-// handlers.
-type Noop[T any] struct{}
-
-var _ Observable[any] = Noop[any]{}
-
-func (Noop[T]) OnChange(func(context.Context, T)) Disconnect { return func() {} }
-
 // Translator wraps an Observable and transforms its emitted values using the Translate
 // function. Translate returns the transformed value and a boolean indicating whether to
 // notify the handler. If the boolean is false, the handler is not called.

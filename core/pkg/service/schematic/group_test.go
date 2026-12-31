@@ -11,6 +11,7 @@ package schematic_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -57,7 +58,7 @@ var _ = Describe("Apply of a move", func() {
 	}
 	createProject := func(ctx SpecContext) project.Project {
 		GinkgoHelper()
-		p := project.Project{Name: "destination"}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())

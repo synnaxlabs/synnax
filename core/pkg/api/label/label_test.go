@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -35,7 +34,7 @@ import (
 
 func createLabel(ctx SpecContext) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "Nominal", Color: labelColor}
+	l := label.Label{Name: uuid.New().String(), Color: labelColor}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Label.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -117,37 +116,36 @@ func statusLabels(ctx SpecContext, key status.Key) []label.Key {
 }
 
 var _ = Describe("Dispatch", func() {
-	rename := []label.Action{label.NewSetAction(label.SetPayload{
-		Path:  []string{"name"},
-		Value: "Anomaly",
-	})}
+	rename := func(key label.Key) apilabel.DispatchRequest {
+		return apilabel.DispatchRequest{
+			Key:         key,
+			DispatchKey: "dk",
+			Actions: []label.Action{label.NewSetAction(label.SetPayload{
+				Path:  []string{"name"},
+				Value: "Anomaly " + key.String(),
+			})},
+		}
+	}
 	It("Should apply the actions when update is granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
-		MustSucceed(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly"))
+		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(l.Key)))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Anomaly " + l.Key.String()))
 	})
 	It("Should reject the request when update is not granted", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		l := createLabel(ctx)
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(access.ErrDenied))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Nominal"))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(l.Key))).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal(l.Name))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
 		grant(ctx, access.ActionUpdate, u.ResourceID(), label.ResourceID(key))
-		Expect(dispatch(
-			AuthedCtx(ctx, u),
-			apilabel.DispatchRequest{Key: key, DispatchKey: "dk", Actions: rename},
-		)).Error().To(MatchError(query.ErrNotFound))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(key))).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 })
 
@@ -185,21 +183,14 @@ var _ = Describe("Create", func() {
 			Expect(labels).To(HaveLen(1))
 		})
 
-		It(
-			"Should return a not found error for a deleted label",
-			func(ctx SpecContext) {
-				first := MustSucceed(send(ctx, key))
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apilabel.CreateResponse) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Label.NewWriter(tx).Delete(ctx, first.Labels[0].Key)
+					return svc.Label.NewWriter(tx).Delete(ctx, res.Labels[0].Key)
 				})).To(Succeed())
-				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
 	})
 
 	It(
@@ -247,7 +238,7 @@ var _ = Describe("Create", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("label %s already exists", stored.Key)),
 		))
-		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal("Nominal"))
+		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal(stored.Name))
 	})
 })
 

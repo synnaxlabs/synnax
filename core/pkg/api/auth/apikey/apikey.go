@@ -81,11 +81,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 func apiKey(k apikey.APIKey) APIKey {
 	return APIKey{
-		Key:     k.Key,
-		Subject: k.Subject,
-		Name:    k.Name,
-		Created: k.Created,
-		Expires: k.Expires,
+		Key:       k.Key,
+		Subject:   k.Subject,
+		Name:      k.Name,
+		Created:   k.Created,
+		Expires:   k.Expires,
+		Rotated:   k.Rotated,
+		LastUsed:  k.LastUsed,
+		CreatedBy: k.CreatedBy,
 	}
 }
 
@@ -119,12 +122,11 @@ func (s *Service) Create(
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 		return CreateResponse{}, err
 	}
-	expires, err := s.apiKey.Expires(req.Expiry)
-	if err != nil {
-		return CreateResponse{}, err
-	}
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, expires)
+	caller := apiauth.GetSubject(ctx)
+	subject := lo.Ternary(req.Subject.IsZero(), caller, req.Subject)
+	k, token, err := s.apiKey.NewWriter(tx).
+		By(caller).
+		Create(ctx, subject, req.Name, req.Expiry)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -166,7 +168,7 @@ func (s *Service) Rotate(
 		return CreateResponse{}, err
 	}
 	if err = s.auth.NewWriter(tx).
-		SetCredentialVersion(ctx, k.Key, k.Created); err != nil {
+		SetCredentialVersion(ctx, k.Key, k.Rotated); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Token: token, Key: apiKey(k)}, nil
@@ -175,7 +177,8 @@ func (s *Service) Rotate(
 var _ bind.Returns = CreateResponse{}
 
 // Returned implements bind.Returns. An API key has no resource type, so it returns
-// nothing. A replay needs create on the subject of the key, as the create did.
+// nothing. A replay needs create and update on the subject of the key, as the create
+// did.
 func (CreateResponse) Returned() []resource.ID { return nil }
 
 // Replay returns the response of the first create of a keyed API key create again,
@@ -294,5 +297,9 @@ func (s *Service) Delete(
 	if err := s.apiKey.NewWriter(tx).Delete(ctx, stored...); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, stored...)
+	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(
+		ctx,
+		auth.EndReasonRevoked,
+		stored...,
+	)
 }

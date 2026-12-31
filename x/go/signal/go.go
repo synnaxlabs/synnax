@@ -9,10 +9,7 @@
 
 package signal
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
 // Go is the core interface for forking a new goroutine.
 type Go interface {
@@ -54,18 +51,4 @@ func GoRange[V any](
 			}
 		}
 	}, opts...)
-}
-
-// GoTick starts a new goroutine controlled by the provided Go that ticks at the
-// provided interval. The goroutine will exit when the context is cancelled. Additional
-// parameters can be passed to the goroutine to modify its behavior. See the
-// RoutineOption documentation for more.
-func GoTick(
-	g Go,
-	interval time.Duration,
-	f func(context.Context, time.Time) error,
-	opts ...RoutineOption,
-) {
-	t := time.NewTicker(interval)
-	GoRange(g, t.C, f, append(opts, Defer(t.Stop, WithKey("stopTicker")))...)
 }

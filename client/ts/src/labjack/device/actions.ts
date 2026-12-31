@@ -7,19 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { channel } from "@/channel";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/labjack/device/actions.gen";
-import { connectionZ, type Device, modelZ, portsZ } from "@/labjack/device/types.gen";
+import { connectionZ, type Device, modelZ } from "@/labjack/device/types.gen";
 import { rack } from "@/rack";
 
 const documentZ = z.object({
@@ -28,19 +25,14 @@ const documentZ = z.object({
   serial: z.number(),
   connection: connectionZ,
   identifier: z.string(),
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   model: modelZ,
-  ports: portsZ,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
-
-const applyPath = (state: Draft<Device>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { device }) => actions.replace(state, device),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

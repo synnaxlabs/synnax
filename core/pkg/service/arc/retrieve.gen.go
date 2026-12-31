@@ -13,8 +13,12 @@ package arc
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -35,8 +39,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Arc, string]
-	search *gorp.SearchIndex[Key, *Arc]
+	name         *gorp.SortedIndex[Key, *Arc, string]
+	unitsChannel *gorp.KeyReference[Key, *Arc, channel.Key]
+	project      *gorp.KeyReference[Key, *Arc, project.Key]
+	search       *gorp.SearchIndex[Key, *Arc]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -48,6 +54,148 @@ func newIndexes() indexes {
 			"name",
 			func(e *Arc) string { return compare.TextKey(string(e.Base().Name)) },
 		),
+		unitsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
+			Name:     "units.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Targets: func(e *Arc) []channel.Key {
+				var targets []channel.Key
+				switch v1 := e.Variant.(type) {
+				case AutomationArc:
+					for _, v2 := range v1.Units {
+						targets = append(targets, v2.Channel)
+					}
+				case ModuleArc:
+					for _, v3 := range v1.Units {
+						targets = append(targets, v3.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Arc, t channel.Key) []string {
+				switch v11 := e.Variant.(type) {
+				case AutomationArc:
+					for i12, v13 := range v11.Units {
+						if v13.Channel == t {
+							return []string{"units", strconv.Itoa(i12), "channel"}
+						}
+					}
+				case ModuleArc:
+					for i14, v15 := range v11.Units {
+						if v15.Channel == t {
+							return []string{"units", strconv.Itoa(i14), "channel"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Arc, t channel.Key) {
+				switch v4 := e.Variant.(type) {
+				case AutomationArc:
+					v4.Units = slices.DeleteFunc(v4.Units, func(v5 channel.UnitUse) bool {
+						if v5.Channel == t {
+							return true
+						}
+						return false
+					})
+					e.Variant = v4
+				}
+				switch v6 := e.Variant.(type) {
+				case ModuleArc:
+					v6.Units = slices.DeleteFunc(v6.Units, func(v7 channel.UnitUse) bool {
+						if v7.Channel == t {
+							return true
+						}
+						return false
+					})
+					e.Variant = v6
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Arc,
+				to map[channel.Key]channel.Key,
+			) error {
+				switch v8 := e.Variant.(type) {
+				case AutomationArc:
+					for i9 := range v8.Units {
+						if t, ok := to[v8.Units[i9].Channel]; ok {
+							v8.Units[i9].Channel = t
+						}
+					}
+					e.Variant = v8
+				case ModuleArc:
+					for i10 := range v8.Units {
+						if t, ok := to[v8.Units[i10].Channel]; ok {
+							v8.Units[i10].Channel = t
+						}
+					}
+					e.Variant = v8
+				}
+				return nil
+			},
+		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Arc) []project.Key {
+				var targets []project.Key
+				switch v1 := e.Variant.(type) {
+				case AutomationArc:
+					if v1.Project != nil {
+						targets = append(targets, *v1.Project)
+					}
+				case ModuleArc:
+					if v1.Project != nil {
+						targets = append(targets, *v1.Project)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Arc, t project.Key) {
+				switch v2 := e.Variant.(type) {
+				case AutomationArc:
+					if v2.Project != nil && *v2.Project == t {
+						v2.Project = nil
+					}
+					e.Variant = v2
+				case ModuleArc:
+					if v2.Project != nil && *v2.Project == t {
+						v2.Project = nil
+					}
+					e.Variant = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Arc,
+				to map[project.Key]project.Key,
+			) error {
+				switch v3 := e.Variant.(type) {
+				case AutomationArc:
+					if v3.Project != nil {
+						if t, ok := to[*v3.Project]; ok {
+							*v3.Project = t
+						}
+					}
+					e.Variant = v3
+				case ModuleArc:
+					if v3.Project != nil {
+						if t, ok := to[*v3.Project]; ok {
+							*v3.Project = t
+						}
+					}
+					e.Variant = v3
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
@@ -63,6 +211,15 @@ func (i indexes) all() []gorp.Index[Key, *Arc] {
 	return []gorp.Index[Key, *Arc]{
 		i.name,
 		i.search,
+	}
+}
+
+// references returns the references packaged for registration via
+// gorp.TableConfig.References when opening the underlying table.
+func (i indexes) references() []gorp.Reference[Key, *Arc] {
+	return []gorp.Reference[Key, *Arc]{
+		i.unitsChannel,
+		i.project,
 	}
 }
 
@@ -173,6 +330,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Base().Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for arcs
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for arcs whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

@@ -57,7 +57,31 @@ jobs:
           echo "alone=$alone" >> "$GITHUB_OUTPUT"
 
       - name: Check out the scripts
+        id: scripts-checkout
         if: ${{ !cancelled() && env.REQUEUE == 'true' }}
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: ${{ !cancelled() && steps.scripts-checkout.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 3)
+        if: ${{ !cancelled() && steps.scripts-checkout-2.outcome == 'failure' }}
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main

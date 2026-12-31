@@ -1,0 +1,36 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* An error grows a row down from its fields, so a small button centers on the line of
+   the fields, not on the row. */
+.console-request__button {
+    margin-block: calc((var(--pluto-height-medium) - var(--pluto-height-small)) / 2);
+}
+
+/* The bytes fill the row, whatever the length of their error. */
+.console-request__bytes {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A rate ends its row, so the rates of all requests line up. An error wraps in the
+   width of the rate. */
+.console-request__rate {
+    flex: none;
+    width: min-content;
+    margin-left: auto;
+}
+
+/* A rate keeps one width, whether or not bytes fill the rest of its row. */
+.console-request__rate-input {
+    flex: none;
+    width: 16rem;
+}

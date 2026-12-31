@@ -8,11 +8,12 @@
 # included in the file licenses/APL.txt.
 
 # Sorts the CI jobs that failed since the last successful sweep in the merge queue,
-# Nightly, and pushes to main. It reruns the failed jobs of a run that only infra faults
-# stopped, files or updates one `flake` issue per failed test, and posts one Slack
-# digest when a person needs to see something. .github/scripts/triage_failures.py
-# tells how. It starts Agent - Flake for one issue per test file that it files or
-# comments on, at most three a sweep, and that workflow gates the agent.
+# Nightly, pushes to main, Test - HITL, and Merge - Auto. It reruns the failed jobs of
+# a run that only infra faults stopped, files or updates one `flake` issue per failed
+# test outside Test - HITL and Merge - Auto, and posts one Slack digest when a person
+# needs to see something. .github/scripts/triage_failures.py tells how. It starts
+# Agent - Flake for one issue per test file that it files or comments on, at most three
+# a sweep, and that workflow gates the agent.
 
 name: Report - CI failures
 # The next sweep starts where the last successful Sweep started, not a Dry run.
@@ -52,6 +53,36 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/flakes.json
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/flakes.json
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}

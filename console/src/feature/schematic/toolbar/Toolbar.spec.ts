@@ -24,6 +24,7 @@ import {
   renderSchematic,
   renderSelected,
   retrieveConfigs,
+  retrieveNames,
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { getSwitch } from "@/platform/modals/testutil";
@@ -52,7 +53,7 @@ describe("Toolbar", () => {
           documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.editable,
         ).toBe(true),
       );
-      expect(await screen.findByPlaceholderText("Search symbols...")).toBeDefined();
+      expect(await screen.findByPlaceholderText("Search symbols")).toBeDefined();
     });
 
     it("flips the editable state from the release-control prompt when control is acquired", async () => {
@@ -134,7 +135,7 @@ describe("Toolbar", () => {
   });
 
   describe("naming the selection", () => {
-    const renderLine = async (text: string) =>
+    const renderLine = async (name: string) =>
       await renderSchematic(TabToolbar, {
         schematic: {
           nodes: ["n1", "n2"].map((key) => ({
@@ -145,9 +146,10 @@ describe("Toolbar", () => {
           edges: [
             {
               key: "e1",
+              name,
               source: { node: "n1", param: "out" },
               target: { node: "n2", param: "in" },
-              config: schematic.edgeConfigZ.parse({ variant: "pipe", label: { text } }),
+              config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
             },
           ],
         },
@@ -163,39 +165,52 @@ describe("Toolbar", () => {
         },
       });
 
-    it("should name a selected line by its label", async () => {
-      await renderLine("N2 supply");
+    const renderValve = async (name: string) =>
+      await renderSelected(
+        { n1: createValveNode({ label: { text: "VV-2" } }) },
+        { n1: name },
+      );
+
+    const KINDS = [
+      { kind: "line", render: renderLine },
+      { kind: "symbol", render: renderValve },
+    ];
+
+    it.each(KINDS)("should show the name of a selected $kind", async ({ render }) => {
+      await render("N2 supply");
       expect(await screen.findByText("N2 supply")).toBeDefined();
+      expect(screen.queryByText("VV-2")).toBeNull();
     });
 
-    it("should give a selected line with no label no name", async () => {
-      const { schematic: created } = await renderLine("");
-      await screen.findByText(created.name);
-      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
-    });
+    it.each(KINDS)(
+      "should show no name for a selected $kind that has none",
+      async ({ render }) => {
+        const { schematic: created } = await render("");
+        await screen.findByText(created.name);
+        expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
+      },
+    );
   });
 
   describe("changing symbols", () => {
     it("keeps the settings and bindings the new symbol accepts", async () => {
       const active = await createActiveBinding();
-      const { key } = await renderSelected({
-        n1: createValveNode({
-          label: { label: "OX-1" },
-          orientation: "top",
-          states: [active],
-        }),
-      });
-      expect(await screen.findByText("Valve")).toBeDefined();
+      const { key } = await renderSelected(
+        { n1: createValveNode({ orientation: "top", states: [active] }) },
+        { n1: "OX-1" },
+      );
+      // The Valve section of the properties has the same title.
+      expect(await screen.findByText("Valve", { selector: "p" })).toBeDefined();
       await pickSymbol("Solenoid");
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).n1).toMatchObject({
           variant: "symbol",
           spec: { type: "builtin", name: "solenoid_valve" },
-          label: { label: "OX-1" },
           orientation: "top",
           states: [active],
         }),
       );
+      expect(await retrieveNames(key)).toEqual({ n1: "OX-1" });
     });
 
     it("opens the symbols tab to pick the new symbol", async () => {
@@ -219,7 +234,7 @@ describe("Toolbar", () => {
         assertDefined(el);
         return el;
       });
-      fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+      fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
         target: { value: name },
       });
       const named = await within(symbols).findAllByText(name, { selector: "small" });
@@ -265,14 +280,11 @@ describe("Toolbar", () => {
       });
     });
 
-    it("renames a label that still reads the old symbol's name", async () => {
-      const { key } = await renderSelected({ n1: createValveNode() });
+    it("renames a symbol that still has the default name of the old one", async () => {
+      const { key } = await renderSelected({ n1: createValveNode() }, { n1: "Valve" });
       await pickSymbol("Solenoid");
       await waitFor(async () =>
-        expect((await retrieveConfigs(key)).n1).toMatchObject({
-          spec: { type: "builtin", name: "solenoid_valve" },
-          label: { label: "Solenoid" },
-        }),
+        expect(await retrieveNames(key)).toEqual({ n1: "Solenoid" }),
       );
     });
 
@@ -297,15 +309,15 @@ describe("Toolbar", () => {
       const symbol = await client.schematics.symbols.create(
         createSymbolPayload(uniqueName("custom")),
       );
-      const { key } = await renderSelected({ n1: createValveNode() });
+      const { key } = await renderSelected({ n1: createValveNode() }, { n1: "Valve" });
       await pickSymbol(symbol.name);
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).n1).toMatchObject({
           variant: "symbol",
           spec: { type: "custom", key: symbol.key },
-          label: { label: symbol.name },
         }),
       );
+      expect(await retrieveNames(key)).toEqual({ n1: symbol.name });
     });
 
     it("names the custom symbol that a symbol node draws", async () => {
@@ -319,12 +331,14 @@ describe("Toolbar", () => {
     });
 
     it("names and changes a built-in that no older variant draws", async () => {
-      const { key } = await renderSelected({
-        n1: createValveNode({
-          spec: { type: "builtin", name: "normally_open_solenoid_valve" },
-          label: { label: "Normally open solenoid" },
-        }),
-      });
+      const { key } = await renderSelected(
+        {
+          n1: createValveNode({
+            spec: { type: "builtin", name: "normally_open_solenoid_valve" },
+          }),
+        },
+        { n1: "Normally open solenoid" },
+      );
       expect(
         await screen.findByText("Normally open solenoid", { selector: "p" }),
       ).toBeDefined();
@@ -332,9 +346,9 @@ describe("Toolbar", () => {
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).n1).toMatchObject({
           spec: { type: "builtin", name: "solenoid_valve" },
-          label: { label: "Solenoid" },
         }),
       );
+      expect(await retrieveNames(key)).toEqual({ n1: "Solenoid" });
     });
 
     it("names a symbol that the Core does not have as missing", async () => {
@@ -352,16 +366,6 @@ describe("Toolbar", () => {
       });
       await screen.findByText("Properties");
       expect(screen.queryByLabelText("Change symbol")).toBeNull();
-    });
-  });
-
-  describe("naming a selected symbol", () => {
-    it("should give a selected symbol with no label no name", async () => {
-      const { schematic: created } = await renderSelected({
-        n1: createValveNode({ label: { label: "" } }),
-      });
-      await screen.findByText(created.name);
-      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
     });
   });
 });

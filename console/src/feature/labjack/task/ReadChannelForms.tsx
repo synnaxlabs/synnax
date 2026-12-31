@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
@@ -22,12 +22,12 @@ import {
   type ThermocoupleType,
 } from "@/feature/labjack/task/types";
 
-const MaxVoltageField = PForm.buildNumericField({
+const MaxVoltageField = Form.buildNumericField({
   fieldProps: { label: "Max voltage" },
   inputProps: { endContent: "V", unit: "V" },
 });
 
-const ThermocoupleTypeField = PForm.buildSelectField<ThermocoupleType>({
+const ThermocoupleTypeField = Form.buildSelectField<ThermocoupleType>({
   fieldProps: { label: "Thermocouple type" },
   inputProps: {
     resourceName: "thermocouple type",
@@ -48,7 +48,7 @@ const ThermocoupleTypeField = PForm.buildSelectField<ThermocoupleType>({
   },
 });
 
-const TemperatureUnitsField = PForm.buildSelectField<TemperatureUnits>({
+const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
   fieldProps: { label: "Temperature units" },
   inputProps: {
     resourceName: "temperature units",
@@ -107,9 +107,9 @@ type NegativeInput = "ground" | "pair";
  * channel absent, or the port's differential pair.
  */
 const NegativeChannelField = ({ port, negChan }: NegativeChannelFieldProps) => {
-  const pair = Device.negativeChannelOf(PForm.useFieldValue(port));
+  const pair = Device.negativeChannelOf(Form.useFieldValue(port));
   return (
-    <PForm.Field<number | undefined> path={negChan} label="Negative channel">
+    <Form.Field<number | undefined> path={negChan} label="Negative channel">
       {({ value, onChange, preview }) => (
         <Select.Simple<NegativeInput>
           allowNone={false}
@@ -127,7 +127,7 @@ const NegativeChannelField = ({ port, negChan }: NegativeChannelFieldProps) => {
           )}
         </Select.Simple>
       )}
-    </PForm.Field>
+    </Form.Field>
   );
 };
 
@@ -152,7 +152,7 @@ const ThermocoupleForm = ({ path, deviceModel }: FormProps) => {
       {deviceModel === Device.T7_MODEL && (
         <NegativeChannelField port={channel.port} negChan={channel.negChan} />
       )}
-      <PForm.Field path={channel.cjcSource} label="CJC source">
+      <Form.Field path={channel.cjcSource} label="CJC source">
         {({ value, onChange, preview }) => (
           <SelectCJCSourceField
             value={value}
@@ -161,9 +161,9 @@ const ThermocoupleForm = ({ path, deviceModel }: FormProps) => {
             model={deviceModel}
           />
         )}
-      </PForm.Field>
-      <PForm.NumericField path={channel.cjcSlope} label="CJC slope" />
-      <PForm.NumericField path={channel.cjcOffset} label="CJC offset" />
+      </Form.Field>
+      <Form.NumericField path={channel.cjcSlope} label="CJC slope" />
+      <Form.NumericField path={channel.cjcOffset} label="CJC offset" />
     </>
   );
 };

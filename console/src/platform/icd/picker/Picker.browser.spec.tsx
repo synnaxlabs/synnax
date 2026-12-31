@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { sideGaps, treatment } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server } from "vitest/browser";
@@ -45,6 +45,7 @@ describe("ICD.Picker.Values", () => {
         noun="Field"
         groups={[
           {
+            key: "oven",
             title: "plant/oven",
             values: [
               { key: "t", name: "temperature", sample: "21.5", dataType: "float64" },
@@ -58,6 +59,39 @@ describe("ICD.Picker.Values", () => {
     expect(treatment(screen.getByText("plant/oven"))).toBe("prose");
     expect(treatment(screen.getByText("temperature"))).toBe("prose");
     expect(treatment(screen.getByText("21.5"))).toBe("numeric");
+  });
+
+  it("should inset its values by the same room on both sides", async () => {
+    await renderWithConsole(
+      <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
+        <ICD.Picker.Root value="topics">
+          <ICD.Picker.Values
+            noun="Field"
+            groups={[
+              {
+                key: "oven",
+                values: [
+                  {
+                    key: "t",
+                    name: "temperature",
+                    sample: "21.5",
+                    dataType: "float64",
+                  },
+                ],
+              },
+            ]}
+            value={[]}
+            onChange={() => {}}
+          />
+        </ICD.Picker.Root>
+      </Dialog.Frame>,
+    );
+    const value = screen.getByText("temperature").closest(".lyra-list__item");
+    const list = value?.closest(".lyra-list__scroll");
+    if (value == null || list == null) throw new Error("the list shows no values");
+    const { left, right } = sideGaps(value, list);
+    expect(left).toBeGreaterThan(0);
+    expect(right).toBe(left);
   });
 
   it.each([
@@ -79,6 +113,7 @@ describe("ICD.Picker.Values", () => {
                 noun="Field"
                 groups={[
                   {
+                    key: "oven",
                     title: "plant/oven",
                     values: [
                       {
@@ -105,6 +140,29 @@ describe("ICD.Picker.Values", () => {
     },
   );
 
+  it("should keep the checkbox of a value when the title and note of its group go away", async () => {
+    const onChange = vi.fn();
+    const values = [
+      { key: "t", name: "temperature", sample: "21.5", dataType: "float64" },
+    ];
+    const createPane = (group: Pick<ICD.Picker.ValueGroup, "title" | "note">) => (
+      <ICD.Picker.Values
+        noun="Field"
+        groups={[{ key: "oven", ...group, values }]}
+        value={[]}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = await renderWithConsole(
+      createPane({ title: "plant/oven", note: "Finding messages" }),
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "Record temperature" });
+    rerender(createPane({}));
+    expect(screen.queryByText("Finding messages")).toBeNull();
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenCalledWith(["t"], expect.anything());
+  });
+
   it("should dim the name and note of each value of a dimmed group", async () => {
     await renderWithConsole(
       <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
@@ -113,6 +171,7 @@ describe("ICD.Picker.Values", () => {
             noun="Field"
             groups={[
               {
+                key: "oven",
                 title: "plant/oven",
                 dimmed: true,
                 values: [

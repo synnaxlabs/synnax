@@ -31,8 +31,26 @@
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/program/types.gen.h"
 #include "arc/cpp/text/types.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/service/arc/pb/arc.pb.h"
+
+namespace api::arc::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::arc::pb {
+class Arc;
+class ArcAutomationPayload;
+class ArcModulePayload;
+class Base;
+class Calculation;
+class Change;
+class Source;
+class SourceGraphPayload;
+class SourceTextPayload;
+class Where;
+}
 
 namespace synnax::arc {
 
@@ -66,8 +84,17 @@ using Status = ::synnax::status::Status<std::monostate>;
 struct Calculation {
     /// @brief channel is the key of the calculated channel.
     ::synnax::channel::Key channel = 0;
+    /// @brief primary is the key of the input whose stamps time the channel: each
+    /// output takes the clock of the series of primary that it came from. It is zero
+    /// when the channel has a clock of its own, and when the inputs pair by arrival, so
+    /// the outputs have no clock.
+    ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief cumulative is true when a value of the channel depends on every sample
+    /// since the calculation started, so a read of stored samples cannot give a live
+    /// value.
+    bool cumulative = false;
 
     static Calculation parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -91,8 +118,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<Key>> key;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
-    /// @brief directories matches the Arcs in any of the given directories.
-    ::x::filter::List<x::uuid::UUID> directories;
+    /// @brief folders matches the Arcs in any of the given folders.
+    ::x::filter::List<x::uuid::UUID> folders;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -233,8 +260,8 @@ struct Base {
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
-    /// @brief directory is the key of the directory that holds the Arc.
-    std::optional<x::uuid::UUID> directory;
+    /// @brief folder is the key of the folder that holds the Arc.
+    std::optional<x::uuid::UUID> folder;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.
@@ -243,6 +270,10 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
+    /// @brief units are the units that the numbers of the Arc are in, at most one for
+    /// each channel. 65535 is no unit: the numbers are from before the channel had one.
+    /// A channel of reads or writes with none here has the unit of its new samples.
+    std::vector<::synnax::channel::UnitUse> units = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

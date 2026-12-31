@@ -26,28 +26,49 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     return client.http.servers.create(
         sy.http.server.Server(
             rack=task_targets.rack,
-            name="Weather API",
+            name=random_name(),
             address=net.Address(host="127.0.0.1", port=8080),
         )
     ).key
 
 
-def create_indexed(
-    client: sy.Synnax, count: int
-) -> tuple[sy.Channel, list[sy.Channel]]:
-    """Creates an index channel and count float64 channels on it."""
-    index = client.channels.create(
-        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-    )
-    channels = client.channels.create(
+def create_stored(client: sy.Synnax, count: int) -> list[sy.Channel]:
+    """Creates count float64 channels."""
+    return client.channels.create(
         [
-            sy.Channel(
-                name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-            )
+            sy.Channel(name=random_name(), data_type=sy.DataType.FLOAT64)
             for _ in range(count)
         ]
     )
-    return index, channels
+
+
+def string_value(field: sy.icd.FieldKey, value: str) -> sy.icd.ValueWriteBinding:
+    """Returns the binding that gives field the string value."""
+    return sy.icd.ValueWriteBinding(
+        field=field, value=sy.icd.StringWriteValue(value=value)
+    )
+
+
+def request_message(
+    method: http.Method = "GET",
+    path: str = "/data",
+    *,
+    parameters: list[sy.icd.HTTPParameter] | None = None,
+    replies: list[sy.icd.MessageKey] | None = None,
+    payload: sy.icd.Payload | None = None,
+) -> sy.icd.Message:
+    """Returns an ICD message that an HTTP task sends as a request, with no body when
+    payload is None."""
+    return sy.icd.Message(
+        name=f"{method} {path}",
+        payload=payload if payload is not None else sy.icd.TextPayload(),
+        replies=replies if replies is not None else [],
+        http=sy.icd.HTTPRequest(
+            method=method,
+            path=path,
+            parameters=parameters if parameters is not None else [],
+        ),
+    )
 
 
 def create_read_task(
@@ -56,25 +77,33 @@ def create_read_task(
     bindings: list[tuple[sy.icd.JSONField, sy.channel.Key]],
     *,
     path: str = "/data",
-    query_params: list[http.QueryParam] | None = None,
+    query: dict[str, str] | None = None,
 ) -> sy.http.ReadTask:
-    """Creates an ICD with one message of the bound fields and a read task of one
-    endpoint that binds each field to its channel."""
-    data = sy.icd.Message(
-        name="Data", payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
+    """Creates an ICD with a GET request and one reply that holds the bound fields, and
+    a read task of one endpoint that sends the request and binds each field of the
+    reply to its channel. Each query parameter is open, and the endpoint gives its
+    value."""
+    reply = sy.icd.Message(
+        name=f"GET {path} response",
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings]),
     )
-    ic = client.icds.create(name=random_name(), messages=[data])
+    values = query if query is not None else {}
+    parameters = [sy.icd.HTTPParameter(name=n, location="query") for n in values]
+    request = request_message(path=path, parameters=parameters, replies=[reply.key])
+    ic = client.icds.create(name=random_name(), messages=[request, reply])
     return sy.http.ReadTask(
-        name="test-http-read-task",
+        name=f"test-http-read-task {uuid4()}",
         device=server,
         endpoints=[
             sy.http.ReadEndpoint(
-                path=path,
-                query_params=query_params if query_params is not None else [],
                 icd=ic.key,
+                request=sy.icd.WriteMessage(
+                    message=request.key,
+                    bindings=[string_value(p.key, values[p.name]) for p in parameters],
+                ),
                 messages=[
                     sy.icd.ReadMessage(
-                        message=data.key,
+                        message=reply.key,
                         bindings=[
                             sy.icd.ReadBinding(field=f.key, channel=ch)
                             for f, ch in bindings
@@ -94,23 +123,17 @@ class TestHTTPReadTask:
         "test_data",
         [
             {
-                "name": "basic_get_endpoint",
+                "name": "draft_endpoint",
                 "data": {
                     "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "rate": 1.0,
                     "data_saving_disabled": False,
                     "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "GET",
-                            "path": "/api/v1/data",
-                        },
-                    ],
+                    "endpoints": [{"key": "ep-1"}],
                 },
             },
             {
-                "name": "post_endpoint_with_body",
+                "name": "endpoint_with_request_and_reply",
                 "data": {
                     "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "rate": 5.0,
@@ -119,9 +142,29 @@ class TestHTTPReadTask:
                     "endpoints": [
                         {
                             "key": "ep-2",
-                            "method": "POST",
-                            "path": "/api/v1/query",
-                            "body": '{"filter": "active"}',
+                            "icd": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e01",
+                            "request": {
+                                "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e02",
+                                "bindings": [
+                                    {
+                                        "type": "value",
+                                        "field": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e03",
+                                        "value": {"type": "string", "value": "2.0"},
+                                    },
+                                ],
+                            },
+                            "messages": [
+                                {
+                                    "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e04",
+                                    "bindings": [
+                                        {
+                                            "field": "6b0a4a52-3f0e-4d8e-9a43-"
+                                            "2f1c0b7d5e05",
+                                            "channel": 1234,
+                                        }
+                                    ],
+                                },
+                            ],
                         },
                     ],
                 },
@@ -133,38 +176,7 @@ class TestHTTPReadTask:
                     "rate": 2.0,
                     "data_saving_disabled": False,
                     "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "GET",
-                            "path": "/api/v1/data",
-                        },
-                        {
-                            "key": "ep-2",
-                            "method": "GET",
-                            "path": "/api/v1/metrics",
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "endpoint_with_headers_and_query_params",
-                "data": {
-                    "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
-                    "rate": 1.0,
-                    "data_saving_disabled": False,
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "GET",
-                            "path": "/api/v1/data",
-                            "headers": [
-                                {"name": "Accept", "value": "application/json"}
-                            ],
-                            "query_params": [{"parameter": "scale", "value": "2.0"}],
-                        },
-                    ],
+                    "endpoints": [{"key": "ep-1"}, {"key": "ep-2", "disabled": True}],
                 },
             },
         ],
@@ -187,18 +199,16 @@ class TestHTTPReadTask:
         task = sy.http.ReadTask(
             name="test",
             device=uuid4(),
-            endpoints=[sy.http.ReadEndpoint(path="/api/v1/data")],
+            endpoints=[sy.http.ReadEndpoint()],
         )
         assert task.config.endpoints[0].key != ""
 
     def test_read_endpoint_defaults(self) -> None:
         """Test that ReadEndpoint has correct defaults."""
-        ep = sy.http.ReadEndpoint(path="/data")
-        assert ep.method == "GET"
-        assert ep.headers == []
-        assert ep.query_params == []
-        assert ep.body == ""
+        ep = sy.http.ReadEndpoint()
+        assert ep.disabled is False
         assert ep.icd is None
+        assert ep.request is None
         assert ep.messages == []
 
     def test_read_config_defaults(self) -> None:
@@ -223,14 +233,13 @@ class TestHTTPReadTask:
             name="test",
             device=uuid4(),
             rate=1.0,
-            endpoints=[sy.http.ReadEndpoint(path="/data")],
+            endpoints=[sy.http.ReadEndpoint()],
         )
         payload = task.to_payload()
         ep = obj(arr(payload.config, "endpoints")[0])
-        assert ep["body"] == ""
-        assert ep["headers"] == []
-        assert ep["query_params"] == []
+        assert ep["messages"] == []
         assert "icd" not in ep
+        assert "request" not in ep
 
     def test_create_and_retrieve_read_task(
         self,
@@ -241,9 +250,11 @@ class TestHTTPReadTask:
         """Test that ReadTask can be created and retrieved from the database."""
         temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
         data = sy.icd.Message(
-            name="Data", payload=sy.icd.JSONPayload(fields=[temperature])
+            name="GET /api/v1/data response",
+            payload=sy.icd.JSONPayload(fields=[temperature]),
         )
-        ic = client.icds.create(name=random_name(), messages=[data])
+        request = request_message(path="/api/v1/data", replies=[data.key])
+        ic = client.icds.create(name=random_name(), messages=[request, data])
         task = sy.http.ReadTask(
             name="test-http-read-task",
             device=http_server,
@@ -251,9 +262,8 @@ class TestHTTPReadTask:
             endpoints=[
                 sy.http.ReadEndpoint(
                     key="ep-1",
-                    method="GET",
-                    path="/api/v1/data",
                     icd=ic.key,
+                    request=sy.icd.WriteMessage(message=request.key),
                     messages=[
                         sy.icd.ReadMessage(
                             message=data.key,
@@ -265,107 +275,14 @@ class TestHTTPReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-read-task",
-            type="http_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
-        sy.http.ReadTask(created)
+        task_targets.assert_round_trip(task, "test-http-read-task")
 
-    def test_configure_binds_the_pointers_on_the_server(
+    def test_configure_makes_the_channels_that_a_script_leaves_out(
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
-        """Should bind each read channel to its request and pointer on the server, and
-        rebind a pointer to the channel of a later configure."""
-        index, (temp, replaced) = create_indexed(client, 2)
-        temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temp")
-        task = create_read_task(
-            client,
-            http_server,
-            [(temperature, temp.key)],
-            path="api/v1/data",
-            query_params=[
-                http.QueryParam(parameter="z", value="1"),
-                http.QueryParam(parameter="a", value="2"),
-            ],
-        )
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert server.reads == [
-            sy.http.server.Read(
-                key=str(temp.key),
-                request=sy.http.server.ReadRequest(
-                    path="/api/v1/data",
-                    query=[
-                        http.QueryParam(parameter="a", value="2"),
-                        http.QueryParam(parameter="z", value="1"),
-                    ],
-                ),
-                pointer="/temp",
-                index=index.key,
-                channel=temp.key,
-            )
-        ]
-        task.config.endpoints[0].messages[0].bindings[0].channel = replaced.key
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert [r.channel for r in server.reads] == [replaced.key]
-
-    def test_configure_rebinds_a_channel_from_a_stale_server(
-        self,
-        client: sy.Synnax,
-        http_server: sy.http.server.Key,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Should move the binding of a channel to the pointer of a configure that read
-        the server before another configure bound the channel."""
-        _, (temp,) = create_indexed(client, 1)
-        stale = client.http.servers.retrieve(key=http_server)
-        first = create_read_task(
-            client,
-            http_server,
-            [(sy.icd.FloatJSONField(name="temp", pointer="/a"), temp.key)],
-        )
-        second = create_read_task(
-            client,
-            http_server,
-            [(sy.icd.FloatJSONField(name="temp", pointer="/b"), temp.key)],
-        )
-        client.tasks.configure(first)
-        monkeypatch.setattr(sy.http.server.Client, "retrieve", lambda *_, **__: stale)
-        client.tasks.configure(second)
-        monkeypatch.undo()
-        server = client.http.servers.retrieve(key=http_server)
-        assert [r.pointer for r in server.reads] == ["/b"]
-
-    def test_configure_skips_a_virtual_channel(
-        self, client: sy.Synnax, http_server: sy.http.server.Key
-    ) -> None:
-        """Should bind no read to a virtual channel, which has no index."""
-        _, (temp,) = create_indexed(client, 1)
-        label = client.channels.create(
-            name=random_name(), data_type=sy.DataType.STRING, virtual=True
-        )
-        task = create_read_task(
-            client,
-            http_server,
-            [
-                (sy.icd.FloatJSONField(name="temp", pointer="/temp"), temp.key),
-                (sy.icd.StringJSONField(name="label", pointer="/label"), label.key),
-            ],
-        )
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert [r.channel for r in server.reads] == [temp.key]
-
-    def test_configure_skips_an_unbound_field_and_keeps_a_stored_read(
-        self, client: sy.Synnax, http_server: sy.http.server.Key
-    ) -> None:
-        """Should bind no read to a field with no channel, and leave a stored read
-        that a later configure binds the same way."""
-        _, (temp,) = create_indexed(client, 1)
+        """Should keep the channel of a bound field, and give a field with no channel
+        a new one named after the path and the field."""
+        (temp,) = create_stored(client, 1)
         task = create_read_task(
             client,
             http_server,
@@ -373,35 +290,12 @@ class TestHTTPReadTask:
                 (sy.icd.FloatJSONField(name="temp", pointer="/temp"), temp.key),
                 (sy.icd.FloatJSONField(name="pressure", pointer="/pressure"), 0),
             ],
+            path="/tank/1",
         )
         client.tasks.configure(task)
-        first = client.http.servers.retrieve(key=http_server).reads
-        assert [r.channel for r in first] == [temp.key]
-        client.tasks.configure(task)
-        assert client.http.servers.retrieve(key=http_server).reads == first
-
-    def test_configure_swaps_the_pointers_of_two_channels(
-        self, client: sy.Synnax, http_server: sy.http.server.Key
-    ) -> None:
-        """Should keep both read bindings when a configure swaps their pointers."""
-        _, (a, b) = create_indexed(client, 2)
-        task = create_read_task(
-            client,
-            http_server,
-            [
-                (sy.icd.FloatJSONField(name="temp", pointer="/temp"), a.key),
-                (sy.icd.FloatJSONField(name="hum", pointer="/hum"), b.key),
-            ],
-        )
-        client.tasks.configure(task)
-        temp, hum = task.config.endpoints[0].messages[0].bindings
-        temp.channel, hum.channel = b.key, a.key
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert {(r.pointer, r.channel) for r in server.reads} == {
-            ("/temp", b.key),
-            ("/hum", a.key),
-        }
+        bound, made = task.config.endpoints[0].messages[0].bindings
+        assert bound.channel == temp.key
+        assert client.channels.retrieve(made.channel).name.endswith("_tank_1_pressure")
 
 
 @pytest.mark.http
@@ -419,8 +313,6 @@ class TestHTTPWriteTask:
                     "endpoints": [
                         {
                             "key": "ep-1",
-                            "method": "PUT",
-                            "path": "/api/v1/setpoint",
                             "icd": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e01",
                             "message": {
                                 "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e02",
@@ -444,8 +336,6 @@ class TestHTTPWriteTask:
                     "endpoints": [
                         {
                             "key": "ep-1",
-                            "method": "PATCH",
-                            "path": "/api/v1/config",
                             "icd": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e01",
                             "message": {
                                 "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e02",
@@ -471,9 +361,7 @@ class TestHTTPWriteTask:
                 "data": {
                     "device": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
                     "auto_start": False,
-                    "endpoints": [
-                        {"key": "ep-1", "method": "POST", "path": "/api/v1/control"},
-                    ],
+                    "endpoints": [{"key": "ep-1"}],
                 },
             },
         ],
@@ -487,17 +375,14 @@ class TestHTTPWriteTask:
         task = sy.http.WriteTask(
             name="test",
             device=uuid4(),
-            endpoints=[sy.http.WriteEndpoint(path="/api/v1/control")],
+            endpoints=[sy.http.WriteEndpoint()],
         )
         assert task.config.endpoints[0].key != ""
 
     def test_write_endpoint_defaults(self) -> None:
         """Test that WriteEndpoint has correct defaults."""
-        ep = sy.http.WriteEndpoint(path="/control")
+        ep = sy.http.WriteEndpoint()
         assert ep.disabled is False
-        assert ep.method == "POST"
-        assert ep.headers == []
-        assert ep.query_params == []
         assert ep.icd is None
         assert ep.message is None
 
@@ -506,18 +391,16 @@ class TestHTTPWriteTask:
         task = sy.http.WriteTask(
             name="test",
             device=uuid4(),
-            endpoints=[sy.http.WriteEndpoint(path="/control")],
+            endpoints=[sy.http.WriteEndpoint()],
         )
         payload = task.to_payload()
         ep = obj(arr(payload.config, "endpoints")[0])
-        assert ep["headers"] == []
-        assert ep["query_params"] == []
+        assert ep["disabled"] is False
         assert "icd" not in ep
         assert "message" not in ep
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -526,19 +409,10 @@ class TestHTTPWriteTask:
             name="test-http-write-task",
             device=http_server,
             endpoints=[
-                sy.http.WriteEndpoint(
-                    key="ep-1", method="PUT", path="/api/v1/setpoint"
-                ),
+                sy.http.WriteEndpoint(key="ep-1"),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-write-task",
-            type="http_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
-        sy.http.WriteTask(created)
+        task_targets.assert_round_trip(task, "test-http-write-task")
 
     def test_write_task_serialization_round_trip(
         self,
@@ -549,8 +423,9 @@ class TestHTTPWriteTask:
         """Test that task can be serialized and deserialized correctly."""
         value = sy.icd.FloatJSONField(name="value", pointer="/value")
         source = sy.icd.StringJSONField(name="source", pointer="/source")
-        message = sy.icd.Message(
-            name="PUT /api/v1/setpoint",
+        message = request_message(
+            "PUT",
+            "/api/v1/setpoint",
             payload=sy.icd.JSONPayload(fields=[value, source]),
         )
         ic = client.icds.create(name=random_name(), messages=[message])
@@ -560,8 +435,6 @@ class TestHTTPWriteTask:
             endpoints=[
                 sy.http.WriteEndpoint(
                     key="ep-1",
-                    method="PUT",
-                    path="/api/v1/setpoint",
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -576,86 +449,7 @@ class TestHTTPWriteTask:
                 ),
             ],
         )
-        task_targets.attach(original.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="http_write",
-            config=original.config.model_dump(exclude_none=True),
-        )
-        retrieved = sy.http.WriteTask(created)
-        assert retrieved.config.device == original.config.device
-        assert len(retrieved.config.endpoints) == len(original.config.endpoints)
-        orig_ep = original.config.endpoints[0]
-        retr_ep = retrieved.config.endpoints[0]
-        assert retr_ep.key == orig_ep.key
-        assert retr_ep.method == orig_ep.method
-        assert retr_ep.path == orig_ep.path
-        assert retr_ep.icd == orig_ep.icd
-        assert retr_ep.message == orig_ep.message
-
-    def test_configure_binds_the_requests_on_the_server(
-        self, client: sy.Synnax, http_server: sy.http.server.Key
-    ) -> None:
-        """Should bind each command channel of each enabled endpoint to its request on
-        the server."""
-        cmd = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT64, virtual=True
-        )
-        value = sy.icd.FloatJSONField(name="value", pointer="/value")
-        mode = sy.icd.StringJSONField(name="mode", pointer="/mode")
-        message = sy.icd.Message(
-            name="PUT /api/v1/setpoint",
-            payload=sy.icd.JSONPayload(fields=[value, mode]),
-        )
-        ic = client.icds.create(name=random_name(), messages=[message])
-
-        def endpoint(path: str, *, disabled: bool = False) -> sy.http.WriteEndpoint:
-            return sy.http.WriteEndpoint(
-                method="PUT",
-                path=path,
-                disabled=disabled,
-                icd=ic.key,
-                message=sy.icd.WriteMessage(
-                    message=message.key,
-                    bindings=[
-                        sy.icd.ChannelWriteBinding(field=value.key, channel=cmd.key),
-                        sy.icd.ValueWriteBinding(
-                            field=mode.key, value=sy.icd.StringWriteValue(value="AUTO")
-                        ),
-                    ],
-                ),
-            )
-
-        task = sy.http.WriteTask(
-            name="test-http-write-task",
-            device=http_server,
-            endpoints=[
-                endpoint("/api/v1/setpoint"),
-                endpoint("/api/v1/off", disabled=True),
-            ],
-        )
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert server.writes == [
-            sy.http.server.Write(
-                key=str(cmd.key),
-                request=sy.http.server.Request(method="PUT", path="/api/v1/setpoint"),
-                channel=cmd.key,
-                field=value.key,
-            )
-        ]
-        replaced = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT64, virtual=True
-        )
-        msg = task.config.endpoints[0].message
-        assert msg is not None
-        binding = msg.bindings[0]
-        assert isinstance(binding, sy.icd.ChannelWriteBinding)
-        binding.channel = replaced.key
-        client.tasks.configure(task)
-        server = client.http.servers.retrieve(key=http_server)
-        assert [w.channel for w in server.writes] == [replaced.key]
+        task_targets.assert_round_trip(original, "test-round-trip")
 
 
 class TestHTTPRequestRows:
@@ -695,28 +489,6 @@ class TestHTTPServerResource:
         assert isinstance(server.auth, sy.http.auth.NoneAuth)
         assert server.health_check.method == "GET"
         assert server.health_check.response is None
-        assert server.reads == []
-        assert server.writes == []
-
-    def test_parses_bindings(self) -> None:
-        """Should parse reads and writes with the defaults of their requests."""
-        server = sy.http.server.Server.model_validate(
-            {
-                **self.SERVER,
-                "reads": [
-                    {
-                        "request": {"path": "/now"},
-                        "pointer": "/t",
-                        "index": 1,
-                        "channel": 2,
-                    }
-                ],
-                "writes": [{"request": {"path": "/valve"}, "channel": 3}],
-            }
-        )
-        assert server.reads[0].request.method == "GET"
-        assert server.reads[0].request.query == []
-        assert server.writes[0].request.method == "POST"
 
     def test_builds_a_set_action(self) -> None:
         """Should build a set action from the package exports."""
@@ -728,23 +500,11 @@ class TestHTTPServerResource:
         assert action.set.value == "Other API"
 
     def test_builds_a_move_action(self) -> None:
-        """Should build a move action that names a binding by its key."""
+        """Should build a move action that names an entry by its key."""
         action = sy.http.server.move(
-            sy.http.server.MovePayload(path=["reads"], key="temp")
+            sy.http.server.MovePayload(path=["health_check", "headers"], key="temp")
         )
         assert action.move.key == "temp"
-
-    def test_gives_each_binding_a_key(self) -> None:
-        """Should give each binding its own key when it has none."""
-        server = sy.http.server.Server.model_validate(
-            {
-                **self.SERVER,
-                "reads": [{"request": {}, "index": 1, "channel": 2}],
-                "writes": [{"request": {}, "channel": 3}],
-            }
-        )
-        assert server.reads[0].key != ""
-        assert server.reads[0].key != server.writes[0].key
 
     def test_parses_secret_credentials(self) -> None:
         """Should parse an API key auth that names its key by secret."""
@@ -767,8 +527,6 @@ class TestHTTPServerResource:
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
             {"max_concurrent_requests": 65},
-            {"reads": [{"request": {}, "index": 0, "channel": 2}]},
-            {"writes": [{"request": {}, "channel": 0}]},
             {"auth": {"type": "bearer", "token": "plaintext"}},
             {"auth": {"type": "oauth"}},
         ],

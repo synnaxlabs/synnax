@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ import LostSignal from "./LostSignal.astro";
 const ORIGIN = "https://docs.synnaxlabs.com";
 
 const render = async (path: string): Promise<string> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
   return await container.renderToString(LostSignal, {
     request: new Request(new URL(path, ORIGIN)),
@@ -208,6 +208,19 @@ describe("LostSignal", () => {
       expect(get(".lost-signal__live").getAttribute("aria-pressed")).toBe("true");
       vi.advanceTimersByTime(2000);
       expect(loss()).toBeCloseTo((20 / 28) * 100, 0);
+    });
+
+    it("should not shrink the empty part when the first frame began before it", () => {
+      reducedMotion = false;
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+        setTimeout(() => callback(performance.now() - 300), 16),
+      );
+      open();
+      const before = loss();
+      vi.advanceTimersByTime(16);
+      expect(loss()).toBe(before);
+      vi.advanceTimersByTime(2000);
+      expect(loss()).toBeLessThan(before);
     });
 
     it("should stop when the reader pauses it", () => {

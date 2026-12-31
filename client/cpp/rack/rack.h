@@ -14,8 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/rack/actions.gen.h"
 #include "client/cpp/rack/json.gen.h"
 #include "client/cpp/rack/types.gen.h"
@@ -27,8 +25,21 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/api/rack/pb/rack.pb.h"
-#include "core/pkg/transport/grpc/rack/rack.pb.h"
+namespace api::rack::pb {
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::rack {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class RetrieveRequest;
+}
 
 namespace synnax::rack {
 

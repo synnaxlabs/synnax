@@ -12,7 +12,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 
-const CONTEXT_KEY = "pluto-color-series";
+const CONTEXT_KEY = aether.createContextKey<color.Color[]>("pluto-color-series");
 
 const providerStateZ = z.object({ colors: z.array(color.colorZ) });
 
@@ -31,8 +31,7 @@ export class SeriesProvider extends aether.Composite<typeof providerStateZ> {
  * @returns the series colors in palette order. The list is empty until they load.
  * @throws {NotFoundError} if no {@link SeriesProvider} is above the component.
  */
-export const useSeries = (ctx: aether.Context): color.Color[] =>
-  ctx.get<color.Color[]>(CONTEXT_KEY);
+export const useSeries = (ctx: aether.Context): color.Color[] => ctx.get(CONTEXT_KEY);
 
 export const REGISTRY: aether.ComponentRegistry = {
   [SeriesProvider.TYPE]: SeriesProvider,

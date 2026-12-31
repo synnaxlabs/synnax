@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilog "github.com/synnaxlabs/synnax/pkg/api/log"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -54,7 +53,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the logs that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createLog(ctx, "leave-out-granted")
 		createLog(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -102,19 +101,10 @@ var _ = Describe("Create", func() {
 			Expect(second.Logs[0].Name).To(Equal(key))
 		})
 
-		It("Should return a not found error for a deleted log", func(
-			ctx SpecContext,
-		) {
-			first := MustSucceed(send(ctx, key))
+		ItFailsStaleReplay(send, func(ctx context.Context, res apilog.CreateResponse) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Log.NewWriter(tx).Delete(ctx, first.Logs[0].Key)
+				return svc.Log.NewWriter(tx).Delete(ctx, res.Logs[0].Key)
 			})).To(Succeed())
-			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
 		})
 	})
 
@@ -136,7 +126,7 @@ var _ = Describe("Create", func() {
 		Expect(frames[0].DispatchKey).To(Equal("dk-create"))
 	})
 	It("Should refuse the create without create on the log", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), project.ResourceID(proj.Key))
 		l := defaults.Fill(log.Log{Key: uuid.New(), Name: "Denied", Project: &proj.Key})
 		Expect(create(AuthedCtx(ctx, u), apilog.CreateRequest{
@@ -185,8 +175,8 @@ var _ = Describe("Delete", func() {
 		l log.Log
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		l = createLog(ctx, "Deleted")
+		u = CreateUser(ctx, db, svc)
+		l = createLog(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apilog.DeleteRequest{Keys: []log.Key{l.Key}})
@@ -241,8 +231,8 @@ var _ = Describe("Dispatch", func() {
 		l log.Log
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		l = createLog(ctx, "Dispatched")
+		u = CreateUser(ctx, db, svc)
+		l = createLog(ctx, uuid.New().String())
 	})
 	dispatchAs := func(ctx SpecContext, acts ...log.Action) (apilog.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apilog.DispatchRequest{
@@ -250,21 +240,23 @@ var _ = Describe("Dispatch", func() {
 			Actions: acts,
 		})
 	}
-	rename := log.NewSetAction(
-		log.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() log.Action {
+		return log.NewSetAction(log.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + l.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the log and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, l.ResourceID()))
-			Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveLog(ctx, l.Key).Name).To(Equal(l.Name))
 		},
 	)
 	It("Should apply the actions with update on the log", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), l.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveLog(ctx, l.Key).Name).To(Equal("Renamed " + l.Key.String()))
 	})
 	It("Should require retrieve on a channel that an action adds", func(
 		ctx SpecContext,
@@ -344,14 +336,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest = project.Project{Name: "Create destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -359,7 +344,7 @@ var _ = Describe("Create in a group", func() {
 		) (apilog.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apilog.CreateRequest{
 				Logs: defaults.Fill([]log.Log{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				}),
 			})
 		}
@@ -397,7 +382,7 @@ var _ = Describe("Create in a group", func() {
 
 var _ = Describe("Create with an owner", func() {
 	It("Should refuse the create without update on the owner", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(
 			ctx,
 			access.ActionCreate,
@@ -420,17 +405,10 @@ var _ = Describe("Dispatch of a move", func() {
 		rec    *Recorder[log.Key, log.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		target = createLog(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &dest)
-		})).To(Succeed())
-		destG = group.Group{Name: "Destination", Parent: new(dest.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &destG)
-		})).To(Succeed())
+		u = CreateUser(ctx, db, svc)
+		target = createLog(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[log.Key, log.Action]{}
 	})
 	setGroup := func(k group.Key) log.Action {

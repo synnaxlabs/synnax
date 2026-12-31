@@ -33,3 +33,9 @@ type WriteConfigZSchema = typeof writeConfigZSchema;
 export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
+
+const scanConfigZSchema = task.keyedConfigZ;
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
+export interface ScanConfig extends z.infer<typeof scanConfigZ> {}

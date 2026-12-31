@@ -14,6 +14,7 @@ import { resource } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -194,37 +195,6 @@ const focusNextFrame: EditorExtension = (editor) => {
   return { dispose: () => cancelAnimationFrame(frame) };
 };
 
-// The text of the source and code that Monaco's hover gives a marker's row.
-const hoverDetail = ({ source = "", code }: Monaco.editor.IMarker): string | null => {
-  if (code == null) return null;
-  return typeof code === "string" ? `${source}(${code})` : `${source}${code.value}`;
-};
-
-// Monaco's hover gives a marker row no severity, only the text of its source and code.
-// A row with no code counts as an error. The most severe row colors every row.
-const tagHoverSeverity =
-  (mon: Pick<typeof Monaco, "editor" | "MarkerSeverity">): EditorExtension =>
-  (editor) => {
-    const widgets = editor.getDomNode()?.querySelector(".overflowingContentWidgets");
-    if (widgets == null) throw new Error("monaco hover container not found");
-    const tag = () => {
-      const model = editor.getModel();
-      const rows = widgets.querySelectorAll<HTMLElement>(".marker.hover-contents");
-      if (model == null || rows.length === 0) return;
-      const markers = mon.editor.getModelMarkers({ resource: model.uri });
-      const severities = Array.from(rows, (row) => {
-        const detail = row.children[1]?.textContent;
-        const marker = markers.find((m) => hoverDetail(m) === detail);
-        return marker?.severity ?? mon.MarkerSeverity.Error;
-      });
-      const severity = mon.MarkerSeverity[Math.max(...severities)].toLowerCase();
-      rows.forEach((row) => (row.dataset.severity = severity));
-    };
-    const observer = new MutationObserver(tag);
-    observer.observe(widgets, { childList: true, subtree: true });
-    return { dispose: () => observer.disconnect() };
-  };
-
 interface UseReturn {
   containerRef: RefObject<HTMLDivElement | null>;
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
@@ -342,27 +312,26 @@ const useRenameAvailable = (
         setRenameable(false);
         return;
       }
-      void (async () => {
-        try {
-          const features = await featuresPromise;
-          if (ctrl.signal.aborted) return;
-          if (features == null) return setRenameable(false);
-          const available = await checkRenameAvailable(
-            monaco,
-            features,
-            model,
-            position,
-            ctrl.signal,
-          );
-          if (!ctrl.signal.aborted) setRenameable(available);
-        } catch (err) {
-          // An abandoned check cancels its provider token, so only a live failure
-          // is worth reporting.
-          if (ctrl.signal.aborted) return;
-          setRenameable(false);
-          console.error("failed to check rename availability", err);
-        }
-      })();
+      const check = async (): Promise<void> => {
+        const features = await featuresPromise;
+        if (ctrl.signal.aborted) return;
+        if (features == null) return setRenameable(false);
+        const available = await checkRenameAvailable(
+          monaco,
+          features,
+          model,
+          position,
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) setRenameable(available);
+      };
+      check().catch((err: unknown) => {
+        // An abandoned check cancels its provider token, so only a live failure is
+        // worth reporting.
+        if (ctrl.signal.aborted) return;
+        setRenameable(false);
+        console.error("failed to check rename availability", err);
+      });
     };
     const debounced = scheduler.debounce(run, RENAME_CHECK_DEBOUNCE);
     const cursorDispose = editor.onDidChangeCursorPosition(debounced);
@@ -585,7 +554,7 @@ const use = ({
       }),
     );
 
-    const builtins: EditorExtension[] = [tagHoverSeverity(monaco)];
+    const builtins: EditorExtension[] = [];
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);
@@ -684,6 +653,7 @@ const EditorInternal = ({
   });
   useImperativeHandle(ref, () => handle, [handle]);
   const dropProps = useDropChannels(editorRef);
+  const { status } = Input.useItemStatus({}, rest.bordered);
 
   const createMenuAction = (key: string) => () => {
     const editor = editorRef.current;
@@ -767,7 +737,11 @@ const EditorInternal = ({
       background={background}
       {...rest}
       {...dropProps}
-      className={CSS.cls(className, CSS.B("editor"))}
+      className={CSS.cls(
+        className,
+        CSS.B("editor"),
+        status != null && CSS.BM("editor", status),
+      )}
     >
       <Shortcut.Area active={hasFocus}>
         <Blur />

@@ -110,7 +110,8 @@ var _ = Describe("Paths", func() {
 		Expect(d.Code).To(Equal(codes.PathClash.Code))
 		Expect(d.Notes).To(ContainElement(HaveField(
 			"Message",
-			Equal("import the module with `as`, or rename the channel"),
+			Equal("to name a channel, write 'valves.open', or import the module "+
+				"with `as`"),
 		)))
 		Expect(alias.Used).To(BeFalse())
 	})
@@ -141,7 +142,7 @@ var _ = Describe("Paths", func() {
 		ctx SpecContext,
 	) {
 		Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-			To(MatchError("stand.pt_02 does not exist"))
+			To(MatchError("channel stand.pt_02 does not exist"))
 	})
 
 	It("Should keep the import hint for a module that is not imported", func(
@@ -167,28 +168,102 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 1))
 	})
 
+	Context("With a parameter that takes a sequence", func() {
+		var body *symbol.Symbol
+		BeforeEach(func(ctx SpecContext) {
+			channels.StaticResolver = append(
+				channels.StaticResolver,
+				pathChannel("hf.shared", 5),
+			)
+			body = MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "monitor",
+				Kind: symbol.KindStage,
+			}))
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name: "hf",
+				Kind: symbol.KindInput,
+				Type: types.Sequence(),
+			}))
+		})
+
+		DescribeTable("Should resolve a member of the parameter to the parameter",
+			func(ctx SpecContext, tail string) {
+				Expect(body.ResolveName(ctx, parser.Name{Head: "hf", Tail: tail})).
+					To(HaveField("Name", "hf"))
+			},
+			Entry("a member", "s1"),
+			Entry("a member of a member", "s1.inner"),
+		)
+
+		It("Should resolve a member of a second name for the parameter to the "+
+			"parameter", func(ctx SpecContext) {
+			hf := body.FindChild("hf")
+			MustSucceed(body.Add(ctx, symbol.Symbol{
+				Name:   "h",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Origin: hf,
+			}))
+			Expect(body.ResolveName(ctx, parser.Name{Head: "h", Tail: "s1"})).
+				To(BeIdenticalTo(hf))
+		})
+
+		It(
+			"Should fail a member of the parameter that is also a channel path",
+			func(ctx SpecContext) {
+				_, err := body.ResolveName(ctx, parser.Name{Head: "hf", Tail: "shared"})
+				Expect(err).To(MatchError("hf.shared (parameter hf)"))
+				d := diagnostics.Error(err, nil)
+				Expect(d.Code).To(Equal(codes.PathClash.Code))
+				Expect(d.Notes).To(ContainElement(HaveField(
+					"Message",
+					Equal(
+						"to name a channel, write 'hf.shared', or rename the parameter",
+					),
+				)))
+			},
+		)
+	})
+
 	Context("With a variable that names a copy of a body", func() {
+		body := func(name, source string) *symbol.Symbol {
+			GinkgoHelper()
+			item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
+			if stage := item.StageDeclaration(); stage != nil {
+				return &symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindStage,
+					AST:  stage,
+				}
+			}
+			return &symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindSequence,
+				AST:  item.SequenceDeclaration(),
+			}
+		}
+		// holder returns a sequence with the variable v of fill and a parameter.
+		holder := func(ctx SpecContext) *symbol.Symbol {
+			GinkgoHelper()
+			return body("holder", "sequence holder(target stage) {\n}").AddChild(
+				&symbol.Symbol{
+					Name: "target",
+					Kind: symbol.KindInput,
+					Type: types.Stage(),
+				},
+				&symbol.Symbol{
+					Name:   "v",
+					Kind:   symbol.KindVariable,
+					Target: MustSucceed(root.Resolve(ctx, "a")).Target,
+				},
+			)
+		}
 		BeforeEach(func(ctx SpecContext) {
 			channels.StaticResolver = append(
 				channels.StaticResolver,
 				pathChannel("a.shared", 5),
 				pathChannel("a.pt_01", 6),
 			)
-			body := func(name, source string) *symbol.Symbol {
-				item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
-				if stage := item.StageDeclaration(); stage != nil {
-					return &symbol.Symbol{
-						Name: name,
-						Kind: symbol.KindStage,
-						AST:  stage,
-					}
-				}
-				return &symbol.Symbol{
-					Name: name,
-					Kind: symbol.KindSequence,
-					AST:  item.SequenceDeclaration(),
-				}
-			}
 			inner := body("inner", "sequence inner() {}")
 			inner.AddChild(body("low", "stage low() {}"))
 			open := body("open", "stage open() {}")
@@ -230,16 +305,11 @@ var _ = Describe("Paths", func() {
 				Expect(d.Code).To(Equal(codes.PathClash.Code))
 				Expect(d.Notes).To(ContainElement(HaveField(
 					"Message",
-					Equal("rename the variable, or rename the channel"),
+					Equal("to name a channel, write 'a.shared', or rename the "+
+						"variable"),
 				)))
 			},
 		)
-
-		It("Should name the variable in the hint for that name", func(ctx SpecContext) {
-			Expect(root.PathHint(ctx, "a.shared")).To(Equal(
-				`a variable holds a member at the path. rename the variable "a"`,
-			))
-		})
 
 		It("Should resolve a path that names no member as a channel", func(
 			ctx SpecContext,
@@ -251,7 +321,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should report a path that names no stage or sequence",
 			func(ctx SpecContext, tail string) {
 				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
-					To(MatchError("a." + tail + " does not exist"))
+					To(MatchError("channel a." + tail + " does not exist"))
 			},
 			Entry("a missing member", "nope"),
 			Entry("a variable of the body", "count"),
@@ -260,7 +330,7 @@ var _ = Describe("Paths", func() {
 		)
 
 		Describe("BodyMembers", func() {
-			It("Should return only the named stages and sequences of a body", func(
+			It("Should return the named stages and sequences of a body", func(
 				ctx SpecContext,
 			) {
 				fill := MustSucceed(root.Resolve(ctx, "a")).Target
@@ -278,6 +348,52 @@ var _ = Describe("Paths", func() {
 				fill := MustSucceed(root.Resolve(ctx, "a")).Target
 				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
 			})
+
+			It("Should return a variable of a stage or sequence and no parameter", func(
+				ctx SpecContext,
+			) {
+				Expect(holder(ctx).BodyMembers()).To(HaveExactElements(
+					HaveField("Name", "v"),
+				))
+			})
+		})
+
+		Describe("BodyMember", func() {
+			DescribeTable("Should return the stage or sequence at the path",
+				func(ctx SpecContext, path, name string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(HaveField("Name", name))
+				},
+				Entry("a member", "open", "open"),
+				Entry("a member of a member", "open.inner", "inner"),
+				Entry("a member two levels down", "open.inner.low", "low"),
+			)
+
+			DescribeTable("Should return nil for a path with no stage or sequence",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(BeNil())
+				},
+				Entry("a missing member", "nope"),
+				Entry("a missing member of a member", "open.nope"),
+				Entry("a variable of the body", "count"),
+			)
+
+			DescribeTable("Should return a member of another kind",
+				func(ctx SpecContext, path, name string) {
+					Expect(holder(ctx).BodyMember(path)).To(HaveField("Name", name))
+				},
+				Entry("a variable that names a copy", "v", "v"),
+				Entry("a member of the body of a variable", "v.open.inner", "inner"),
+			)
+
+			DescribeTable("Should return nil for a path with no member",
+				func(ctx SpecContext, path string) {
+					Expect(holder(ctx).BodyMember(path)).To(BeNil())
+				},
+				Entry("a parameter", "target"),
+				Entry("a missing member of the body of a variable", "v.nope"),
+			)
 		})
 
 		Describe("StageHolder", func() {
@@ -291,6 +407,15 @@ var _ = Describe("Paths", func() {
 				Entry("a member of a stage", "open.inner"),
 				Entry("a member two levels into a stage", "open.inner.low"),
 			)
+
+			It("Should go through a variable to the first stage of its body", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				stage, to := holder(ctx).StageHolder("v.open.inner")
+				Expect(stage).To(BeIdenticalTo(fill.FindChild("open")))
+				Expect(to).To(Equal("v.open"))
+			})
 
 			It("Should return a body that is a stage with an empty path", func(
 				ctx SpecContext,
@@ -495,101 +620,60 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 4))
 	})
 
-	Describe("ReadsPath", func() {
-		DescribeTable(
-			"Should report whether a dotted name reads the channel at its path",
-			func(ctx SpecContext, path string, expected bool) {
-				Expect(root.ReadsPath(ctx, path)).To(Equal(expected))
+	Describe("A quoted name", func() {
+		quoted := func(path string) parser.Name {
+			return parser.Name{Head: path, Quoted: true}
+		}
+
+		DescribeTable("Should resolve to the channel at its path",
+			func(ctx SpecContext, path string, id int) {
+				Expect(resolve(ctx, quoted(path))).To(HaveField("ID", id))
 				Expect(alias.Used).To(BeFalse())
 			},
-			Entry("a path that only a channel holds", "stand.pt_01", true),
-			Entry("three segments under a module", "valves.open.cmd", true),
-			Entry("a path that a module member also holds", "valves.open", false),
-			Entry("a module member that no channel holds", "valves.limit", false),
-			Entry("a path that no channel holds", "stand.pt_02", false),
-			Entry("a path with a segment that Arc cannot lex", "Stand A.pt", false),
-			Entry("a dashed segment that the root does not allow", "stand-b.pt", false),
+			Entry("a bare name", "other", 2024),
+			Entry("a path", "stand.pt_01", 1),
+			Entry("a folder with a space", "Stand A.pt", 5),
+			Entry("a folder with a dash", "stand-b.pt", 6),
+			Entry("a path that a module member also holds", "valves.open", 2),
+			Entry("only digits", "2024", 4),
 		)
 
-		DescribeTable(
-			"Should read the channel at a path whose folder a declared symbol "+
-				"names",
-			func(ctx SpecContext, kind symbol.Kind) {
-				declared := symbol.NewRoot(
-					StaticResolver{pathChannel("pump.pt", 7)},
-					stl.NewSymbols(),
-				)
-				MustSucceed(declared.Add(ctx, symbol.Symbol{
-					Name: "pump",
-					Kind: kind,
-					Type: types.F64(),
-				}))
-				Expect(declared.ReadsPath(ctx, "pump.pt")).To(BeTrue())
-			},
-			Entry("a variable", symbol.KindVariable),
-			Entry("a constant", symbol.KindConstant),
-			Entry("a function", symbol.KindFunction),
-		)
-
-		It("Should lex the path with the parser config of the root", func(
+		It("Should read the channel past a declaration of the same name", func(
 			ctx SpecContext,
 		) {
-			dashed := symbol.NewRoot(
-				channels,
-				stl.NewSymbols(),
-				symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
-			)
-			Expect(dashed.ReadsPath(ctx, "stand-b.pt")).To(BeTrue())
+			fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{}),
+			}))
+			MustSucceed(fn.Add(ctx, symbol.Symbol{
+				Name: "other",
+				Kind: symbol.KindVariable,
+				Type: types.F64(),
+			}))
+			Expect(fn.ResolveName(ctx, quoted("other"))).To(HaveField("ID", 2024))
+			Expect(fn.ResolveName(ctx, parser.Name{Head: "other"})).
+				To(HaveField("Kind", symbol.KindVariable))
+		})
+
+		DescribeTable("Should fail when no channel is at its path",
+			func(ctx SpecContext, path string) {
+				_, err := resolve(ctx, quoted(path))
+				Expect(err).To(MatchError("channel " + path + " does not exist"))
+				Expect(diagnostics.Error(err, nil).Code).
+					To(Equal(codes.ChannelUndefined.Code))
+			},
+			Entry("a path that nothing holds", "Stand A.tc"),
+			Entry("a module member", "valves.limit"),
+			Entry("a module", "valves"),
+		)
+
+		It("Should record the key of the channel by its path", func(ctx SpecContext) {
+			MustSucceed(resolve(ctx, quoted("Stand A.pt")))
+			Expect(root.ResolvedChannels()).
+				To(Equal(map[string]uint32{"Stand A.pt": 5}))
 		})
 	})
-
-	Describe("ReadsPathIn", func() {
-		DescribeTable(
-			"Should report whether a dotted name reads the channel that the given "+
-				"resolver holds at its path",
-			func(ctx SpecContext, path string, expected bool) {
-				stored := StaticResolver{
-					pathChannel("plant.x", 8),
-					pathChannel("valves.open", 9),
-					pathChannel("Stand B.pt", 10),
-				}
-				Expect(root.ReadsPathIn(ctx, path, stored)).To(Equal(expected))
-				Expect(alias.Used).To(BeFalse())
-				Expect(channels.names).To(BeZero())
-				Expect(root.ResolvedChannels()).To(BeEmpty())
-			},
-			Entry("a path that only the given resolver holds", "plant.x", true),
-			Entry(
-				"a path that only the resolver of the root holds",
-				"stand.pt_01",
-				false,
-			),
-			Entry("a path that a module member also holds", "valves.open", false),
-			Entry("a path with a segment that Arc cannot lex", "Stand B.pt", false),
-		)
-	})
-
-	DescribeTable(
-		"PathHint should say why the root cannot read a dotted name",
-		func(ctx SpecContext, path, hint string) {
-			Expect(root.PathHint(ctx, path)).To(Equal(hint))
-		},
-		Entry(
-			"a folder that Arc cannot lex",
-			"Stand A.pt",
-			`folder "Stand A" cannot be read in Arc yet. rename the folder`,
-		),
-		Entry(
-			"a channel name that Arc cannot lex",
-			"stand.pt 01",
-			`channel name "pt 01" cannot be read in Arc yet. rename the channel`,
-		),
-		Entry(
-			"a path that a module member also holds",
-			"valves.open",
-			`an imported module holds a member at the path. rename the folder "valves"`,
-		),
-	)
 
 	It("Should find a channel by key through the key lookup only", func(
 		ctx SpecContext,
@@ -625,7 +709,11 @@ var _ = Describe("Paths", func() {
 			ctx SpecContext,
 		) {
 			MustSucceed(root.Resolve(ctx, "other", symbol.WithoutUsageTracking))
-			Expect(root.ReadsPath(ctx, "stand.pt_01")).To(BeTrue())
+			MustSucceed(root.ResolveName(
+				ctx,
+				parser.Name{Head: "stand", Tail: "pt_01"},
+				symbol.WithoutUsageTracking,
+			))
 			Expect(channels.names).To(Equal(2))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
@@ -650,7 +738,7 @@ var _ = Describe("Paths", func() {
 		) {
 			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
 			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-				To(MatchError("stand.pt_02 does not exist"))
+				To(MatchError("channel stand.pt_02 does not exist"))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
 
@@ -659,5 +747,132 @@ var _ = Describe("Paths", func() {
 			root.ResolvedChannels()["other"] = 7
 			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
 		})
+	})
+})
+
+var _ = Describe("Struct fields", func() {
+	var root, decl, variable, pt *symbol.Symbol
+	BeforeEach(func(ctx SpecContext) {
+		root = symbol.NewRoot(
+			StaticResolver{pathChannel("tank_a.vlv", 9)}, stl.NewSymbols(),
+		)
+		field := types.Chan(types.F64())
+		decl = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank",
+			Kind: symbol.KindStruct,
+			Type: types.Type{Name: "tank", FunctionProperties: types.FunctionProperties{
+				Inputs: types.Params{
+					{Name: "pt", Type: field},
+					{Name: "vlv", Type: field},
+				},
+			}},
+		}))
+		variable = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+		}))
+		pt = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"pt",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+		MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"vlv",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+	})
+
+	It("Should report only a variable that holds a struct value", func() {
+		Expect(variable.HoldsStruct()).To(BeTrue())
+		Expect(pt.HoldsStruct()).To(BeFalse())
+		Expect(decl.HoldsStruct()).To(BeFalse())
+	})
+
+	It("Should report only a field of a struct that a variable holds", func() {
+		Expect(pt.IsField()).To(BeTrue())
+		Expect(variable.IsField()).To(BeFalse())
+		Expect(decl.IsField()).To(BeFalse())
+	})
+
+	It("Should give a parameter that holds a struct no slot", func(ctx SpecContext) {
+		fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "f", Kind: symbol.KindFunction,
+		}))
+		field := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t.pt", Kind: symbol.KindInput, Type: types.Chan(types.F32()),
+		}))
+		holder := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t", Kind: symbol.KindInput, Struct: decl,
+		}))
+		next := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "x", Kind: symbol.KindInput, Type: types.F32(),
+		}))
+		Expect(holder.HoldsStruct()).To(BeTrue())
+		Expect(holder.Field("pt")).To(BeIdenticalTo(field))
+		Expect(field.ID).To(Equal(0))
+		Expect(next.ID).To(Equal(1))
+	})
+
+	Describe("FlatParams", func() {
+		It(
+			"Should replace a struct parameter with one parameter for each field",
+			func() {
+				fields := types.Params{
+					{Name: "pt", Type: types.Chan(types.F32())},
+					{Name: "limit", Type: types.F32()},
+				}
+				Expect(symbol.FlatParams(types.Params{
+					{Name: "gain", Type: types.F32()},
+					{Name: "t", Type: types.Struct("tank", fields)},
+					{Name: "trig", Type: types.U8()},
+				})).To(Equal(types.Params{
+					{Name: "gain", Type: types.F32()},
+					{Name: "t.pt", Type: types.Chan(types.F32())},
+					{Name: "t.limit", Type: types.F32()},
+					{Name: "trig", Type: types.U8()},
+				}))
+			},
+		)
+
+		It("Should not change parameters with no struct", func() {
+			params := types.Params{{Name: "gain", Type: types.F32()}}
+			Expect(symbol.FlatParams(params)).To(Equal(params))
+		})
+	})
+
+	It("Should name the variable of a field after the struct variable", func() {
+		Expect(symbol.FieldName("tank_a", "pt")).To(Equal("tank_a.pt"))
+	})
+
+	It("Should return the variable of a field of a struct variable", func() {
+		Expect(variable.Field("pt")).To(BeIdenticalTo(pt))
+		Expect(variable.Field("size")).To(BeNil())
+		Expect(pt.Field("pt")).To(BeNil())
+	})
+
+	It("Should resolve a dotted name to the variable of the field", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "pt"})).
+			To(BeIdenticalTo(pt))
+	})
+
+	It("Should reject a name that is no field of the struct", func(ctx SpecContext) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "size"})).
+			Error().
+			To(MatchError(ContainSubstring("struct 'tank' has no field 'size'")))
+	})
+
+	It("Should reject a field that is also the path of a channel", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "vlv"})).
+			Error().To(MatchError(ContainSubstring("tank_a.vlv (variable tank_a)")))
 	})
 })

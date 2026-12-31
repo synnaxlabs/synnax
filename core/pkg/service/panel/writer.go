@@ -16,13 +16,16 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Panel]
+	named      group.NamedTable[Key, *Panel]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -33,20 +36,20 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a panel whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). The panel
-// must belong to a project. A panel in a group belongs to the project that holds the
-// group. Create returns an error wrapping validate.ErrValidation when a panel with
-// p.Key exists.
+// must belong to a project. Create returns an error wrapping validate.ErrValidation
+// when a panel with p.Key exists, another one in its project has its name, or a tab
+// shows a record of another project. A draft can share its name.
 func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
-	}
-	if p.Group != nil {
-		proj, err := project.GroupProject(ctx, w.tx, p.Group, resource.TypePanel)
-		if err != nil {
-			return err
-		}
-		p.Project = proj
 	}
 	// Default a freshly-created panel to a single empty leaf so action dispatchers
 	// always operate against a well-formed tree.
@@ -62,7 +65,10 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if err := project.CheckMember(p.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(p).Exec(ctx, w.tx); err != nil {
+	if err := w.checkTabs(ctx, nil, p); err != nil {
+		return err
+	}
+	if err := w.named.Create(ctx, w.tx, p); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -70,35 +76,6 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 		p.Key,
 		NewCreateAction(CreatePayload{Panel: *p}),
 	)
-	return nil
-}
-
-// setProject moves the panels with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Panel](keys...),
-			gorp.Match(func(_ gorp.Context, e *Panel) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Panel) *Panel {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
-	}
 	return nil
 }
 
@@ -125,42 +102,50 @@ func (w Writer) Delete(
 }
 
 // Apply applies a sequence of actions to the panel with the given key and attaches them
-// to the transaction of w, so its commit broadcasts them with the dispatch key of w. A
-// move into a group also moves the panel into the project that holds the group, and a
-// move into another project moves it out of its group. Apply attaches the actions of
-// each such move after acts and returns them. It returns a validation error, and stores
-// nothing, if the actions leave the panel invalid.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
-	var added []Action
+// to the transaction of w, so its commit broadcasts them with the dispatch key of w. It
+// returns a validation error, and stores nothing, if the actions leave the panel
+// invalid.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Panel](key)).
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			var placed project.Placement
-			if placed, added, err = project.Place(
-				ctx,
-				w.tx,
-				resource.TypePanel,
-				project.Placement{Group: prev.Group, Project: prev.Project},
-				project.Placement{Group: next.Group, Project: next.Project},
-				newSetAction,
-				newRemoveAction,
-			); err != nil {
+			if err := validateTree(next.Root); err != nil {
 				return nil, err
 			}
-			next.Group, next.Project = placed.Group, placed.Project
-			if err = validateTree(next.Root); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := project.CheckMember(next.Project); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, w.checkTabs(ctx, prev, &next)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return group.SiblingError(err)
 	}
-	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
-	return added, nil
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// checkTabs returns a gorp.OwnerError when a tab of next that prev does not hold shows
+// a record of another project. prev is nil for a new panel. A tab holds any resource,
+// so no reference of the table covers it. A move of the panel into another project
+// keeps its tabs, because most of them show records of the project that it leaves.
+func (w Writer) checkTabs(ctx context.Context, prev, next *Panel) error {
+	var held []resource.ID
+	if prev != nil {
+		held = ResourceRefs(prev.Root)
+	}
+	var added []gorp.Target
+	for _, id := range ResourceRefs(next.Root) {
+		if !slices.Contains(held, id) {
+			added = append(added, gorp.Target{Table: string(id.Type), Key: id.Key})
+		}
+	}
+	return validate.PathedError(
+		w.table.CheckOwners(ctx, w.tx, next, "tabs", added...),
+		"root",
+	)
 }

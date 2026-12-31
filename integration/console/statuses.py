@@ -29,7 +29,6 @@ class StatusesClient(ResourceClient):
             search_placeholder=self.SEARCH_INPUT_PLACEHOLDER,
             static_view_name=self.STATIC_VIEW_NAME,
             tab_name="Status explorer",
-            tab_prefix="Statuses",
         )
 
     def _toolbar_ctx_menu_action(self, name: str, action_text: str) -> None:

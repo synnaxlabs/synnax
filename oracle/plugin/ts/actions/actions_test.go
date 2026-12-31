@@ -35,19 +35,12 @@ var _ = Describe("TS Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("ts/actions"))
-		})
-
-		It("Should filter on ts domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"ts"}))
-		})
-
-		It("Should require ts/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"ts/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"ts/actions",
+		[]string{"ts"},
+		[]string{"ts/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("structs without actions", func() {
@@ -167,6 +160,35 @@ var _ = Describe("TS Actions Plugin", func() {
 					"mode: modeZ.default(Mode.b)",
 					"inner: innerZ.prefault({ mode: Mode.a })",
 				)
+			})
+		})
+
+		Context("generic aliases", func() {
+			It("Should import the schema of the struct that the alias names", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Box struct<T> {
+						value T
+					}
+
+					Boxed<T> = Box<T>
+
+					Counter struct {
+						key uuid
+
+						action Set {
+							boxed Boxed<int32>
+						}
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				ExpectContent(resp, "actions.gen.ts").
+					ToContain(
+						`import { Counter, boxZ, keyZ } from "@/counter/types.gen";`,
+						"boxed: boxZ(z.int32())",
+					).
+					ToNotContain("boxedZ")
 			})
 		})
 

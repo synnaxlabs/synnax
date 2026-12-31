@@ -17,59 +17,31 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// errDirFault is the error of a directory sync that a fullDirFS fails.
 var errDirFault = errors.New("injected fault of a directory sync")
 
-// fullDirFS fails each write to a segment file of the channel in full, as a full disk
-// does. Key zero names none. It fails each directory sync while dirs is true.
-type fullDirFS struct {
-	xfs.FS
-	full *atomic.Uint32
-	dirs *atomic.Bool
-}
-
-func (f fullDirFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f fullDirFS) SyncDir(name string) error {
-	if f.dirs.Load() {
-		return errDirFault
-	}
-	return f.FS.SyncDir(name)
-}
-
-func (f fullDirFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || path.Ext(name) != ".seg" {
-		return file, err
-	}
-	return fullDirFile{File: file, dir: path.Dir(name), full: f.full}, nil
-}
-
-type fullDirFile struct {
-	xfs.File
-	dir  string
-	full *atomic.Uint32
-}
-
-func (f fullDirFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.dir == channelKeyToPath(f.full.Load()) {
-		return 0, syscall.ENOSPC
-	}
-	return f.File.WriteAt(p, off)
+// noSegmentSpace returns disk with a rule that fails each write to a segment file of
+// the channel in full, as a full disk does. Key zero names none.
+func noSegmentSpace(disk xfs.FS) (fs *fstestutil.Interceptor, full *atomic.Uint32) {
+	GinkgoHelper()
+	fs, full = fstestutil.Intercept(disk), &atomic.Uint32{}
+	fs.Add(func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpWriteAt && path.Ext(c.Path) == ".seg"
+	}, func(c *fstestutil.Call, next func() error) error {
+		if path.Dir(c.Path) == channelKeyToPath(full.Load()) {
+			return syscall.ENOSPC
+		}
+		return next()
+	})
+	return fs, full
 }
 
 var _ = Describe("Check: a segment whose first write finds a full disk", func() {
@@ -87,6 +59,10 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 			Channels: keys,
 			Clock:    idx,
 			Start:    start * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 	}
 
@@ -97,7 +73,6 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 		db := mustOpenDBOnFS(
 			ctx,
 			MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1})),
-			cesium.WithPointerLog(),
 		)
 		w := open(ctx, db, 100)
 		Expect(commitSeconds(ctx, w, keys, 100)).To(Succeed())
@@ -128,8 +103,8 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 	DescribeTable("Should keep each synced sample over a power loss",
 		func(ctx SpecContext, full cesium.ChannelKey, rolls bool, then next) {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
-			fs := fullDirFS{FS: disk, full: &atomic.Uint32{}, dirs: &atomic.Bool{}}
-			opts := []cesium.Option{cesium.WithPointerLog()}
+			fs, noRoom := noSegmentSpace(disk)
+			var opts []cesium.Option
 			if rolls {
 				// Each commit seals its segment, so the next write creates one.
 				opts = append(opts, cesium.WithFileSizeCap(1))
@@ -145,15 +120,14 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 				stop = StartRun(db.Run)
 			}
 			start()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := open(ctx, db, 10)
 			if rolls {
 				Expect(commitSeconds(ctx, w, keys, 10, 11)).To(Succeed())
 				kept = append(kept, 10, 11)
 			}
-			fs.full.Store(full)
+			noRoom.Store(full)
 			Expect(commitSeconds(ctx, w, keys, 20, 21)).To(MatchError(syscall.ENOSPC))
-			fs.full.Store(0)
+			noRoom.Store(0)
 			Expect(w.Close(ctx)).To(MatchError(syscall.ENOSPC))
 			if then == restarted {
 				stop()
@@ -165,6 +139,10 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 				Expect(commitSeconds(ctx, w, keys, 30, 31)).To(Succeed())
 				DeferCleanup(func() { Expect(w.Close(ctx)).To(Succeed()) })
 				kept = append(kept, 30, 31)
+			}
+			if then == another && !rolls {
+				// The new writer takes over the empty segment.
+				Expect(segments(disk, full)).To(HaveLen(1))
 			}
 			expectKept(ctx, disk, kept...)
 		},
@@ -182,23 +160,48 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 		Entry("after a restart and a roll of the data", data, true, restarted),
 	)
 
-	It("Should keep the samples of the next writer after a failed directory sync too",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should keep the samples of the next writer after a failed directory "+
+			"sync too",
+		func(
+			ctx SpecContext,
+			dirs func(*fstestutil.Call) bool,
+			refused, closed OmegaMatcher,
+			made bool,
+		) {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
-			fs := fullDirFS{FS: disk, full: &atomic.Uint32{}, dirs: &atomic.Bool{}}
-			db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			fs.full.Store(idx)
-			fs.dirs.Store(true)
+			fs, full := noSegmentSpace(disk)
+			db := mustOpenDBOnFS(ctx, fs)
+			full.Store(idx)
+			failing := failEach(fs, dirs, errDirFault)
 			w := open(ctx, db, 10)
-			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(MatchError(syscall.ENOSPC))
-			Expect(w.Close(ctx)).To(MatchError(errDirFault))
-			fs.full.Store(0)
-			fs.dirs.Store(false)
+			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(refused)
+			Expect(w.Close(ctx)).To(closed)
+			full.Store(0)
+			failing.Stop()
+			if made {
+				// The engine drops the empty segment.
+				Eventually(segments).WithArguments(disk, idx).Should(BeEmpty())
+			}
 			w = open(ctx, db, 30)
 			Expect(commitSeconds(ctx, w, keys, 30, 31)).To(Succeed())
 			expectKept(ctx, disk, 30, 31)
 			Expect(w.Close(ctx)).To(Succeed())
 		},
+		// The first write of a key makes its directory, so the sync of the root fails
+		// before the segment write finds no room.
+		Entry(
+			"of the root",
+			rootSync, MatchError(errDirFault), MatchError(errDirFault), false,
+		),
+		Entry(
+			"of the channel",
+			func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpSyncDir && !rootSync(c)
+			},
+			MatchError(syscall.ENOSPC),
+			SatisfyAll(MatchError(syscall.ENOSPC), MatchError(errDirFault)),
+			true,
+		),
 	)
 })

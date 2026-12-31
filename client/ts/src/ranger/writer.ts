@@ -10,7 +10,15 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
-import { keyZ, type New, newZ, type Payload, payloadZ } from "@/ranger/types.gen";
+import {
+  attachWarningZ,
+  type Key,
+  keyZ,
+  type New,
+  newZ,
+  type Payload,
+  payloadZ,
+} from "@/ranger/types.gen";
 
 const createReqZ = z.object({ ranges: newZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ ranges: payloadZ.array() });
@@ -18,7 +26,17 @@ const createResZ = z.object({ ranges: payloadZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const deleteResZ = z.object({});
 
-/** Creates and deletes ranges. Reach it through `client.ranges`. */
+const attachConfigurationReqZ = z.object({ key: keyZ });
+const attachConfigurationResZ = z.object({
+  range: payloadZ,
+  warnings: attachWarningZ.array(),
+});
+type AttachConfigurationResponse = z.infer<typeof attachConfigurationResZ>;
+
+/**
+ * Creates and deletes ranges, and records on a range the commit that the Core applied.
+ * Reach it through `client.ranges`.
+ */
 export class Writer {
   client: UnaryClient;
 
@@ -38,6 +56,16 @@ export class Writer {
       createResZ,
     );
     return res.ranges;
+  }
+
+  /** Stores the commit that each unit of the Core last applied on the range. */
+  async attachConfiguration(key: Key): Promise<AttachConfigurationResponse> {
+    return await this.client.send(
+      "/range/attach-configuration",
+      { key },
+      attachConfigurationReqZ,
+      attachConfigurationResZ,
+    );
   }
 
   async delete(keys: string[]): Promise<void> {

@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Command ginkgosuite prints each Go package whose test files hold Ginkgo specs but no
-// RunSpecs call, and exits with status 1 when it finds any.
+// RunSpecs call. It exits with status 1 when it finds any, 2 on an error, and 3 when it
+// cannot print the error.
 //
 //	go run ./cmd/ginkgosuite <dir>...
 package main
@@ -22,6 +23,18 @@ import (
 )
 
 func main() {
+	code, err := run()
+	if err != nil {
+		code = 2
+		if _, printErr := fmt.Fprintln(os.Stderr, err); printErr != nil {
+			code = 3
+		}
+	}
+	os.Exit(code)
+}
+
+// run checks the directories that the arguments name and returns the exit status.
+func run() (int, error) {
 	flag.Parse()
 	dirs := flag.Args()
 	if len(dirs) == 0 {
@@ -31,19 +44,21 @@ func main() {
 	for _, dir := range dirs {
 		findings, err := ginkgosuite.Check(dir)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+			return 0, err
 		}
 		for _, f := range findings {
 			if _, err := fmt.Fprintln(os.Stdout, f); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
+				return 0, err
 			}
 		}
 		count += len(findings)
 	}
-	if count > 0 {
-		fmt.Fprintf(os.Stderr, "%d packages have Ginkgo specs but no suite\n", count)
-		os.Exit(1)
+	if count == 0 {
+		return 0, nil
 	}
+	const summary = "%d packages have Ginkgo specs but no suite\n"
+	if _, err := fmt.Fprintf(os.Stderr, summary, count); err != nil {
+		return 0, err
+	}
+	return 1, nil
 }

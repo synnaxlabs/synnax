@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "hold_pulled.sh"
 SINCE = "2026-12-07T20:00:00Z"
@@ -50,14 +49,13 @@ class Harness:
         self.gh.serve("api */issues/7/labels")
         self.gh.serve("api */issues/7/comments")
         self.gh.serve("api */dispatches")
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "REF": "main",
-            "HOLD_POLLS": "3",
-            "HOLD_POLL_DELAY": "0",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            REF="main",
+            HOLD_POLLS="3",
+            HOLD_POLL_DELAY="0",
+        )
 
     def run(self, since: str = SINCE) -> str:
         out = subprocess.run(

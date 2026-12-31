@@ -22,10 +22,7 @@ import (
 type StampCache struct{ reads map[stampsKey]segmentRead }
 
 type stampsKey struct {
-	clock channel.Key
-	// deletes is the count of deletes of the clock that names the version of the clock
-	// that the stamps come from.
-	deletes   uint64
+	clock     channel.Key
 	seg       index.Segment
 	groupSize uint32
 }

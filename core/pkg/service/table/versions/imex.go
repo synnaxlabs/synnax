@@ -57,7 +57,7 @@ func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (Table, error
 	if err != nil {
 		return Table{}, err
 	}
-	if err = imex.RequireFields(body, "a table", "layout", "cells"); err != nil {
+	if err := imex.RequireFields(body, "a table", "layout", "cells"); err != nil {
 		return Table{}, err
 	}
 	t1, err := v1.MigrateTable(ctx, v0.Table{Name: env.Name, Data: body})

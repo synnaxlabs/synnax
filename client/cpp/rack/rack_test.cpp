@@ -102,7 +102,7 @@ TEST(RackTests, testCreateTaskOnCreatedRack) {
     auto r = Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     task::Task t{
-        .name = "cat",
+        .name = make_unique_channel_name("cat"),
         .type = "pagerduty_alert",
         .internal = false,
     };
@@ -116,7 +116,7 @@ TEST(RackTests, testCreateTaskOnRetrieveRack) {
     ASSERT_NIL(client.racks.create(r));
     auto retrieved = ASSERT_NIL_P(client.racks.retrieve(r.key));
     task::Task t{
-        .name = "cat",
+        .name = make_unique_channel_name("cat"),
         .type = "pagerduty_alert",
         .internal = false,
     };
@@ -285,5 +285,14 @@ TEST(RackTests, testRackKeyNodeZero) {
 TEST(RackTests, testRackKeyNodeHighBits) {
     const Key key = static_cast<Key>(0xFFFF) << 16;
     ASSERT_EQ(rack_key_node(key), 0xFFFF);
+}
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(RackTests, testDispatchRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.racks.dispatch(1, {set({.path = {"name"}, .value = "\xFF"})}),
+        x::errors::VALIDATION
+    );
 }
 }

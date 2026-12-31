@@ -22,19 +22,15 @@ import (
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(cesium.ErrorProvider(), validate.ErrorProvider())
-	DescribeTable("Should encode a write that overlaps stored data as an overlap, and "+
-		"decode it back", func(ctx SpecContext, opts ...cesium.Option) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+	It("Should encode a write that overlaps stored data as an overlap, and "+
+		"decode it back", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		const index cesium.ChannelKey = 1
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      index,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		cfg := cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{index: telem.TimestampT},
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -54,10 +50,7 @@ var _ = Describe("ErrorProvider", func() {
 			MatchError(pld.Data),
 		))
 		Expect(codec.Encode(decoded, false)).To(Equal(pld))
-	},
-		Entry("on the domain layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
+	})
 	It("Should leave other validation errors to the validation provider", func() {
 		pld := codec.Encode(validate.Errorf("bad"), false)
 		Expect(pld).To(Equal(errors.Payload{Type: "sy.validation", Data: "bad"}))

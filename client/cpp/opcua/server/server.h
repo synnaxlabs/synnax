@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/opcua/server/actions.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
@@ -24,8 +22,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
-#include "core/pkg/transport/grpc/opcua/server/server.pb.h"
+namespace api::opcua_server::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::opcua_server {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::opcua::server {
 /// @brief the transport that creates OPC UA servers.
@@ -39,9 +50,8 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::opcua_server::pb::RetrieveResponse>;
 
 /// @brief the transport that applies actions to an OPC UA server.
-using DispatchClient = freighter::UnaryClient<
-    ::grpc::opcua_server::DispatchRequest,
-    ::grpc::opcua_server::DispatchResponse>;
+using DispatchClient = freighter::
+    UnaryClient<::grpc::opcua_server::DispatchRequest, google::protobuf::Empty>;
 
 /// @brief the transport that deletes OPC UA servers.
 using DeleteClient = freighter::
@@ -94,10 +104,9 @@ public:
     /// survive. An empty list does nothing and returns no error.
     /// @param key the key of the server.
     /// @param actions the actions to apply, in order.
-    /// @returns the actions that the Core added: a set of the stored reads or writes
-    /// when it stored a node ID in another form. The error matches NOT_FOUND when no
-    /// server has the key, or VALIDATION when the server cannot hold an action.
-    [[nodiscard]] std::pair<std::vector<Action>, x::errors::Error>
+    /// @returns NOT_FOUND if no server has the key, or VALIDATION if the server cannot
+    /// hold an action.
+    [[nodiscard]] x::errors::Error
     dispatch(const Key &key, const std::vector<Action> &actions) const;
 
     /// @brief deletes the servers with the given keys.

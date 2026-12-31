@@ -43,5 +43,5 @@ class PulseWidth(Counter):
         super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Starting edge", starting_edge)
-        self._configure_dropdown("Scaled units", units)
+        self._configure_dropdown("Units", units)
         self._configure_dropdown("Input terminal", terminal)

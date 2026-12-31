@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,7 +80,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 	})
 
@@ -180,7 +181,7 @@ Proof union on method Method {
 			"schemas/synnax/auth.oracle", "auth",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		var frozen string
@@ -233,7 +234,7 @@ Thing struct {
 			"schemas/synnax/thing.oracle", "thing",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 	})
 
@@ -319,7 +320,7 @@ Log struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -394,7 +395,7 @@ Channel struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -463,7 +464,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -575,7 +576,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -779,7 +780,7 @@ Doc struct {
 			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		byPath := make(map[string]string, len(resp.Files))
@@ -902,7 +903,7 @@ Log struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req = &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,
@@ -1027,7 +1028,7 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze([]string{"schemas/synnax/doc"}, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1100,6 +1101,160 @@ Doc struct {
 	})
 })
 
+var _ = Describe("Versioned type with constraints from other schemas", func() {
+	const livePath = "schemas/synnax/doc.oracle"
+
+	// generate returns the output for Doc, which has the version v0 and imports files.
+	generate := func(imports, doc string, files map[string]string) *plugin.Response {
+		GinkgoHelper()
+		files["schemas/synnax/versions/doc/v0.oracle"] = imports + doc
+		files[livePath] = imports + "\n@go output \"core/doc\"\n" + doc
+		return chainGenerate(
+			gotypes.New(gotypes.DefaultOptions()), files, livePath, "doc",
+		)
+	}
+
+	DescribeTable("Should import the constraint's package",
+		func(path, decl string) {
+			content := generatedFile(generate(
+				`
+import "schemas/synnax/size"
+`,
+				`
+Doc struct<T extends size.Size> {
+	key uuid @key
+	value T
+}
+`,
+				map[string]string{"schemas/synnax/size.oracle": `
+@go output "core/size"
+
+Size enum {
+	small = "small"
+	large = "large"
+}
+`},
+			), path)
+			Expect(content).To(
+				ContainSubstring(`"github.com/synnaxlabs/synnax/core/size"`),
+			)
+			Expect(content).To(ContainSubstring(decl))
+		},
+		Entry("in the package root", "core/doc/types.gen.go",
+			"type Doc[T size.Size] = versions.Doc[T]"),
+		Entry("in the version selector", "core/doc/versions/types.gen.go",
+			"type Doc[T size.Size] = v0.Doc[T]"),
+	)
+
+	DescribeTable("Should rename the constraints' packages that share a name",
+		func(path, decl string) {
+			content := generatedFile(generate(
+				`
+import "schemas/synnax/size"
+import "schemas/synnax/shape"
+`,
+				`
+Doc struct<T extends size.Size, U extends shape.Shape> {
+	key uuid @key
+	value T
+	other U
+}
+`,
+				map[string]string{
+					"schemas/synnax/size.oracle": `
+@go output "core/size/kind"
+
+Size enum {
+	small = "small"
+}
+`,
+					"schemas/synnax/shape.oracle": `
+@go output "core/shape/kind"
+
+Shape enum {
+	round = "round"
+}
+`,
+				},
+			), path)
+			Expect(content).To(ContainSubstring(
+				`sizekind "github.com/synnaxlabs/synnax/core/size/kind"`,
+			))
+			Expect(content).To(ContainSubstring(
+				`shapekind "github.com/synnaxlabs/synnax/core/shape/kind"`,
+			))
+			Expect(content).To(ContainSubstring(decl))
+		},
+		Entry("in the package root", "core/doc/types.gen.go",
+			"type Doc[T sizekind.Size, U shapekind.Shape] = versions.Doc[T, U]"),
+		Entry("in the version selector", "core/doc/versions/types.gen.go",
+			"type Doc[T sizekind.Size, U shapekind.Shape] = v0.Doc[T, U]"),
+	)
+
+	It("Should refuse two packages that share a name and a parent's name", func() {
+		const imports = `
+import "schemas/synnax/size"
+import "schemas/synnax/shape"
+`
+		const doc = `
+Doc struct<T extends size.Size, U extends shape.Shape> {
+	key uuid @key
+}
+`
+		req := chainRequest(map[string]string{
+			"schemas/synnax/size.oracle": `
+@go output "core/size/part/kind"
+
+Size enum {
+	small = "small"
+}
+`,
+			"schemas/synnax/shape.oracle": `
+@go output "core/shape/part/kind"
+
+Shape enum {
+	round = "round"
+}
+`,
+			"schemas/synnax/versions/doc/v0.oracle": imports + doc,
+			livePath:                                imports + "\n@go output \"core/doc\"\n" + doc,
+		}, livePath, "doc")
+		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().To(
+			MatchError(ContainSubstring("unresolvable import alias conflicts")),
+		)
+	})
+
+	It("Should rename the package that shares the version package's name", func() {
+		content := generatedFile(generate(
+			`
+import "schemas/synnax/size"
+`,
+			`
+Doc struct<T extends size.Size> {
+	key uuid @key
+	value T
+}
+`,
+			map[string]string{"schemas/synnax/size.oracle": `
+@go output "core/size/versions"
+
+Size enum {
+	small = "small"
+}
+`},
+		), "core/doc/types.gen.go")
+		Expect(content).To(ContainSubstring(
+			"type Doc[T sizeversions.Size] = docversions.Doc[T]",
+		))
+		Expect(content).To(ContainSubstring(
+			`docversions "github.com/synnaxlabs/synnax/core/doc/versions"`,
+		))
+		Expect(content).To(ContainSubstring(
+			`sizeversions "github.com/synnaxlabs/synnax/core/size/versions"`,
+		))
+	})
+})
+
 var _ = Describe("Frozen enum that the live file omits", func() {
 	generate := func(v0, v1, live string) *plugin.Response {
 		GinkgoHelper()
@@ -1119,7 +1274,7 @@ var _ = Describe("Frozen enum that the live file omits", func() {
 			[]string{"schemas/synnax/doc"}, loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1233,7 +1388,7 @@ Doc struct {
 			[]string{"schemas/synnax/doc"}, loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1348,7 +1503,7 @@ Job struct {
 				loader,
 				nil,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 				&plugin.Request{
 					Resolutions: table,
@@ -1505,7 +1660,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1729,7 +1884,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1830,7 +1985,7 @@ Doc struct {
 			loader,
 			nil,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -1990,7 +2145,7 @@ Doc struct {
 				loader,
 				nil,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 				&plugin.Request{
 					Resolutions: table,
@@ -2034,7 +2189,7 @@ var _ = Describe("Minting on top of a version", func() {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(live, loader, nil)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
 				Resolutions: table,
@@ -2376,7 +2531,7 @@ Cfg struct {
 	rate float64 = 0.2
 }
 `, "schemas/synnax/cfg.oracle", "cfg", analyzer.NewStandardFileLoader(root), table)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{
 				Resolutions: table,
 				RepoRoot:    root,
@@ -2454,7 +2609,7 @@ Thing struct {
 	name string
 }
 `, "schemas/synnax/thing.oracle", "thing", loader, table)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		}
 		diag := analyzer.AnalyzeSeeded(`
 @go output "core/other"
@@ -2464,7 +2619,7 @@ Other struct {
 	name string
 }
 `, "schemas/synnax/other.oracle", "other", loader, table)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
 		files := make(map[string]string, len(resp.Files))
@@ -2533,7 +2688,7 @@ Other struct {
 			loader,
 			table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
 		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().
 			To(MatchError(ContainSubstring("has no versioned Go output")))
@@ -2595,7 +2750,7 @@ Channel struct {
 		loader := analyzer.NewStandardFileLoader(root)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(live, livePath, "channel", loader, table)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table,
 			RepoRoot:    root,

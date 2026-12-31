@@ -84,34 +84,25 @@ func Nilable(ref resolution.TypeRef, table *resolution.Table) bool {
 	}
 }
 
-// IsUUID returns true if the primitive name is "uuid".
-func IsUUID(primName string) bool { return primName == "uuid" }
-
 // UnwrapType resolves through alias and distinct type wrappers to find the
 // underlying concrete type.
 func UnwrapType(typ resolution.Type, table *resolution.Table) resolution.Type {
-	actual := typ
 	for {
-		switch form := actual.Form.(type) {
+		var next resolution.TypeRef
+		switch form := typ.Form.(type) {
 		case resolution.AliasForm:
-			target, ok := form.Target.Resolve(table)
-			if !ok {
-				return actual
-			}
-			actual = target
-			continue
+			next = form.Target
 		case resolution.DistinctForm:
-			target, ok := form.Base.Resolve(table)
-			if !ok {
-				return actual
-			}
-			actual = target
-			continue
+			next = form.Base
 		default:
+			return typ
 		}
-		break
+		target, ok := next.Resolve(table)
+		if !ok {
+			return typ
+		}
+		typ = target
 	}
-	return actual
 }
 
 // UnwrapTypeRef follows ref, which resolves to resolved, through alias and distinct
@@ -156,8 +147,8 @@ func wrappedTypeRef(
 }
 
 // GoTypeRefName renders ref as a Go type, with goTypeNameFn naming each declared type.
-// A generic struct or alias takes the type arguments ref passes, except those bound to
-// a defaulted type parameter, which Go declarations drop.
+// A generic struct, alias, or distinct type takes the type arguments ref passes, except
+// those bound to a defaulted type parameter, which Go declarations drop.
 func GoTypeRefName(
 	ref resolution.TypeRef, table *resolution.Table,
 	goTypeNameFn func(resolution.Type) (string, error),
@@ -198,7 +189,7 @@ func GoTypeRefName(
 		return "", err
 	}
 	switch resolved.Form.(type) {
-	case resolution.StructForm, resolution.AliasForm:
+	case resolution.StructForm, resolution.AliasForm, resolution.DistinctForm:
 	default:
 		return name, nil
 	}

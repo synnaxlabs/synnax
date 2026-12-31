@@ -406,11 +406,11 @@
         "line": 2,
         "column": 7,
         "binding": "KindChannel",
-        "captured": true,
-        "kept": true
+        "captured": false,
+        "kept": false
       }
     ],
-    "rewritten": "Metrics_2 f64 := 2.0\nreturn Metrics * Metrics_2"
+    "rewritten": "Metrics_2 f64 := 2.0\nreturn 'Metrics_2' * Metrics_2"
   },
   {
     "name": "a read before a local of the old name",

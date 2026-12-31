@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 import synnax as sy
+from synnax.calculation.types_gen import RetrieveRequest as CalculationRequest
 from synnax.label.types_gen import RetrieveRequest
 from synnax.util import request_where, returns_one, sole, sole_or_none
 
@@ -61,6 +62,16 @@ class TestSole:
             match=r'^Expected one label matching "tank", but found 2$',
         ):
             sole("label", RetrieveRequest(search_term="tank"), ["x", "y"])
+
+    def test_sole_of_request_with_no_search_term(self) -> None:
+        """Should describe a request whose type has no search term."""
+        req = CalculationRequest()
+        with pytest.raises(sy.NotFoundError, match=r"^Found no calculation$"):
+            sole("calculation", req, [])
+        with pytest.raises(
+            sy.MultipleFoundError, match=r"^Expected one calculation, but found 2$"
+        ):
+            sole("calculation", req, ["x", "y"])
 
     def test_sole_or_none(self) -> None:
         """Should return the only record, or None when no record matched."""
@@ -114,6 +125,7 @@ class TestReturnsOne:
         """Should return one record for a plain key or name."""
         assert returns_one({"key": 1}, False)
         assert returns_one({"name": "a", "key": [1]}, False)
+        assert returns_one({"handle": "a"}, False)
 
     def test_list_or_operator(self) -> None:
         """Should return a list for a list or an operator."""

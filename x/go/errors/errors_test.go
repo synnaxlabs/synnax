@@ -618,7 +618,7 @@ var _ = Describe("Is", func() {
 
 		It("Should return a wrapped error of the matching type", func() {
 			original := &customError{msg: "test"}
-			target := MustBeOk(
+			target := MustBeOK(
 				errors.AsType[*customError](errors.Wrap(original, "wrapped")),
 			)
 			Expect(target).To(BeIdenticalTo(original))
@@ -626,7 +626,7 @@ var _ = Describe("Is", func() {
 
 		It("Should find a member of a joined error", func() {
 			original := &customError{msg: "test"}
-			target := MustBeOk(errors.AsType[*customError](
+			target := MustBeOK(errors.AsType[*customError](
 				errors.Join(errors.New("other"), original),
 			))
 			Expect(target).To(BeIdenticalTo(original))
@@ -634,7 +634,7 @@ var _ = Describe("Is", func() {
 
 		It("Should follow a Cause chain", func() {
 			original := &customError{msg: "test"}
-			target := MustBeOk(
+			target := MustBeOK(
 				errors.AsType[*customError](&causeError{cause: original}),
 			)
 			Expect(target).To(BeIdenticalTo(original))
@@ -642,7 +642,7 @@ var _ = Describe("Is", func() {
 
 		It("Should match an interface type", func() {
 			original := &customError{msg: "test"}
-			target := MustBeOk(errors.AsType[interface{ Error() string }](original))
+			target := MustBeOK(errors.AsType[interface{ Error() string }](original))
 			Expect(target).To(BeIdenticalTo(original))
 		})
 	})

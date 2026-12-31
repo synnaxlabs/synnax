@@ -11,8 +11,11 @@ import { color, TimeStamp } from "@synnaxlabs/x";
 import { freeze } from "immer";
 import { describe, expect, it } from "vitest";
 
+import { actions } from "@/actions";
 import { lineplot } from "@/lineplot";
+import { query } from "@/query";
 import type { ranger } from "@/ranger";
+import type { text } from "@/text";
 
 const PLOT = "11111111-2222-4333-8444-555555555555";
 
@@ -53,6 +56,8 @@ const fixed = (hex: string): NonNullable<lineplot.Line["color"]> => ({
 const createLine = (key: string, hex: string): lineplot.Line =>
   lineplot.lineZ.parse({ key, color: fixed(hex), yAxis: "y1", yChannel: 1 });
 
+const LARGE: text.Ref = { type: "fixed", size: 27, weight: 600 };
+
 const setName = (name: string): lineplot.Action =>
   lineplot.set({ path: ["name"], value: name });
 
@@ -89,10 +94,10 @@ describe("lineplot reducer", () => {
   });
 
   describe("setTitleVisible", () => {
-    it("should set title visibility, leaving level unchanged", () => {
+    it("should set title visibility, leaving the text style unchanged", () => {
       const out = apply(createEmpty(), lineplot.setTitleVisible({ visible: true }));
       expect(out.title.visible).toEqual(true);
-      expect(out.title.level).toEqual(createEmpty().title.level);
+      expect(out.title.textStyle).toEqual(createEmpty().title.textStyle);
     });
     it("should round-trip the previous visibility through its inverse", () => {
       const state = createEmpty();
@@ -102,17 +107,34 @@ describe("lineplot reducer", () => {
     });
   });
 
-  describe("setTitleLevel", () => {
-    it("should set title level, leaving visibility unchanged", () => {
-      const out = apply(createEmpty(), lineplot.setTitleLevel({ level: "h2" }));
-      expect(out.title.level).toEqual("h2");
+  describe("setTitleStyle", () => {
+    it("should set the text style, leaving visibility unchanged", () => {
+      const out = apply(createEmpty(), lineplot.setTitleStyle({ textStyle: LARGE }));
+      expect(out.title.textStyle).toEqual(LARGE);
       expect(out.title.visible).toEqual(createEmpty().title.visible);
     });
-    it("should round-trip the previous level through its inverse", () => {
-      const state = createEmpty({ title: { level: "h4", visible: false } });
-      expect(roundTrip(state, lineplot.setTitleLevel({ level: "h1" })).title).toEqual(
-        state.title,
+    it("should round-trip the previous text style through its inverse", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, lineplot.setTitleStyle({ textStyle: LARGE })).title,
+      ).toEqual(state.title);
+    });
+  });
+
+  describe("setTitleColor", () => {
+    it("should set the color", () => {
+      const out = apply(
+        createEmpty(),
+        lineplot.setTitleColor({ textColor: fixed("#ff0000") }),
       );
+      expect(out.title.textColor).toEqual(fixed("#ff0000"));
+    });
+    it("should round-trip a title with no color through its inverse", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, lineplot.setTitleColor({ textColor: fixed("#ff0000") })).title
+          .textColor,
+      ).toBeUndefined();
     });
   });
 
@@ -208,6 +230,14 @@ describe("lineplot reducer", () => {
       });
       const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 99 }));
       expect(out.channels.y1).toEqual([1]);
+    });
+    it("should drop each copy of a channel bound twice, as the Core does", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 2 }));
+      expect(out.channels.y1).toEqual([1]);
+      expect(out.lines.map((l) => l.yChannel)).toEqual([1]);
     });
     it("should round-trip through addChannel as its inverse", () => {
       const state = createEmpty({
@@ -423,9 +453,14 @@ describe("lineplot reducer", () => {
           lineplot.setAxisLabelDirection({ key: k, labelDirection: "y" }),
       ],
       [
-        "label level",
+        "label style",
         (k: lineplot.AxisKey) =>
-          lineplot.setAxisLabelLevel({ key: k, labelLevel: "h2" }),
+          lineplot.setAxisLabelStyle({ key: k, labelStyle: LARGE }),
+      ],
+      [
+        "label color",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelColor({ key: k, labelColor: fixed("#ff0000") }),
       ],
       [
         "bounds",
@@ -437,9 +472,13 @@ describe("lineplot reducer", () => {
           }),
       ],
       [
+        "units",
+        (k: lineplot.AxisKey) => lineplot.setAxisUnits({ key: k, units: "bar" }),
+      ],
+      [
         "tick spacing",
         (k: lineplot.AxisKey) =>
-          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 9 }),
+          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 60 }),
       ],
     ])("should coalesce %s edits to one axis, and not across axes", (_, edit) => {
       const kind = (k: lineplot.AxisKey): string => lineplot.kindOf([edit(k)]);
@@ -472,14 +511,48 @@ describe("lineplot reducer", () => {
       expect(targets).toEqual([]);
     });
 
-    it("should target only the channels that changed", () => {
+    it("should reorder the channels and their lines as the Core does", () => {
+      const state = apply(
+        createEmpty({ channels: { x1: 10, y1: [], y2: [], y3: [], y4: [] } }),
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      );
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }),
+      ]);
+      expect(next.channels.y1).toEqual([2, 1]);
+      expect(next.lines.map((l) => l.key)).toEqual([lk(2), lk(1)]);
+      expect(targets).toEqual(["channel:2", "channel:1", "order:y1"]);
+    });
+
+    it("should target a duplicate channel that is dropped", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      ]);
+      expect(next.channels.y1).toEqual([1, 2]);
+      expect(targets).toEqual(["channel:2", "order:y1"]);
+    });
+
+    it("should restore the previous channel order through its inverse", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
+      });
+      expect(
+        roundTrip(state, lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }))
+          .channels.y1,
+      ).toEqual([1, 2]);
+    });
+
+    it("should target the channels that changed and the order", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       const { targets } = lineplot.reduceAll(state, [
         lineplot.setChannels({ axisKey: "y1", channels: [2, 3] }),
       ]);
-      expect(targets).toEqual(["channel:1", "channel:3"]);
+      expect(targets).toEqual(["channel:1", "channel:3", "order:y1"]);
     });
 
     it("should round-trip the previous channel set through its inverse", () => {
@@ -525,6 +598,99 @@ describe("lineplot reducer", () => {
       );
       const dropped = restored.lines.find((l) => l.key === drop);
       expect(dropped?.color).toEqual(fixed("#00ff00"));
+    });
+  });
+
+  describe("undo beside another writer", () => {
+    const setup = (y1: number[]) => {
+      const onError = (exc: Error) => {
+        throw exc;
+      };
+      const docs = new query.Table<string, lineplot.LinePlot>({
+        name: "line plots",
+        onError,
+      });
+      const controller = new actions.Controller<
+        string,
+        lineplot.LinePlot,
+        lineplot.Action
+      >({
+        store: docs,
+        onError,
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        onMissed: () => () => {},
+        applied: async () => {},
+        reduce: lineplot.reduceAll,
+        send: async () => [],
+        kindOf: lineplot.kindOf,
+        createOf: () => undefined,
+      });
+      docs.set(
+        PLOT,
+        createEmpty({ channels: { x1: undefined, y1, y2: [], y3: [], y4: [] } }),
+      );
+      return {
+        controller,
+        y1: () => docs.get(PLOT)?.channels.y1,
+        edit: async (channels: number[]) =>
+          await controller.dispatch(PLOT, [
+            lineplot.setChannels({ axisKey: "y1", channels }),
+          ]),
+        remote: (action: lineplot.Action) =>
+          controller.applyRemote(PLOT, 1, "remote", [action]),
+      };
+    };
+
+    it.each([
+      ["adds", lineplot.addChannel({ axisKey: "y1", channel: 5 }), [2, 1, 3, 4, 5]],
+      ["removes", lineplot.removeChannel({ axisKey: "y1", channel: 4 }), [2, 1, 3]],
+      [
+        "sets",
+        lineplot.setChannels({ axisKey: "y1", channels: [2, 1, 3, 5] }),
+        [2, 1, 3, 5],
+      ],
+    ])(
+      "should keep channels that another writer %s after a reorder",
+      async (_, action, expected) => {
+        const { controller, edit, remote, y1 } = setup([1, 2, 3, 4]);
+        await edit([2, 1, 3, 4]);
+        remote(action);
+        await controller.undo(PLOT);
+        expect(y1()).toEqual(expected);
+      },
+    );
+
+    it.each([
+      ["a membership change", [1, 2, 3, 4], [1, 2, 3, 4, 6]],
+      ["a membership change with a reorder", [3, 1, 4], [3, 1, 4, 6]],
+    ])(
+      "should keep a channel that another writer adds after %s",
+      async (_, channels, expected) => {
+        const { controller, edit, remote, y1 } = setup([1, 2, 3]);
+        await edit(channels);
+        remote(lineplot.addChannel({ axisKey: "y1", channel: 6 }));
+        await controller.undo(PLOT);
+        expect(y1()).toEqual(expected);
+      },
+    );
+
+    it("should undo a reorder when another writer changes another axis", async () => {
+      const { controller, edit, remote, y1 } = setup([1, 2]);
+      await edit([2, 1]);
+      remote(lineplot.addChannel({ axisKey: "y2", channel: 5 }));
+      await controller.undo(PLOT);
+      expect(y1()).toEqual([1, 2]);
+    });
+
+    it("should still undo an added channel when another writer adds one", async () => {
+      const { controller, remote, y1 } = setup([1]);
+      await controller.dispatch(PLOT, [
+        lineplot.addChannel({ axisKey: "y1", channel: 2 }),
+      ]);
+      remote(lineplot.addChannel({ axisKey: "y1", channel: 3 }));
+      await controller.undo(PLOT);
+      expect(y1()).toEqual([1, 3]);
     });
   });
 
@@ -763,9 +929,22 @@ describe("lineplot reducer", () => {
         expected: { labelDirection: "x" },
       },
       {
-        label: "setAxisLabelLevel",
-        action: lineplot.setAxisLabelLevel({ key: "y1", labelLevel: "h5" }),
-        expected: { labelLevel: "h5" },
+        label: "setAxisLabelStyle",
+        action: lineplot.setAxisLabelStyle({ key: "y1", labelStyle: LARGE }),
+        expected: { labelStyle: LARGE },
+      },
+      {
+        label: "setAxisLabelColor",
+        action: lineplot.setAxisLabelColor({
+          key: "y1",
+          labelColor: fixed("#ff0000"),
+        }),
+        expected: { labelColor: fixed("#ff0000") },
+      },
+      {
+        label: "setAxisUnits",
+        action: lineplot.setAxisUnits({ key: "y1", units: "bar" }),
+        expected: { units: "bar" },
       },
       {
         label: "setAxisTickSpacing",

@@ -12,6 +12,7 @@
 package v0
 
 import (
+	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -27,7 +28,12 @@ func (a Auth) EncodeOrc(w *orc.Writer) error {
 	case BasicAuth:
 		w.String("basic")
 		w.String(v.Username)
-		w.Write(v.Password[:])
+		if v.Password != nil {
+			w.Bool(true)
+			w.Write((*v.Password)[:])
+		} else {
+			w.Bool(false)
+		}
 	case APIKeyHeaderAuth:
 		w.String("api_key_header")
 		w.Write(v.Key[:])
@@ -63,8 +69,18 @@ func (a *Auth) DecodeOrc(r *orc.Reader) error {
 		if v.Username, err = r.String(); err != nil {
 			return err
 		}
-		if _, err := r.Read(v.Password[:]); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv secret.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Password = &hv
+			}
 		}
 		a.Variant = v
 	case "api_key_header":

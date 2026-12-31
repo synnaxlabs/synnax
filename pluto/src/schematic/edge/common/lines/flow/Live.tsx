@@ -12,19 +12,20 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
 import type { Line } from "@/schematic/edge/common/lines/layout";
+import { tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
-import { bind } from "@/schematic/node/symbol/bind";
-import { SymbolNode } from "@/vis/symbolNode";
-
-const TINT = [0, 0.1, 0.3, 0.2];
-const WALL = "var(--pluto-gray-l7)";
+import { Bind } from "@/schematic/node/symbol/bind";
+import { Problem } from "@/vis/problem";
 
 export interface LiveProps {
   id: string;
   line: Line;
   config: schematic.EdgeConfig;
   ink: string;
+  /** faded is whether ink is faded, so the marks fade to match. */
+  faded: boolean;
   d: string;
   width: number;
   offset: number;
@@ -37,46 +38,79 @@ export const Live = ({
   line,
   config,
   ink,
+  faded,
   d,
   width,
   offset,
   parts,
 }: LiveProps): ReactElement => {
-  const { states, stalenessTimeout, glow } = config;
-  const channels = bind.channels(states);
-  const { readings } = SymbolNode.use({
+  const { states, stalenessTimeout } = config;
+  const { readings, deleted } = Bind.use({
     aetherKey: `line-${line.key}`,
-    sources: bind.sources(channels),
+    states,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted(channels);
-  const values = bind.values(states, readings);
-  const source = states.find((s) => s.key === Flow.RATE.key || s.key === "messages");
-  const upper = source?.bounds?.upper ?? Flow.RATE.bounds.upper;
-  const rate = source == null ? undefined : values.get(source.key);
-  const active = values.get(Flow.ACTIVE.key);
-  const flowing =
-    active == null ? rate != null : Custom.matched(Flow.ACTIVE, active) === 1;
-  const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
+  const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
+  const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType, variant: loaded } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  const flow = binding == null ? undefined : readings.get(binding.key)?.value;
+  const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
   const missing =
-    deleted ||
-    (active != null && !Number.isFinite(active)) ||
-    (rate != null && !Number.isFinite(rate)) ||
-    TINT[contents] == null;
-  const stale = bind.stale(states, readings);
-  const vacuum = line.variant === "vacuum";
+    deleted.length > 0 ||
+    (channel != null && dataType == null) ||
+    (flow != null && !Number.isFinite(flow)) ||
+    Flow.lineTint(contents, false) == null;
+  const stale = Bind.stale(readings);
+  const unreadable = loaded === "error";
+  const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
+  Problem.useReport(line.key, {
+    name: "",
+    group: line.pipeGroup,
+    stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
+    missing: Problem.useMissing(
+      Bind.channelsWhere(
+        states,
+        (s) =>
+          !Number.isFinite(valueOf(s)) ||
+          (s === binding?.key && dataType == null && !unreadable),
+      ),
+    ),
+    unmatched: Bind.channelsWhere(
+      states,
+      (s) =>
+        s === Flow.CONTENTS.key &&
+        Number.isFinite(valueOf(s)) &&
+        Flow.lineTint(valueOf(s), false) == null,
+    ),
+    unreadable: unreadable && channel != null ? [channel] : [],
+    deleted,
+  });
+  const { draw } = line;
+  const vacuum = draw === "vacuum";
   const empty = contents === 0;
-  const fraction =
-    missing || empty || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
-  const muted =
-    missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
-  const color = muted ? WALL : ink;
-  const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
-  const pattern =
-    line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
+  const hidden = missing || empty;
+  let fraction = 0;
+  if (!hidden && flow != null) {
+    const { upper } = binding?.bounds ?? Flow.FLOW.bounds;
+    if (dataType != null && Flow.showsState(dataType))
+      fraction = Custom.matched(Flow.ACTIVE, flow);
+    else if (upper > 0) fraction = flow / upper;
+  }
+  const moves = Flow.speed(fraction) !== 0;
+  Lens.useReport(line.key, { active: moves, lost: missing || stale });
+  const tint = missing ? 0 : (Flow.lineTint(contents, moves) ?? 0);
+  const light = Lens.ink("var(--pluto-gray-l11)", faded);
+  let mark = Lens.ink("white", faded);
+  if (vacuum) mark = light;
+  else if (tubular(draw)) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
+  let pattern = Flow.BORE;
+  if (!tubular(draw)) pattern = draw.glyph === "circle" ? Flow.DATA : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
-  const halo = useRef<SVGPathElement>(null);
+  const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());
+  const [fade] = useState(() => new Flow.Fade());
   const ctx = Custom.useMotionContext();
   const points = vacuum ? (line.drawn ?? line.points) : undefined;
   const path = useRef<SVGPathElement>(null);
@@ -85,40 +119,36 @@ export const Live = ({
     if (pattern === Flow.DATA && path.current != null)
       length.current = path.current.getTotalLength();
   }, [d, pattern]);
-  useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
+  useLayoutEffect(
+    () => () => {
+      ctx?.loop.delete(motion);
+      ctx?.loop.delete(fade);
+    },
+    [ctx, motion, fade],
+  );
+  useLayoutEffect(() => {
+    if (tints.current == null) return;
+    if (fade.update(tints.current, tint, ctx?.reduced ?? true)) ctx?.loop.add(fade);
+    else ctx?.loop.delete(fade);
+  }, [ctx, fade, tint, parts]);
   useLayoutEffect(() => {
     if (ctx == null) return;
-    if (marks.current == null || halo.current == null || missing || empty) {
+    if (marks.current == null || hidden) {
       ctx.loop.delete(motion);
       motion.reset();
       return;
     }
     const track = {
       marks: marks.current,
-      glow: halo.current,
       width,
       pattern,
       vacuum: points,
       offset,
       total: length.current,
     };
-    if (motion.update(track, { fraction, stale, glow }, ctx.reduced))
-      ctx.loop.add(motion);
+    if (motion.update(track, { fraction, stale }, ctx.reduced)) ctx.loop.add(motion);
     else ctx.loop.delete(motion);
-  }, [
-    ctx,
-    motion,
-    width,
-    pattern,
-    points,
-    offset,
-    d,
-    fraction,
-    stale,
-    glow,
-    missing,
-    empty,
-  ]);
+  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, hidden]);
   const count = pattern === Flow.BORE ? 6 : 8;
   const front = pattern.front * (contents === 1 ? 0.7 : 1);
   return (
@@ -129,32 +159,22 @@ export const Live = ({
           .map(([name, children]) => (
             <g
               key={name}
+              ref={name === "tints" ? tints : undefined}
               id={`${id}-${name}`}
-              color={color}
-              opacity={name === "tints" ? (missing ? 0 : TINT[contents]) : undefined}
+              color={ink}
             >
               {children}
             </g>
           ))}
-        <path
-          id={`${id}-glow`}
-          ref={halo}
-          d={d}
-          stroke={light}
-          fill="none"
-          strokeWidth={line.width + 8}
-          opacity={0}
-          visibility={missing || empty ? "hidden" : undefined}
-        />
       </defs>
       <g
         id={`${id}-flow`}
         ref={marks}
-        stroke={vacuum ? "var(--pluto-gray-l11)" : line.tubular ? light : "white"}
+        stroke={mark}
         fill="none"
         strokeWidth={vacuum ? 1.4 : width}
         opacity={0}
-        visibility={missing || empty ? "hidden" : undefined}
+        visibility={hidden ? "hidden" : undefined}
       >
         {vacuum ? (
           <path />

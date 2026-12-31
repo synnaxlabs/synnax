@@ -44,7 +44,7 @@ var _ = Describe("FindCompletion", func() {
 	})
 
 	It("should find an existing completion item by label", func() {
-		item := MustBeOk(testutil.FindCompletion(items, "sensor"))
+		item := MustBeOK(testutil.FindCompletion(items, "sensor"))
 		Expect(item.Label).To(Equal("sensor"))
 		Expect(testutil.ItemDetail(item)).To(Equal("chan f32"))
 	})
@@ -55,7 +55,7 @@ var _ = Describe("FindCompletion", func() {
 	})
 
 	It("should find the correct item when multiple items exist", func() {
-		item := MustBeOk(testutil.FindCompletion(items, "len"))
+		item := MustBeOK(testutil.FindCompletion(items, "len"))
 		Expect(item.Kind).To(Equal(protocol.CompletionItemKindFunction))
 	})
 

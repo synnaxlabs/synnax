@@ -99,12 +99,26 @@ describe("arc reducer", () => {
     });
   });
 
-  describe("setDirectory", () => {
-    it("should move the Arc into the directory", () => {
-      const directory = uuid.create();
-      expect(apply(empty(), arc.setDirectory({ directory })).directory).toEqual(
-        directory,
+  describe("setFolder", () => {
+    it("should move the Arc into the folder", () => {
+      const folder = uuid.create();
+      expect(apply(empty(), arc.setFolder({ folder })).folder).toEqual(folder);
+    });
+  });
+
+  describe("set and remove of the project", () => {
+    it("should move the Arc into the project", () => {
+      const project = uuid.create();
+      const next = apply(empty(), arc.set({ path: ["project"], value: project }));
+      expect(next.project).toEqual(project);
+    });
+    it("should make the Arc Core-wide", () => {
+      const project = uuid.create();
+      const next = apply(
+        { ...empty(), project },
+        arc.remove({ path: [], key: "project" }),
       );
+      expect(next.project).toBeUndefined();
     });
   });
 
@@ -401,15 +415,14 @@ describe("arc reducer inverses", () => {
     });
   });
 
-  describe("setDirectory", () => {
-    it("should invert to restore the prior directory", () => {
-      const state = { ...empty(), directory: uuid.create() };
-      expectRoundTrip(state, [arc.setDirectory({ directory: uuid.create() })]);
+  describe("setFolder", () => {
+    it("should invert to restore the prior folder", () => {
+      const state = { ...empty(), folder: uuid.create() };
+      expectRoundTrip(state, [arc.setFolder({ folder: uuid.create() })]);
     });
-    it("should produce an empty inverse when the Arc has no directory", () => {
+    it("should produce an empty inverse when the Arc has no folder", () => {
       expect(
-        arc.reduceAll(empty(), [arc.setDirectory({ directory: uuid.create() })])
-          .inverse,
+        arc.reduceAll(empty(), [arc.setFolder({ folder: uuid.create() })]).inverse,
       ).toEqual([]);
     });
   });
@@ -496,6 +509,17 @@ describe("arc reducer inverses", () => {
         }),
         [arc.removeEdge({ key: "ab" })],
       );
+    });
+  });
+
+  describe("compact", () => {
+    it("should keep the last move of each node, and every other action", () => {
+      const move = (key: string, x: number) =>
+        arc.setNodePosition({ key, position: { x, y: 0 } });
+      const remove = arc.removeNode({ key: "c" });
+      expect(
+        arc.compact([move("a", 1), move("b", 1), remove, move("a", 2), move("b", 2)]),
+      ).toEqual([remove, move("a", 2), move("b", 2)]);
     });
   });
 
@@ -607,5 +631,26 @@ describe("arc path actions", () => {
     expect(() => apply(empty(), set(["graph", "nodes"], []))).toThrow(
       "graph.nodes is not inside an entry of graph.inputs",
     );
+  });
+});
+
+describe("kindOf", () => {
+  const move = arc.setNodePosition({ key: "n1", position: { x: 1, y: 2 } });
+  const remove = arc.removeNode({ key: "n1" });
+
+  it("should return default for no actions", () => {
+    expect(arc.kindOf([])).toBe("default");
+  });
+
+  it("should return move when every action moves a node", () => {
+    expect(arc.kindOf([move, move])).toBe("move");
+  });
+
+  it("should return the type of a single action that is not a move", () => {
+    expect(arc.kindOf([remove])).toBe(remove.type);
+  });
+
+  it("should return transaction for several actions that are not all moves", () => {
+    expect(arc.kindOf([move, remove])).toBe("transaction");
   });
 });

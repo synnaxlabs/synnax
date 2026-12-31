@@ -15,14 +15,13 @@ P0.0 connects to P0.1, and P0.2 connects to AI0.
 from collections.abc import Callable
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIDigitalReadTaskCase,
     NIDigitalWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index
 from tests.hitl.loopback import open_loopback
 from x import spatial
 
@@ -46,7 +45,6 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_usb6000_ai_time")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices[LOCATION].key,
@@ -55,8 +53,7 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
                     client,
                     name=f"hitl_usb6000_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 # The USB-6000 measures only against its GND.
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
@@ -79,7 +76,6 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
-        idx = create_index(client, "hitl_usb6000_di_time")
         return [
             sy.ni.DIChannel(
                 device=devices[LOCATION].key,
@@ -89,8 +85,7 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
                     client,
                     name=f"hitl_usb6000_di_{line}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
             for line in (1, 3)
         ]
@@ -152,10 +147,10 @@ def _create_output(
 ) -> sy.ni.DOChannel:
     return sy.ni.DOChannel(
         device=device.key,
-        cmd_channel=create_indexed_pair(
+        cmd_channel=create_channel(
             client, f"hitl_usb6000_do_cmd_{line}", data_type=sy.DataType.UINT8
         ).key,
-        state_channel=create_indexed_pair(
+        state_channel=create_channel(
             client, f"hitl_usb6000_do_state_{line}", data_type=sy.DataType.UINT8
         ).key,
         port=0,

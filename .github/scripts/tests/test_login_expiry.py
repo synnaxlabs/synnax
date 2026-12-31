@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 from login_expiry import PREFIX, check
 
@@ -145,21 +145,16 @@ def test_no_login_fails() -> None:
 def run(
     tmp_path: Path, *, expires: datetime, error: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    aws = bin_dir / "aws"
-    aws.write_text(AWS)
-    aws.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": AWS})
     tags = [{"Key": "expires", "Value": str(int(expires.timestamp()))}]
     return subprocess.run(
         [sys.executable, str(SCRIPT)],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LISTED": json.dumps({"SecretList": [{"Name": f"{PREFIX}login-ada"}]}),
-            "DESCRIBED": json.dumps({"Tags": tags}),
-            "ERROR": error,
-        },
+        env=stub_env(
+            bin_dir,
+            LISTED=json.dumps({"SecretList": [{"Name": f"{PREFIX}login-ada"}]}),
+            DESCRIBED=json.dumps({"Tags": tags}),
+            ERROR=error,
+        ),
         capture_output=True,
         text=True,
     )

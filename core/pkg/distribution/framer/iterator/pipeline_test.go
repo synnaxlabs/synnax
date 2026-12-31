@@ -22,6 +22,24 @@ import (
 	"github.com/synnaxlabs/x/signal"
 )
 
+// discard is an emit that drops each response.
+func discard(iterator.Response) error { return nil }
+
+// expectReturns fails the spec with every goroutine's stack if f stalls.
+func expectReturns(f func()) {
+	GinkgoHelper()
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		f()
+	}()
+	Eventually(done).WithTimeout(10*time.Second).Should(BeClosed(), func() string {
+		stacks := make([]byte, 1<<20)
+		return string(stacks[:runtime.Stack(stacks, true)])
+	})
+}
+
 var _ = Describe("Pipeline", func() {
 	errRead := errors.New("read failed")
 
@@ -53,50 +71,7 @@ var _ = Describe("Pipeline", func() {
 		}
 	}
 
-	// expectReturns fails the spec with every goroutine's stack if f stalls.
-	expectReturns := func(f func()) {
-		GinkgoHelper()
-		done := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(done)
-			f()
-		}()
-		Eventually(done).WithTimeout(10*time.Second).Should(BeClosed(), func() string {
-			stacks := make([]byte, 1<<20)
-			return string(stacks[:runtime.Stack(stacks, true)])
-		})
-	}
-
-	It("Should return the ack of a request and collect its data", func() {
-		p := open(func(
-			_ context.Context,
-			in confluence.Outlet[iterator.Request],
-			out confluence.Inlet[iterator.Response],
-		) error {
-			Eventually(in.Outlet()).Should(Receive())
-			Eventually(out.Inlet()).Should(BeSent(iterator.Response{
-				Variant: iterator.ResponseVariantData,
-				SeqNum:  3,
-			}))
-			Eventually(out.Inlet()).Should(BeSent(iterator.Response{
-				Variant: iterator.ResponseVariantAck,
-				Ack:     true,
-				SeqNum:  3,
-			}))
-			Eventually(in.Outlet()).Should(BeClosed())
-			return nil
-		})
-		var value []iterator.Response
-		expectReturns(func() {
-			Expect(p.Exec(iterator.Request{}, &value).Ack).To(BeTrue())
-			Expect(value).To(HaveLen(1))
-			Expect(value[0].SeqNum).To(Equal(3))
-			Expect(p.Close()).To(Succeed())
-		})
-	})
-
-	Describe("ExecFunc", func() {
+	Describe("Exec", func() {
 		// openTwoData flows a StreamIterator that answers one request with two data
 		// responses, numbered 1 and 2, and an ack.
 		openTwoData := func() *iterator.Pipeline {
@@ -127,7 +102,7 @@ var _ = Describe("Pipeline", func() {
 				p := openTwoData()
 				var seqs []int
 				expectReturns(func() {
-					Expect(p.ExecFunc(
+					Expect(p.Exec(
 						iterator.Request{},
 						func(res iterator.Response) error {
 							seqs = append(seqs, res.SeqNum)
@@ -139,31 +114,61 @@ var _ = Describe("Pipeline", func() {
 				})
 			})
 
-		It("Should return a false ack with the error of emit", func() {
-			p := open(func(
+		// openEndless flows a StreamIterator that answers a request with data until its
+		// context ends, and then returns stopped, or the context error when it is nil.
+		openEndless := func(stopped error) *iterator.Pipeline {
+			GinkgoHelper()
+			return open(func(
 				ctx context.Context,
 				in confluence.Outlet[iterator.Request],
 				out confluence.Inlet[iterator.Response],
 			) error {
 				Eventually(in.Outlet()).Should(Receive())
-				Eventually(out.Inlet()).Should(BeSent(iterator.Response{
-					Variant: iterator.ResponseVariantData,
-				}))
-				Eventually(ctx.Done()).Should(BeClosed())
-				return nil
+				for {
+					if err := signal.SendUnderContext(
+						ctx,
+						out.Inlet(),
+						iterator.Response{Variant: iterator.ResponseVariantData},
+					); err != nil {
+						return errors.Combine(stopped, err)
+					}
+				}
 			})
+		}
+
+		It("Should stop a stream that still sends when emit fails", func() {
+			p := openEndless(nil)
 			errEmit := errors.New("emit failed")
+			fail := func(iterator.Response) error { return errEmit }
+			onlyEmit := SatisfyAll(
+				MatchError(errEmit),
+				Not(MatchError(ContainSubstring("canceled"))),
+			)
 			expectReturns(func() {
-				ack := p.ExecFunc(
-					iterator.Request{},
-					func(iterator.Response) error { return errEmit },
-				)
-				Expect(ack.Ack).To(BeFalse())
-				Expect(ack.Error).To(MatchError(errEmit))
-				p.Shutdown()
-				Expect(p.Close()).To(Succeed())
+				for range 2 {
+					ack := p.Exec(iterator.Request{}, fail)
+					Expect(ack.Ack).To(BeFalse())
+					Expect(ack.Error).To(onlyEmit)
+				}
+				Expect(p.Close()).To(onlyEmit)
 			})
 		})
+
+		DescribeTable("A panic of emit", func(stopped error, closes OmegaMatcher) {
+			p := openEndless(stopped)
+			expectReturns(func() {
+				Expect(func() {
+					p.Exec(
+						iterator.Request{},
+						func(iterator.Response) error { panic("emit broke") },
+					)
+				}).To(PanicWith("emit broke"))
+				Expect(p.Close()).To(closes)
+			})
+		},
+			Entry("Should stop a stream that still sends", nil, Succeed()),
+			Entry("Should keep an error of the stream", errRead, MatchError(errRead)),
+		)
 	})
 
 	It("Should return the error of an exit before the request is read", func() {
@@ -177,13 +182,12 @@ var _ = Describe("Pipeline", func() {
 			return errRead
 		})
 		Eventually(exited).Should(BeClosed())
-		var value []iterator.Response
 		expectReturns(func() {
-			Expect(p.Exec(iterator.Request{}, &value).Error).To(MatchError(errRead))
-			Expect(p.Exec(iterator.Request{}, &value).Error).To(MatchError(errRead))
+			Expect(p.Exec(iterator.Request{}, discard).Error).To(MatchError(errRead))
+			Expect(p.Exec(iterator.Request{}, discard).Error).To(MatchError(errRead))
 			Expect(p.Close()).To(MatchError(errRead))
 			Expect(p.Close()).To(Succeed())
-			Expect(p.Exec(iterator.Request{}, &value).Error).
+			Expect(p.Exec(iterator.Request{}, discard).Error).
 				To(MatchError(iterator.ErrClosed))
 		})
 	})
@@ -197,9 +201,8 @@ var _ = Describe("Pipeline", func() {
 			Eventually(in.Outlet()).Should(Receive())
 			return errRead
 		})
-		var value []iterator.Response
 		expectReturns(func() {
-			Expect(p.Exec(iterator.Request{}, &value).Error).To(MatchError(errRead))
+			Expect(p.Exec(iterator.Request{}, discard).Error).To(MatchError(errRead))
 			Expect(p.Close()).To(MatchError(errRead))
 		})
 	})
@@ -212,9 +215,8 @@ var _ = Describe("Pipeline", func() {
 		) error {
 			return nil
 		})
-		var value []iterator.Response
 		expectReturns(func() {
-			Expect(p.Exec(iterator.Request{}, &value).Error).To(SatisfyAll(
+			Expect(p.Exec(iterator.Request{}, discard).Error).To(SatisfyAll(
 				MatchError(iterator.ErrClosed),
 				MatchError(ContainSubstring("without a response")),
 			))
@@ -232,9 +234,8 @@ var _ = Describe("Pipeline", func() {
 			Eventually(in.Outlet()).Should(BeClosed())
 			return errRead
 		})
-		var value []iterator.Response
 		expectReturns(func() {
-			Expect(p.Exec(iterator.Request{}, &value).Error).To(MatchError(errRead))
+			Expect(p.Exec(iterator.Request{}, discard).Error).To(MatchError(errRead))
 			Expect(p.Close()).To(MatchError(errRead))
 		})
 	})

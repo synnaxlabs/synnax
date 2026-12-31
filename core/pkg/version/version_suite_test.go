@@ -10,13 +10,20 @@
 package version_test
 
 import (
+	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+func TestMain(m *testing.M) {
+	versiontest.RunBinary()
+	os.Exit(m.Run())
+}
 
 func TestVersion(t *testing.T) {
 	RegisterFailHandler(Fail)

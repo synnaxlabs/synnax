@@ -39,13 +39,6 @@ func (s seg) Flow(sCtx signal.Context, opts ...Option) {
 }
 
 var _ = Describe("Confluence", func() {
-	Describe("EmptyFlow", func() {
-		It("Should do nothing", func() {
-			ctx, cancel := signal.Isolated()
-			defer cancel()
-			Expect(func() { NopFlow{}.Flow(ctx) }).ToNot(Panic())
-		})
-	})
 	Describe("Options", func() {
 		It("Should not close inlet on panic", func() {
 			ctx, _ := signal.Isolated()

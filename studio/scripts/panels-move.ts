@@ -30,10 +30,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     await createPanel(session, NEW_PANEL);
     await selectPanel(session, STAND);
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     // The panel opens after the tab rests on its name for 450 ms.
     const mosaic = page.locator(".console-mosaic").first();

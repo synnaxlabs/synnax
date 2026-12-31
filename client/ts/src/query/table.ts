@@ -1255,9 +1255,12 @@ export class Table<
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
+        // The Core gets a local delete after the edits that the entry shows. It sends
+        // its own delete after the edits that it saved, which the base holds.
+        const corpse = removal === "local" ? this.entries.get(k) : value;
         this.applyDelete(k);
-        if (removal !== "evict" && value != null) {
-          this.tombstones.set(k, new Deleted(value, TimeStamp.now()));
+        if (removal !== "evict" && corpse != null) {
+          this.tombstones.set(k, new Deleted(corpse, TimeStamp.now()));
           // The Core sends no delete for a key it already lost. Its mark then holds
           // until the stream reopens, or until a reconcile finds the key gone.
           if (removal === "local") this.pendingDeletes.add(k);
@@ -1611,8 +1614,9 @@ export const createDeleteListener = <
 
 /**
  * Declares that the channel announces keys whose records changed. Announced keys the
- * table holds are refetched through the table's fetch and overwrite their entries. The
- * rest are ignored, so a client never fetches a record it did not read.
+ * table holds are refetched through the table's fetch and overwrite their entries. So
+ * is a key whose first fetch is in flight, once it lands. The rest are ignored, so a
+ * client never fetches a record it did not read.
  */
 export const createFetchListener = <
   Z extends z.ZodType<Key | Key[]>,
@@ -1627,10 +1631,12 @@ export const createFetchListener = <
     records: table.name,
     schema,
     // A refetch in the background keeps later frames off the network round trip.
-    onChange: (changed) =>
-      table.refetch(
-        changed.flatMap((c) => array.toArray(c)).filter((k) => table.has(k)),
-      ),
+    onChange: (changed) => {
+      const keys = changed.flatMap((c) => array.toArray(c));
+      // A fetch in flight that predates the write fetches its key again.
+      keys.filter((k) => !table.has(k)).forEach((k) => table.stampWrite(k));
+      table.refetch(keys.filter((k) => table.has(k)));
+    },
   }),
 });
 

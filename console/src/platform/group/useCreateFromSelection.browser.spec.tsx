@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/platform/group";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, findModalWithText } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createScopeTree,
@@ -141,8 +141,9 @@ const createProgram = async (...names: string[]): Promise<arc.Arc> =>
   });
 
 /**
- * Renders the channels of container, each of which offers Group selection. A selection
- * of groups and channels offers the Console's menu for a selection of mixed types.
+ * Renders the channels of container, each of which offers Move to new folder. A
+ * selection of groups and channels offers the Console's menu for a selection of mixed
+ * types.
  */
 const renderChannels = async (container: group.Group): Promise<void> => {
   const { items, listRoot } = createScopeTree(container.key, {
@@ -205,6 +206,45 @@ describe("useCreateFromSelection", () => {
     const created = await findGroup(name);
     expect(created.parent).toEqual(subID);
     await expectGrouped(created.key, [a, b]);
+  });
+
+  it("should group items under different parents in their nearest common parent", async () => {
+    const container = await createContainer();
+    const containerID = group.resourceID(container.key);
+    const outer = await client.groups.create({
+      parent: containerID,
+      name: uniqueName("outer"),
+    });
+    const outerID = group.resourceID(outer.key);
+    const loose = await client.groups.create({
+      parent: outerID,
+      name: uniqueName("loose"),
+    });
+    const folder = await client.groups.create({
+      parent: outerID,
+      name: uniqueName("folder"),
+    });
+    const nested = await client.groups.create({
+      parent: group.resourceID(folder.key),
+      name: uniqueName("nested"),
+    });
+    await renderScopeTree(container);
+    await screen.findByText(outer.name);
+    expandTreeRow(outer.name);
+    await screen.findByText(folder.name);
+    expandTreeRow(folder.name);
+    await screen.findByText(nested.name);
+    const editable = await groupSelection(loose.name, nested.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const created = await findGroup(name);
+    expect(created.parent).toEqual(outerID);
+    await expectGrouped(created.key, [loose, nested]);
+    expect(await retrieveChildGroupKeys(client, group.resourceID(folder.key))).toEqual(
+      [],
+    );
   });
 
   it("should group search results under their real parent", async () => {
@@ -377,11 +417,10 @@ describe("useCreateFromSelection in the channel tree", () => {
     await act(async () => {
       commitTextEdit(editable, name);
     });
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(
+    const dialog = await findModalWithText(
       "Failed to list the records that this move touches",
     );
-    within(dialog).getByText("the plan failed");
+    within(dialog).getByText("The plan failed");
     const created = await findGroup(name);
     fireEvent.click(findLastButton("Cancel"));
     await expectGroupGone(created.key);
@@ -407,7 +446,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     const chRow = await findTreeRow(ch.name);
     fireEvent.click(chRow, { ctrlKey: true });
     fireEvent.contextMenu(chRow);
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
     await act(async () => {
@@ -418,7 +457,7 @@ describe("useCreateFromSelection in the channel tree", () => {
 
   it("should not ask about the channels when the user cancels the move of the groups", async () => {
     const { container, sub, ch, name } = await groupMixedSelection();
-    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    await screen.findByText(`Move folder ${sub.name} to ${name}`);
     const created = await findGroup(name);
     fireEvent.click(findLastButton("Cancel"));
     await expectGroupGone(created.key);
@@ -431,7 +470,7 @@ describe("useCreateFromSelection in the channel tree", () => {
 
   it("should keep the moved groups when the user cancels the move of the channels", async () => {
     const { container, sub, ch, name } = await groupMixedSelection();
-    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    await screen.findByText(`Move folder ${sub.name} to ${name}`);
     await waitFor(() =>
       expect(findLastButton("Move").getAttribute("aria-disabled")).toBeNull(),
     );

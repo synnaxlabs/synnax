@@ -20,8 +20,8 @@
 namespace x::telem {
 namespace details {
 /// @brief returns the data type of each type code from 1, indexed by code minus one.
-inline const std::array<DataType, 16> &data_types_by_code() {
-    static const std::array<DataType, 16> types = {
+inline const std::array<DataType, 17> &data_types_by_code() {
+    static const std::array<DataType, 17> types = {
         ::x::telem::UINT8_T,
         ::x::telem::UINT16_T,
         ::x::telem::UINT32_T,
@@ -38,6 +38,7 @@ inline const std::array<DataType, 16> &data_types_by_code() {
         ::x::telem::BYTES_T,
         ::x::telem::JSON_T,
         ::x::telem::BOOLEAN_T,
+        ::x::telem::VIDEO_T,
     };
     return types;
 }

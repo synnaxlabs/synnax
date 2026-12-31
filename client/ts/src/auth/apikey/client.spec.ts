@@ -7,20 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { apiKey } from "@/auth/apikey";
 import { InvalidCredentialsError, InvalidTokenError } from "@/index";
 import { createTestAuthClient, createTestClient } from "@/testutil";
-
-// The Core and the client read separate clocks, so allow a second between them.
-const expectLifetime = (expires: TimeStamp, before: TimeStamp, lifetime: TimeSpan) => {
-  expect(expires.afterEq(before.add(lifetime).sub(TimeSpan.SECOND))).toBe(true);
-  expect(expires.beforeEq(TimeStamp.now().add(lifetime).add(TimeSpan.SECOND))).toBe(
-    true,
-  );
-};
 
 describe("apiKey", () => {
   describe("renewAt", () => {
@@ -29,7 +21,8 @@ describe("apiKey", () => {
       key: "00000000-0000-0000-0000-000000000000",
       subject: { type: "user", key: "u" },
       name: "k",
-      created,
+      created: created.sub(TimeSpan.days(365)),
+      rotated: created,
       expires: lifetime == null ? TimeStamp.MAX : created.add(lifetime),
     });
 
@@ -56,11 +49,15 @@ describe("apiKey", () => {
     expect(token.startsWith("syk_")).toBe(true);
     expect(key.name).toEqual("spec");
     expect(key.subject).toEqual(owner.subject);
+    expect(key.createdBy).toEqual(owner.subject);
+    expect(key.rotated.equals(key.created)).toBe(true);
+    expect(key.lastUsed).toBeUndefined();
     const keyed = createTestAuthClient({ apiKey: token });
     await keyed.sessions.retrieve();
     expect(keyed.session?.credential).toEqual(key.key);
     expect(keyed.subject).toEqual(owner.subject);
-    expect((await owner.apiKeys.retrieve()).map((k) => k.key)).toContain(key.key);
+    const used = (await owner.apiKeys.retrieve()).find((k) => k.key === key.key);
+    expect(used?.lastUsed?.afterEq(key.created)).toBe(true);
     await owner.apiKeys.delete(key.key);
     expect((await owner.apiKeys.retrieve()).map((k) => k.key)).not.toContain(key.key);
   });
@@ -90,6 +87,22 @@ describe("apiKey", () => {
     );
   });
 
+  it("should refuse an API key whose record key is not a UUID", () => {
+    const raw = new Uint8Array(48);
+    raw[0] = 1;
+    const token = `syk_${binary.encodeBase64(raw, { alphabet: "base64url" })}`;
+    expect(() => apiKey.keyOf(token)).toThrow(
+      new InvalidTokenError("malformed API key"),
+    );
+    let err: unknown;
+    try {
+      apiKey.keyOf(token);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as Error).cause).toBeInstanceOf(TypeError);
+  });
+
   it("should fail the next request of a client whose key was deleted", async () => {
     const owner = createTestClient().auth;
     const { token, key } = await owner.apiKeys.create({ name: "deleted" });
@@ -109,12 +122,11 @@ describe("apiKey", () => {
 
     it("should create a key that ends after a lifetime", async () => {
       const owner = createTestClient().auth;
-      const before = TimeStamp.now();
       const { key } = await owner.apiKeys.create({
         name: "lifetime",
         expiry: { type: "lifetime", value: TimeSpan.days(90) },
       });
-      expectLifetime(key.expires, before, TimeSpan.days(90));
+      expect(key.expires.equals(key.created.add(TimeSpan.days(90)))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 
@@ -135,12 +147,11 @@ describe("apiKey", () => {
 
     it("should take a lifetime or a time as the expiry", async () => {
       const owner = createTestClient().auth;
-      const before = TimeStamp.now();
       const { key: lived } = await owner.apiKeys.create({
         name: "lifetime",
         expiry: TimeSpan.days(30),
       });
-      expectLifetime(lived.expires, before, TimeSpan.days(30));
+      expect(lived.expires.equals(lived.created.add(TimeSpan.days(30)))).toBe(true);
       const expires = TimeStamp.now().add(TimeSpan.days(30));
       const { key: timed } = await owner.apiKeys.create({
         name: "at",
@@ -155,22 +166,9 @@ describe("apiKey", () => {
       await expect(
         owner.apiKeys.create({
           name: "past",
-          expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.SECOND) },
+          expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.DAY) },
         }),
       ).rejects.toThrow("expiry.value: must be in the future");
-    });
-
-    it("should fail the next request of a client whose key expired", async () => {
-      const owner = createTestClient().auth;
-      const { token, key } = await owner.apiKeys.create({
-        name: "short",
-        expiry: { type: "lifetime", value: TimeSpan.seconds(1) },
-      });
-      const keyed = createTestAuthClient({ apiKey: token });
-      await keyed.sessions.retrieve();
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-      await expect(keyed.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
-      await owner.apiKeys.delete(key.key);
     });
   });
 

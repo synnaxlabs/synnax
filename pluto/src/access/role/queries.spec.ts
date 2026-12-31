@@ -57,8 +57,9 @@ describe("queries", () => {
 
   describe("use", () => {
     it("should retrieve a single role by key", async () => {
+      const name = `singleRole ${id.create()}`;
       const testRole = await client.access.roles.create({
-        name: "singleRole",
+        name,
         description: "Single role description",
       });
 
@@ -71,13 +72,13 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
 
       expect(result.current?.key).toEqual(testRole.key);
-      expect(result.current?.name).toEqual("singleRole");
+      expect(result.current?.name).toEqual(name);
       expect(result.current?.description).toEqual("Single role description");
     });
 
     it("should handle retrieve with valid role key", async () => {
       const role = await client.access.roles.create({
-        name: "validRole",
+        name: `validRole ${id.create()}`,
         description: "Valid description",
       });
 

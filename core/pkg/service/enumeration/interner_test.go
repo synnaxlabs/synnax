@@ -57,15 +57,15 @@ var _ = Describe("Interner", func() {
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: red},
 		}
-		interned := MustSucceed(in.Intern(ctx, "Valve", entries))
+		interned := MustSucceed(in.Intern(ctx, "Vent", entries))
 		Expect(retrieve(ctx, interned.Key)).To(Equal(interned))
-		Expect(interned.Name).To(Equal("Valve"))
+		Expect(interned.Name).To(Equal("Vent"))
 		Expect(interned.Entries).To(Equal(entries))
 	})
 
 	It("Should share one enumeration between lists in another order with other keys",
 		func(ctx SpecContext) {
-			first := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+			first := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 				{Key: "off", Value: 0, Name: "Off"},
 				{Key: "on", Value: 1, Name: "On", Color: red},
 			}))
@@ -85,11 +85,12 @@ var _ = Describe("Interner", func() {
 	DescribeTable(
 		"Should keep lists apart when they differ",
 		func(ctx SpecContext, other enumeration.Entry) {
-			first := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+			first := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 				{Key: "off", Value: 0, Name: "Off"},
 			}))
-			second := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{other}))
+			second := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{other}))
 			Expect(second.Key).ToNot(Equal(first.Key))
+			Expect(second.Name).To(Equal("Vent (1)"))
 			Expect(added(ctx)).To(Equal(2))
 		},
 		Entry("in value", enumeration.Entry{Key: "off", Value: 1, Name: "Off"}),
@@ -101,7 +102,7 @@ var _ = Describe("Interner", func() {
 	)
 
 	It("Should keep the first entry of a repeated value", func(ctx SpecContext) {
-		interned := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+		interned := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "closed", Value: 0, Name: "Closed"},
 		}))
@@ -112,7 +113,7 @@ var _ = Describe("Interner", func() {
 	It(
 		"Should keep no pending enumerations when it creates them",
 		func(ctx SpecContext) {
-			MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+			MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 				{Key: "off", Value: 0, Name: "Off"},
 			}))
 			Expect(in.Pending()).To(BeEmpty())
@@ -124,7 +125,7 @@ var _ = Describe("Interner", func() {
 
 		It("Should keep each enumeration that it makes and store none",
 			func(ctx SpecContext) {
-				valve := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				valve := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 					{Key: "off", Value: 0, Name: "Off"},
 				}))
 				pump := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
@@ -134,7 +135,7 @@ var _ = Describe("Interner", func() {
 				Expect(in.Pending()).To(Equal([]enumeration.Enumeration{valve, pump}))
 				Expect(valve).To(Equal(enumeration.Enumeration{
 					Key:     valve.Key,
-					Name:    "Valve",
+					Name:    "Vent",
 					Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
 				}))
 				Expect(added(ctx)).To(Equal(0))
@@ -142,7 +143,7 @@ var _ = Describe("Interner", func() {
 		)
 
 		It("Should keep one enumeration for equal lists", func(ctx SpecContext) {
-			first := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+			first := MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 				{Key: "off", Value: 0, Name: "Off"},
 			}))
 			second := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
@@ -154,7 +155,7 @@ var _ = Describe("Interner", func() {
 
 		It("Should make enumerations that the writer then creates",
 			func(ctx SpecContext) {
-				MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				MustSucceed(in.Intern(ctx, "Vent", []enumeration.Entry{
 					{Key: "off", Value: 0, Name: "Off"},
 				}))
 				pending := in.Pending()

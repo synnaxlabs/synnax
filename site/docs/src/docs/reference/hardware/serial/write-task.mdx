@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A serial write task sends messages to a device on a serial port from the values that you
@@ -38,12 +38,18 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 - **On command** -> a target with no period sends one message for each command. Commands
   written at the same time go out in one message. A field with no new command sends the
-  last command of its channel.
+  last command of its channel, but never one that the task dropped.
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.
+- **While the port is closed** -> the task tries each new command for up to 5 seconds,
+  then drops it, with or without a period. When the port opens again, a target with a
+  period goes on with the last command that it took. See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first message, or another target
+  fails in a write with a command for it, the task drops each command that waits for
+  that message. Each of these fields then sends its default, or waits for a new command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as a
   value outside the min and max of the field, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
@@ -59,8 +65,8 @@ Each field of the message sends a command from a command channel, a fixed value,
    can also run the "Create serial write task" command.
 2. Click **Add target**. The target sends a new message with no fields. The message goes
    into the ICD that most targets send, or into a new ICD named after the device.
-3. Select the target. In **Message format**, select the message to send, or select **New
-   JSON message**, **New text message**, or **New binary message**.
+3. Select the target. In **Message format**, select the message to send, or select
+   **Create JSON message**, **Create text message**, or **Create binary message**.
 4. Click **Open in editor** next to **Message format**. In the ICD editor, set the
    **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
 5. Back in the task, click **Add field** for each value of the message.
@@ -71,7 +77,7 @@ Each field of the message sends a command from a command channel, a fixed value,
    Leave it empty to send on each command.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a command channel for each field on a channel. It names the channel
+The Core creates a command channel for each field on a channel. It names the channel
 after the device, the position of the target, and the field, such as
 `Controller_1_setpoint_cmd`. A message needs at least one field on a channel. When you
 select a message that has a cycle time, the Console sets **Period** to the cycle time.
@@ -81,19 +87,16 @@ select a message that has a cycle time, the Console sets **Period** to the cycle
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel, its index, and the ICD
-first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
 from synnax import serial
 
 port = client.serial.ports.retrieve(name="Controller")
-time = client.channels.create(
-    name="setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 setpoint_cmd = client.channels.create(
-    name="setpoint_cmd", index=time.key, data_type=sy.DataType.FLOAT64
+    name="setpoint_cmd", data_type=sy.DataType.FLOAT64
 )
 
 # Sends lines such as "SET,37.25".
@@ -138,8 +141,8 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel, its index, and the ICD
-first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, serial } from "@synnaxlabs/client";
@@ -147,14 +150,8 @@ import { icd, serial } from "@synnaxlabs/client";
 const [port] = await client.serial.ports.retrieve({
   where: { name: { eq: "Controller" } },
 });
-const time = await client.channels.create({
-  name: "setpoint_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const setpointCmd = await client.channels.create({
   name: "setpoint_cmd",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -251,14 +248,14 @@ Open the ICD in the ICD editor and set its
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The port is missing or in use, or the Driver lost it. The task drops the command. It
-does not send the command later.
+The port is missing or in use, or the Driver lost it. The task tries again for up to 5
+seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Check the adapter and the port. After a failure, the Driver waits up to 10 seconds
-before it tries again, and it drops each command in that time. See
+Check the adapter and the port. See
 [connect a serial device](/reference/hardware/serial/connect-port#troubleshooting).
 
 An error in the settings stops the task with "Failed to start task", and the task does

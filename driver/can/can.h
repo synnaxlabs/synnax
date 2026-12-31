@@ -29,8 +29,19 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// a CAN bus.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
-/// @brief creates the factory of the tasks that read and send ICD messages on CAN
-/// buses. The tasks on one bus share one session, which opens the interface of the bus
-/// through backend once, and reads and sends its frames.
+/// @brief SCAN_TASK_TYPE is the type of the task that lists the CAN interfaces of the
+/// host.
+const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+const std::string SCAN_TASK_NAME = "CAN Scanner";
+
+/// @brief LIST_INTERFACES_CMD_TYPE is the command that makes the scan task list the
+/// interfaces that the backend finds.
+const std::string LIST_INTERFACES_CMD_TYPE = "list_interfaces";
+
+/// @brief creates the factory of the CAN tasks, and adds the scan task to the rack.
+/// The tasks that read and send ICD messages on one bus share one session, which opens
+/// the interface of the bus through backend once, and reads and sends its frames.
 std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend);
 }

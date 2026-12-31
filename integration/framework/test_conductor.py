@@ -32,7 +32,7 @@ from framework.cores import Core
 from framework.execution_client import ExecutionClient
 from framework.log_client import LogClient, LogMode, SynnaxChannelSink
 from framework.models import DEFAULT_OPTIONS, RunOptions, SynnaxConnection, Test
-from framework.report_client import Progress, ReportClient
+from framework.report_client import ReportClient
 from framework.target_filter import TargetFilter, parse_target, split_csv
 from framework.telemetry import TelemetryClient
 from framework.test_case import TestCase
@@ -146,9 +146,6 @@ class _TestConductor:
         self.report_client = ReportClient(
             tests=self.tests,
             tests_lock=self.tests_lock,
-            test_definitions=self.test_definitions,
-            active_tests=self.active_tests,
-            active_tests_lock=self.active_tests_lock,
             log=self.log,
         )
 
@@ -276,18 +273,6 @@ class _TestConductor:
         self.should_stop = True
         self.telemetry_client.stop()
 
-    @property
-    def is_running(self) -> bool:
-        return self.execution_client.is_running
-
-    def get_current_status(self) -> Progress:
-        return self.report_client.get_current_status(
-            is_running=self.execution_client.is_running
-        )
-
-    def _get_test_statistics(self) -> dict[str, int]:
-        return self.report_client.get_statistics()
-
     def _print_summary(self) -> None:
         self.report_client.print_summary(self.range)
 
@@ -338,6 +323,7 @@ class _TestConductor:
                 "error_message": t.error_message,
                 "skip_reason": t.skip_reason,
                 "metrics": dict(t.metrics),
+                "failed_metrics": dict(t.failed_metrics),
                 "bundle_dir": (
                     os.path.relpath(t.bundle_dir, str(self.run_dir))
                     if t.bundle_dir
@@ -352,22 +338,7 @@ class _TestConductor:
                 "started_at": _iso(self.started_at),
                 "ended_at": _iso(ended_at),
                 "duration_s": _duration(self.started_at, ended_at),
-                **{
-                    k: v
-                    for k, v in stats.items()
-                    if k
-                    in (
-                        "total",
-                        "total_passed",
-                        "total_failed",
-                        "passed",
-                        "failed",
-                        "flaky",
-                        "skipped",
-                        "timeout",
-                        "killed",
-                    )
-                },
+                **stats,
             },
             "tests": tests_json,
         }
@@ -407,8 +378,10 @@ The layout and inspection workflow are identical between local dev and CI.
    ```
 3. **Drill into the test's `bundle_dir`** for the raw artifacts behind a section.
    A test that ran again has one bundle for each attempt: `tests/<case>/`, then
-   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
+   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt. In
+   `summary.json`, `failed_metrics` holds the metrics of the first one.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
+   - `trace_console_<n>.zip` -> the trace of Console n, when the test opens several
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:
@@ -431,22 +404,6 @@ cheatsheet, common gotchas, and triage heuristics.
 `uv run tc` writing this directory at conductor exit. The breadcrumb line
 `→ bundle: <path>` in conductor stdout points here.
 """
-
-
-def _monitor_test_execution(conductor: _TestConductor) -> None:
-    """Monitor test execution and provide status updates."""
-    while conductor.is_running:
-        status = conductor.get_current_status()
-        conductor.log(
-            f"Status: {status['completed_tests']}/{status['total_tests']} tests "
-            "completed"
-        )
-        if status["active_tests"]:
-            for test in status["active_tests"]:
-                conductor.log(
-                    f"Running: {test['name']} (elapsed: {test['elapsed_time']:.1f}s)"
-                )
-        sy.sleep(1)
 
 
 def _positive(value: str) -> int:
@@ -504,7 +461,9 @@ All matching is case-insensitive substring.
     parser.add_argument("--server", default="localhost", help="Synnax server address")
     parser.add_argument("--port", type=int, default=9090, help="Synnax server port")
     parser.add_argument("--username", default="synnax", help="Synnax username")
-    parser.add_argument("--password", default="seldon", help="Synnax password")
+    parser.add_argument(
+        "--password", default="synnax-test-password", help="Synnax password"
+    )
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     parser.add_argument(
@@ -657,8 +616,8 @@ def main() -> None:
         conductor.finalize_bundle()
 
         conductor.log("Fin.")
-        if hasattr(conductor, "tests") and conductor.tests:
-            stats = conductor._get_test_statistics()
+        if conductor.tests:
+            stats = conductor.report_client.get_statistics()
 
             if stats["total_failed"] > 0:
                 conductor.log(

@@ -45,6 +45,12 @@ config-variables:
   - UBUNTU_TEST_BOTS
 
 paths:
+  .github/workflows/build.synnax.yaml:
+    ignore:
+      # The sign jobs read these from the release-signing environment, which a caller
+      # cannot pass and actionlint does not know.
+      - 'property "release_ed25519_key" is not defined'
+      - 'property "release_ml_dsa_key" is not defined'
   .github/workflows/cancel.merge-group.yaml:
     ignore:
       # GitHub sends the destroyed type, but actionlint knows only checks_requested.

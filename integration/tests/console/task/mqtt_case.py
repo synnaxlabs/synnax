@@ -48,21 +48,6 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
         """Select the simulator's broker and wait for the form body."""
         page.select_broker(self.device_name)
 
-    def recorded_channel_keys(self) -> set[int]:
-        """Return every channel that deploy recorded on the broker, including ones a
-        later config edit no longer references."""
-        if self.broker is None:
-            return set()
-        try:
-            broker = self.client.mqtt.brokers.retrieve(key=self.broker.key)
-        except sy.NotFoundError:
-            return set()
-        keys = {w.channel for w in broker.writes}
-        keys.update(c.channel for c in broker.edge_commands)
-        for r in broker.reads:
-            keys.update((r.index, r.channel))
-        return keys
-
     @staticmethod
     def channel_keys(task: sy.Task) -> list[int]:
         """Return every Synnax channel key an MQTT task config points at.
@@ -85,6 +70,9 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
                     for b in source.message.bindings
                     if isinstance(b, sy.icd.ChannelWriteBinding)
                 )
+            elif isinstance(source, mqtt.SparkplugWriteTarget):
+                if isinstance(source.command, mqtt.ChannelWriteCommand):
+                    keys.append(source.command.channel)
             else:
                 keys.append(source.channel)
         return [k for k in keys if k != 0]
@@ -123,8 +111,8 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
 
     def assert_sample_count(self, page: TaskPage, keys: list[int]) -> None:
         """Hold the running task, stop it from the form, then check each channel
-        against the publish rate of the simulator. Topics publish on their own
-        indexes, so the channels are counted one at a time."""
+        against the publish rate of the simulator. Topics publish on their
+        own, so the channels are counted one at a time."""
         start = collect_samples(
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )

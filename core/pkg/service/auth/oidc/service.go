@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -52,9 +53,13 @@ type Provider struct {
 	// ClientSecret authenticates the Core at the provider's token endpoint. It is empty
 	// for a public client.
 	ClientSecret string
-	// UserCreationDisabled stops the first login of an unlinked account from creating
-	// a user. Such an account then logs in only after its user links it.
-	UserCreationDisabled bool
+	// UserCreationEnabled lets the first login of an unlinked account create a user.
+	// Every account that the provider accepts can then read the data of the Core. When
+	// it is false, an account logs in only after a user links it or redeems an invite.
+	UserCreationEnabled bool
+	// PicturesDisabled stops the Core from copying the picture of an account when its
+	// user logs in. The pictures already copied stay.
+	PicturesDisabled bool
 }
 
 // ServiceConfig is the configuration for opening a [Service].
@@ -79,6 +84,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none.
 	Providers []Provider
+	// CopyPicture copies the picture of the account that a login proved to the user of
+	// its link. The service calls it once the login committed, so it must return at
+	// once, and it does not call it for a provider whose pictures are disabled.
+	//
+	// [OPTIONAL] - Nil copies no pictures.
+	CopyPicture func(Link, Account)
 	// DiscoveryTimeout bounds each read of a provider's discovery document.
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
@@ -94,6 +105,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.User = override.Nil(c.User, other.User)
 	c.NewUserRole = override.UUID(c.NewUserRole, other.NewUserRole)
 	c.Providers = override.Slice(c.Providers, other.Providers)
+	c.CopyPicture = override.Nil(c.CopyPicture, other.CopyPicture)
 	c.DiscoveryTimeout = override.Numeric(c.DiscoveryTimeout, other.DiscoveryTimeout)
 	return c
 }
@@ -404,12 +416,17 @@ type Account struct {
 	// Label names the account for people: its `email` claim, else its `name` claim,
 	// else its `preferred_username` claim. It can be empty.
 	Label string
+	// picture is the URL of the account's picture, its `picture` claim. It is empty
+	// when the ID token has none.
+	picture string
+	login   login
 }
 
 // Verify exchanges the authorization code in creds with its provider and returns the
 // account that the provider's ID token names. It returns a validation error for an
 // unknown provider and [auth.ErrInvalidCredentials] when the provider rejects the code
-// or issues an ID token that fails verification. Every provider token is discarded.
+// or issues an ID token that fails verification. The account holds the access token in
+// memory, for [Account.DownloadPicture]. Every other provider token is discarded.
 func (s *Service) Verify(
 	ctx context.Context,
 	creds auth.OIDCCredentials,
@@ -446,6 +463,7 @@ func (s *Service) Verify(
 		Name              string `json:"name"`
 		Email             string `json:"email"`
 		PreferredUsername string `json:"preferred_username"`
+		Picture           string `json:"picture"`
 	}
 	if err = idToken.Claims(&claims); err != nil {
 		return Account{}, auth.ErrInvalidCredentials
@@ -460,6 +478,8 @@ func (s *Service) Verify(
 			claims.Name,
 			claims.PreferredUsername,
 		),
+		picture: claims.Picture,
+		login:   login{provider: discovered, token: tok.AccessToken},
 	}, nil
 }
 
@@ -494,10 +514,10 @@ func exchange(
 }
 
 // Authenticate implements [auth.Authenticator]. The first login of an unlinked account
-// creates a user with the new user role and links the account to it, unless the
-// provider disables user creation, in which case it returns
-// [auth.ErrInvalidCredentials]. A link is found by the issuer and the account, so
-// renaming a provider in the config keeps its links.
+// creates a user with the new user role and links the account to it when the provider
+// enables user creation. Otherwise it returns [auth.ErrAccountUnlinked]. A link is
+// found by the issuer and the account, so renaming a provider in the config keeps its
+// links.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -524,8 +544,8 @@ func (s *Service) Authenticate(
 		if !errors.Is(err, query.ErrNotFound) {
 			return err
 		}
-		if s.providers[account.Provider].UserCreationDisabled {
-			return auth.ErrInvalidCredentials
+		if !s.providers[account.Provider].UserCreationEnabled {
+			return auth.ErrAccountUnlinked
 		}
 		link, err = s.createUser(ctx, tx, account)
 		return err
@@ -533,6 +553,7 @@ func (s *Service) Authenticate(
 	if err != nil {
 		return auth.Identity{}, err
 	}
+	s.CopyPicture(link, account)
 	return auth.Identity{
 		Subject:    user.ResourceID(link.User),
 		Credential: link.Key,
@@ -546,13 +567,19 @@ func (s *Service) Version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	var link Link
-	if err := s.NewRetrieve().
-		Where(MatchKeys(credential)).
-		Entry(&link).
+	var links []Link
+	// Each request of a session from another method misses here. The error that Gorp
+	// builds for a missing key costs more than the read.
+	if err := gorp.BindValues(s.table.NewRetrieve(), &links).
+		Where(gorp.MatchKeys[LinkKey, *Link](credential)).
+		SkipMissingKeys().
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
+	if len(links) == 0 {
+		return 0, query.ErrNotFound
+	}
+	link := links[0]
 	if !s.issuers.Contains(link.Issuer) {
 		return 0, errors.Wrapf(
 			query.ErrNotFound,
@@ -569,7 +596,7 @@ func (s *Service) createUser(
 	account Account,
 ) (Link, error) {
 	// a provider need not send a name claim
-	name := lo.Ternary(account.Name != "", account.Name, "Unnamed user")
+	name := lo.CoalesceOrEmpty(strings.TrimSpace(account.Name), "Unnamed user")
 	u, err := s.cfg.User.NewWriter(tx).Create(
 		ctx,
 		user.User{Name: name, Role: s.cfg.NewUserRole},

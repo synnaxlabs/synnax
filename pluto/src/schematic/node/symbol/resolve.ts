@@ -9,11 +9,9 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILTINS, flangeFaced, FRAMED, PARTS } from "@/schematic/node/builtins";
+import { DEFINITIONS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
-import { Exchangers } from "@/schematic/node/exchangers";
-import { Sensors } from "@/schematic/node/sensors";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
@@ -22,6 +20,8 @@ export interface Resolved {
   /** frame is the box the symbol keeps when its spec draws at another size than its
    * box: for its pipe, or larger than the box it had before, as the thruster does. */
   frame?: Custom.Frame;
+  /** cycle moves the working parts of a built-in pump. */
+  cycle?: Custom.Cycle;
   builtin: boolean;
   openPorts?: boolean;
   missing: boolean;
@@ -36,32 +36,24 @@ export const resolveBuiltin = (
   scale?: number,
   config?: schematic.SymbolNodeConfig,
 ): Resolved => {
-  const framed = FRAMED.get(name);
-  const base = BUILTINS.get(name);
-  const tube = Custom.widest(tubes);
-  const sized = PARTS.get(name);
-  let spec = base;
-  let frame: Custom.Frame | undefined;
-  if (framed != null) {
-    spec = framed.draw(tubes, scale, config);
-    frame = framed.frame;
-  } else if (config != null && name === "immersion_coil")
-    spec = Exchangers.coil(config, tubes, scale);
-  else if (config?.mountingHeight != null && Sensors.isMountable(name))
-    spec = Sensors.drawMounted(name, config, tube, scale);
-  else if (config?.probeDepth != null && Sensors.isProbe(name))
-    spec = Sensors.drawProbe(name, config, tube, scale);
-  else if (sized != null && tube != null) spec = sized(tube, scale, tubes);
-  if (frame == null && spec !== base && base != null) {
+  const definition = DEFINITIONS.get(name);
+  if (definition == null)
+    return { builtin: true, missing: true, failed: false, invalid: false };
+  const { spec: base, cycle, linePart, flangeFaced } = definition;
+  const spec = definition.draw?.(tubes, scale, config) ?? base;
+  let { frame } = definition;
+  // A drawing with no frame of its own keeps the box that it has with no pipes.
+  if (frame == null && spec !== base) {
     const dimensions = Region.measure(base.drawing.markup);
     if (dimensions != null) frame = { dimensions };
   }
   return {
     spec,
     ...(frame == null ? {} : { frame }),
+    cycle,
     builtin: true,
-    openPorts: (framed != null || sized != null) && !flangeFaced(name),
-    missing: spec == null,
+    openPorts: (definition.frame != null || linePart === true) && flangeFaced !== true,
+    missing: false,
     failed: false,
     invalid: false,
   };

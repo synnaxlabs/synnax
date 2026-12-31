@@ -8,11 +8,14 @@
 #  included in the file licenses/APL.txt.
 
 import datetime as dt
+import signal
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from email.message import Message
-from functools import cache
+from functools import cache, partial
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -26,7 +29,10 @@ from mypy_boto3_secretsmanager.type_defs import (
     TagTypeDef,
 )
 
+from aws import AWS, REGIONS
+from common import Channels
 from github import API, REPO, GitHub
+from log import Log
 from logins import Listed, Secret
 
 
@@ -103,6 +109,7 @@ class Client:
         self.streamed: list[dict] = []
         self.latest: dict[str, np.ndarray] = {}
         self.channels = ChannelStore()
+        self.closed = 0
 
     def open_writer(
         self, start: sy.TimeStamp, *args: object, **kwargs: object
@@ -116,8 +123,42 @@ class Client:
     def read_latest(self, names: list[str]) -> dict:
         return {n: self.latest[n] for n in names if n in self.latest}
 
+    def close(self) -> None:
+        self.closed += 1
+
     def written(self, channel: str) -> list[object]:
         return [f[channel] for f in self.frames if channel in f]
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
+    """The spans the code under test sleeps for, which take no time."""
+    spans: list[sy.TimeSpan] = []
+    monkeypatch.setattr(sy, "sleep", spans.append)
+    return spans
+
+
+def disabled_log(client: Client) -> Log:
+    """A Log on the channel "log" whose channels are disabled, so it writes nothing."""
+    return Log(
+        client=client, channels=Channels(client=client, enabled=False), channel="log"
+    )
+
+
+def write_df(bin_dir: Path, free_mb: int | None) -> Path:
+    """Writes a df in bin_dir that reports free_mb free on every disk, or fails when
+    free_mb is None, and returns bin_dir."""
+    bin_dir.mkdir(exist_ok=True)
+    df = bin_dir / "df"
+    df.write_text(
+        "#!/bin/sh\nexit 1\n"
+        if free_mb is None
+        else "#!/bin/sh\n"
+        "echo 'Filesystem 1048576-blocks Used Available Capacity Mounted'\n"
+        f"echo '/dev/root 100 0 {free_mb} 0% /'\n"
+    )
+    df.chmod(0o755)
+    return bin_dir
 
 
 @pytest.fixture
@@ -219,7 +260,16 @@ class Server:
             name = url.removeprefix(f"{runners}?name=")
             if name not in self.registered:
                 return {"runners": []}
-            return {"runners": [{"id": self.registered[name], "name": name}]}
+            return {
+                "runners": [
+                    {
+                        "id": self.registered[name],
+                        "name": name,
+                        "status": "online",
+                        "busy": False,
+                    }
+                ]
+            }
         if req.get_method() == "DELETE":
             ids = {v: k for k, v in self.registered.items()}
             name = ids[int(url.removeprefix(f"{runners}/"))]
@@ -238,6 +288,57 @@ class Server:
 
 def github(server: Server) -> GitHub:
     return GitHub(APP_ID, pem(), send=server, clock=server.clock)
+
+
+@pytest.fixture
+def github_app(monkeypatch: pytest.MonkeyPatch) -> Server:
+    """The GitHub that a script reaches with the App secrets in its environment."""
+    monkeypatch.setenv("GH_APP_ID", APP_ID)
+    monkeypatch.setenv("GH_APP_KEY", pem())
+    return Server(Clock())
+
+
+@pytest.fixture
+def interrupts() -> Iterator[None]:
+    """Restores the handling of Ctrl+C that a script's shutdown turns off."""
+    handler = signal.getsignal(signal.SIGINT)
+    yield
+    signal.signal(signal.SIGINT, handler)
+
+
+class Fleet(AWS):
+    """Stands in for AWS with the instances in found, and records each call that would
+    change one: its name, its region, and its parameters."""
+
+    def __init__(self, found: dict[str, dict]) -> None:
+        super().__init__()
+        self.found = found
+        self.calls: list[tuple[str, str, dict]] = []
+        for region in REGIONS:
+            for client, call in (
+                (self.ec2[region], "start_instances"),
+                (self.ec2[region], "stop_instances"),
+                (self.ssm[region], "send_command"),
+            ):
+                setattr(client, call, partial(self.record, call, region))
+
+    def instances(self) -> dict[str, dict]:
+        return self.found
+
+    def record(self, call: str, region: str, /, **params: object) -> dict:
+        self.calls.append((call, region, params))
+        return {"Command": {"CommandId": "command-1"}}
+
+
+def instance(state: str, *, windows: bool = False) -> dict:
+    """The instances() entry of a runner in us-east-2."""
+    return {
+        "region": "us-east-2",
+        "state": state,
+        "running": state == "running",
+        "windows": windows,
+        "tags": {"RunnerOS": "windows" if windows else "ubuntu"},
+    }
 
 
 class SecretsExceptions:

@@ -102,13 +102,13 @@ jobs:
           pnpm turbo build --filter "@synnaxlabs/console^..." --filter
           "@synnaxlabs/studio^..."
 
-      - name: Make apt wait for the dpkg lock
-        run: .github/scripts/apt_lock_timeout.sh
-
       - name: Install Chromium
         timeout-minutes: 20
-        run:
-          pnpm --filter @synnaxlabs/studio exec playwright install --with-deps chromium
+        run: |
+          playwright=(pnpm --filter @synnaxlabs/studio exec playwright)
+          .github/scripts/apt_install.sh --playwright \
+            "${playwright[@]}" install-deps chromium
+          "${playwright[@]}" install chromium
 
       - name: Start the Console
         run: |
@@ -165,7 +165,7 @@ jobs:
           name: studio-videos
           path: |
             studio/out/videos/
-            site/docs/src/components/media/videos.json
+            site/common/src/media/videos.json
           retention-days: 14
           if-no-files-found: warn
 

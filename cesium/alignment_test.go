@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -166,7 +167,7 @@ var _ = Describe("Alignment", func() {
 						case telem.Uint8T, telem.Uint16T,
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
-							telem.JSONT, telem.BooleanT:
+							telem.JSONT, telem.BooleanT, telem.VideoT:
 							fallthrough
 						default:
 							Fail("unexpected data type " + string(s.DataType))
@@ -185,6 +186,28 @@ var _ = Describe("Alignment", func() {
 							Channels: keys,
 							Clock:    idxKey,
 							Start:    run.start,
+							Types: testutil.Types(
+								testutil.Channel{
+									Key:      idxKey,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								testutil.Channel{
+									Key:      i64Key,
+									Index:    idxKey,
+									DataType: telem.Int64T,
+								},
+								testutil.Channel{
+									Key:      i32Key,
+									Index:    idxKey,
+									DataType: telem.Int32T,
+								},
+								testutil.Channel{
+									Key:      strKey,
+									Index:    idxKey,
+									DataType: telem.StringT,
+								},
+							),
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
 							s := make([]telem.Series, len(keys))
@@ -207,29 +230,6 @@ var _ = Describe("Alignment", func() {
 							GenerateChannelKey(), GenerateChannelKey(),
 							GenerateChannelKey()
 						dataKeys = []cesium.ChannelKey{i64Key, i32Key, strKey}
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idxKey,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      i64Key,
-								Index:    idxKey,
-								DataType: telem.Int64T,
-							},
-							cesium.Channel{
-								Key:      i32Key,
-								Index:    idxKey,
-								DataType: telem.Int32T,
-							},
-							cesium.Channel{
-								Key:      strKey,
-								Index:    idxKey,
-								DataType: telem.StringT,
-							},
-						)).To(Succeed())
 						dataStamps, indexStamps = nil, nil
 						for _, run := range layout.index {
 							keys := []cesium.ChannelKey{idxKey}

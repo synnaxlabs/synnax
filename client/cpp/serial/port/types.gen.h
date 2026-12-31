@@ -27,8 +27,19 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/serial/port/pb/serial_port.pb.h"
-#include "core/pkg/service/serial/port/pb/serial_port.pb.h"
+namespace api::serial_port::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::serial_port::pb {
+class Line;
+class Port;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::serial::port {
 

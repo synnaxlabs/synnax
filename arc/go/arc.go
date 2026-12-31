@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/x/diagnostics"
 )
 
 type (
@@ -34,28 +35,6 @@ type (
 	Program        = program.Program
 )
 
-// Option configures Arc compilation.
-type Option func(*options)
-
-type options struct {
-	cfg parser.Config
-}
-
-func newOptions(opts []Option) options {
-	var o options
-	for _, opt := range opts {
-		opt(&o)
-	}
-	return o
-}
-
-// WithAllowDashedNames permits '-' inside Arc channel-name identifiers (e.g.
-// "sensor-1"). Off by default; enable only when Core runs with channel-name validation
-// disabled.
-func WithAllowDashedNames(allow bool) Option {
-	return func(o *options) { o.cfg.AllowDashedNames = allow }
-}
-
 // CompileGraph parses, analyzes, and compiles a graph-mode program
 // against root. root must have its ambient prelude populated by the
 // caller. Graph mode auto-imports modules; callers do not need to call
@@ -64,19 +43,17 @@ func CompileGraph(
 	ctx context.Context,
 	g Graph,
 	root *symbol.Symbol,
-	opts ...Option,
 ) (Program, error) {
-	o := newOptions(opts)
-	graphWithAST, err := graph.Parse(g, o.cfg)
+	graphWithAST, err := graph.Parse(g)
 	if err != nil {
 		return Program{}, err
 	}
 	symbol.AutoImportModules(root)
-	inter, diagnostics := graph.Analyze(ctx, graphWithAST, root, o.cfg)
+	inter, diagnostics := graph.Analyze(ctx, graphWithAST, root)
 	if !diagnostics.Ok() {
 		return Program{}, diagnostics
 	}
-	output, cErr := compiler.Compile(ctx, inter, compiler.WithConfig(o.cfg))
+	output, cErr := compiler.Compile(ctx, inter)
 	if cErr != nil {
 		return Program{}, cErr
 	}
@@ -89,18 +66,37 @@ func CompileText(
 	ctx context.Context,
 	t Text,
 	root *symbol.Symbol,
-	opts ...Option,
 ) (Program, error) {
-	o := newOptions(opts)
-	textWithAST, err := text.Parse(t, o.cfg)
+	return compileText(ctx, t, root, text.Analyze)
+}
+
+// CompileModule parses, analyzes, and compiles the module t on its own, against root.
+// root must have its ambient prelude populated by the caller.
+func CompileModule(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+) (Program, error) {
+	return compileText(ctx, t, root, text.AnalyzeModule)
+}
+
+func compileText(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+	analyze func(
+		context.Context, Text, *symbol.Symbol, ...parser.Config,
+	) (ir.IR, *diagnostics.Diagnostics),
+) (Program, error) {
+	textWithAST, err := text.Parse(t)
 	if err != nil {
 		return Program{}, err
 	}
-	inter, diagnostics := text.Analyze(ctx, textWithAST, root, o.cfg)
-	if !diagnostics.Ok() {
-		return Program{}, diagnostics
+	inter, diag := analyze(ctx, textWithAST, root)
+	if !diag.Ok() {
+		return Program{}, diag
 	}
-	output, cErr := compiler.Compile(ctx, inter, compiler.WithConfig(o.cfg))
+	output, cErr := compiler.Compile(ctx, inter)
 	if cErr != nil {
 		return Program{}, cErr
 	}

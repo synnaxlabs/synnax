@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/resolve"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,7 +36,7 @@ func compileBlock(bCtx SpecContext, source string) []byte {
 	block := MustSucceed(parser.ParseBlock("{" + source + "}"))
 	aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 	analyzer.AnalyzeBlock(aCtx)
-	Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+	Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 	ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 	diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 	Expect(diverged).To(BeFalse())
@@ -61,7 +63,7 @@ var _ = Describe("Statement Compiler", func() {
 			fn := MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
 			aCtx.Scope = fn
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -133,7 +135,7 @@ var _ = Describe("Statement Compiler", func() {
 			}))
 			aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -207,7 +209,11 @@ var _ = Describe("Statement Compiler", func() {
 				}))
 				aCtx := acontext.NewRoot(bCtx, block, fn)
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				// A conversion to a larger integer unit warns that it truncates.
+				Expect(*aCtx.Diagnostics).To(Or(
+					BeEmpty(),
+					HaveEach(HaveField("Code", codes.UnitPrecisionLoss.Code)),
+				))
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -258,7 +264,7 @@ var _ = Describe("Statement Compiler", func() {
 				}))
 				aCtx := acontext.NewRoot(bCtx, block, fn)
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -287,7 +293,7 @@ var _ = Describe("Statement Compiler", func() {
 				}))
 				aCtx := acontext.NewRoot(bCtx, block, fn)
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -313,7 +319,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -353,7 +359,7 @@ var _ = Describe("Statement Compiler", func() {
 				}))
 				aCtx := acontext.NewRoot(bCtx, block, fn)
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -394,7 +400,7 @@ var _ = Describe("Statement Compiler", func() {
 			}))
 			aCtx := acontext.NewRoot(bCtx, block, fn)
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -437,7 +443,7 @@ var _ = Describe("Statement Compiler", func() {
 				}))
 				aCtx := acontext.NewRoot(bCtx, block, fn)
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -465,7 +471,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -501,7 +507,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -538,7 +544,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx,
 					aCtx.Scope,
@@ -901,6 +907,37 @@ var _ = Describe("Statement Compiler", func() {
 		),
 	)
 
+	DescribeTable(
+		"Compound assignment between units",
+		func(bCtx SpecContext, op, t string, instructions ...any) {
+			source := "a " + t + " s := 2\nb " + t + " ms := 7\nb " + op + " a"
+			Expect(compileBlock(bCtx, source)).To(MatchOpcodes(instructions...))
+		},
+		Entry("a quotient of a narrow integer in i64", "/=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64DivS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a remainder of a narrow integer in i64", "%=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64RemS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a sum in the unit of the variable", "+=", "i64",
+			OpI64Const, int64(2), OpLocalSet, 0,
+			OpI64Const, int64(7), OpLocalSet, 1,
+			OpLocalGet, 1,
+			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul,
+			OpI64Add, OpLocalSet, 1,
+		),
+	)
+
 	Describe("Compound string concatenation", func() {
 		var sLit, sConcat uint64
 		compileStr := func(bCtx SpecContext, source string) []byte {
@@ -908,7 +945,7 @@ var _ = Describe("Statement Compiler", func() {
 			block := MustSucceed(parser.ParseBlock("{" + source + "}"))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -1090,7 +1127,7 @@ var _ = Describe("Statement Compiler", func() {
 			aCtx.Scope = fn
 
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(aCtx.Constraints.Unify()).To(Succeed())
 			for node, t := range aCtx.TypeMap {
 				aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(t)
@@ -1126,7 +1163,7 @@ var _ = Describe("Statement Compiler", func() {
 			}))
 			aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(aCtx.Constraints.Unify()).To(Succeed())
 			for node, t := range aCtx.TypeMap {
 				aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(t)
@@ -1160,7 +1197,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 
 				ctx := context.NewRoot(
 					bCtx,
@@ -1204,7 +1241,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 
 				ctx := context.NewRoot(
 					bCtx,
@@ -1249,7 +1286,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 
 				ctx := context.NewRoot(
 					bCtx,
@@ -1303,7 +1340,7 @@ var _ = Describe("Statement Compiler", func() {
 			fn := MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
 			aCtx.Scope = fn
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -1983,7 +2020,7 @@ var _ = Describe("Statement Compiler", func() {
 				Type: inputType,
 			}))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(
 				bCtx,
 				aCtx.Scope,
@@ -2085,7 +2122,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2136,7 +2173,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2186,7 +2223,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2222,7 +2259,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2256,7 +2293,9 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(*aCtx.Diagnostics).To(ConsistOf(
+					HaveField("Code", codes.TruthyCondition.Code),
+				))
 				ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 				diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 				Expect(diverged).To(BeFalse())
@@ -2299,7 +2338,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2347,7 +2386,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2433,7 +2472,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2459,7 +2498,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2511,7 +2550,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2544,7 +2583,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())
@@ -2575,7 +2614,7 @@ var _ = Describe("Statement Compiler", func() {
 				block := MustSucceed(parser.ParseBlock("{" + source + "}"))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx, aCtx.Scope, aCtx.TypeMap,
 					resolve.NewResolver(),
@@ -2622,7 +2661,7 @@ var _ = Describe("Statement Compiler", func() {
 				block := MustSucceed(parser.ParseBlock("{" + source + "}"))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx, aCtx.Scope, aCtx.TypeMap,
 					resolve.NewResolver(),
@@ -2668,7 +2707,7 @@ var _ = Describe("Statement Compiler", func() {
 				block := MustSucceed(parser.ParseBlock("{" + source + "}"))
 				aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 				analyzer.AnalyzeBlock(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 				ctx := context.NewRoot(
 					bCtx, aCtx.Scope, aCtx.TypeMap,
 					resolve.NewResolver(),
@@ -2710,7 +2749,7 @@ var _ = Describe("Statement Compiler", func() {
 			}`))
 			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
 			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			ctx := context.NewRoot(bCtx, aCtx.Scope, aCtx.TypeMap, nil)
 			diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 			Expect(diverged).To(BeFalse())

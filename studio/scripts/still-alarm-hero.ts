@@ -15,6 +15,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
@@ -175,20 +176,32 @@ type CellConfig = Cell["config"];
 /** limitTable lays out every reading with its live value, units, and limits. */
 const limitTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    ...format,
+  });
   const quiet = (value: string): Cell =>
-    add({ variant: "text", value, level: "h5", textColor: QUIET });
+    add({
+      variant: "text",
+      value,
+      textStyle: { type: "fixed", size: 14, weight: 400 },
+      textColor: QUIET,
+    });
   const header = {
     size: HEADER_HEIGHT,
     cells: ["Sensor", "Value", "", "Warning", "Error"].map((value, i) =>
-      add({
-        variant: "text",
-        value,
-        level: "h5",
-        weight: 600,
-        align: i === 0 ? "start" : "center",
-        fillColor: HEADER_FILL,
-      }),
+      add(
+        {
+          variant: "text",
+          value,
+          textStyle: { type: "fixed", size: 14, weight: 600 },
+        },
+        { align: i === 0 ? location.CENTER_LEFT : undefined, fillColor: HEADER_FILL },
+      ),
     ),
   };
   const rows = LIMITS.map((limit) => {
@@ -199,12 +212,19 @@ const limitTable = (keys: Map<string, channel.Key>): table.New => {
     return {
       size: ROW_HEIGHT,
       cells: [
-        add({ variant: "text", value: label, level: "h4", align: "start" }),
+        add(
+          {
+            variant: "text",
+            value: label,
+            textStyle: { type: "fixed", size: 16, weight: 400 },
+          },
+          { align: location.CENTER_LEFT },
+        ),
         add({
-          variant: "value",
+          variant: "readout",
           channel: key,
           precision: 1,
-          level: "h3",
+          textStyle: { type: "fixed", size: 21, weight: 400 },
           redline: { bands: bands(limit) },
         }),
         quiet(units),
@@ -276,11 +296,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     // Set again, so the time since each change reads as the alarm history says.
     await client.statuses.set(alarms(await pageNow()));
-    await session.moveTo(capture.NAV_PARK);
-    // Live values draw on wall time, which virtual ticks outrun.
-    await session.settleWall(2500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session, { wall: 2500 });
   } finally {
     await client.close();
     await world.stop();

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/service"
@@ -50,7 +51,7 @@ type Services struct {
 func (s *Services) Close() error { return s.closer.Close() }
 
 // Open opens the roles, a rack service on one static host, and an RBAC service over
-// them.
+// them. Every subject can retrieve the built-in text styles, as on a Core.
 func Open(ctx context.Context, cfg Config) (s *Services, err error) {
 	s = &Services{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
@@ -70,10 +71,11 @@ func Open(ctx context.Context, cfg Config) (s *Services, err error) {
 		return nil, err
 	}
 	if s.RBAC, err = rbac.NewService(ctx, rbac.ServiceConfig{
-		DB:    cfg.DB,
-		Roles: roles,
-		User:  cfg.User,
-		Rack:  s.Rack,
+		DB:      cfg.DB,
+		Roles:   roles,
+		User:    cfg.User,
+		Rack:    s.Rack,
+		Shipped: text.BuiltinIDs(),
 	}); err != nil {
 		return nil, err
 	}
@@ -94,7 +96,7 @@ func CreateUser(
 	}
 	err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		r := role.Role{Name: ownRoleName(u.Key)}
-		if err = rbacSvc.Role.NewWriter(tx, false).Create(ctx, &r); err != nil {
+		if err := rbacSvc.Role.NewWriter(tx, false).Create(ctx, &r); err != nil {
 			return err
 		}
 		u.Role = r.Key
@@ -132,7 +134,9 @@ func Grant(
 			Objects: objects,
 			Actions: actions,
 		}
-		return rbacSvc.Policy.NewWriter(tx, false).Create(ctx, &p)
+		return rbacSvc.Policy.NewWriter(tx, false).
+			WithRenameIfTaken(true).
+			Create(ctx, &p)
 	})
 	if err != nil {
 		return policy.Policy{}, err

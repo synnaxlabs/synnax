@@ -53,6 +53,7 @@ var _ = Describe("Workspace to project migration", func() {
 		}
 	}
 	hasRel := func(ctx context.Context, db *gorp.DB, r ontology.Relationship) error {
+		GinkgoHelper()
 		return gorp.BindValue(MustOpen(gorp.OpenTable(
 			ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
 		)).NewRetrieve().Where(gorp.MatchKeys[string, *ontology.Relationship](r.GorpKey())), &ontology.Relationship{}).Exec(ctx, db)
@@ -215,6 +216,7 @@ var _ = Describe("Remove author relationships migration", func() {
 		}
 	}
 	hasRel := func(ctx context.Context, db *gorp.DB, r ontology.Relationship) error {
+		GinkgoHelper()
 		return gorp.BindValue(MustOpen(gorp.OpenTable(
 			ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
 		)).NewRetrieve().Where(gorp.MatchKeys[string, *ontology.Relationship](r.GorpKey())), &ontology.Relationship{}).Exec(ctx, db)

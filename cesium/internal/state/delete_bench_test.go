@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -50,18 +49,10 @@ func deleteLog(b *testing.B, n uint32) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	ran := make(chan error, 1)
-	go func() { ran <- s.Run(ctx) }()
-	b.Cleanup(func() {
-		cancel()
-		if err := <-ran; err != nil {
-			b.Error(err)
-		}
-	})
+	runBench(b, s)
 	b.ReportAllocs()
 	for b.Loop() {
-		d, err := s.BeginDelete(keys, s.Drops(), 0, 10)
+		d, err := beginDelete(s, keys, s.Drops(), 0, 10)
 		if err != nil {
 			b.Fatal(err)
 		}

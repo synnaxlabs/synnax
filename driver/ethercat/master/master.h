@@ -226,10 +226,14 @@ public:
     [[nodiscard]] virtual std::vector<slave::Health>
     check(const x::breaker::Breaker &breaker) = 0;
 
-    /// @brief asks each slave that the latest check() found out of OP to return to it.
-    /// Takes no further step once breaker stops. Can block for seconds while a slave
-    /// restores its clock. Call it from the thread that calls check().
-    virtual void recover(const x::breaker::Breaker &breaker) = 0;
+    /// @brief takes the next step to bring the slaves that the latest check() found out
+    /// of OP back to it. A round of calls gives each of these slaves its step, and at
+    /// most one step of a call blocks. That step can block for seconds, such as while a
+    /// slave restores its clock. Takes no further step once breaker stops. Call it from
+    /// the thread that calls check().
+    /// @returns true when the caller should call check() and recover() again at once,
+    /// or false when it should wait before that.
+    virtual bool recover(const x::breaker::Breaker &breaker) = 0;
 
     /// @brief writes parameters to the slave at position, in order. On a running bus, a
     /// master that can also adds them to the startup parameters of the slave, so it

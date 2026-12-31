@@ -12,13 +12,17 @@ package symbol
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/synnaxlabs/x/compare"
 )
 
-// SuggestSimilar returns up to maxSuggestions names whose Levenshtein distance
-// to name is small, drawn from the symbols visible via Search. Used to power
-// "did you mean" hints for undefined-symbol diagnostics.
+// SuggestSimilar returns up to maxSuggestions names that are close to name, closest
+// first, drawn from the symbols visible via Search. In any letter case, a name is close
+// when it or its last segment starts with name or is a few edits from it: 2, or a third
+// of the length of name when that is more. A path is also close when name is the end of
+// it that Arc reads without quotes. Used to power "did you mean" hints for
+// undefined-symbol diagnostics.
 func (s *Symbol) SuggestSimilar(
 	ctx context.Context,
 	name string,
@@ -51,14 +55,17 @@ func (s *Symbol) suggestSimilar(
 	}
 
 	var suggestions []suggestion
+	lower := strings.ToLower(name)
 	for _, r := range results {
 		if r.Name == name {
 			continue
 		}
-		suggestions = append(suggestions, suggestion{
-			sym:      r,
-			distance: compare.LevenshteinDistance(name, r.Name),
-		})
+		candidate := strings.ToLower(r.Name)
+		distance := compare.LevenshteinDistance(lower, candidate)
+		if !isClose(lower, candidate, distance) {
+			continue
+		}
+		suggestions = append(suggestions, suggestion{sym: r, distance: distance})
 	}
 
 	sort.Slice(suggestions, func(i, j int) bool {
@@ -73,4 +80,30 @@ func (s *Symbol) suggestSimilar(
 		result = append(result, suggestions[i].sym)
 	}
 	return result
+}
+
+// isClose reports whether candidate, which is distance edits from name, is close enough
+// to name to suggest. Both are in lower case. A resolver searches by word, so it can
+// match a long name that shares only one word with name.
+func isClose(name, candidate string, distance int) bool {
+	limit := max(2, len(name)/3)
+	if distance <= limit || strings.HasPrefix(candidate, name) ||
+		isUnquotedEnd(name, candidate) {
+		return true
+	}
+	leaf := candidate[strings.LastIndexByte(candidate, '.')+1:]
+	return strings.HasPrefix(leaf, name) ||
+		compare.LevenshteinDistance(name, leaf) <= limit
+}
+
+// isUnquotedEnd reports whether name is the end of path that Arc reads when path has no
+// quotes: the part after a character that no identifier holds, such as a space. Both
+// are in lower case.
+func isUnquotedEnd(name, path string) bool {
+	before, ok := strings.CutSuffix(path, name)
+	if !ok || before == "" {
+		return false
+	}
+	c := before[len(before)-1]
+	return c != '_' && (c < 'a' || c > 'z') && (c < '0' || c > '9')
 }

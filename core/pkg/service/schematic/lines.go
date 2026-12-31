@@ -22,8 +22,7 @@ func Lines() []symbol.Builtin {
 		Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
 		Default:     2,
 	}}
-	active := symbol.BuiltinActive(enumeration.SwitchKey)
-	rate := symbol.BuiltinNumber("rate", "Rate")
+	flow := symbol.BuiltinNumber("flow", "Flow")
 	line := func(kind EdgeConfigType, states ...symbol.State) symbol.Builtin {
 		return symbol.Builtin{
 			Name:     string(kind),
@@ -32,22 +31,22 @@ func Lines() []symbol.Builtin {
 		}
 	}
 	return []symbol.Builtin{
-		line(PipeEdgeConfigType, active, rate, contents),
-		line(JacketedEdgeConfigType, active, rate, contents),
-		line(HoseEdgeConfigType, active, rate, contents),
-		line(HydraulicEdgeConfigType, active, rate, contents),
-		line(PneumaticEdgeConfigType, active, rate, contents),
+		line(PipeEdgeConfigType, flow, contents),
+		line(JacketedEdgeConfigType, flow, contents),
+		line(HoseEdgeConfigType, flow, contents),
+		line(HydraulicEdgeConfigType, flow, contents),
+		line(PneumaticEdgeConfigType, flow, contents),
 		line(CapillaryEdgeConfigType, contents),
-		line(ElectricEdgeConfigType, rate),
-		line(ConnectionEdgeConfigType, rate),
-		line(VacuumEdgeConfigType, rate),
-		line(PowerEdgeConfigType, rate),
+		line(ElectricEdgeConfigType, flow),
+		line(ConnectionEdgeConfigType, flow),
+		line(VacuumEdgeConfigType, flow),
+		line(PowerEdgeConfigType, flow),
 		line(DataEdgeConfigType, symbol.BuiltinNumber("messages", "Messages")),
 	}
 }
 
 func overridesLineEnumeration(b StateBinding) bool {
-	return (b.Key == "contents" || b.Key == "active") &&
+	return b.Key == "contents" &&
 		(b.Enumeration != nil || b.Match != nil || b.Default != nil)
 }
 

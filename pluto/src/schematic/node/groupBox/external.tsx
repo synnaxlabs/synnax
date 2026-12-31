@@ -26,6 +26,7 @@ const Preview = (): ReactElement => <div />;
 export const spec: Spec<typeof VARIANT, Config> = {
   key: VARIANT,
   name: "Group",
+  defaultName: "",
   Form: GroupBoxForm,
   Node: Symbol,
   Preview,

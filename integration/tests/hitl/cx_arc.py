@@ -13,7 +13,7 @@ runs."""
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import (
     DURATION,
@@ -56,7 +56,7 @@ class CXArcLoopOnCore(CXArcLoop):
     arc_name_prefix = "CXArcLoopOnCore"
 
     def arc_rack(self) -> sy.Rack:
-        return self.client.racks.retrieve_embedded_rack()
+        return self.client.racks.retrieve_embedded()
 
 
 class CXArcLoopOnServer2(CXArcLoop):
@@ -116,7 +116,7 @@ class CXArcLoopMove(CXArcLoopOnServer2):
         self._move_start = int(sy.Timestamp.now())
         tsk = self.client.arcs.update_task(
             self._arc(self.arc_name).arc_key,
-            rack=self.client.racks.retrieve_embedded_rack().key,
+            rack=self.client.racks.retrieve_embedded().key,
         )
         assert tsk is not None
         self.start_arc_task(tsk)
@@ -144,7 +144,7 @@ def create_loop_tasks(
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
-                channel=create_indexed_pair(
+                channel=create_channel(
                     client, "hitl_cx_loop_in", data_type=data_type
                 ).key,
             )
@@ -163,10 +163,10 @@ def create_loop_tasks(
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
-                cmd_channel=create_indexed_pair(
+                cmd_channel=create_channel(
                     client, "hitl_cx_loop_cmd", data_type=data_type
                 ).key,
-                state_channel=create_indexed_pair(
+                state_channel=create_channel(
                     client, "hitl_cx_loop_state", data_type=data_type
                 ).key,
             )

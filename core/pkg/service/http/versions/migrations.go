@@ -28,4 +28,4 @@ var ReadMigrations = []gorp.Migration{
 }
 
 // WriteMigrations is the ordered migration chain for stored HTTP write task configs.
-var WriteMigrations = []gorp.Migration{v5.WriteMigration, v5.WriteRepairMigration}
+var WriteMigrations = []gorp.Migration{v5.WriteMigration}

@@ -239,11 +239,11 @@ Core before NTP syncs therefore unlocks itself within a minute of the sync.
 
 The gate lives in one place. `BindTo` in `core/pkg/api/layer.go` keeps three endpoint
 rosters. Login and the connectivity check skip the session token check.
-`license.retrieve` and `license.activate` need a session token but skip the license.
-Every other endpoint also carries `license.Middleware`, which answers `ErrMissing` or
-`ErrExpired` without calling the handler. The middleware never reads the request target.
-License errors register with freighter under the `sy.license` family, so clients decode
-them by type.
+`license.retrieve`, `license.activate`, and `auth.password.set` need a session token but
+skip the license. Every other endpoint also carries `license.Middleware`, which answers
+`ErrMissing` or `ErrExpired` without calling the handler. The middleware never reads the
+request target. License errors register with freighter under the `sy.license` family, so
+clients decode them by type.
 
 The connectivity check carries the state as one word, `ok`, `missing`, or `expired`,
 without authentication. Every client learns it on the round trip it already makes, and
@@ -377,8 +377,8 @@ subscription. Nothing is self-serve, and nothing takes payment.
 ### 5.8 Desktop login
 
 Desktop follows RFC 8252 with a custom scheme of its own, `synnax-desktop://`,
-registered in `tauri.desktop.conf.json`. The Console keeps `synnax://`, so the two apps
-never claim each other's links.
+registered in `tauri.desktop.conf.json`. The Console registers no scheme, so the login
+link always opens Desktop.
 
 The app reads the fingerprint from its embedded Core, creates a one-time `state` value,
 and opens `portal.synnaxlabs.com/desktop/login?state=&fp=&name=&v=` in the system

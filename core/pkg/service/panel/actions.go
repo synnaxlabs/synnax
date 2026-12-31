@@ -10,8 +10,9 @@
 package panel
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
@@ -24,22 +25,22 @@ func (CreatePayload) Handle(Panel) (Panel, error) {
 	return Panel{}, actions.CoreOnlyError("a panel create")
 }
 
-// Handle applies the set to the panel's name, group, or project.
+// Handle applies the set to the panel's name or project.
 func (p SetPayload) Handle(state Panel) (Panel, error) {
 	return edit(state, patch.Set(p))
 }
 
-// Handle applies the remove to the panel's name, group, or project.
+// Handle applies the remove to the panel's name or project.
 func (p RemovePayload) Handle(state Panel) (Panel, error) {
 	return edit(state, patch.Remove(p))
 }
 
-// Handle applies the insert to the panel's name, group, or project.
+// Handle applies the insert to the panel's name or project.
 func (p InsertPayload) Handle(state Panel) (Panel, error) {
 	return edit(state, patch.Insert(p))
 }
 
-// Handle applies the move to the panel's name, group, or project.
+// Handle applies the move to the panel's name or project.
 func (p MovePayload) Handle(state Panel) (Panel, error) {
 	return edit(state, patch.Move(p))
 }
@@ -47,27 +48,19 @@ func (p MovePayload) Handle(state Panel) (Panel, error) {
 // document is the part of a panel that path actions edit.
 type document struct {
 	Name    string       `json:"name"`
-	Group   *group.Key   `json:"group,omitzero"`
 	Project *project.Key `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the panel's document. An action outside the
 // document is rejected.
 func edit(state Panel, a patch.Action) (Panel, error) {
-	d, err := patch.Edit(
-		document{Name: state.Name, Group: state.Group, Project: state.Project},
-		a,
-	)
+	d, err := patch.Edit(document{Name: state.Name, Project: state.Project}, a)
 	if err != nil {
 		return Panel{}, err
 	}
-	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
+	state.Name, state.Project = d.Name, d.Project
 	return state, nil
 }
-
-func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
-
-func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }
 
 // Handle sets the panel's icon. A nil icon resets it.
 func (p SetIconPayload) Handle(state Panel) (Panel, error) {
@@ -164,10 +157,9 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 		}
 		changed = true
 	}
-	if !changed {
-		return state, nil
+	if changed {
+		collapseEmptyLeaves(&state.Root)
 	}
-	collapseEmptyLeaves(&state.Root)
 	return state, nil
 }
 
@@ -216,7 +208,7 @@ func insertTabClamped(
 	if index != nil && *index >= 0 && *index <= at {
 		at = *index
 	}
-	if err = insertTabAt(root, leafPath, tab, at); err != nil {
+	if err := insertTabAt(root, leafPath, tab, at); err != nil {
 		return nil, err
 	}
 	if index != nil {
@@ -317,11 +309,7 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 			if idx < 0 || idx > len(leaf.Tabs) {
 				idx = len(leaf.Tabs)
 			}
-			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
-			tabs = append(tabs, leaf.Tabs[:idx]...)
-			tabs = append(tabs, removed)
-			tabs = append(tabs, leaf.Tabs[idx:]...)
-			leaf.Tabs = tabs
+			leaf.Tabs = slices.Concat(leaf.Tabs[:idx], []Tab{removed}, leaf.Tabs[idx:])
 			return leaf, nil
 		},
 	); err != nil {
@@ -402,12 +390,12 @@ func (p SetTabResourcePayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil
@@ -420,12 +408,12 @@ func (p SetTabViewPayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ViewTab{Key: p.Key, View: p.View}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ViewTab{Key: p.Key, View: p.View}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil

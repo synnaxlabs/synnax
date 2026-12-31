@@ -7,27 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <deque>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 namespace {
-/// @brief what a scripted iterator stream holds: the responses it returns in order,
-/// the status it returns after them, and the number of requests sent to it.
-struct Script {
-    std::deque<grpc::framer::IteratorResponse> responses;
-    x::errors::Error status = freighter::ERR_EOF;
-    int sent = 0;
-};
+using Script = freighter::testutil::
+    Script<grpc::framer::IteratorRequest, grpc::framer::IteratorResponse>;
 
 grpc::framer::IteratorResponse ack(const bool ok) {
     grpc::framer::IteratorResponse res;
@@ -43,59 +42,27 @@ grpc::framer::IteratorResponse data(const std::string &buffer) {
     return res;
 }
 
-class ScriptedStream final : public IteratorStream {
-    std::shared_ptr<Script> script;
+/// @returns a data response of codec that holds a sample of channel 1 and its time on
+/// clock 9.
+grpc::framer::IteratorResponse clocked(Codec &codec, const std::int64_t at) {
+    x::telem::Frame fr(1, x::telem::Series(1.5f));
+    fr.series->at(0).clock = 9;
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(at)));
+    std::vector<std::uint8_t> bytes;
+    EXPECT_NIL(codec.encode(fr, bytes, {9}));
+    return data(std::string(bytes.begin(), bytes.end()));
+}
 
-public:
-    explicit ScriptedStream(std::shared_ptr<Script> script):
-        script(std::move(script)) {}
-
-    std::pair<grpc::framer::IteratorResponse, x::errors::Error> receive() override {
-        if (this->script->responses.empty())
-            return {grpc::framer::IteratorResponse(), this->script->status};
-        auto res = this->script->responses.front();
-        this->script->responses.pop_front();
-        return {res, x::errors::NIL};
-    }
-
-    bool read(grpc::framer::IteratorResponse &res) override {
-        if (this->script->responses.empty()) return false;
-        res = this->script->responses.front();
-        this->script->responses.pop_front();
-        return true;
-    }
-
-    x::errors::Error send(grpc::framer::IteratorRequest &) const override {
-        this->script->sent++;
-        return x::errors::NIL;
-    }
-
-    void close_send() override {}
-
-    void cancel() override {}
-};
-
-class ScriptedClient final : public IteratorClient {
-    std::shared_ptr<Script> script;
-
-public:
-    explicit ScriptedClient(std::shared_ptr<Script> script):
-        script(std::move(script)) {}
-
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<std::unique_ptr<IteratorStream>, x::errors::Error>
-    stream(const std::string &) override {
-        return {std::make_unique<ScriptedStream>(this->script), x::errors::NIL};
-    }
-};
-
-Client scripted_client(const std::shared_ptr<Script> &script) {
+Client scripted_client(
+    const std::shared_ptr<Script> &script,
+    std::shared_ptr<const connection::Versions> versions = nullptr
+) {
     return {
         nullptr,
         nullptr,
-        std::make_unique<ScriptedClient>(script),
+        freighter::testutil::scripted_client(script),
         channel::Client(),
+        std::move(versions),
     };
 }
 
@@ -109,6 +76,20 @@ TEST(IteratorStream, OpenWithCancelledCanceler) {
     const auto canceler = std::make_shared<freighter::Canceler>();
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(client.open_iterator(CONFIG, canceler), x::errors::CANCELLED);
+}
+
+/// @brief it should ask for contiguous alignments on the open, the only request that
+/// takes them.
+TEST(IteratorStream, OpenAsksForContiguousAlignments) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(ack(true));
+    const auto client = scripted_client(script);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    ASSERT_NIL_P(iter.next());
+    ASSERT_EQ(script->requests.size(), 2);
+    EXPECT_TRUE(script->requests[0].contiguous());
+    EXPECT_FALSE(script->requests[1].contiguous());
 }
 
 /// @brief it should return the error that ended the stream from the call and from
@@ -133,10 +114,46 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     const auto client = scripted_client(script);
     auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
     ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
-    const auto sent = script->sent;
+    const auto sent = script->requests.size();
     ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
-    EXPECT_EQ(script->sent, sent);
+    EXPECT_EQ(script->requests.size(), sent);
     EXPECT_TRUE(iter.value.empty());
     ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
+}
+
+/// @brief it should name both versions in the error for a frame that does not decode.
+TEST(IteratorStream, AddsVersionsToAFrameThatDoesNotDecode) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(data("\xFF"));
+    script->responses.push_back(ack(true));
+    const auto versions = std::make_shared<connection::Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    const auto client = scripted_client(script, versions);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    const auto [_, err] = iter.next();
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(
+        err.data().ends_with("(the Core is at 0.61.2 and this client is at 0.63.0)")
+    ) << err.data();
+}
+
+/// @brief it should keep the time of the clock that the read does not name from each
+/// response.
+TEST(IteratorStream, KeepsTheTimesOfAClockThatItDoesNotName) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    Codec codec({1}, {x::telem::FLOAT32_T});
+    script->responses.push_back(clocked(codec, 5));
+    script->responses.push_back(clocked(codec, 6));
+    script->responses.push_back(ack(true));
+    const auto client = scripted_client(script);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
+    EXPECT_EQ(*iter.value.channels, (std::vector<std::uint32_t>{1, 1}));
+    ASSERT_NE(iter.value.times, nullptr);
+    ASSERT_EQ(iter.value.times->size(), 2);
+    EXPECT_EQ(iter.value.times->at(0).series.at<std::int64_t>(0), 5);
+    EXPECT_EQ(iter.value.times->at(1).series.at<std::int64_t>(0), 6);
 }
 }

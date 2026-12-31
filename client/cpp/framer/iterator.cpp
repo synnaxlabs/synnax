@@ -13,6 +13,8 @@
 
 #include "client/cpp/framer/framer.h"
 
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+
 namespace synnax::framer {
 namespace {
 grpc::framer::IteratorRequest new_request(const IteratorCommand command) {
@@ -33,23 +35,21 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
         canceler
     );
     if (err) return {Iterator(), err};
-    Codec codec(this->channel_client);
+    Codec codec(this->channel_client, this->versions);
     codec.update_decode_only(cfg.channels);
-    auto iter = Iterator(std::move(net_stream), std::move(codec), this->versions);
+    auto iter = Iterator(std::move(net_stream), std::move(codec));
     auto req = new_request(IteratorCommand::Open);
     req.mutable_keys()->Add(cfg.channels.begin(), cfg.channels.end());
     *req.mutable_bounds() = bounds;
     req.set_chunk_size(cfg.chunk_size);
+    // The client uses the alignments of calculated samples only inside one frame.
+    req.set_contiguous(true);
     if (auto [_, open_err] = iter.exec(req); open_err) return {Iterator(), open_err};
     return {std::move(iter), x::errors::NIL};
 }
 
-Iterator::Iterator(
-    std::unique_ptr<IteratorStream> stream,
-    Codec codec,
-    std::shared_ptr<const connection::Versions> versions
-):
-    codec(std::move(codec)), stream(std::move(stream)), versions(std::move(versions)) {}
+Iterator::Iterator(std::unique_ptr<IteratorStream> stream, Codec codec):
+    codec(std::move(codec)), stream(std::move(stream)) {}
 
 std::pair<bool, x::errors::Error> Iterator::next(const x::telem::TimeSpan &span) {
     auto req = new_request(IteratorCommand::Next);
@@ -111,25 +111,18 @@ std::pair<bool, x::errors::Error> Iterator::exec(grpc::framer::IteratorRequest &
 }
 
 x::errors::Error Iterator::read_data(const grpc::framer::IteratorResponse &res) {
-    std::pair<x::telem::Frame, x::errors::Error> decoded;
-    if (!res.buffer().empty())
-        decoded = this->codec.decode(
-            reinterpret_cast<const std::uint8_t *>(res.buffer().data()),
-            res.buffer().size()
-        );
-    else if (res.has_frame())
-        decoded = x::telem::Frame::from_proto(res.frame());
-    else
-        return x::errors::NIL;
-    auto &[fr, err] = decoded;
-    if (err) {
-        if (this->versions == nullptr) return err;
-        return this->versions->decode_error(err);
+    auto [fr, err] = this->codec.decode_buffer(res.buffer());
+    if (err) return err;
+    if (fr.channels != nullptr) {
+        this->value.reserve(this->value.size() + fr.size());
+        for (std::size_t i = 0; i < fr.size(); i++)
+            this->value.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
     }
-    if (fr.channels == nullptr) return x::errors::NIL;
-    this->value.reserve(this->value.size() + fr.size());
-    for (std::size_t i = 0; i < fr.size(); i++)
-        this->value.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+    if (fr.times == nullptr) return x::errors::NIL;
+    if (this->value.times == nullptr)
+        this->value.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+    for (auto &t: *fr.times)
+        this->value.times->push_back(std::move(t));
     return x::errors::NIL;
 }
 }

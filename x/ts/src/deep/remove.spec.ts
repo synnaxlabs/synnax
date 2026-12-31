@@ -35,69 +35,21 @@ describe("remove", () => {
     expect(a).toEqual({ a: [null] });
   });
 
-  it("should delete a key", () => {
-    const a: TestRecord = {
-      a: 1,
-      b: {
-        c: 2,
-      },
-      c: [1, 2, 3],
-    };
+  it.each<[string, string, (cpy: TestRecord) => TestRecord]>([
+    ["delete a key", "b.c", (cpy) => ({ ...cpy, b: {} })],
+    ["delete an array index", "c.1", (cpy) => ({ ...cpy, c: [1, 3] })],
+    ["not throw an error when the index is out of bounds", "c.100", (cpy) => cpy],
+    ["not throw an error when the key doesn't exist", "b.d", (cpy) => cpy],
+    [
+      "not throw an error when recursion depth exceeds the depth of the object",
+      "b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z",
+      (cpy) => cpy,
+    ],
+  ])("should %s", (_, path, expected) => {
+    const a: TestRecord = { a: 1, b: { c: 2 }, c: [1, 2, 3] };
     const cpy = deep.copy(a);
-    deep.remove(a, "b.c");
-    expect(a).toEqual({ ...cpy, b: {} });
-  });
-
-  it("should delete an array index", () => {
-    const a: TestRecord = {
-      a: 1,
-      b: {
-        c: 2,
-      },
-      c: [1, 2, 3],
-    };
-    const cpy = deep.copy(a);
-    deep.remove(a, "c.1");
-    expect(a).toEqual({ ...cpy, c: [1, 3] });
-  });
-
-  it("should not throw an error when the index is out of bounds", () => {
-    const a: TestRecord = {
-      a: 1,
-      b: {
-        c: 2,
-      },
-      c: [1, 2, 3],
-    };
-    const cpy = deep.copy(a);
-    deep.remove(a, "c.100");
-    expect(a).toEqual(cpy);
-  });
-
-  it("should not throw an error when the key doesn't exist", () => {
-    const a: TestRecord = {
-      a: 1,
-      b: {
-        c: 2,
-      },
-      c: [1, 2, 3],
-    };
-    const cpy = deep.copy(a);
-    deep.remove(a, "b.d");
-    expect(a).toEqual(cpy);
-  });
-
-  it("should not throw an error when recursion depth exceeds the depth of the object", () => {
-    const a: TestRecord = {
-      a: 1,
-      b: {
-        c: 2,
-      },
-      c: [1, 2, 3],
-    };
-    const cpy = deep.copy(a);
-    deep.remove(a, "b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z");
-    expect(a).toEqual(cpy);
+    deep.remove(a, path);
+    expect(a).toEqual(expected(cpy));
   });
 
   it("should handle removing from root level", () => {

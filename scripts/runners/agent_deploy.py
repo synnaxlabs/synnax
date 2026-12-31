@@ -37,7 +37,14 @@ from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
 from aws import AWS
-from common import Samples, Writes, add_connection_args, connect, parameter_store
+from common import (
+    GONE,
+    Samples,
+    Writes,
+    add_connection_args,
+    connect,
+    parameter_store,
+)
 from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 SOURCE = "https://raw.githubusercontent.com/synnaxlabs/synnax/{}/scripts/runners"
@@ -46,7 +53,6 @@ POLL = 5 * sy.TimeSpan.SECOND
 # Long enough for a stopped Windows runner to boot and take the commands.
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
-GONE = {"shutting-down", "terminated"}
 NO_CAPACITY = "InsufficientInstanceCapacity"
 # Tags a host that has no GitHub runner with the name its agent reports under.
 USAGE_TAG = "RunnerAgent"
@@ -277,8 +283,9 @@ def run(
                     aws.ec2[info["region"]].start_instances(InstanceIds=[iid])
                     started.add(iid)
                 except Exception as e:
-                    results[iid] = f"not started, {reason(e)}"
-                    if reason(e) == NO_CAPACITY:
+                    code = reason(e)
+                    results[iid] = f"not started, {code}"
+                    if code == NO_CAPACITY:
                         skipped.add(iid)
                         no_capacity.append(iid)
             elif late:

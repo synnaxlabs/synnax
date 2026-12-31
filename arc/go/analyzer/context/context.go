@@ -197,17 +197,13 @@ func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
 }
 
 // ResolveName resolves n as Symbol.ResolveName does, and warns when the symbol it finds
-// is deprecated, or when n is a bare name and the scope cannot read the path of a
-// namesake of the channel it finds.
+// is deprecated.
 func (c Context[AST]) ResolveName(n parser.Name) (*symbol.Symbol, error) {
 	sym, err := c.Scope.ResolveName(c, n)
 	if err != nil {
 		return nil, err
 	}
 	c.warnIfDeprecated(n.String(), sym)
-	if n.Tail == "" {
-		c.warnIfNamesake(n.Head, sym)
-	}
 	return sym, nil
 }
 
@@ -219,6 +215,21 @@ func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
 	}
 	c.Diagnostics.Add(codes.AssignmentTarget.Atf(c.AST,
 		"cannot reassign top-level variable '%s'", name))
+	return true
+}
+
+// RejectStruct reports a use of sym as a value when it is a struct or holds one.
+func (c Context[AST]) RejectStruct(sym *symbol.Symbol, name string) bool {
+	switch {
+	case sym.Kind == symbol.KindStruct:
+		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
+			"'%s' is a struct, and a struct is not a value", name))
+	case sym.HoldsStruct():
+		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
+			"'%s' holds a struct, use one of its fields", name))
+	default:
+		return false
+	}
 	return true
 }
 
@@ -254,27 +265,6 @@ func (c Context[AST]) warnIfDeprecated(name string, sym *symbol.Symbol) {
 		d = c.withReplacement(d, token, sym.Deprecated)
 	}
 	c.Diagnostics.Add(d)
-}
-
-// warnIfNamesake warns at the bare name name for each namesake of sym whose path the
-// scope cannot read.
-func (c Context[AST]) warnIfNamesake(name string, sym *symbol.Symbol) {
-	for _, path := range sym.Namesakes {
-		reads, err := c.Scope.ReadsPath(c, path)
-		if err != nil {
-			c.Diagnostics.Add(diagnostics.Error(err, c.AST))
-			return
-		}
-		if reads {
-			continue
-		}
-		c.Diagnostics.Add(codes.UnreadableNamesake.Atf(
-			c.AST,
-			"'%s' reads the channel that is not in a folder, not %q",
-			name,
-			path,
-		).WithNote(c.Scope.PathHint(c, path) + ", then write the path to read it"))
-	}
 }
 
 // withReplacement attaches the fix that writes repl in place of token.

@@ -109,7 +109,7 @@ var _ = Describe("Broadcasts", func() {
 
 		It("Should broadcast the actions with the dispatch key", func(ctx SpecContext) {
 			rec := record()
-			acts := []enumeration.Action{rename("Valve")}
+			acts := []enumeration.Action{rename("Vent")}
 			Expect(apply(ctx, acts...)).To(Succeed())
 			frames := rec.Snapshot()
 			Expect(frames).To(ConsistOf(frame{
@@ -123,7 +123,7 @@ var _ = Describe("Broadcasts", func() {
 
 		It("Should broadcast nothing when an action fails", func(ctx SpecContext) {
 			rec := record()
-			Expect(apply(ctx, rename("Valve"), rename(""))).To(SatisfyAll(
+			Expect(apply(ctx, rename("Vent"), rename(""))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("name: required")),
 			))

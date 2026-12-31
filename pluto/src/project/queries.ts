@@ -20,6 +20,7 @@ import { array, deep, record, verbs } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "project";
 const PLURAL_RESOURCE_NAME = "projects";
@@ -49,6 +50,15 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   onChange: ({ client, query: { keys } }, handler) =>
     client.projects.watch(keys).onChange(handler),
   getCached: ({ client, query: { keys } }) => client.projects.watch(keys).getCached(),
+});
+
+/** The projects that match the query. A change to a project updates the answer. */
+export const { useResult: useResultList } = Flux.createRetrieve<
+  project.RetrieveMultipleParams,
+  project.Project[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.projects.watch(query)),
 });
 
 export type DeleteParams = project.Key | project.Key[];
@@ -85,6 +95,7 @@ export const formSchema = project.projectZ.partial({ key: true });
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 const INITIAL_VALUES: z.infer<typeof formSchema> = {
+  handle: "",
   name: "",
 };
 
@@ -109,10 +120,10 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
 });
 
-/** A record type that belongs to a project. */
-export type VisualizationType = "schematic" | "lineplot" | "log" | "table" | "panel";
+/** A record type that sits in the groups of a project. A panel shows these. */
+export type VisualizationType = "schematic" | "lineplot" | "log" | "table" | "video";
 
-/** A visualization of any type. */
+/** A record of any visualization type. */
 export interface Visualization extends record.KeyedNamed<string>, project.Movable {}
 
 /** The flat where fields that every visualization client takes. */
@@ -138,10 +149,10 @@ export const VISUALIZATIONS: Record<
   (client: Synnax) => VisualizationClient
 > = {
   schematic: (client) => client.schematics,
-  lineplot: (client) => client.lineplots,
+  lineplot: (client) => client.linePlots,
   log: (client) => client.logs,
   table: (client) => client.tables,
-  panel: (client) => client.panels,
+  video: (client) => client.videos,
 };
 
 export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
@@ -170,7 +181,7 @@ export const retrieveSiblings = async (
 ): Promise<Sibling[]> => {
   if (resourceID == null) return [];
   if (!isVisualizationType(resourceID.type))
-    throw new UnexpectedError(`a ${resourceID.type} does not belong to a project`);
+    throw new UnexpectedError(`a ${resourceID.type} is not a visualization`);
   const [source] = await VISUALIZATIONS[resourceID.type](client).retrieve({
     key: [resourceID.key],
   });

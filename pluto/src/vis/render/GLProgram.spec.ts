@@ -19,7 +19,7 @@ describe("render.GLProgram", () => {
         getProgramParameter: () => false,
         getProgramInfoLog: () => "varying v_pos not written",
       });
-      const ctx = { gl } as unknown as render.Context;
+      const ctx = { gl } as unknown as render.GLContext;
       expect(() => new render.GLProgram(ctx, "vert", "frag")).toThrow(
         "failed to compile webgl program: varying v_pos not written",
       );
