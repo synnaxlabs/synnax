@@ -60,8 +60,7 @@ func (r *TransformReceiver[I, M]) Flow(ctx signal.Context, opts ...confluence.Op
 }
 
 // Run transforms each message of the stream and sends the result to its output until
-// the
-// stream ends, the transform fails, or ctx ends. It closes the output on return. A
+// the stream ends, the transform fails, or ctx ends. It closes the output on return. A
 // closed stream returns context.Canceled.
 func (r *TransformReceiver[I, M]) Run(ctx context.Context) error {
 	defer r.Out.Close()

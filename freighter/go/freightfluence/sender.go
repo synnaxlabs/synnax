@@ -41,8 +41,7 @@ func (s *Sender[M]) Flow(ctx signal.Context, opts ...confluence.Option) {
 }
 
 // Run sends each value of its input until the input closes, a send fails, or ctx ends.
-// It
-// closes the sending side of the stream on return. A closed stream returns
+// It closes the sending side of the stream on return. A closed stream returns
 // context.Canceled.
 func (s *Sender[M]) Run(ctx context.Context) (err error) {
 	defer func() {
@@ -106,9 +105,8 @@ func (s *TransformSender[I, M]) Flow(ctx signal.Context, opts ...confluence.Opti
 }
 
 // Run transforms and sends each value of its input until the input closes, the
-// transform
-// or a send fails, or ctx ends. It closes the sending side of the stream on return. A
-// closed stream returns context.Canceled.
+// transform or a send fails, or ctx ends. It closes the sending side of the stream on
+// return. A closed stream returns context.Canceled.
 func (s *TransformSender[I, M]) Run(ctx context.Context) (err error) {
 	defer func() {
 		err = errors.Combine(s.Sender.CloseSend(), err)
