@@ -26,7 +26,8 @@ Many fixes end with a Driver restart. How you restart it depends on where it run
 - **The embedded Driver of a Core** -> restart the Core.
 - **The Driver service** ->
   [restart it from the Console](/reference/enterprise/driver/install#update-or-restart-the-driver).
-  If it is not connected, run `synnax-driver restart` with admin rights on its computer.
+  If the Console cannot restart it, run `synnax-driver restart` with admin rights on its
+  computer.
 
 <Divider.Divider x />
 
@@ -73,8 +74,8 @@ configure task", with this text in the description.
 <Problem.Fix>
 
 [Update the Driver](/reference/enterprise/driver/install#update-or-restart-the-driver)
-from the Console, or at its computer if it runs a release before v0.64. It then runs the
-release that matches the Core.
+from the Console. If the Console cannot update it,
+[update it at its computer](/reference/enterprise/driver/install#update-a-driver-at-its-computer).
 
 </Problem.Fix>
 </Problem.Body>
@@ -97,8 +98,8 @@ the Core only after it restarts. Until then, the Console cannot start or stop it
 
 When the tasks can stop,
 [update the Driver](/reference/enterprise/driver/install#update-or-restart-the-driver)
-from the Console, or at its computer if it runs a release before v0.64. It then runs the
-release that matches the Core.
+from the Console. If the Console cannot update it,
+[update it at its computer](/reference/enterprise/driver/install#update-a-driver-at-its-computer).
 
 </Problem.Fix>
 </Problem.Body>

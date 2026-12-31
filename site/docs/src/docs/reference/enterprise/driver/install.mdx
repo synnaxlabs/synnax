@@ -325,7 +325,9 @@ devices to it, see [Devices](/reference/hardware/devices).
 
 After you update the Core, a standalone Driver with no running tasks updates itself when
 it connects again. A Driver with running tasks keeps them, and you update it from the
-Console when they can stop. The Driver gets the release that matches its Core.
+Console when they can stop. The Driver gets the release that matches its Core. A Driver
+that does not run as a service, such as one in a container, or that logs in with a
+password, needs an [update at its computer](#update-a-driver-at-its-computer).
 
 1. In the devices toolbar, right-click the Driver and select **Update or restart**.
 2. Read which tasks run now, and whether each one starts again or stays stopped.
