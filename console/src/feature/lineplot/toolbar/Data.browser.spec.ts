@@ -34,6 +34,9 @@ import { Toolbar } from "@/feature/lineplot/toolbar";
 import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import {
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
@@ -631,6 +634,37 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.getByRole("listbox")).toBeDefined();
       fireEvent.click(item);
       expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    const expectRename = async (range: ranger.Range): Promise<void> => {
+      await openContextMenu(range.name);
+      fireEvent.click(await screen.findByText("Rename"));
+      const field = await awaitTextEditingElement();
+      expect(field.textContent).toEqual(range.name);
+      const name = uniqueName("renamed");
+      commitTextEdit(field, name);
+      await waitFor(async () =>
+        expect((await reader.ranges.retrieve(range.key)).name).toEqual(name),
+      );
+      await awaitTextEditingExit();
+      expect(await screen.findByText(name)).toBeDefined();
+    };
+
+    it("renames a chosen range in its tag", async () => {
+      const chosen = await createTestRange(client);
+      await renderData([{ variant: "key", key: chosen.key }]);
+      await screen.findByText(chosen.name);
+      await expectRename(chosen);
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("renames a range in the list, and keeps the list open", async () => {
+      const listed = await createLeadingRange(1);
+      await renderData([]);
+      openSearch();
+      await optionsShowing(listed);
+      await expectRename(listed);
+      expect(screen.getByRole("listbox")).toBeDefined();
     });
 
     it("opens on the lit range of the list on Shift+F10", async () => {
