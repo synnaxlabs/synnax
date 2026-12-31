@@ -403,6 +403,31 @@ describe("useDeleteDataModal", () => {
       await expectSamples(ch, []);
     });
 
+    it("should show no size of timestamps when data comes in between two reads", async () => {
+      const { ch, at } = await createWritten();
+      const hold = createRequestHold((t) => t.endsWith("/frame/disk-usage"));
+      const previewed = vi.fn();
+      const slow = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            const res = await next(ctx);
+            if (ctx.target.endsWith("/frame/delete/preview")) previewed();
+            return res;
+          },
+          hold.middleware,
+        ],
+      });
+      hold.engage();
+      await open({ channels: [ch.key] }, { client: slow });
+      await waitFor(() => expect(previewed).toHaveBeenCalled());
+      // The values alone then take more than the 160 B of the preview.
+      const seconds = Array.from({ length: 20 }, (_, i) => i + 11);
+      await client.write(at(11), { time: seconds.map(at), [ch.key]: seconds });
+      hold.release();
+      const total = await screen.findByText(/^1 channel with 160 B of saved data/);
+      expect(total.textContent).not.toContain("timestamps");
+    });
+
     it("should keep the time and the view, and add the new bar", async () => {
       const { ch, at, between } = await createWritten();
       await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
