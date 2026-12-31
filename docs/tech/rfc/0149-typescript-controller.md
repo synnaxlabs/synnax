@@ -20,14 +20,11 @@ TypeScript can only read who controls a channel, so its users join a writer, a s
 and timers by hand. The Python sequences in the examples, the integration tests, and the
 docs also show what is easy to get wrong:
 
-- **A refused command is silent**: When another writer controls a channel, the Core
-  drops the value, and the script goes on as if the valve moved.
-- **A missed time limit is easy to ignore**: `wait_until` returns `False`, and a caller
-  that does not read it goes on as if the condition was met.
+- **A refused command is silent**: The script goes on as if the valve moved.
+- **A missed time limit is easy to ignore**: `wait_until` only returns `False`.
 - **A missing value has two causes**: A channel that is not in `read` and one with no
   value yet raise the same `KeyError`, so a wait on two sensors can fail at its start.
-- **Cleanup is easy to forget**: `examples/control/press` has no `finally`, so an error
-  while the tank fills leaves the press valve open.
+- **Cleanup is easy to forget**: `examples/control/press` has no `finally`.
 
 ## 2 Principles
 
@@ -136,8 +133,7 @@ arrive after the call. Both match Python.
   "not yet" on each check, so sensors can arrive in any order. A `timeout` still ends
   the wait. In `remainsTrueFor` it counts as a false sample, because nothing shows that
   the condition held. Any other error of the condition rejects.
-- **The result must be a boolean**: The promise of an async condition is truthy, and
-  would pass at once. It does not compile, and the controller refuses it at run time.
+- **The result must be a boolean**: An async one fails, also at run time.
 - **Only the newest sample of a frame counts**, as in Python: a dip inside it is missed.
 
 ### 3.3 Commands
@@ -199,6 +195,8 @@ accepted. While a record stands, a pending wait rejects, and so does each new wa
   valve.
 - **Handoff**: A `setAuthority` call that lowers the authority of a channel gives it up
   on purpose, so its loss does not count until the next `set`. Raising it is no handoff.
+- **A late transfer stops the sequence**: When a writer takes a channel and frees it at
+  once, its transfer can arrive after the next accepted `set`. Stopping is safe.
 - **The abort pattern needs no setting**: The sequence of `examples/control/abort` waits
   at a low authority and commands nothing, so another writer does not end it.
 
@@ -223,21 +221,19 @@ Releasing control does not move hardware. The last command stays until a new one
 - **A computer that vanishes can keep control**: The Core sets no read deadline on an
   open stream (`freighter/go/http/stream.go`), so it learns of the loss only when a send
   to that computer fails. Until then a sequence at 255 blocks every other writer.
-- **A refused cleanup hides the first error**: An error in `finally` replaces the one
-  that led there, and after lost control the final `set` is refused too. The `catch` in
-  §3.0 logs the first error.
+- **A refused cleanup hides the first error**: After lost control the final `set` is
+  refused too, and its error replaces the first one. The `catch` in §3.0 logs the first
+  one.
 - **Cleanup runs after the abort**: `signal` ends waits, not commands, so `set` still
   works in `finally`. A wait there passes `signal: null`, as `fetch` allows.
-- **A missing `await` skips a wait**: The docs tell the user to turn on the lint rule
-  `no-floating-promises`.
+- **A missing `await` skips a wait**: The docs ask for the lint `no-floating-promises`.
 - **A quiet sensor looks like a steady one**: It keeps its last value, so a wait on it
   goes on. A hold with no frame returns `false`, but frames of another channel count.
 
 ### 4.3 Lost connection
 
-The controller does not reconnect, because it would take the valves again after an
-unknown time, in an unknown state. A stalled connection fails after the keep-alive limit
-of the stream, 15 s by default (`streamKeepAlive` of the client).
+The controller does not reconnect, because it would take the valves again in an unknown
+state. A stalled connection fails after the keep-alive limit, 15 s by default.
 
 The sequence can acquire again. After a stall, the Core can still hold the channels for
 its old writer (§4.2), and an equal authority does not take them
@@ -246,27 +242,31 @@ until the Core frees them, or acquires with a higher authority.
 
 ## 5 Prototype
 
-A throwaway script sent a signal to a waiting process, on Node 26 and Python 3. Cleanup
-is `finally`, and also `await using` in Node:
+A throwaway controller ran against a Core in memory, on a Mac under load (32 to 41), so
+the times are rough. Stored and virtual channels behaved the same.
 
-| Process                    | Cleanup on SIGINT | Cleanup on SIGTERM |
-| -------------------------- | ----------------- | ------------------ |
-| Node, no listener          | Skipped           | Skipped            |
-| Node, listener that aborts | Ran               | Ran                |
-| Python                     | Ran               | Skipped            |
+| Claim                               | Result                                                      |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `set` reports each refusal          | 400 of 400 refused commands rejected                        |
+| A `set` of two valves, one refused  | Rejected, and the other valve still moved                   |
+| Cost of `set` (stored, virtual)     | p50 0.26 and 0.42 ms, p99 4.4 and 11.5 ms                   |
+| Lost control ends a wait            | p50 5.1 and 2.9 ms, max 72 ms, from the other open          |
+| A late transfer (§4.1)              | 17 of 400 quick takeovers                                   |
+| SIGKILL, or SIGINT with no listener | Channels free within 85 ms, valve left open                 |
+| The connection resets               | Wait ends in 2 ms, and a new acquire works                  |
+| The connection stalls               | Wait ends in 15.5 s; a new acquire needs a higher authority |
+| The process freezes (SIGSTOP)       | Control still held after 90 s                               |
 
-**Not tested yet, because no Core was available**: the refusal report of `set` and its
-cost, the time from lost control to the end of a wait, and the time until the Core frees
-the channels of a dead process. The first follows from `writer/session.go` in the Core.
+Signal tests on Node 26 and Python 3 gave the cleanup results of §4.2. The compiler
+refused a wrong name, a `set` of a `read` channel, and an async condition, as claimed.
 
 ## 6 Alternatives
 
 - **Return `false` on a time limit, as Python does**: A result that nobody reads moves
   hardware. Playwright rejects with a `TimeoutError`, as a TypeScript user expects.
-- **Do not wait for the Core in `set`**: Saves one round trip, but hides a refusal.
-- **Only watch `sy_control`, with no commit in `set`**: The transfer can arrive after
-  the command, so a refused command can look accepted.
-- **A condition as data**, such as `{ press_pt: { gt: 300 } }`: It can be added later.
+- **Do not wait for the Core in `set`**: Saves about 0.4 ms at the median, but hides a
+  refusal.
+- **Only watch `sy_control`, with no commit in `set`**: The transfer can come too late.
 - **RxJS, or a run engine as in Bluesky**: Plain steps in order read best. An engine
   owns the control flow, which principle 3 advises against.
 
