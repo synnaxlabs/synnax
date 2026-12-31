@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
+import { moveToFolder } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import { renderTaskFormTab } from "@/platform/task/testutil";
 
@@ -52,6 +53,15 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => (
   <Task.Views.TreeGroupItem {...props} label={`Target ${props.itemKey}`} />
 );
 
+const duplicate = (target: mqtt.WriteTarget): mqtt.WriteTarget =>
+  target.type === "plain"
+    ? {
+        ...target,
+        key: `${target.key}_copy`,
+        message: ICD.Write.unbind(target.message),
+      }
+    : target;
+
 const Targets: FC = () => {
   const targets = PForm.useFieldValue(path.config.targets);
   const [selected, setSelected] = useState<string[]>([]);
@@ -67,6 +77,7 @@ const Targets: FC = () => {
         title: null,
         details: null,
       }),
+      duplicate,
       selected,
       onSelect: setSelected,
       expanded,
@@ -406,6 +417,106 @@ describe("ICD.Write.useTree", () => {
           ["Field 2", 0],
         ],
       ]);
+    });
+  });
+
+  describe("folders", () => {
+    const setpoint = createSetpoint();
+    const ramp = createRamp();
+
+    const createFolder = async () =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    // Renders a target for each topic, with names[i] for the channels of its fields.
+    const renderNames = async (topics: string[], names: [string, string][]) => {
+      const { retrieveTargets } = await renderTargets(topics, [setpoint, ramp], (i) =>
+        [setpoint, ramp].map(({ key }, j) => ({
+          type: "channel",
+          field: key,
+          channel: 0,
+          name: names[i][j],
+        })),
+      );
+      /** Waits until the names in each target are the given ones. */
+      return async (...expected: string[][]): Promise<void> =>
+        await waitFor(async () =>
+          expect(
+            (await retrieveTargets()).map((t) =>
+              t.type === "plain"
+                ? t.message.bindings.map((b) => (b.type === "channel" ? b.name : null))
+                : [],
+            ),
+          ).toEqual(expected),
+        );
+    };
+
+    const findItem = async (name: string): Promise<HTMLElement> =>
+      (await screen.findAllByRole("treeitem", { name: new RegExp(`^${name}`) }))[0];
+
+    it("should put the new channel of a field in the picked folder", async () => {
+      const { name } = await createFolder();
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      await moveToFolder(await findItem("setpoint"), name);
+      await awaitNames([`${name}.set`, "ramp"]);
+    });
+
+    it("should put each new channel of a group in the picked folder", async () => {
+      const { name } = await createFolder();
+      const awaitNames = await renderNames(
+        ["a", "a", "b"],
+        [
+          ["tank.set", "ramp"],
+          ["", "ramp_2"],
+          ["set_3", "ramp_3"],
+        ],
+      );
+      await moveToFolder(await findItem("Topic a"), name);
+      await awaitNames(
+        [`${name}.set`, `${name}.ramp`],
+        [`${name}.`, `${name}.ramp_2`],
+        ["set_3", "ramp_3"],
+      );
+    });
+
+    it("should keep only the folder in the name of a copied field", async () => {
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      fireEvent.contextMenu(await findItem("setpoint"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.set", "ramp", "tank."]);
+    });
+
+    it("should keep only the folders in the names of a copied target", async () => {
+      const awaitNames = await renderNames(["a"], [["tank.set", "ramp"]]);
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.set", "ramp"], ["tank.", ""]);
+    });
+
+    it("should add a field to each target in the folder of its last field", async () => {
+      const awaitNames = await renderNames(
+        ["a", "b"],
+        [
+          ["set", "tank.ramp"],
+          ["valve.set", "ramp"],
+        ],
+      );
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["set", "tank.ramp", "tank."], ["valve.set", "ramp", ""]);
+    });
+
+    it("should add a field to each target in the folder of the selected field", async () => {
+      const awaitNames = await renderNames(
+        ["a", "b"],
+        [
+          ["tank.set", "ramp"],
+          ["valve.set", "ramp"],
+        ],
+      );
+      fireEvent.click(await findItem("setpoint"));
+      fireEvent.contextMenu(await findItem("Target t0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["tank.set", "ramp", "tank."], ["valve.set", "ramp", "valve."]);
     });
   });
 

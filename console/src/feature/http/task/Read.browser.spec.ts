@@ -35,6 +35,7 @@ import {
   answerNextCommand,
   awaitEditableForm,
   awaitTare,
+  clickFailedDeploy,
   clickListButton,
   commitFieldInput,
   deployAndAwaitTask,
@@ -1088,7 +1089,31 @@ describe("Read", () => {
     const draft = await createDraft(client, createReadConfig(httpServer.key, [ep]));
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
-    await screen.findByDisplayValue(`${httpServer.name}_data_level_2`);
+    await screen.findByPlaceholderText(`${httpServer.name}_data_level_2`);
+  });
+
+  it("should create the channel of a field in the folder that its name gives", async () => {
+    const { container, draft } = await renderWithServer([
+      await createEndpoint({ path: "/data", fields: [createField("level")] }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    const path = `${uniqueName("engine")}.fuel.level`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const { config } = await deploy(container, draft.key);
+    const [{ channel: key }] = config.endpoints[0].messages[0].bindings;
+    const [made] = await client.channels.lookUp([key], { includePath: true });
+    expect(made.path).toBe(path);
+  });
+
+  it("should show the error of a folder with no name at the channel name", async () => {
+    const { container } = await renderWithServer([
+      await createEndpoint({ path: "/data", fields: [createField("level")] }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    const path = `${uniqueName("engine")}..level`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    await clickFailedDeploy(container);
+    await screen.findByText(new RegExp(`a folder in '${path}' has no name`, "i"));
   });
 
   it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {

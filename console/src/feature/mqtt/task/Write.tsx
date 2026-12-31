@@ -85,8 +85,7 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const { command } = target;
   const channelPath = deep.variant(path.command, "type", "channel").channel;
   // The Core names the channel of an empty name.
-  const handleNameChange = (next: string) =>
-    set(path.command, next === "" ? NO_COMMAND : { type: "create", name: next });
+  const handleNameChange = (next: string) => set(path.command, createCommand(next));
   const handlePick = (key: channel.Key) =>
     set(path.command, key === 0 ? NO_COMMAND : { type: "channel", channel: key });
   return (
@@ -116,7 +115,7 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
         ) : (
           <Task.NewChannelNameField
             path={channelPath}
-            value={command.type === "create" ? command.name : ""}
+            value={channelOf(command).name}
             onChange={handleNameChange}
           />
         )}
@@ -301,14 +300,15 @@ const heldEntry = (target: WriteTarget): HeldEntry =>
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-const duplicate = (target: WriteTarget): WriteTarget =>
-  target.type === "sparkplug"
-    ? { ...target, key: id.create(), command: NO_COMMAND }
-    : {
-        ...target,
-        key: id.create(),
-        message: ICD.Write.unbind(target.message),
-      };
+/** @returns the command that creates a channel of the name, or of the default one. */
+const createCommand = (name: string): mqtt.WriteCommand =>
+  name === "" ? NO_COMMAND : { type: "create", name };
+
+/** @returns the channel of a command, with the name that deploying gives a new one. */
+const channelOf = (command: mqtt.WriteCommand) => ({
+  channel: command.type === "channel" ? command.channel : 0,
+  name: command.type === "create" ? command.name : "",
+});
 
 interface TargetsProps {
   device: mqtt.broker.Broker;
@@ -331,8 +331,10 @@ const Targets = ({
   onCreate,
 }: TargetsProps) => {
   const client = Synnax.use();
+  const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
+  const inheritFolder = Task.useInheritFolder();
   const list = PForm.useFieldListUtils(root.config.targets);
   const targets = PForm.useFieldValue(root.config.targets);
   const plain = targets.filter((t) => t.type === "plain");
@@ -345,6 +347,26 @@ const Targets = ({
       icd: target.icd,
       message: target.message.message,
       path: plainPath(target.key).message,
+    };
+  };
+  const duplicate = (target: WriteTarget): WriteTarget => {
+    if (target.type === "plain")
+      return {
+        ...target,
+        key: id.create(),
+        message: ICD.Write.unbind(target.message),
+      };
+    const { name } = inheritFolder({ channel: 0, name: "" }, channelOf(target.command));
+    return { ...target, key: id.create(), command: createCommand(name) };
+  };
+  const targetMove = (key: string): ICD.Move => {
+    const path = deep.variant(root.config.targets[key], "type", "sparkplug").command;
+    return {
+      channels: [channelOf(ctx.get(path).value).channel],
+      onRename: (inFolder) => {
+        const { channel, name } = channelOf(ctx.get(path).value);
+        if (channel === 0) ctx.set(path, createCommand(inFolder(name)));
+      },
     };
   };
   const { tree, handleSelect, contextMenu, renderItem, pane } = ICD.Write.useTree({
@@ -364,6 +386,7 @@ const Targets = ({
       ),
     }),
     duplicate,
+    targetMove,
     selected,
     onSelect,
     expanded,
