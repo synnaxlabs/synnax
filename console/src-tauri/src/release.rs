@@ -178,8 +178,9 @@ pub async fn updater_install<R: Runtime>(
 mod tests {
     use std::io::{self, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
+    use std::time::Duration;
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -352,16 +353,17 @@ mod tests {
         const HANDSHAKE: u8 = 22;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("https://{}/manifest", listener.local_addr().unwrap());
-        let first = thread::spawn(move || {
+        let (sender, first) = mpsc::channel();
+        thread::spawn(move || {
             let mut byte = [0];
             listener.accept().unwrap().0.read_exact(&mut byte).unwrap();
-            byte[0]
+            sender.send(byte[0])
         });
         let console = Console::new();
         let updater = console.webview.updater_builder().no_proxy();
         let updater = updater.endpoints(vec![endpoint.parse().unwrap()]).unwrap();
         assert!(block_on(updater.build().unwrap().check()).is_err());
-        assert_eq!(first.join().unwrap(), HANDSHAKE);
+        assert_eq!(first.recv_timeout(Duration::from_secs(10)), Ok(HANDSHAKE));
     }
 
     #[test]
