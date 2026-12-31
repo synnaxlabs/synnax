@@ -563,7 +563,7 @@ Here is a simple pressurization sequence expressed as an Arc program:
 ```arc channels="press_valve_cmd, vent_valve_cmd, pressure"
 import time
 
-sequence main {
+sequence main() {
     stage pressurizing {
         1 -> press_valve_cmd
         0 -> vent_valve_cmd
@@ -614,7 +614,7 @@ Now here's the Arc code for this sequence:
 ```arc channels="press_valve_cmd, vent_valve_cmd, pressure, temp"
 import time
 
-sequence main {
+sequence main() {
     stage pressurizing {
         1 -> press_valve_cmd
         0 -> vent_valve_cmd

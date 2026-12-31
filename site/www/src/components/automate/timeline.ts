@@ -41,16 +41,13 @@ export const ZERO_DIAGRAM_STATE: DiagramState = {
   activeNode: "",
 };
 
-// Visitors run Synnax 0.62, so the code must compile there until 0.63 ships. Then each
-// `sequence main` and the `=> main` call become `main()`. The `true =>` in the routing
-// entries of the alarm example can go too.
 export const EXAMPLES: Example[] = [
   {
     id: "pressure",
     title: "Pressurization sequence",
     code: `import time
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_vlv_cmd
         press_pt > 500 => maintain
@@ -161,12 +158,12 @@ func check_pressure() {p f64} bool {
 press_pt -> check_pressure() -> stable.for(
     duration=500ms
 ) -> select() -> {
-    true: true => status.set(
+    true: status.set(
         key_or_name="press_alarm",
         variant="warning",
         message="Pressure exceeds 750 PSI"
     ),
-    false: true => status.set(
+    false: status.set(
         key_or_name="press_alarm",
         variant="success",
         message="Pressure nominal"
@@ -244,9 +241,9 @@ authority (
     vent_vlv_cmd 100
 )
 
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage normal {
         1 -> press_vlv_cmd
         press_pt > 800 => emergency
