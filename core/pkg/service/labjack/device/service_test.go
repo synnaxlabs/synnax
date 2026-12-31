@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -24,6 +25,9 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -94,6 +98,49 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[device.Key, *device.Device] {
+		return svctestutil.Handles[device.Key, *device.Device]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *device.Device {
+				r := newDevice()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *device.Device) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *device.Device, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *device.Device) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key device.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
+					device.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*device.Device, error) {
+				match, err := device.MatchWhere(device.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []device.Device
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+			Rack:        rackSvc.EmbeddedKey,
+		}
+	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
