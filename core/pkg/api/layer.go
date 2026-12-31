@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
-	arcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
@@ -601,17 +601,17 @@ type Transport struct {
 	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
-	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
-	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
-	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
-	ArcCalculations      freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
-	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
-	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
-	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
-	ArcCreateDirectory   freighter.UnaryServer[arc.CreateDirectoryRequest, arc.CreateDirectoryResponse]
-	ArcDispatchDirectory freighter.UnaryServer[arc.DispatchDirectoryRequest, arc.DispatchDirectoryResponse]
-	ArcDeleteDirectory   freighter.UnaryServer[arc.DeleteDirectoryRequest, struct{}]
-	ArcLSP               freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
+	ArcCreate         freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
+	ArcDelete         freighter.UnaryServer[arc.DeleteRequest, struct{}]
+	ArcRetrieve       freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
+	ArcCalculations   freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
+	ArcDispatch       freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
+	ArcUpdateTask     freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
+	ArcRetrieveFolder freighter.UnaryServer[arcfolder.RetrieveRequest, arcfolder.RetrieveResponse]
+	ArcCreateFolder   freighter.UnaryServer[arc.CreateFolderRequest, arc.CreateFolderResponse]
+	ArcDispatchFolder freighter.UnaryServer[arc.DispatchFolderRequest, arc.DispatchFolderResponse]
+	ArcDeleteFolder   freighter.UnaryServer[arc.DeleteFolderRequest, struct{}]
+	ArcLSP            freighter.StreamServer[arc.LSPMessage, arc.LSPMessage]
 	// VIEW
 	ViewCreate   freighter.UnaryServer[view.CreateRequest, view.CreateResponse]
 	ViewRetrieve freighter.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]
@@ -1166,10 +1166,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
-		t.ArcRetrieveDirectory,
-		t.ArcCreateDirectory,
-		t.ArcDispatchDirectory,
-		t.ArcDeleteDirectory,
+		t.ArcRetrieveFolder,
+		t.ArcCreateFolder,
+		t.ArcDispatchFolder,
+		t.ArcDeleteFolder,
 		t.ArcLSP,
 
 		// IMPORT/EXPORT
@@ -1772,10 +1772,10 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
-	bind.Retrieve(l.binder, t.ArcRetrieveDirectory, l.Arc.RetrieveDirectories)
-	t.ArcCreateDirectory.BindHandler(bind.Write(l.binder, l.Arc.CreateDirectory))
-	t.ArcDispatchDirectory.BindHandler(bind.Write(l.binder, l.Arc.DispatchDirectory))
-	t.ArcDeleteDirectory.BindHandler(bind.Write(l.binder, l.Arc.DeleteDirectory))
+	bind.Retrieve(l.binder, t.ArcRetrieveFolder, l.Arc.RetrieveFolders)
+	t.ArcCreateFolder.BindHandler(bind.Write(l.binder, l.Arc.CreateFolder))
+	t.ArcDispatchFolder.BindHandler(bind.Write(l.binder, l.Arc.DispatchFolder))
+	t.ArcDeleteFolder.BindHandler(bind.Write(l.binder, l.Arc.DeleteFolder))
 	t.ArcLSP.BindHandler(l.Arc.LSP)
 
 	// IMPORT/EXPORT

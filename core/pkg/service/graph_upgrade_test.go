@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -49,18 +49,18 @@ func storeGraphArc(
 ) (svcarc.Key, []task.Key) {
 	GinkgoHelper()
 	storeArcs(ctx, n, nil, nil)
-	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root directory.Directory
-	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-		Key:       uuid.New(),
-		Name:      "Pressure",
-		Directory: &root.Key,
-		Source:    svcarc.Source{Variant: svcarc.GraphSource{Graph: g}},
+		Key:    uuid.New(),
+		Name:   "Pressure",
+		Folder: &root.Key,
+		Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: g}},
 	}}}
 	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	Expect(MustSucceed(arctask.OpenService(ctx, arctask.ServiceConfig{DB: n.DB})).
