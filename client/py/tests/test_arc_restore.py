@@ -16,7 +16,7 @@ from x.testutil import assert_eventually
 
 
 @pytest.mark.arc
-class TestArcBreaker2:
+class TestArcRestore:
     def test_create_from_a_retrieved_record(self, client: sy.Synnax) -> None:
         """Should create an Arc again from its retrieved record after a delete."""
         suffix = uuid4().hex[:8]

@@ -14,7 +14,7 @@ from x.strings import random_name
 
 
 @pytest.mark.channel
-class TestChannelPathBreaker:
+class TestChannelPath:
     def test_retrieve_a_channel_with_no_path(self, client: sy.Synnax) -> None:
         """A retrieve that asks for no path returns each channel with none."""
         ch = client.channels.create(

@@ -59,7 +59,7 @@ const draw = (r: reduce.Reducer, view: { lower: number; upper: number }) =>
 
 const shape = (ops: line.DrawOperation[]): number[] => ops.map((op) => op.count);
 
-describe("Reducer on one clock", () => {
+describe("Reducer after a pan", () => {
   it("should draw the same ops as a new reducer after a pan away and back", () => {
     // Two views of one span, so the group size does not change across the pan.
     const home = { lower: 0, upper: 10_050 };
