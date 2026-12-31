@@ -15,10 +15,9 @@ import "github.com/synnaxlabs/x/telem"
 // the times and the labels alone, so the two can be rules of different targets, such as
 // a channel and its folder. The zero Rule keeps all data forever, as no rule does.
 func Shortens(prev, next Rule) bool {
-	// Data in ranges with several labels takes the longest of the times for each, so
-	// no case can get shorter but the data outside every range, the data in ranges
-	// with no label that prev names, and the data in ranges with each label that it
-	// names.
+	// Data in ranges with several labels takes the longest of the times for each, so no
+	// case can get shorter but the data outside every range, the data in ranges with no
+	// label that prev names, and the data in ranges with each label that it names.
 	if timeOf(next.Keep) < timeOf(prev.Keep) {
 		return true
 	}

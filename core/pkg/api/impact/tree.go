@@ -15,10 +15,10 @@ import (
 	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -50,10 +50,6 @@ func (s *Service) TreeSchema(
 	return TreeSchemaResponse{Text: string(encoded) + "\n"}, nil
 }
 
-// TreeExportResponse holds the files of a tree by their paths from its root. The HTTP
-// transport encodes it as a zip archive.
-type TreeExportResponse = zip.Files
-
 // ExportTree returns the files of the units of req, as session.Applier.Export writes
 // them. The subject needs retrieve on every record and folder that the files show, and
 // on every other record that the read of one needs, such as a channel of a calculation.
@@ -62,12 +58,12 @@ func (s *Service) ExportTree(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req TreeExportRequest,
-) (TreeExportResponse, error) {
+) (imex.ExportedFiles, error) {
 	written, records, err := s.cfg.Applier.Export(ctx, snap, session.Units{
 		Projects: req.Projects, Global: req.Global,
 	}, snap.Allowed)
 	if err != nil {
-		return nil, err
+		return imex.ExportedFiles{}, err
 	}
 	err = s.cfg.Resource.Refuse(ctx, snap, snap.Allowed, records)
 	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
@@ -76,15 +72,7 @@ func (s *Service) ExportTree(
 		}
 	}
 	if err != nil {
-		return nil, err
+		return imex.ExportedFiles{}, err
 	}
-	files := make(TreeExportResponse, len(written))
-	for _, f := range written {
-		content, err := f.Content()
-		if err != nil {
-			return nil, err
-		}
-		files[f.Path] = []byte(content)
-	}
-	return files, nil
+	return imex.NewExportedFiles(written)
 }

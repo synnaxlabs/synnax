@@ -18,7 +18,13 @@ from contextlib import contextmanager
 from typing import IO, Any, Self
 from urllib.parse import unquote, urlencode, urlsplit
 
-from urllib3 import PoolManager, ProxyManager, Retry, make_headers
+from urllib3 import (
+    PoolManager,
+    ProxyManager,
+    Retry,
+    Timeout as PoolTimeout,
+    make_headers,
+)
 from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
@@ -108,6 +114,7 @@ class HTTPClient(MiddlewareCollector):
     _codec: Codec
     _registry: Registry
     _retries: Retry | None
+    _timeout: PoolTimeout | None
 
     def __init__(
         self,
@@ -136,6 +143,7 @@ class HTTPClient(MiddlewareCollector):
         self._codec = codec
         self._registry = registry
         self._retries = None
+        self._timeout = None
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
             self._pool = PoolManager(ssl_context=ssl_context, **kwargs)
@@ -158,9 +166,21 @@ class HTTPClient(MiddlewareCollector):
         """Returns a client that sends each request once, over the connections of this
         client. It starts with the middleware of this client, and later calls to use
         change only the client they are made on."""
+        client = self._copy()
+        client._retries = Retry(total=0)
+        return client
+
+    def with_timeout(self, timeout: PoolTimeout) -> Self:
+        """Returns a client that limits each request with timeout, over the connections
+        of this client. It starts with the middleware of this client, and later calls to
+        use change only the client they are made on."""
+        client = self._copy()
+        client._timeout = timeout
+        return client
+
+    def _copy(self) -> Self:
         client = copy.copy(self)
         client._middleware = self._middleware.copy()
-        client._retries = Retry(total=0)
         return client
 
     def send(
@@ -350,6 +370,10 @@ class HTTPClient(MiddlewareCollector):
             )
         out_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
         headers = {"Content-Type": content_type, "Accept": accept, **ctx.params}
+        # urllib3 reads a timeout of None as no limit, not as the default of the pool.
+        limit: dict[str, Any] = (
+            {} if self._timeout is None else {"timeout": self._timeout}
+        )
         try:
             http_res = self._pool.request(
                 method="POST",
@@ -358,6 +382,7 @@ class HTTPClient(MiddlewareCollector):
                 body=body,
                 preload_content=preload_content,
                 retries=self._retries if retries is None else retries,
+                **limit,
             )
         except MaxRetryError as e:
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e

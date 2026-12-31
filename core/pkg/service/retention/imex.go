@@ -35,7 +35,8 @@ func (*Service) Format(string) imex.Format {
 	keep := func(description string) *jsonschema.Schema {
 		return &jsonschema.Schema{
 			Description: description +
-				`, such as "30d" or "1d 12h", at least one hour, or "forever".`,
+				`, such as "30d" or "1d 12h", with days or hours first and at ` +
+				`least one hour, or "forever".`,
 			Types:   jsonschema.Types{jsonschema.TypeString},
 			Pattern: versions.KeepPattern,
 		}

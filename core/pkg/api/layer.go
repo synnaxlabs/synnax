@@ -178,7 +178,7 @@ type Transport struct {
 	// ImpactTreeExport returns the files of a tree with the units of the request.
 	ImpactTreeExport freighter.UnaryServer[
 		apiimpact.TreeExportRequest,
-		apiimpact.TreeExportResponse,
+		imex.ExportedFiles,
 	]
 	// ImpactTreeSchema returns the JSON Schema of the files of a tree.
 	ImpactTreeSchema freighter.UnaryServer[struct{}, apiimpact.TreeSchemaResponse]

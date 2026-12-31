@@ -93,13 +93,18 @@ func parseKeep(text string) (*telem.TimeSpan, error) {
 	if text == forever {
 		return nil, nil
 	}
+	span, err := telem.ParseTimeSpan(text)
 	if !keepExpression.MatchString(text) {
+		if err == nil && span >= telem.Hour {
+			return nil, errors.Wrapf(
+				validate.ErrValidation, "must be written as %q", span,
+			)
+		}
 		return nil, errors.Wrap(
 			validate.ErrValidation,
 			`must be "forever" or at least one hour, such as "30d" or "1d 12h"`,
 		)
 	}
-	span, err := telem.ParseTimeSpan(text)
 	if err != nil {
 		return nil, err
 	}

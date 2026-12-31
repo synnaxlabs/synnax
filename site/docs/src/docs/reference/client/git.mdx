@@ -53,6 +53,10 @@ the same files, so `git diff` shows only what a person changed.
 An export never deletes the file of a record that the Core no longer has. It lists each
 such file. To delete them, add `--prune`.
 
+An export also lists each link that the files leave out, such as a tab with a range,
+since no file names a range. An apply to the same Core keeps these links. Another Core
+gets none of them.
+
 <Divider.Divider x />
 
 ## What the files hold
@@ -239,9 +243,9 @@ client.tree.apply(plan)
   <Fragment slot="typescript">
 
 The TypeScript client reads no disk and no Git repository, so your code gives it the
-text of the files. `client.tree.export` returns the tree as a `.zip` stream.
-`client.tree.plan` and `client.tree.apply` take the files of one unit and the commit
-that holds them.
+text of the files. `client.tree.export` returns the text of each file by its path, and
+the links that the files leave out. `client.tree.plan` and `client.tree.apply` take the
+files of one unit and the commit that holds them.
 
   </Fragment>
 

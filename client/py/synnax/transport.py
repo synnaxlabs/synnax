@@ -327,6 +327,9 @@ class Transport:
     unary_no_retry: UnaryClient
     """Sends each request once, over the connections of unary."""
     file_transport: FileTransport
+    no_read_timeout: HTTPClient
+    """Waits for each response with no limit, over the connections of unary. It never
+    sends a request again that the Core may have received."""
 
     def __init__(
         self,
@@ -448,6 +451,9 @@ class Transport:
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
         self.unary_no_retry = http.no_retry()
+        self.no_read_timeout = http.with_timeout(
+            Timeout(connect=open_timeout.seconds, read=None)
+        )
         if gap is not None:
             self.use(_cnsa2_middleware(gap))
             self.use_async(_async_cnsa2_middleware(gap))
@@ -457,6 +463,7 @@ class Transport:
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)
         self.unary_no_retry.use(*middleware)
+        self.no_read_timeout.use(*middleware)
         self.stream.use(*middleware)
 
     def use_async(self, *middleware: AsyncMiddleware) -> None:

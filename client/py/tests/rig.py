@@ -31,7 +31,7 @@ class Rig:
         project = client.projects.create(name=f"Stand {random_name()}")
         log = client.logs.create(sy.Log(name="Events", project=project.key))
         root = init(root)
-        assert client.tree.export(root, projects=[project.name]) == []
+        assert client.tree.export(root, projects=[project.name]).not_written == []
         commit(root)
         return cls(client=client, project=project, log=log, root=root)
 

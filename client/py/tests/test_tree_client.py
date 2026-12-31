@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 import synnax as sy
-from synnax.exceptions import TooLargeError
+from alamos import NOOP
+from synnax.exceptions import TooLargeError, create_registry
+from synnax.transport import Transport
 from tests.git import commit, git, init, write
 from tests.http_core import HTTPCore
 
@@ -37,17 +39,14 @@ class Core(HTTPCore):
     def tree(self) -> sy.tree.Client:
         return sy.tree.Client(
             client=self.http,
-            file_transport=self.http,
+            files=self.http,
             projects=sy.project.Client(client=self.http, file_transport=self.http),
         )
 
-    def reply_export(self, files: dict[str, str]) -> None:
-        """Answers an export with files."""
-        body = io.BytesIO()
-        with zipfile.ZipFile(body, "w") as archive:
-            for path, text in files.items():
-                archive.writestr(path, text)
-        self.replies.append((200, body.getvalue()))
+    def reply_export(self, files: dict[str, str], *unnamed: dict[str, object]) -> None:
+        """Answers an export with files and the links that they leave out."""
+        body = {"files": files, "unnamed": unnamed}
+        self.replies.append((200, json.dumps(body)))
 
     def reply_find(self, **fields: object) -> None:
         """Answers the find of a project with fields."""
@@ -83,6 +82,38 @@ def root(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.mark.tree
+def test_slow_core(core: Core, root: Path) -> None:
+    """Should wait longer than the read timeout for an export, a plan, and an apply, and
+    send each one once.
+    """
+    transport = Transport(
+        url=core.url,
+        instrumentation=NOOP,
+        registry=create_registry(),
+        read_timeout=0.1,
+        replayable=lambda _target, _params: True,
+    )
+    tree = sy.tree.Client(
+        client=core.http,
+        files=transport.no_read_timeout,
+        projects=sy.project.Client(client=core.http, file_transport=core.http),
+    )
+    core.delay = 0.3
+    core.reply_export(FILES)
+    assert tree.export(root).not_written == []
+    core.reply_find()
+    core.reply_plan()
+    core.reply_plan()
+    tree.apply(tree.plan(root / UNIT))
+    assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+        "/impact/tree/export",
+        "/impact/unit/find",
+        "/impact/unit/plan",
+        "/impact/unit/apply",
+    ]
+
+
 def files_of(root: Path) -> set[str]:
     return {f.relative_to(root).as_posix() for f in root.rglob("*") if f.is_file()}
 
@@ -99,11 +130,42 @@ class TestExport:
         assert core.sent == []
         assert files_of(tmp_path) == {"logs/events.json"}
 
+    def test_text(self, core: Core, tmp_path: Path) -> None:
+        """Should write the exact text of each file, in place of the old one."""
+        text = '{"type": "log", "version": 6, "name": "Café"}\n'
+        write(tmp_path, {"synnax.json": "{}", "logs/events.json": "old " * 100})
+        core.reply_export({**FILES, "logs/events.json": text})
+        core.tree.export(tmp_path)
+        assert (tmp_path / "logs" / "events.json").read_bytes() == text.encode()
+
+    def test_unnamed(self, core: Core, tmp_path: Path) -> None:
+        """Should return each link that the files leave out."""
+        link: dict[str, object] = {
+            "path": f"{UNIT}/panels/operations.json",
+            "record": {"type": "panel", "key": PROJECT},
+            "field": "root.tabs.0.resource",
+            "target": {"type": "range", "key": PROJECT},
+        }
+        core.reply_export(FILES, {**link, "name": "Fill 1"}, link)
+        first, second = core.tree.export(tmp_path).unnamed
+        assert (first.path, first.field) == (link["path"], link["field"])
+        assert str(first.record) == f"panel:{PROJECT}"
+        assert str(first.target) == f"range:{PROJECT}"
+        assert (first.name, second.name) == ("Fill 1", None)
+
+    @pytest.mark.parametrize("path", ["../events.json", "logs/../../events.json"])
+    def test_outside_path(self, core: Core, tmp_path: Path, path: str) -> None:
+        """Should refuse a file outside the tree, and write nothing."""
+        core.reply_export({**FILES, path: LOG})
+        with pytest.raises(sy.ValidationError, match="outside the tree"):
+            core.tree.export(tmp_path / "rig")
+        assert files_of(tmp_path) == set()
+
     def test_prune_new_folder(self, core: Core, tmp_path: Path) -> None:
         """Should export with prune to a folder with no records."""
         write(tmp_path, {"README.md": "# Rig"})
         core.reply_export(FILES)
-        assert core.tree.export(tmp_path, prune=True) == []
+        assert core.tree.export(tmp_path, prune=True).not_written == []
         assert files_of(tmp_path) == {"README.md", *FILES}
 
     def test_prune_tree_in_folder(self, core: Core, tmp_path: Path) -> None:
@@ -111,7 +173,7 @@ class TestExport:
         write(tmp_path, {"synnax.json": "{}", "logs/old.json": LOG})
         write(tmp_path / "bench", FILES)
         core.reply_export(FILES)
-        assert core.tree.export(tmp_path, prune=True) == ["logs/old.json"]
+        assert core.tree.export(tmp_path, prune=True).not_written == ["logs/old.json"]
         assert files_of(tmp_path / "bench") == set(FILES)
 
     def test_prune_other_path_of_file(self, core: Core, tmp_path: Path) -> None:
@@ -123,7 +185,7 @@ class TestExport:
             (tmp_path / UNIT / "logs" / "EVENTS.json").unlink()
             (tmp_path / UNIT / "logs" / "EVENTS.json").symlink_to("events.json")
         core.reply_export(FILES)
-        assert core.tree.export(tmp_path, prune=True) == []
+        assert core.tree.export(tmp_path, prune=True).not_written == []
         assert (tmp_path / UNIT / "logs" / "events.json").read_text("utf-8") == LOG
 
     def test_prune_old_folder_of_project(self, core: Core, tmp_path: Path) -> None:
@@ -148,7 +210,9 @@ class TestExport:
         core.reply_export(FILES)
         for file in tmp_path.glob("*/*/project.json"):
             core.reply_find(project=found[json.loads(file.read_bytes())["name"]])
-        assert core.tree.export(tmp_path, projects=PROJECT, prune=True) == sorted(old)
+        assert core.tree.export(
+            tmp_path, projects=PROJECT, prune=True
+        ).not_written == sorted(old)
         assert files_of(tmp_path) == {*FILES, *other}
         assert [path for path, _ in core.sent[1:]] == ["/impact/unit/find"] * 2
 
