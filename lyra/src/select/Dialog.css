@@ -26,7 +26,6 @@
     }
 
     &.lyra--modal {
-        max-height: var(--pluto-dialog-max-height);
         /* stylelint-disable declaration-no-important -- outranks the dialog's own
            border and clip */
         border: none !important;
@@ -51,8 +50,8 @@
     flex-shrink: 0;
 }
 
-/* Options and dividers pinned under the list line up with its options. The menu panel
-   pads them itself. Other footers keep their own spacing. */
+/* The divider and the options pinned under the list line up with its options. The menu
+   panel pads them itself. Other footers keep their own spacing. */
 .lyra-select__dialog:not(.lyra-menu-dialog) .lyra-select__body {
     & > .lyra-list__item {
         width: auto;
@@ -63,7 +62,7 @@
         }
     }
 
-    & > .lyra-divider.lyra--direction-x {
+    & > .lyra-select__divider {
         margin-inline: 1rem;
     }
 }

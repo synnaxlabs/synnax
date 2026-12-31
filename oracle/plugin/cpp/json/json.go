@@ -12,7 +12,6 @@
 package json
 
 import (
-	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -236,11 +235,7 @@ func (p *Plugin) generateFile(
 		data.Unions = append(data.Unions, dispatch)
 	}
 
-	var buf bytes.Buffer
-	if err := jsonTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(jsonTemplate, data)
 }
 
 func (p *Plugin) processArrayWrapper(
@@ -328,18 +323,28 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	record, _ := resolution.RecordFields(s, data.table)
 	checked := fields
+	lessThanFields := record
+	var bases map[string]resolution.Field
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
 		checked = resolution.OwnedFields(s, form, data.table)
+		lessThanFields = form.Fields
+		bases = resolution.InheritedFields(form.Extends, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
+	serializer.Checks = append(
+		lessThans(lessThanFields, record, bases),
+		ruleChecks(checked, data)...,
+	)
+	serializer.Checks = append(serializer.Checks, fitDefaults(s, data.table)...)
+	serializer.SaveChecks = saveChecks(s, serializer.HasExtends, data.table)
 	if check, ok := samplesPerReadCheck(s, data); ok {
 		serializer.Checks = append(serializer.Checks, check)
 	}
@@ -433,17 +438,83 @@ func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	return append(checks, itemChecks(fields, data)...)
 }
 
-// lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
-// inherited fields included.
-func lessThans(s resolution.Type, table *resolution.Table) []checkData {
+// fitDefaults returns the steps of the lte rules on the fields of s, inherited fields
+// included. Each moves the default of an absent field to the value of the other field
+// when the pair would break the rule. A struct that extends another runs them again,
+// since it parses its own defaults after its parent's parse. A step skips s when either
+// field failed to parse or failed a rule.
+func fitDefaults(s resolution.Type, table *resolution.Table) []checkData {
 	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.FlatMap(
+		validation.AtMosts(s, table),
+		func(a validation.AtMost, _ int) []checkData {
+			field, bound := byName[a.Field], byName[a.Max]
+			_, fieldGuard := checkTarget(field)
+			_, boundGuard := checkTarget(bound)
+			fit := func(absent, given resolution.Field) checkData {
+				return checkData{
+					Invalid: fmt.Sprintf(
+						"!parser.has(%q) && %s%s > %s",
+						casing.FieldSnake(absent.Name),
+						fieldGuard+boundGuard,
+						"result."+memberName(field),
+						"result."+memberName(bound),
+					),
+					Call: fmt.Sprintf(
+						"result.%s = result.%s", memberName(absent), memberName(given),
+					),
+				}
+			}
+			return []checkData{fit(field, bound), fit(bound, field)}
+		},
+	)
+}
+
+// saveChecks returns the checks of the validate_save method of s, one for each lte rule
+// on its fields. When extends is true, the parents of s check their own rules.
+func saveChecks(
+	s resolution.Type,
+	extends bool,
+	table *resolution.Table,
+) []checkData {
+	rules := validation.AtMosts(s, table)
+	if extends {
+		rules = validation.OwnAtMosts(s, table)
+	}
+	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.Map(rules, func(a validation.AtMost, _ int) checkData {
+		return checkData{
+			Invalid: fmt.Sprintf(
+				"this->%s > this->%s",
+				memberName(byName[a.Field]),
+				memberName(byName[a.Max]),
+			),
+			Key:     casing.FieldSnake(a.Field),
+			Message: literal.CppString(a.Message()),
+		}
+	})
+}
+
+// lessThans returns the checks of the `@cpp validate lt` rules on fields, which compare
+// with the fields of siblings. A field that keeps the rule of its field in bases has no
+// check, since the parse of the base checks it.
+func lessThans(
+	fields, siblings []resolution.Field,
+	bases map[string]resolution.Field,
+) []checkData {
 	var checks []checkData
 	for _, f := range fields {
 		lt := validation.LessThan(f.Domains, "cpp")
 		if lt == nil {
 			continue
 		}
-		other, _ := lo.Find(fields, func(o resolution.Field) bool {
+		inherited := validation.LessThan(bases[f.Name].Domains, "cpp")
+		if inherited != nil && *inherited == *lt {
+			continue
+		}
+		other, _ := lo.Find(siblings, func(o resolution.Field) bool {
 			return o.Name == lt.Field
 		})
 		message := lt.Message
@@ -1360,7 +1431,7 @@ func (f fieldParser) intEnum(enumType string) string {
 // adding the JSON include when union lives in another namespace.
 func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 	unionType := domain.GetName(union, "cpp")
-	parseFn := "parse_" + lo.SnakeCase(unionType)
+	parseFn := "parse_" + casing.FieldSnake(unionType)
 	outputPath := f.data.foreignOutputPath(union)
 	if outputPath == "" {
 		return unionType, parseFn
@@ -1372,8 +1443,11 @@ func (f fieldParser) unionNames(union resolution.Type) (string, string) {
 func (f fieldParser) union(union resolution.Type) string {
 	unionType, parseFn := f.unionNames(union)
 	if f.field.Optional {
+		// A null value counts as absent, as it does for any other optional field.
 		return fmt.Sprintf(
-			`parser.has("%s") ? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			`parser.has("%s") && !parser.field<x::json::json>("%s").is_null() `+
+				`? std::optional<%s>(%s(parser.child("%s"))) : std::nullopt`,
+			f.jsonName,
 			f.jsonName,
 			f.cppType,
 			parseFn,
@@ -1868,6 +1942,9 @@ type serializerData struct {
 	IsGeneric      bool
 	// Checks holds the checks that parse runs on the parsed value.
 	Checks []checkData
+	// SaveChecks holds the checks of the validate_save method, which parse does not run
+	// because a stored value can break them.
+	SaveChecks []checkData
 }
 
 // checkData is a parse check that reports Message on the JSON key Key when the C++
@@ -1882,6 +1959,26 @@ type checkData struct {
 	Message    string
 	Pattern    string
 	PatternVar string
+}
+
+// Self returns the C++ type that the serializer's methods belong to.
+func (s serializerData) Self() string {
+	if !s.IsGeneric {
+		return s.Name
+	}
+	return s.Name + "<" + s.TypeParamNames + ">"
+}
+
+// Prefix returns what comes before the definition of a method of the serializer's
+// type: a template header for a generic type, and inline for any other type.
+func (s serializerData) Prefix() string {
+	if !s.IsGeneric {
+		return "inline "
+	}
+	params := lo.Map(s.TypeParams, func(tp typeParamData, _ int) string {
+		return "typename " + tp.Name
+	})
+	return "template <" + strings.Join(params, ", ") + ">\n"
 }
 
 type parentTypeData struct {

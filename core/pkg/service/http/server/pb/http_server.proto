@@ -45,50 +45,6 @@ message HealthCheck {
   optional Response response = 6;
 }
 
-// Request identifies the request that a write task sends.
-message Request {
-  // method is the method of the request.
-  .x.http.pb.Method method = 1;
-  // path is the path appended to the base URL. Empty requests the base URL.
-  string path = 2;
-  // query are the query parameters of the request, in sorted order.
-  repeated .x.http.pb.QueryParam query = 3;
-}
-
-// ReadRequest identifies the request that a read task polls.
-message ReadRequest {
-  // method is the method of the request.
-  .x.http.pb.Method method = 1;
-  // path is the path appended to the base URL. Empty requests the base URL.
-  string path = 2;
-  // query are the query parameters of the request, in sorted order.
-  repeated .x.http.pb.QueryParam query = 3;
-}
-
-// Read binds a value in the responses of a request to a channel.
-message Read {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // request is the request whose responses hold the value.
-  ReadRequest request = 2;
-  // pointer is the JSON Pointer to the value in the response body.
-  string pointer = 3;
-  // channel is the channel that holds the samples of the value.
-  uint32 channel = 4;
-}
-
-// Write binds a request to the channel whose commands send it.
-message Write {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // request is the request that commands send.
-  Request request = 2;
-  // channel is the channel whose commands send the request.
-  uint32 channel = 3;
-  // field is the ICD field whose values the commands of the channel set, if any.
-  optional string field = 4;
-}
-
 // StatusDetails identifies the server and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the server belongs to.
@@ -101,6 +57,7 @@ message StatusDetails {
 
 // Server is an HTTP server that a rack's Driver connects to.
 message Server {
+  reserved 13;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -122,14 +79,10 @@ message Server {
   .service.http_auth.pb.Auth auth = 9;
   // health_check is the request that the Driver checks the server with.
   HealthCheck health_check = 10;
-  // reads bind the values that read tasks poll to channels.
-  repeated Read reads = 11;
-  // writes bind the requests that write tasks send to channels.
-  repeated Write writes = 12;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 13;
+  optional .service.status.pb.Status status = 11;
   // group is the group the server sits in, if any.
-  optional string group = 14;
+  optional string group = 12;
 }
 message WhereList {
   repeated Where values = 1;
@@ -164,6 +117,7 @@ message GroupKeyList {
 
 // Where is a filter that selects HTTP servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

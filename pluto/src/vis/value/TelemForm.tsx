@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, type schematic } from "@synnaxlabs/client";
+import { type channel, DataType, type vis } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep, notation } from "@synnaxlabs/x";
@@ -15,12 +15,10 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Notation } from "@/notation";
+import { Unit } from "@/unit";
 import { Staleness } from "@/vis/staleness";
 
-type ValueTelemFormT = Pick<
-  schematic.NumericTelemConfig,
-  "channel" | "rollingAverage" | "precision" | "notation"
-> & { units: string };
+type ValueTelemFormT = vis.NumericTelemConfig & Unit.Settings;
 
 const path = deep.path<ValueTelemFormT>();
 
@@ -58,12 +56,7 @@ export const FormatSection = (): ReactElement => {
           bounds={notation.PRECISION_BOUNDS}
         />
       </Input.Item>
-      <Form.TextField
-        path={path.units}
-        label="Units"
-        align="start"
-        padHelpText={false}
-      />
+      <Unit.Field channel={value.channel} settings={value} onChange={onChange} />
     </Form.Section>
   );
 };

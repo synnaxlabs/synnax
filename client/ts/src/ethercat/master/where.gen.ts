@@ -19,13 +19,14 @@ import {
   type Where,
 } from "@/ethercat/master/types.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Master, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Master, Where, "groups" | "grouped" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Master,
@@ -66,6 +67,8 @@ const inputsShape = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the masters in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /** projects matches the masters in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -85,31 +88,35 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, [
-        "and",
-        "or",
-        "not",
-        "key",
-        "name",
-        "interface",
-        "rack",
-        "groups",
-        "grouped",
-      ]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    [
+      "and",
+      "or",
+      "not",
+      "key",
+      "name",
+      "interface",
+      "rack",
+      "groups",
+      "grouped",
+      "projects",
+    ],
+  );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [
@@ -118,6 +125,7 @@ export const LIST_FIELDS: readonly string[] = [
   "name",
   "interface",
   "group",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

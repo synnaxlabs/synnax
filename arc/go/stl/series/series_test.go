@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/series"
+	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -23,14 +24,16 @@ import (
 
 var _ = Describe("Series", func() {
 	var (
-		rt *testutil.Runtime
-		ss *series.ProgramState
+		rt   *testutil.Runtime
+		ss   *series.ProgramState
+		strs *strings.ProgramState
 	)
 
 	BeforeEach(func(ctx SpecContext) {
 		rt = testutil.NewRuntime(ctx)
 		ss = series.NewProgramState()
-		MustSucceed(series.NewHost(ctx, rt.Underlying(), ss))
+		strs = strings.NewProgramState()
+		MustSucceed(series.NewHost(ctx, rt.Underlying(), ss, strs))
 		rt.Passthrough(ctx, "series")
 	})
 
@@ -890,6 +893,36 @@ var _ = Describe("Series", func() {
 	describeF32()
 	describeF64()
 
+	Describe("set_element of a view", func() {
+		It("Should leave the memory that the view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV[int64](1, 2)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_i64",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.I64(9),
+			)
+			Expect(MustBeOK(ss.Get(h)).Unmarshal[int64]()).To(Equal([]int64{9, 2}))
+			Expect(shared.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
+		})
+
+		It("Should leave the memory that a bool view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV(false, false)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_bool",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.U32(1),
+			)
+			Expect(MustBeOK(ss.Get(h)).ValueAt[bool](0)).To(BeTrue())
+			Expect(shared.ValueAt[bool](0)).To(BeFalse())
+		})
+	})
+
 	Describe("negate", func() {
 		It("Should negate signed i32 types", func(ctx SpecContext) {
 			for _, suffix := range []string{"i8", "i16", "i32"} {
@@ -1202,11 +1235,16 @@ var _ = Describe("Series", func() {
 			Expect(ser.Len()).To(BeZero())
 		})
 
-		It("Should ignore the requested length", func(ctx SpecContext) {
-			h := callU32(ctx, "create_empty_str", testutil.U32(3))
-			res := call(ctx, "len", testutil.U32(h))
-			Expect(testutil.AsU64(res[0])).To(BeZero())
-		})
+		It(
+			"Should fill the requested length with empty strings",
+			func(ctx SpecContext) {
+				h := callU32(ctx, "create_empty_str", testutil.U32(3))
+				Expect(MustBeOK(ss.Get(h)).Unmarshal[string]()).
+					To(Equal([]string{"", "", ""}))
+				res := call(ctx, "len", testutil.U32(h))
+				Expect(testutil.AsU64(res[0])).To(Equal(uint64(3)))
+			},
+		)
 
 		It("Should return a distinct handle on each call", func(ctx SpecContext) {
 			h1 := callU32(ctx, "create_empty_str", testutil.U32(0))

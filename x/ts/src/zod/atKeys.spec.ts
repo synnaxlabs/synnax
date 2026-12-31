@@ -70,4 +70,11 @@ describe("parse error key presence", () => {
       "  at a.b\n    × expected string, received {}",
     );
   });
+
+  it("should mark a missing key named after an inherited property as missing", () => {
+    const schema = z.object({ constructor: z.string(), name: z.string() });
+    expect(messageOf(schema, { name: "a" })).toContain(
+      '✗ "constructor": <missing>  × expected string',
+    );
+  });
 });

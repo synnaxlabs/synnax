@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -169,8 +168,7 @@ var _ = Describe("Clock continuation", func() {
 		Expect(ok).To(BeFalse())
 		ch = state.NewChannel(1, state.Segment{ID: 1, Clock: 20},
 			state.Segment{ID: 2, Clock: 10})
-		clock, ok := ch.NewestClock()
-		Expect(ok).To(BeTrue())
+		clock := MustBeOK(ch.NewestClock())
 		Expect(clock).To(Equal(uint32(10)))
 	})
 
@@ -287,14 +285,13 @@ var _ = Describe("Clock continuation", func() {
 		Expect(pick(1)).To(BeZero())
 		release := func() {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete([]uint32{10}, s.Drops(), 50, 80))
+			d := MustSucceed(beginDelete(s, []uint32{10}, s.Drops(), 50, 80))
 			Expect(d.Release()).To(Succeed())
 		}
 		release()
 		Expect(w.ClaimFrom(ctx, 90)).To(Succeed())
 		release()
-		Expect(s.BeginDelete([]uint32{10}, s.Drops(), 90, 100)).Error().
-			To(MatchError(claim.ErrHeld))
+		expectClaimFrom(ctx, s, 10, 90)
 	})
 
 	It("Should repick after an intervening clock commit even at idle open", func() {

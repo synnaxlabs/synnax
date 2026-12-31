@@ -11,7 +11,7 @@ package service_test
 
 import (
 	"fmt"
-	"runtime"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -111,6 +111,33 @@ var _ = Describe("Folder text upgrade", func() {
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
+	It("Should write the path of a channel in place of its key in an Arc", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stand := folder("Stand A")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt"},
+			func(cs []channelv1.Channel) {
+				cs[0].Internal, cs[0].Group = true, &stand.Key
+				cs[1].Group = &stand.Key
+			},
+			stand,
+		)
+		const program = "func f(c chan f32) { c = 5.0 }\ninterval(1s) -> f(c=%s)"
+		arcs := storeArcs(ctx, n, []string{
+			fmt.Sprintf(program, strconv.Itoa(int(stored[1].Key()))),
+			fmt.Sprintf(program, "4000000"),
+		}, nil)
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(sourceOf(ctx, n, arcs[0])).
+			To(Equal(fmt.Sprintf(program, "'Stand A.pt_2'")))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal(fmt.Sprintf(program, "4000000")))
+	})
+
 	// A v0.62 Core moved a folder with no check of its own chain, so a store can hold a
 	// folder whose chain comes back to it.
 	It("Should open a v0.62 store that holds a channel in a folder whose chain comes "+
@@ -127,23 +154,6 @@ var _ = Describe("Folder text upgrade", func() {
 			plant,
 			rig,
 		)
-		done := make(chan error, 1)
-		go func() {
-			l, err := layer.Open(ctx, n)
-			if err == nil {
-				err = l.Close(ctx)
-			}
-			done <- err
-		}()
-		select {
-		case err := <-done:
-			Expect(err).ToNot(HaveOccurred())
-		case <-time.After(5 * time.Second):
-			buf := make([]byte, 1<<16)
-			Fail(fmt.Sprintf(
-				"the layer did not open in 5s:\n%s",
-				buf[:runtime.Stack(buf, true)],
-			))
-		}
-	})
+		MustOpenContext(layer.Open(ctx, n))
+	}, SpecTimeout(30*time.Second))
 })

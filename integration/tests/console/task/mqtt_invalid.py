@@ -20,6 +20,7 @@ from examples.mqtt_sim import MQTTSim
 from console.task.mqtt import BROKER_FIELD_LABEL, MQTTRead
 from synnax import mqtt
 from tests.console.task.mqtt_case import MQTTCase
+from tests.driver.task import assert_start_rejected
 from x import net
 
 TOPIC = "plant/sensors"
@@ -32,21 +33,20 @@ class MQTTInvalidConfig(MQTTCase):
 
     A new task takes the only configured broker, so a second broker leaves it empty.
 
-    Tests (run sequentially on one task page):
+    Tests (run sequentially):
         1. No broker selected: the form blocks the deploy.
         2. Wildcard topic: the form blocks the deploy at the topic field.
         3. No enabled entries: the form blocks the deploy, the footer shows the
            failure, and the task does not start.
         4. Broker down: the Driver warns until the broker returns, then runs.
-        5. Duplicate channel: a second task on the same field is rejected while
-           the first one runs.
+        5. Duplicate channel: a second task that writes the channels of the first one
+           is rejected while the first one runs.
     """
 
     second: mqtt.broker.Broker | None = None
 
     def delete_test_servers(self) -> None:
-        """Delete the second broker too. Its reads keep their channels from deletion,
-        so the teardown deletes it before the channels."""
+        """Delete the second broker too."""
         super().delete_test_servers()
         if self.second is not None:
             self.client.mqtt.brokers.delete(self.second.key)
@@ -67,7 +67,8 @@ class MQTTInvalidConfig(MQTTCase):
                 rack=rack.key,
                 name=f"{self.device_name} 2",
                 address=net.Address(host=MQTTSim.host, port=MQTTSim.port),
-            )
+            ),
+            rename_if_taken=True,
         )
         page = self.create_page(MQTTRead, prefix="MQTT Console Invalid")
         self.assert_device_required(page, label=BROKER_FIELD_LABEL)
@@ -112,14 +113,19 @@ class MQTTInvalidConfig(MQTTCase):
         self.console.tasks.wait_for_state(page.page_name, "running")
 
     def test_duplicate_channel(self, page: MQTTRead) -> None:
-        """Deploy a second task on the same fields of the same topic while the first
-        one runs; the Console reuses the channels and the Driver rejects the writer."""
+        """Start a second task that writes the channels of the first one while that one
+        runs; the Core rejects the writer. A script makes the task, since the form does
+        not offer a channel that another task writes."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        # Page objects locate their pane by task type, so the first tab closes before a
-        # second read task opens.
-        self.console.close_all_tabs()
-        second = self.create_page(MQTTRead, prefix="MQTT Console Duplicate")
-        self.select_broker(second)
-        second.add_topics([TOPIC])
-        self.assert_driver_rejects(second, label="duplicate channel")
+        first = mqtt.ReadTask(self.retrieve_task(page.page_name))
+        second = mqtt.ReadTask(
+            name=f"{page.page_name} 2",
+            device=first.config.device,
+            entries=first.config.entries,
+        )
+        message = assert_start_rejected(self.client, second, "duplicate channel")
+        assert f"currently held by [{page.page_name}]" in message, (
+            f"The rejection should name the first task, got {message!r}"
+        )
+        self.log(f"  Correctly rejected (duplicate channel): {message}")
         self.console.tasks.stop(page.page_name)

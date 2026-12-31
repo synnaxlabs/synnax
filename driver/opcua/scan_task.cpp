@@ -29,6 +29,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
@@ -141,7 +142,9 @@ ServerCertificates::save(const std::string &name, const std::string &pem) {
     stored.name = name;
     stored.pem = pem;
     synnax::certificate::Certificate created = std::move(stored);
-    if (const auto err = this->client->certificates.create(created)) return {{}, err};
+    if (const auto err = this->client->certificates
+                             .create(created, "", {.rename_if_taken = true}))
+        return {{}, err};
     const auto key = std::get<synnax::certificate::StoredCertificate>(created).key;
     this->keys.emplace(pem, key);
     return {key, x::errors::NIL};
@@ -288,12 +291,13 @@ x::errors::Error Scanner::check_health(
         warn(failure_message(err, cfg, "Failed to read certificate"), err.data());
         return err;
     }
-    std::string parked;
+    std::string unconfirmed;
+    if (cfg.server_certificate_unconfirmed && cfg.server_certificate.has_value())
+        unconfirmed = cfg.server_certificate->thumbprint();
     const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
-    if (pin || !server.unresolved.empty() ||
-        this->conn_pool->last_reply(cfg) <= previous) {
+    if (pin || this->conn_pool->last_reply(cfg) <= previous) {
         auto [conn, conn_err] = pin ? this->conn_pool->acquire_for_pin(
                                           cfg,
                                           SCAN_LOG_PREFIX
@@ -319,24 +323,23 @@ x::errors::Error Scanner::check_health(
                     cert->pem()
                 );
                 if (!err)
-                    err = this->ctx->client->opcua.servers
-                              .dispatch(
-                                  server.key,
-                                  {srv::pin({
-                                      .endpoint = cfg.endpoint,
-                                      .policy = cfg.security_policy,
-                                      .certificate = certificate,
-                                  })}
-                              )
-                              .second;
+                    err = this->ctx->client->opcua.servers.dispatch(
+                        server.key,
+                        {srv::pin({
+                            .endpoint = cfg.endpoint,
+                            .policy = cfg.security_policy,
+                            .certificate = certificate,
+                            .unconfirmed = true,
+                        })}
+                    );
                 if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
                     status.description = err.data();
                     return err;
                 }
+                unconfirmed = cert->thumbprint();
             }
-        parked = this->resolve(server, conn);
     } else
         this->checked[key] = x::telem::Timestamp::now();
 
@@ -357,59 +360,14 @@ x::errors::Error Scanner::check_health(
                              this->renewal.thumbprint + " on the server before " +
                              current.certificate.not_after().iso8601() +
                              ", when the current certificate expires.";
-    } else if (!parked.empty()) {
+    } else if (!unconfirmed.empty()) {
         status.variant = synnax::status::VARIANT_WARNING;
-        status.message = "Failed to resolve node IDs";
-        status.description = parked;
+        status.message = "Server certificate trusted automatically";
+        status.description = "No person has checked the certificate " + unconfirmed +
+                             ". Edit the connection of the device and compare the "
+                             "thumbprint with the one that the server shows.";
     }
     return x::errors::NIL;
-}
-
-std::string
-Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) const {
-    if (server.unresolved.empty()) return "";
-    const auto timeout = std::chrono::milliseconds(
-        connection::from_server(server.connection).client_timeout_ms
-    );
-    if (const auto err = read_namespaces(
-            conn,
-            std::chrono::steady_clock::now() + timeout
-        ))
-        return "Failed to read the namespaces of the server: " + err.data();
-    const auto &namespaces = conn.server().namespaces;
-    std::string parked;
-    const auto park = [&parked](const std::string &from, const std::string &why) {
-        if (!parked.empty()) parked += ' ';
-        parked += "Node " + from + " stays unresolved: " + why + ".";
-    };
-    for (const auto &entry: server.unresolved) {
-        const auto [key, from] = std::visit(
-            [](const auto &binding) { return std::pair{binding.key, binding.node}; },
-            entry
-        );
-        auto [node, parse_err] = types::NodeId::parse(from);
-        const auto id = parse_err ? std::nullopt : node.resolve(namespaces);
-        if (!id.has_value()) {
-            park(from, "it is not a valid node ID");
-            continue;
-        }
-        const auto to = types::NodeId::to_string(*id, namespaces);
-        if (to.starts_with("ns=")) {
-            park(from, "the server lists no namespace with its index");
-            continue;
-        }
-        const auto action = srv::resolve({
-            .key = key,
-            .from = from,
-            .node = to,
-            .endpoint = server.connection.endpoint,
-        });
-        if (const auto err = this->ctx->client->opcua.servers
-                                 .dispatch(server.key, {action})
-                                 .second)
-            park(from, err.data());
-    }
-    return parked;
 }
 
 x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &servers) {
@@ -632,10 +590,19 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     return {std::move(nodes), x::errors::NIL};
 }
 
+/// @returns the warning for a list that leaves out count things, such as nodes, whose
+/// text, such as identifiers, is not valid UTF-8.
+std::string
+left_out(const size_t count, const std::string &things, const std::string &text) {
+    return things + " left out because their " + text +
+           " are not valid UTF-8: " + std::to_string(count) + ".";
+}
+
 /// @brief lists the members of the structure value of a variable, at path. A node that
 /// holds no structure, and a member that holds an array, have no members.
 /// @returns x::errors::VALIDATION if the structure type of the node does not build, or
-/// if path is not empty and does not name a structure member of the node's value.
+/// if path is not empty and does not name a structure member of the node's value. Also
+/// VALIDATION, with the other members, if the name of a member is not valid UTF-8.
 std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     const connection::Pool::Connection &conn,
     const UA_NodeId &id,
@@ -675,7 +642,13 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     // No field names an element of an array, so an array lists no members.
     std::vector<types::Node> members;
     if (member.is_array) return {std::move(members), x::errors::NIL};
+    size_t unnamed = 0;
     for (const auto &m: structure::Types::members(*member.type)) {
+        // The reply cannot hold the name exactly, so no field could name the member.
+        if (!x::strings::valid_utf8(m.name)) {
+            ++unnamed;
+            continue;
+        }
         auto member_path = path;
         member_path.push_back(m.name);
         members.emplace_back(
@@ -687,6 +660,14 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
             structure::to_string(member_path)
         );
     }
+    if (unnamed > 0)
+        return {
+            std::move(members),
+            x::errors::Error(
+                x::errors::VALIDATION,
+                left_out(unnamed, "Members", "names")
+            )
+        };
     return {std::move(members), x::errors::NIL};
 }
 
@@ -702,7 +683,8 @@ struct Search {
     std::vector<Found> variables;
     /// @brief whether the search stopped at a limit before it found every variable.
     bool truncated = false;
-    /// @brief why each object that failed to browse was skipped.
+    /// @brief why variables under an object are missing, for each object that failed to
+    /// browse or that holds nodes whose identifiers are not valid UTF-8.
     std::vector<x::errors::Error> skipped;
 };
 
@@ -755,6 +737,12 @@ std::pair<Search, x::errors::Error> find_variables(
                 continue;
             }
             search.truncated = search.truncated || results[i].truncated;
+            if (results[i].unnamed > 0)
+                search.skipped.emplace_back(
+                    x::errors::VALIDATION,
+                    objects[head + i].node.to_string() + ": " +
+                        left_out(results[i].unnamed, "Nodes", "identifiers")
+                );
             for (auto &ref: results[i].references) {
                 if (ref.node_class != UA_NODECLASS_VARIABLE &&
                     ref.node_class != UA_NODECLASS_OBJECT)
@@ -1032,6 +1020,7 @@ void Scanner::browse_nodes(
     x::errors::Error err;
     std::vector<types::Node> nodes;
     bool truncated = false;
+    size_t unnamed = 0;
     if (args.field.empty()) {
         auto [results, browse_err] = connection.browse({start}, deadline);
         err = browse_err ? browse_err : results[0].err;
@@ -1039,6 +1028,7 @@ void Scanner::browse_nodes(
             const auto &refs = results[0].references;
             std::tie(nodes, err) = to_nodes(connection, refs, deadline);
             truncated = results[0].truncated || nodes.size() < refs.size();
+            unnamed = results[0].unnamed;
         }
     }
     x::errors::Error members_err;
@@ -1052,7 +1042,7 @@ void Scanner::browse_nodes(
         for (auto &m: members)
             nodes.push_back(std::move(m));
         // A member has no children besides its own members.
-        if (args.field.empty())
+        if (args.field.empty() || !members.empty())
             members_err = list_err;
         else
             err = list_err;
@@ -1069,10 +1059,16 @@ void Scanner::browse_nodes(
         channels.push_back(node.to_json());
     status.message = "Browsed nodes";
     status.variant = synnax::status::VARIANT_SUCCESS;
+    if (unnamed > 0) {
+        status.message = "Failed to list all nodes";
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.description = left_out(unnamed, "Nodes", "identifiers");
+    }
     if (members_err) {
         status.message = "Failed to list structure members";
         status.variant = synnax::status::VARIANT_WARNING;
-        status.description = members_err.data();
+        if (!status.description.empty()) status.description += ' ';
+        status.description += members_err.data();
     }
     status.details.data = {{"channels", channels}, {"truncated", truncated}};
     ctx->set_status(status);

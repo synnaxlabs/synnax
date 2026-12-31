@@ -199,18 +199,20 @@ vent_cmd == 1 => lib.tank_a.vent
 		server, docURI = SetupTestServer(lsp.Config{
 			NewRoot: func() *symbol.Symbol {
 				loader := text.NewLoader(text.LoaderConfig{
-					Source: func(_ context.Context, path string) (text.Text, error) {
+					Source: func(_ context.Context, path string) (text.Module, error) {
 						if path != "lib" {
-							return text.Text{}, errors.Wrapf(
+							return text.Module{}, errors.Wrapf(
 								symbol.ErrModuleNotFound, "%q", path,
 							)
 						}
-						return text.Text{
-							Raw: "export " + body + "export " + declaration,
+						return text.Module{
+							Text: text.Text{
+								Raw: "export " + body + "export " + declaration,
+							},
+							Channels: channels,
 						}, nil
 					},
-					Channels: channels,
-					Ambient:  stl.NewSymbols,
+					Ambient: stl.NewSymbols,
 				})
 				return symbol.NewRoot(
 					channels, stl.NewSymbols(), symbol.WithModules(loader),
@@ -398,22 +400,12 @@ stage relay(r sequence) {
 		client *MockClient
 	)
 	BeforeEach(func() {
-		channel := func(id int, name string, t types.Type) symbol.Symbol {
-			return symbol.Symbol{
-				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
-			}
-		}
-		channels := StaticResolver{
-			channel(1, "tank_pt", types.U8()),
-			channel(2, "vent_cmd", types.U8()),
-			channel(3, "skip_cmd", types.Bool()),
-			channel(4, "start_cmd", types.Bool()),
-		}
-		server, docURI, client = SetupTestServerWithClient(lsp.Config{
-			NewRoot: func() *symbol.Symbol {
-				return symbol.NewRoot(channels, stl.NewSymbols())
-			},
-		})
+		server, docURI, client = SetupChannelServer(
+			Channel(1, "tank_pt", types.U8()),
+			Channel(2, "vent_cmd", types.U8()),
+			Channel(3, "skip_cmd", types.Bool()),
+			Channel(4, "start_cmd", types.Bool()),
+		)
 	})
 	position := func(line, char uint32) protocol.TextDocumentPositionParams {
 		return protocol.TextDocumentPositionParams{

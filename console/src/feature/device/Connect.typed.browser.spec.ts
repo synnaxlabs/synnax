@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { rack } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { Device } from "@/feature/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 
@@ -44,7 +43,10 @@ describe("Device.useConnectModal with Modbus servers", () => {
       [{ integration: "modbus", rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: host },
     });
     const { answered } = await answerNextCommand(client, scan, {
@@ -55,7 +57,7 @@ describe("Device.useConnectModal with Modbus servers", () => {
     await waitFor(async () => {
       const servers = await client.modbus.servers.retrieve({ rack: rack.key });
       expect(servers.map(({ connection }) => connection)).toEqual([
-        expect.objectContaining({ transport: "tcp", address: { host, port: 502 } }),
+        expect.objectContaining({ transport: "tcp", address: { host } }),
       ]);
     });
   });
@@ -68,7 +70,7 @@ describe("Device.useConnectModal with typed serial ports", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Serial port/), {
       target: { value: "/dev/ttyUSB7" },
     });
     pressSubmit();
@@ -82,14 +84,14 @@ describe("Device.useConnectModal with typed serial ports", () => {
 describe("Device.useConnectModal for Kafka", () => {
   it("should open the typed cluster form from the picker", async () => {
     await openPicker("kafka");
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+    expect(await screen.findByPlaceholderText("Cluster name")).toBeTruthy();
   });
 });
 
 describe("Device.useConnectModal for MQTT", () => {
   it("should open the typed broker form from the picker", async () => {
     await openPicker("mqtt");
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+    expect(await screen.findByPlaceholderText("Broker name")).toBeTruthy();
   });
 });
 
@@ -97,6 +99,13 @@ describe("Device.useConnectModal for RTSP", () => {
   it("should open the camera form from the picker", async () => {
     await openPicker("rtsp");
     expect(await screen.findByPlaceholderText("Camera name")).toBeTruthy();
+  });
+});
+
+describe("Device.useConnectModal for Allen-Bradley", () => {
+  it("should open the controller form from the picker", async () => {
+    await openPicker("logix");
+    expect(await screen.findByPlaceholderText("Controller name")).toBeTruthy();
   });
 });
 
@@ -113,7 +122,7 @@ describe("Device.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
       target: { value: uniqueName("can_bus") },
     });
-    fireEvent.change(screen.getByPlaceholderText("can0"), {
+    fireEvent.change(screen.getByLabelText(/^Interface/), {
       target: { value: "can1" },
     });
     pressSubmit();
@@ -133,7 +142,7 @@ describe("Device.useConnectModal for TCP", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "10.0.0.9" },
     });
     commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5030");

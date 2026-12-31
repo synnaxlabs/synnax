@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -349,12 +350,7 @@ TEST(testConfig, testArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("array");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should report error when required array field does not exist.
@@ -379,12 +375,7 @@ TEST(testConfig, testOptionalArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("array", {6, 7, 8});
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should report no error for valid parser with no field access.
@@ -428,6 +419,62 @@ TEST(testConfig, testParseFromFileFailure) {
     expect_one_error(parser, "", "failed to open file: nonexistent_file.json");
 }
 
+/// @brief it should give the position and the reason of a syntax error, and not the
+/// text that the parser read.
+TEST(testConfig, testSyntaxErrorHidesText) {
+    const std::string at = "[json.exception.parse_error.101] parse error at line ";
+    // A missing closing quote.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": \"hunter2\n}")),
+        "",
+        at + "3, column 0: syntax error while parsing value - invalid string: control "
+             "character U+000A (LF) must be escaped to \\u000A or \\n"
+    );
+    // A missing colon.
+    expect_one_error(
+        Parser(std::string("{\n\"password\" hunter2\n}")),
+        "",
+        at + "2, column 12: syntax error while parsing object separator - invalid "
+             "literal; expected ':'"
+    );
+    // A missing opening quote.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": hunter2\"\n}")),
+        "",
+        at + "2, column 13: syntax error while parsing value - invalid literal"
+    );
+    // Text that looks like the end of the parser's own message.
+    expect_one_error(
+        Parser(std::string("{\n\"password\": \"'; expected hunter2")),
+        "",
+        at + "2, column 33: syntax error while parsing value - invalid string: missing "
+             "closing quote"
+    );
+}
+
+/// @brief it should report a number that is out of range without its text.
+TEST(testConfig, testNumberOverflowHidesText) {
+    expect_one_error(
+        Parser(std::string(R"({"password": 72e999})")),
+        "",
+        "[json.exception.out_of_range.406] number overflow"
+    );
+}
+
+/// @brief it should not show a password from a config file with a broken quote.
+TEST(testConfig, testParseFromFileHidesPassword) {
+    const std::string test_file = "broken_quote_config.json";
+    std::ofstream(test_file) << "{\n  \"connection\": {\n"
+                             << "    \"password\": \"hunter2,\n    \"port\": 9090\n"
+                             << "  }\n}";
+    const auto parser = Parser::from_file_path(test_file);
+    std::remove(test_file.c_str());
+    ASSERT_FALSE(parser.ok());
+    const auto message = parser.error().message();
+    EXPECT_TRUE(message.contains("line 4, column 0")) << message;
+    EXPECT_FALSE(message.contains("hunter2")) << message;
+}
+
 /// @brief it should report error when parsing file with invalid JSON.
 TEST(testConfig, testParseFromFileInvalidJSON) {
     std::string test_file = "invalid_config.json";
@@ -448,7 +495,7 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     std::remove(test_file.c_str());
 }
 
-/// @brief it should add custom xerror as field error.
+/// @brief it should add custom error as a field error.
 TEST(testConfig, testFieldErrWithXError) {
     const json j = {};
     Parser parser(j);
@@ -551,6 +598,13 @@ void expect_three_items(const std::vector<ArrayItem> &items) {
         EXPECT_EQ(items[i].name, "item" + std::to_string(i + 1));
         EXPECT_EQ(items[i].id, i + 1);
     }
+}
+
+/// @brief parses each element of the items field of parser as an ArrayItem.
+std::vector<ArrayItem> map_items(Parser &parser) {
+    return parser.map<ArrayItem>("items", [](Parser &p) -> std::pair<ArrayItem, bool> {
+        return {ArrayItem(p), true};
+    });
 }
 
 struct MixedInnerConfig {
@@ -799,12 +853,7 @@ TEST(testConfig, testFieldNoArgsWithRootArray) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>();
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 5);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
-    ASSERT_EQ(values[3], 4);
-    ASSERT_EQ(values[4], 5);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3, 4, 5}));
 }
 
 /// @brief it should parse root string array when no path argument is provided.
@@ -813,10 +862,7 @@ TEST(testConfig, testFieldNoArgsWithRootArrayStrings) {
     Parser parser(j);
     const auto values = parser.field<std::vector<std::string>>();
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 3);
-    ASSERT_EQ(values[0], "a");
-    ASSERT_EQ(values[1], "b");
-    ASSERT_EQ(values[2], "c");
+    ASSERT_EQ(values, (std::vector<std::string>{"a", "b", "c"}));
 }
 
 /// @brief it should parse root array of constructible types with no path argument.
@@ -886,10 +932,7 @@ TEST(testConfig, testFieldEmptyStringEquivalentToNoArgs) {
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>("");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(values.size(), 3);
-    ASSERT_EQ(values[0], 1);
-    ASSERT_EQ(values[1], 2);
-    ASSERT_EQ(values[2], 3);
+    ASSERT_EQ(values, (std::vector<int>{1, 2, 3}));
 }
 
 /// @brief it should parse map fields with string keys successfully.
@@ -1403,10 +1446,7 @@ TEST(testConfig, testMapMethod) {
           {{"name", "item3"}, {"id", 3}}}}
     };
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     EXPECT_TRUE(parser.ok());
     expect_three_items(items);
 }
@@ -1439,10 +1479,7 @@ TEST(testConfig, testMapMethodWithFilter) {
 TEST(testConfig, testMapMethodFieldDoesNotExist) {
     const json j = {};
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items", "this field is required");
 }
 
@@ -1450,10 +1487,7 @@ TEST(testConfig, testMapMethodFieldDoesNotExist) {
 TEST(testConfig, testMapMethodFieldNotArray) {
     const json j = {{"items", "not an array"}};
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items", "expected an array");
 }
 
@@ -1466,10 +1500,7 @@ TEST(testConfig, testMapMethodWithErrors) {
           {{"name", "item3"}, {"id", 3}}}}
     };
     Parser parser(j);
-    const auto items = parser.map<ArrayItem>(
-        "items",
-        [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
-    );
+    const auto items = map_items(parser);
     expect_one_error(parser, "items.1.id", "This field is required");
 }
 
@@ -1534,10 +1565,7 @@ TEST(testConfig, testVectorStringToInt) {
     Parser parser(j);
     const auto ports = parser.field<std::vector<int>>("ports");
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(ports.size(), 3);
-    ASSERT_EQ(ports[0], 8080);
-    ASSERT_EQ(ports[1], 8443);
-    ASSERT_EQ(ports[2], 3000);
+    ASSERT_EQ(ports, (std::vector<int>{8080, 8443, 3000}));
 }
 
 /// @brief it should report error for invalid string to number conversion.
@@ -1902,20 +1930,31 @@ TEST(CheckIncreasing, BindTheComparedField) {
 /// @brief returns true for an item that is not disabled.
 const auto enabled = [](const bool disabled) { return !disabled; };
 
-/// @brief it should accept a read that holds the limit.
-TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
-    const Parser parser(json::object());
-    const std::vector<bool> disabled{false, true, false};
+/// @brief checks the samples per read of the items that are not disabled, against a
+/// limit of 100, with the message "bad" bound to sample_rate.
+void check_enabled(
+    const Parser &parser,
+    const double sample_rate,
+    const double stream_rate,
+    const std::vector<bool> &disabled
+) {
     check_samples_per_read(
         parser,
         "sample_rate",
-        100,
-        2,
+        sample_rate,
+        stream_rate,
         disabled,
         enabled,
         100,
         "bad"
     );
+}
+
+/// @brief it should accept a read that holds the limit.
+TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false, true, false};
+    check_enabled(parser, 100, 2, disabled);
     EXPECT_TRUE(parser.ok());
 }
 
@@ -1923,16 +1962,7 @@ TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
 TEST(CheckSamplesPerRead, BindReadOverLimit) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false, true, false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        102,
-        2,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 102, 2, disabled);
     ASSERT_EQ(parser.errors->size(), 1);
     EXPECT_EQ((*parser.errors)[0]["path"], "sample_rate");
     EXPECT_EQ((*parser.errors)[0]["message"], "bad");
@@ -1942,20 +1972,11 @@ TEST(CheckSamplesPerRead, BindReadOverLimit) {
 TEST(CheckSamplesPerRead, FloorSamplesAndCountOneItem) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false, true, false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        101.9,
-        2,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 101.9, 2, disabled);
     const std::vector<bool> none{true, true};
-    check_samples_per_read(parser, "sample_rate", 200, 2, none, enabled, 100, "bad");
+    check_enabled(parser, 200, 2, none);
     EXPECT_TRUE(parser.ok());
-    check_samples_per_read(parser, "sample_rate", 202, 2, none, enabled, 100, "bad");
+    check_enabled(parser, 202, 2, none);
     EXPECT_FALSE(parser.ok());
 }
 
@@ -1963,16 +1984,7 @@ TEST(CheckSamplesPerRead, FloorSamplesAndCountOneItem) {
 TEST(CheckSamplesPerRead, SkipStreamRateNotPositive) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        1e12,
-        0,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 1e12, 0, disabled);
     EXPECT_TRUE(parser.ok());
 }
 
@@ -2036,5 +2048,61 @@ TEST(CheckItems, BindEachMapValueItsError) {
     ASSERT_EQ(parser.errors->size(), 2);
     for (const auto &err: *parser.errors)
         EXPECT_EQ(err["message"], err["path"] == "named.a" ? "low" : "high");
+}
+
+/// @brief it should write JSON as text with every string exact.
+TEST(Encode, WritesText) {
+    const auto text = ASSERT_NIL_P(encode(json{{"name", "caf\xC3\xA9"}}));
+    ASSERT_EQ(text, "{\"name\":\"caf\xC3\xA9\"}");
+}
+
+/// @brief it should return VALIDATION for a string that is not valid UTF-8.
+TEST(Encode, RefusesInvalidUTF8) {
+    ASSERT_OCCURRED_AS_P(encode(json("\xFF")), errors::VALIDATION);
+}
+
+/// @returns JSON text of depth arrays inside one another.
+std::string nested_arrays(const std::size_t depth) {
+    return std::string(depth, '[') + std::string(depth, ']');
+}
+
+/// @brief it should parse a value nested as deep as the limit.
+TEST(ParseShallow, AcceptsMaxNesting) {
+    const auto text = nested_arrays(MAX_NESTING);
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(text)).dump(), text);
+}
+
+/// @brief it should count the nesting depth, not the containers.
+TEST(ParseShallow, AcceptsManySiblings) {
+    json expected = json::array();
+    for (std::size_t i = 0; i < 2 * MAX_NESTING; i++)
+        expected.push_back({{"a", json::array({i})}});
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
+}
+
+/// @brief it should not count brackets inside a string, also after an escaped quote.
+TEST(ParseShallow, IgnoresBracketsInStrings) {
+    const json expected = {"\"" + std::string(MAX_NESTING + 1, '['), "\\"};
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
+}
+
+/// @brief it should reject arrays and objects nested deeper than the limit.
+TEST(ParseShallow, RejectsPastMaxNesting) {
+    std::string objects = "1";
+    for (std::size_t i = 0; i <= MAX_NESTING; i++)
+        objects = R"({"a":)" + objects + "}";
+    for (const auto &text: {nested_arrays(MAX_NESTING + 1), objects}) {
+        const auto [value, err] = parse_shallow(text);
+        ASSERT_OCCURRED_AS(err, errors::VALIDATION);
+        EXPECT_EQ(err.data(), "nests deeper than 256 levels");
+        EXPECT_TRUE(value.is_null());
+    }
+}
+
+/// @brief it should reject text that is not JSON without quoting it.
+TEST(ParseShallow, RejectsInvalidJSON) {
+    const auto err = parse_shallow(R"({"token": "hunter2)").second;
+    ASSERT_OCCURRED_AS(err, errors::VALIDATION);
+    EXPECT_FALSE(err.data().contains("hunter2"));
 }
 }

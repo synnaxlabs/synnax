@@ -35,6 +35,11 @@ func expandPatternRefs(c *analysisCtx) {
 				p.expandDomains(typ.QualifiedName+"."+f.Name, f.Domains)
 			}
 		}
+		for _, a := range typ.Actions() {
+			for _, f := range a.Fields {
+				p.expandDomains(typ.QualifiedName+"."+a.Name+"."+f.Name, f.Domains)
+			}
+		}
 	}
 }
 

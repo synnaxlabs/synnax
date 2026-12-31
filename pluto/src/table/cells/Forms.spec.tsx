@@ -9,37 +9,24 @@
 
 import { table } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
+import { color, deep } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Cell } from "@/table/cells";
+import { readoutFormMethods, ReadoutFormWrapper } from "@/table/cells/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
-let methods: Form.ContextValue<typeof table.valueCellConfigZ>;
-
-const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
-  methods = Form.use<typeof table.valueCellConfigZ>({
-    values: table.valueCellConfigZ.parse({ variant: "value" }),
-    schema: table.valueCellConfigZ,
-  });
-  return (
-    <SynnaxWrapper>
-      <Form.Form<typeof table.valueCellConfigZ> {...methods}>{children}</Form.Form>
-    </SynnaxWrapper>
-  );
-};
-
 const renderTab = (tab: string) => {
   const result = render(
-    <FormWrapper>
-      <Cell.ValueForm />
-    </FormWrapper>,
+    <ReadoutFormWrapper>
+      <Cell.ReadoutForm />
+    </ReadoutFormWrapper>,
   );
   fireEvent.click(result.getByText(tab));
   return result;
@@ -47,12 +34,12 @@ const renderTab = (tab: string) => {
 
 const renderTelemetryTab = () => renderTab("Telemetry");
 
-describe("ValueForm", () => {
+describe("ReadoutForm", () => {
   it("should open on the telemetry tab", () => {
     const { getByRole } = render(
-      <FormWrapper>
-        <Cell.ValueForm />
-      </FormWrapper>,
+      <ReadoutFormWrapper>
+        <Cell.ReadoutForm />
+      </ReadoutFormWrapper>,
     );
     expect(getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");
   });
@@ -74,7 +61,7 @@ describe("ValueForm", () => {
       expect(input).not.toBeNull();
       fireEvent.change(input!, { target: { value: "7" } });
       fireEvent.blur(input!);
-      expect(methods.get(path.rollingAverage).value).toBe(7);
+      expect(readoutFormMethods().get(path.rollingAverage).value).toBe(7);
     });
 
     const typePrecision = (getByText: (text: string) => HTMLElement, value: string) => {
@@ -89,13 +76,13 @@ describe("ValueForm", () => {
     it("should round a typed fractional precision to a whole number", () => {
       const { getByText } = renderTelemetryTab();
       typePrecision(getByText, "4.6");
-      expect(methods.get(path.precision).value).toBe(5);
+      expect(readoutFormMethods().get(path.precision).value).toBe(5);
     });
 
     it("should clamp a typed precision to 17", () => {
       const { getByText } = renderTelemetryTab();
       typePrecision(getByText, "40");
-      expect(methods.get(path.precision).value).toBe(17);
+      expect(readoutFormMethods().get(path.precision).value).toBe(17);
     });
   });
 
@@ -114,41 +101,25 @@ describe("ValueForm", () => {
 
     it("should show the sparkline and its settings", () => {
       const { getByText } = show();
-      expect(methods.get(path.sparkline.visible).value).toBe(true);
-      ["Overlay", "Redline", "Time span", "Extra channels", "Position"].forEach(
-        (label) =>
-          expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
+      expect(readoutFormMethods().get(path.sparkline.visible).value).toBe(true);
+      ["Overlay", "Redline", "Time span", "Extra channels"].forEach((label) =>
+        expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
       );
     });
 
     it("should write the style", () => {
       const { getByText } = show();
       fireEvent.click(getByText("Line and fill"));
-      expect(methods.get(path.sparkline.style).value).toBe("area");
+      expect(readoutFormMethods().get(path.sparkline.style).value).toBe("area");
     });
 
     it("should say when it holds all the extra channels a sparkline draws", () => {
       const { queryByText } = show();
       const help = "A sparkline draws up to four extra channels";
-      act(() => methods.set(path.sparkline.channels, [1, 2, 3]));
+      act(() => readoutFormMethods().set(path.sparkline.channels, [1, 2, 3]));
       expect(queryByText(help)).toBeNull();
-      act(() => methods.set(path.sparkline.channels, [1, 2, 3, 4]));
+      act(() => readoutFormMethods().set(path.sparkline.channels, [1, 2, 3, 4]));
       expect(queryByText(help)).not.toBeNull();
-    });
-
-    it("should write each place of the value", () => {
-      const { getByLabelText } = show();
-      expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
-      fireEvent.click(getByLabelText("Bottom right"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
-        x: "right",
-        y: "bottom",
-      });
-      fireEvent.click(getByLabelText("Center"));
-      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
-        x: "center",
-        y: "center",
-      });
     });
   });
 
@@ -160,37 +131,33 @@ describe("ValueForm", () => {
       const { getByText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByText("Add band"));
-      expect(methods.value().redline.bands.map(({ threshold }) => threshold)).toEqual([
-        0, 1,
-      ]);
+      expect(
+        readoutFormMethods()
+          .value()
+          .redline.bands.map(({ threshold }) => threshold),
+      ).toEqual([0, 1]);
     });
 
     it("should remove a band", () => {
       const { getByText, getByLabelText } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByLabelText("Remove band"));
-      expect(methods.value().redline.bands).toEqual([]);
+      expect(readoutFormMethods().value().redline.bands).toEqual([]);
     });
 
     it("should toggle whether a band flashes", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const toggle = container.querySelector(
-        ".pluto-redline-form__bands [aria-pressed]",
-      );
-      expect(toggle).not.toBeNull();
-      fireEvent.click(toggle!);
-      expect(methods.value().redline.bands[0].flashing).toBe(true);
+      fireEvent.click(getByRole("button", { name: "Flash" }));
+      expect(readoutFormMethods().value().redline.bands[0].flashing).toBe(true);
     });
 
     it("should flash the bar of a flashing band", () => {
-      const { getByText, container } = renderTab("Redline");
+      const { getByText, getByRole, container } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const bar = bars(container)[1];
+      const [bar] = bars(container);
       expect(bar.classList).not.toContain("pluto--flashing");
-      fireEvent.click(
-        container.querySelector(".pluto-redline-form__bands [aria-pressed]")!,
-      );
+      fireEvent.click(getByRole("button", { name: "Flash" }));
       expect(bar.classList).toContain("pluto--flashing");
       const on = bar.style.getPropertyValue("--pluto-redline-on");
       const off = bar.style.getPropertyValue("--pluto-redline-off");
@@ -202,11 +169,11 @@ describe("ValueForm", () => {
       fireEvent.click(getByText("Add band"));
       fireEvent.click(getByText("Add band"));
       expect(
-        bars(container)[1].style.getPropertyValue("--pluto-redline-on"),
+        bars(container)[0].style.getPropertyValue("--pluto-redline-on"),
       ).not.toContain("gradient");
       fireEvent.click(getByText("Smooth"));
-      expect(methods.value().redline.smooth).toBe(true);
-      expect(bars(container)[1].style.getPropertyValue("--pluto-redline-on")).toContain(
+      expect(readoutFormMethods().value().redline.smooth).toBe(true);
+      expect(bars(container)[0].style.getPropertyValue("--pluto-redline-on")).toContain(
         "linear-gradient",
       );
     });
@@ -220,7 +187,7 @@ describe("ValueForm", () => {
       expect(input).not.toBeNull();
       fireEvent.change(input!, { target: { value: "850" } });
       fireEvent.blur(input!);
-      expect(methods.value().redline.bands[0].threshold).toBe(850);
+      expect(readoutFormMethods().value().redline.bands[0].threshold).toBe(850);
     });
 
     it("should sort the rows again when a threshold commits", () => {
@@ -261,29 +228,11 @@ describe("ValueForm", () => {
       expect(flagged()).toEqual([true, true, false]);
     });
 
-    it("should show that values below the lowest band paint no fill", () => {
-      const { getByText, container } = renderTab("Redline");
-      expect(getByText("All values")).toBeDefined();
+    it("should mark a band as normal", () => {
+      const { getByText, getByRole } = renderTab("Redline");
       fireEvent.click(getByText("Add band"));
-      const floor = () =>
-        container.querySelector(".pluto-redline-form__floor-value")?.textContent;
-      expect(floor()).toBe("0");
-      expect(
-        container.querySelector(".pluto-redline-form__floor-value")?.classList,
-      ).not.toContain("lyra--square");
-      expect(container.querySelector(".pluto-redline-form__floor input")).toBeNull();
-      expect(getByText("No fill")).toBeDefined();
-      act(() => methods.set(path.units, "psi"));
-      expect(floor()).toBe("0 psi");
-    });
-
-    it("should show the fill below the lowest band once one is set", () => {
-      const { getByText } = renderTab("Redline");
-      fireEvent.click(getByText("Add band"));
-      act(() =>
-        methods.set(path.fillColor, { type: "fixed", value: [0, 255, 0, 255] }),
-      );
-      expect(getByText("Fill")).toBeDefined();
+      fireEvent.click(getByRole("button", { name: "Normal" }));
+      expect(readoutFormMethods().value().redline.bands[0].normal).toBe(true);
     });
   });
 });
@@ -291,10 +240,7 @@ describe("ValueForm", () => {
 describe("TextForm", () => {
   const TextWrapper = ({ children }: PropsWithChildren): ReactElement => {
     const textMethods = Form.use<typeof table.textCellConfigZ>({
-      values: table.textCellConfigZ.parse({
-        variant: "text",
-        fillColor: { type: "fixed", value: "#00ff00" },
-      }),
+      values: table.textCellConfigZ.parse({ variant: "text" }),
       schema: table.textCellConfigZ,
     });
     return (
@@ -304,17 +250,32 @@ describe("TextForm", () => {
     );
   };
 
-  it("should edit the text color as auto and show the stored fill", () => {
-    const { getAllByText, container } = render(
+  const renderTextForm = (fill?: color.Color) => {
+    const { container } = render(
       <TextWrapper>
-        <Cell.TextForm />
+        <Cell.TextForm
+          fill={fill}
+          fillField={<p>the fill</p>}
+          bordersSection={<p>the borders</p>}
+        />
       </TextWrapper>,
     );
-    expect(getAllByText("Text")).toHaveLength(3);
-    expect(getAllByText("Fill")).toHaveLength(1);
-    const swatches = container.querySelectorAll<HTMLElement>(".lyra-color-swatch");
-    expect(swatches).toHaveLength(2);
-    expect(swatches[0].className).toContain("lyra--auto");
-    expect(swatches[1].className).not.toContain("lyra--auto");
+    const swatch = container.querySelector<HTMLElement>(".lyra-color-swatch");
+    if (swatch == null) throw new Error("the text color did not render");
+    return { container, swatch };
+  };
+
+  it("should show the fields for the fill and the borders", () => {
+    const { container } = renderTextForm();
+    expect(container.textContent).toContain("the fill");
+    expect(container.textContent).toContain("the borders");
+  });
+
+  it("should show the automatic text color that suits the fill", () => {
+    const { swatch } = renderTextForm();
+    expect(swatch.className).toContain("lyra--auto");
+    const { swatch: onDark } = renderTextForm(color.construct("#101010"));
+    expect(onDark.className).toContain("lyra--auto");
+    expect(onDark.outerHTML).not.toBe(swatch.outerHTML);
   });
 });

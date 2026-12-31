@@ -18,7 +18,7 @@ from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
 from synnax.config import DEFAULT_PORT, Cluster, Clusters, PartialOptions
-from synnax.exceptions import AuthError, ConfigurationError
+from synnax.exceptions import AuthError, Busy, ConfigurationError
 from synnax.options import Options
 from x.exceptions import Error
 from x.net import host_port
@@ -134,6 +134,12 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
         return None
     except Timeout:
         prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
+        return None
+    except Busy:
+        prompt.error(
+            f"The Core at {host_port(opts.host, opts.port)} is too busy to check the "
+            "credentials. Try again later."
+        )
         return None
     except AuthError:
         prompt.error("Invalid credentials")

@@ -1,0 +1,64 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -842,6 +842,41 @@
+     deps = [":ssl"],
+ )
+ 
++# The openssl command as a library, with only what fipsinstall needs. The code and the
++# flags are those of :openssl on Linux, macOS, and Windows. openssl_main ends the
++# process and never returns.
++cc_library(
++    name = "fipsinstall",
++    srcs = [
++        "apps/dgst.c",
++        "apps/enc.c",
++        "apps/fipsinstall.c",
++        "apps/genpkey.c",
++        "apps/list.c",
++        "apps/openssl.c",
++        "apps/progs_fipsinstall.c",
++        "apps/version.c",
++    ] + [
++        src
++        for src in COMMON_APP_SRCS
++        if src.startswith("apps/lib/")
++    ] + COMMON_APP_HDRS + select({
++        "//configs:_pregen_enabled": [":pregen_app_hdrs"],
++        "//conditions:default": [":perl_generated_app_hdrs"],
++    }) + select({
++        "@platforms//os:windows": ["apps/lib/win32_init.c"],
++        "//conditions:default": [],
++    }),
++    copts = COMMON_OPENSSL_COPTS + FEATURE_DEFINES + ["-DNDEBUG"],
++    local_defines = COMMON_LOCAL_DEFINES + ["main=openssl_main"],
++    local_includes = [
++        "apps",
++        "apps/include",
++    ],
++    visibility = ["//visibility:public"],
++    deps = [":ssl"],
++)
++
+ collate_into_directory(
+     name = "install",
+     bins = [
+diff --git a/apps/progs_fipsinstall.c b/apps/progs_fipsinstall.c
+new file mode 100644
+--- /dev/null
++++ b/apps/progs_fipsinstall.c
+@@ -0,0 +1,14 @@
++#include "apps.h"
++#include "progs.h"
++
++extern const OPTIONS help_options[];
++int help_main(int argc, char *argv[]);
++
++/* The commands of the fipsinstall library, in place of the table in progs.c. */
++FUNCTION functions[] = {
++    { FT_general, "fipsinstall", fipsinstall_main, fipsinstall_options, NULL, NULL },
++    { FT_general, "help", help_main, help_options, NULL, NULL },
++    { FT_general, "list", list_main, list_options, NULL, NULL },
++    { FT_general, "version", version_main, version_options, NULL, NULL },
++    { 0, NULL, NULL, NULL, NULL, NULL }
++};

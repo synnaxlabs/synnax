@@ -9,26 +9,24 @@
 
 import { can } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createBus, createBusRack } from "@/feature/can/testutil";
-import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  expectCopiesLink,
   findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { createCore, createCoreState } from "@/session/core/testutil";
-import { awaitTextEditingElement, commitTextEdit, createTestStore } from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
 
@@ -112,23 +110,14 @@ describe("CAN bus tree row", () => {
 
 describe("CAN bus tree link", () => {
   it("should copy a link to the bus", async () => {
-    const writeText = stubClipboardWriteText();
     const rack = await createBusRack(client);
     const bus = await createBus(client, rack.key);
     const { ContextMenu } = CAN.TREE_ITEMS.can_bus;
     assertDefined(ContextMenu);
-    const id = can.bus.resourceID(bus.key);
-    const core = createCore("Alpha", { clusterKey: "cluster-1" });
-    await renderTreeContextMenu(ContextMenu, {
+    await expectCopiesLink(ContextMenu, {
       client,
-      resources: [createResource(id, bus.name)],
-      store: await createTestStore({
-        preloadedState: createCoreState([core], core.key),
-      }),
+      id: can.bus.resourceID(bus.key),
+      name: bus.name,
     });
-    fireEvent.click(await screen.findByText("Copy link"));
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
-    );
   });
 });

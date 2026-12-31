@@ -59,7 +59,7 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				}
 			}
 			for range tries {
-				db := mustOpenLogDBOnFS(ctx, fs.NewMem())
+				db := mustOpenDBOnFS(ctx, fs.NewMem())
 				keys := channel.Keys{
 					channel.Key(db.createStored(ctx, telem.Int64T)),
 					channel.Key(db.createStored(ctx, telem.Int64T)),

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/x/versions/control/v0"
 import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
@@ -18,8 +19,6 @@ Key = v0.Key
 LocalKey = v0.LocalKey
 
 Name = v0.Name
-
-CommandStatePair = v1.CommandStatePair
 
 Channel struct extends v1.Channel {
     -internal
@@ -88,15 +87,27 @@ Where filter Channel {
 }
 
 Tombstone struct {
-    key   Key        {
+    key     Key          {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name  Name       {
+    name    Name         {
         @doc value "is the name of the deleted channel."
     }
-    group group.Key? {
+    group   group.Key?   {
         @doc value "is the group of the deleted channel, if any."
+    }
+    project project.Key? {
+        @doc value """
+            is the project of a channel deleted from the top of the project. Absent for
+            a channel deleted from a group or from the top of the Global tier.
+        """
+    }
+    labeled bool         {
+        @doc value """
+            is true when the deleted channel had a unit. The unit on a display that
+            holds the channel is then a real one, not only text.
+        """
     }
 
     @doc value  """
@@ -128,4 +139,40 @@ PendingDrop struct {
     @go entry
     @go marshal
     @go migrate
+}
+
+RetiredClock struct {
+    key    Key    {
+        @doc value "is the key of the index channel, which still names its samples."
+        @key
+    }
+    path   string {
+        @doc value "is the path that the index channel had."
+    }
+    extra  Key?   {
+        @doc value """
+            is the channel for the stamps of the clock that time no channel. The upgrade
+            or an import made it. Absent when neither did.
+        """
+    }
+    copied bool = false {
+        @doc value "is true when no copy of stamps to extra is left to do."
+    }
+    users  Key[]  {
+        @doc value """
+            are the data channels that the index timed by its v0.62 records, in rising
+            order of key. A channel that is deleted later stays in it.
+        """
+    }
+
+    @doc value  """
+        is an index channel of v0.62 that no longer times its channels. The upgrade
+        removed its record, unless something else still needs the channel. Its samples
+        stay as the clock of the channels that it timed. An import of a v0.62 file finds
+        the channel that its path or key named here. A start deletes the entry once
+        storage holds no sample of the key, no copy to extra is left to do, and no
+        channel of users has a record.
+    """
+    @go entry   "retired_clock"
+    @go marshal
 }

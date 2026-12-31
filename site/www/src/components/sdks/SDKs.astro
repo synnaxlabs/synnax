@@ -67,9 +67,20 @@ const samples: Samples = {
         overflow: hidden;
     }
 
-    .sdks-ecosystem svg {
-        width: 100%;
-        height: 100%;
+    /* Its pills carry small text, so it needs the narrow layout sooner than the
+       diagrams beside code do. */
+    @media (width <= 900px) {
+        .sdks-ecosystem {
+            aspect-ratio: auto;
+        }
+
+        .sdks-ecosystem .flow-diagram__svg--wide {
+            display: none;
+        }
+
+        .sdks-ecosystem .flow-diagram__svg--narrow {
+            display: block;
+        }
     }
 
     /* Tab icons */

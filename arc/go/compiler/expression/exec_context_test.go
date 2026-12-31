@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
+	. "github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -91,13 +92,19 @@ var _ = Describe("Builtin Len", func() {
 	It("Should compile len on a string literal", func(bCtx SpecContext) {
 		bytecode, exprType := compileExpression(bCtx, `len("hello")`)
 		Expect(exprType).To(Equal(types.I64()))
-		Expect(bytecode).ToNot(BeEmpty())
+		Expect(bytecode).To(MatchOpcodes(
+			OpI32Const, int32(0), OpI32Const, int32(5), OpCall, uint32(0),
+			OpCall, uint32(1),
+		))
 	})
 
 	It("Should compile string.len on a string literal", func(bCtx SpecContext) {
 		bytecode, exprType := compileExpression(bCtx, `string.len("hello")`)
 		Expect(exprType).To(Equal(types.I64()))
-		Expect(bytecode).ToNot(BeEmpty())
+		Expect(bytecode).To(MatchOpcodes(
+			OpI32Const, int32(0), OpI32Const, int32(5), OpCall, uint32(0),
+			OpCall, uint32(1),
+		))
 	})
 
 	It("Should compile len on a series operand", func(bCtx SpecContext) {
@@ -109,7 +116,7 @@ var _ = Describe("Builtin Len", func() {
 		}))
 		bytecode, exprType := compileWithCtx(ctx, "len(s)")
 		Expect(exprType).To(Equal(types.I64()))
-		Expect(bytecode).ToNot(BeEmpty())
+		Expect(bytecode).To(MatchOpcodes(OpLocalGet, 0, OpCall, uint32(0)))
 	})
 
 	DescribeTable(

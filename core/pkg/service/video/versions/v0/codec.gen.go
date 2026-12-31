@@ -15,6 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
@@ -25,6 +26,12 @@ func (vv Video) EncodeOrc(w *orc.Writer) error {
 	if vv.Channel != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*vv.Channel))
+	} else {
+		w.Bool(false)
+	}
+	if vv.Range != nil {
+		w.Bool(true)
+		w.Write((*vv.Range)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -67,6 +74,19 @@ func (vv *Video) DecodeOrc(r *orc.Reader) error {
 				hv = channel.Key(rawV)
 			}
 			vv.Channel = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv ranger.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			vv.Range = &hv
 		}
 	}
 	{

@@ -18,57 +18,12 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 const plainOffset = log.FramesStart + log.BlockSize
-
-type plainMarkFS struct {
-	xfs.FS
-	mark   []byte
-	synced *bool
-}
-
-func (f plainMarkFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f plainMarkFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(1) {
-		return file, err
-	}
-	return &plainMarkFile{File: file, fs: f}, nil
-}
-
-type plainMarkFile struct {
-	xfs.File
-	fs      plainMarkFS
-	written bool
-}
-
-func (f *plainMarkFile) WriteAt(b []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(b, off)
-	if off == plainOffset {
-		f.written = err == nil && n == len(b) && bytes.Equal(b, f.fs.mark)
-		*f.fs.synced = false
-	}
-	return n, err
-}
-
-func (f *plainMarkFile) Sync() error {
-	err := f.File.Sync()
-	if err == nil && f.written {
-		*f.fs.synced = true
-	}
-	return err
-}
 
 var _ = Describe("Clean pointer log recovery", func() {
 	It("syncs a linked plain mark before Open returns without advancing the head",
@@ -110,8 +65,24 @@ var _ = Describe("Clean pointer log recovery", func() {
 			mark := plain.Append(nil, db, 1, plainOffset)
 			end := plainOffset + len(mark)
 			Expect(before[plainOffset:end]).To(Equal(make([]byte, len(mark))))
-			var synced bool
-			fs := plainMarkFS{FS: root, mark: mark, synced: &synced}
+			// The last write at the place of the mark, and whether a sync followed it.
+			var (
+				last   []byte
+				synced bool
+			)
+			fs := Intercept(root)
+			fs.Add(func(c *Call) bool {
+				return c.Path == "db/"+log.Name(1) &&
+					(c.Op == OpWriteAt || c.Op == OpSync)
+			}, func(c *Call, next func() error) error {
+				err := next()
+				if c.Op == OpSync {
+					synced = err == nil && last != nil
+				} else if c.Offset == plainOffset {
+					last, synced = bytes.Clone(c.Data), false
+				}
+				return err
+			})
 			MustOpenContext(
 				cesium.Open(
 					ctx,
@@ -131,6 +102,7 @@ var _ = Describe("Clean pointer log recovery", func() {
 			Expect(MustSucceed(xfs.ReadFile(dir, checkpoint.Name(1)))).To(Equal(head))
 			Expect(MustSucceed(dir.Exists(checkpoint.Name(2)))).To(BeFalse())
 			Expect(after[plainOffset:end]).To(Equal(mark))
+			Expect(last).To(Equal(mark))
 			Expect(synced).To(BeTrue())
 		},
 	)

@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Python and TypeScript clients create and change the same
@@ -91,7 +91,7 @@ const names = ["tank_pressure", "line_pressure"];
 const pressures = await client.channels.retrieve(names);
 const burn = await client.ranges.retrieve("Burn 2");
 
-const plot = await client.lineplots.create({
+const plot = await client.linePlots.create({
   name: "Burn 2 pressures",
   project: project.key,
   channels: { y1: pressures.map((ch) => ch.key) },
@@ -107,6 +107,70 @@ Put channels with a different unit on `y2`. The plot shows in the visualizations
 when its project is open. To show live data, open the plot and select a span in the
 **Live** row. See
 [choose a time range](/reference/visualize/line-plots#choose-a-time-range).
+
+### Set the text of the plot
+
+The title and the label of each axis point at a text style of the Library, or hold a
+size in pixels and a weight of their own. A new title takes **Heading**, and a new label
+takes **Note**. When you edit a style, each text that points at it changes.
+
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+style = client.text_styles.create(name="Report title", size=24, weight=600)
+
+plot = client.line_plots.create(
+    sy.LinePlot(
+        name="Burn 2 report",
+        project=project.key,
+        title=sy.lineplot.Title(
+            visible=True, text_style=sy.text.NamedRef(key=style.key)
+        ),
+        axes=sy.lineplot.Axes(
+            y1=sy.lineplot.YAxis(
+                key="y1",
+                label="Pressure (psi)",
+                label_style=sy.text.FixedRef(size=14, weight=500),
+            )
+        ),
+    )
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const style = await client.textStyles.create({
+  name: "Report title",
+  size: 24,
+  weight: 600,
+});
+
+const plot = await client.linePlots.create({
+  name: "Burn 2 report",
+  project: project.key,
+  title: { visible: true, textStyle: { type: "named", key: style.key } },
+  axes: {
+    y1: {
+      key: "y1",
+      label: "Pressure (psi)",
+      labelStyle: { type: "fixed", size: 14, weight: 500 },
+    },
+  },
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
 
 <Divider.Divider x />
 
@@ -286,7 +350,7 @@ import { lineplot } from "@synnaxlabs/client";
 
 const flow = await client.channels.retrieve("fuel_flow");
 
-await client.lineplots.dispatch(plot.key, [
+await client.linePlots.dispatch(plot.key, [
   lineplot.addChannel({ axisKey: "y2", channel: flow.key }),
   lineplot.setAxisLabel({ key: "y2", label: "Fuel flow" }),
 ]);
@@ -361,7 +425,7 @@ Each kind of visualization has its own client, with the same `retrieve`, `rename
 | --------- | ------------------- | ------------------- |
 | Project   | `client.projects`   | `client.projects`   |
 | Panel     | `client.panels`     | `client.panels`     |
-| Line plot | `client.line_plots` | `client.lineplots`  |
+| Line plot | `client.line_plots` | `client.linePlots`  |
 | Schematic | `client.schematics` | `client.schematics` |
 | Table     | `client.tables`     | `client.tables`     |
 | Log       | `client.logs`       | `client.logs`       |
@@ -394,12 +458,12 @@ matches first.
   <Fragment slot="typescript">
 
 ```typescript
-const plots = await client.lineplots.retrieve({ projects: [project.key] });
+const plots = await client.linePlots.retrieve({ projects: [project.key] });
 for (const plot of plots) console.log(plot.key, plot.name);
 
 if (plots.length > 0) {
-  await client.lineplots.rename(plots[0].key, "Burn 2 tank pressures");
-  await client.lineplots.delete(plots[0].key);
+  await client.linePlots.rename(plots[0].key, "Burn 2 tank pressures");
+  await client.linePlots.delete(plots[0].key);
 }
 ```
 

@@ -130,7 +130,7 @@ var _ = Describe("Write task", func() {
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
-			g.Expect(w.Write(fr.ShallowCopy())).To(BeTrue())
+			g.Expect(w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 			check(g)
 		})
 		if len(intervals) > 0 {
@@ -551,7 +551,7 @@ var _ = Describe("Write task", func() {
 						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands?$`))
 					g.Expect(stat.Description).To(Equal(
 						"Command for target plant/nan: message Command: field v: " +
-							"NaN is not a JSON number: validation error",
+							"NaN is not a JSON number",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
@@ -579,7 +579,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Description).To(Equal(
 					"Command for target plant/max: message Command: field v: " +
-						"120 is above the max 100: validation error",
+						"120 is above the max 100",
 				))
 			})
 			command(ctx, ch, telem.NewSeriesV(100.0), func(g Gomega) {
@@ -752,6 +752,33 @@ var _ = Describe("Write task", func() {
 		Entry("with a call that blocks", true),
 	)
 
+	DescribeTable("Should connect again while the old client still blocks a publish",
+		func(ctx SpecContext, closeConn func(context.Context)) {
+			stall := newPublishStall(true)
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			connects := len(broker.connectedIDs())
+			closeConn(ctx)
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connects + 1))
+			Expect(publishWatchers()).To(BeNumerically(">", 0))
+		},
+		Entry("for an edit of the broker", func(ctx context.Context) {
+			editBroker(ctx, dev, "client_id", "line-12")
+		}),
+		Entry("for a dropped connection", func(context.Context) {
+			broker.dropClients()
+		}),
+	)
+
 	Describe("Configuration errors", func() {
 		expectRejected := func(ctx context.Context, t task.Task, message string) {
 			GinkgoHelper()
@@ -921,7 +948,7 @@ var _ = Describe("Write task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
 						"plant/x", ic, m, channelBinding(m, 0, ch),
-					)), "target plant/x: the ICD Plant does not have the message"
+					)), "target plant/x: the ICD " + ic.Name + " does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",

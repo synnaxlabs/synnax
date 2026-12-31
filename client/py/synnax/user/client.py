@@ -112,7 +112,13 @@ class Client:
         """
         self._change_username(resource_id(key), username)
 
-    def change_name(self, key: Key, *, name: str) -> None:
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a user. The username stays the same.
+
+        :param key: The key of the user to rename.
+        :param name: The new name for the user.
+        :raises NotFoundError: If no user has the given key.
+        """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))
 
@@ -150,6 +156,21 @@ class Client:
                 for k in normalize(keys)
             ],
         )
+
+    def set_disabled(self, key: Key, disabled: bool) -> None:
+        """Disables or enables a user. A disabled user cannot log in with any method,
+        and the Core ends their sessions and open streams. Their credentials stay, and
+        work again once the user is enabled.
+
+        :param key: The key of the user.
+        :param disabled: Whether the user cannot log in.
+        :raises ValidationError: If the user is a root user.
+        :raises NotFoundError: If no user has the key.
+        :raises AccessDenied: If the caller may not update the user, or may not delete
+            the user when this ends a session.
+        """
+        payload = actions_gen.SetPayload(path=["disabled"], value=disabled)
+        self.dispatch(key, actions_gen.set(payload))
 
     @overload
     def retrieve(

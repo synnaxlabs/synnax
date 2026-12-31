@@ -18,6 +18,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 
 namespace {
 x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
@@ -112,7 +113,7 @@ struct EndToEnd {
             this->states,
             synnax::framer::WriterConfig{
                 .channels = this->keys,
-                .subject = subject,
+                .subject = driver::control::testutil::writer_subject(subject),
                 .time_groups = {this->keys},
             },
             this->states->writer_id(),

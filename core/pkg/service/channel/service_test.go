@@ -18,91 +18,37 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
-	Describe("NewRetrieve", func() {
-		It(
-			"Should retrieve a channel created through the service",
-			func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-					Virtual:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				var retrieved channel.Channel
-				Expect(svc.NewRetrieve().Where(
-					channel.MatchKeys(ch.Key()),
-				).Entry(&retrieved).Exec(ctx, db)).To(Succeed())
-				Expect(retrieved.Name).To(Equal(ch.Name))
-			},
-		)
-	})
-
-	Describe("CountLimited", func() {
-		It(
-			"Should count the committed channels that are neither built-in nor virtual",
-			func(ctx SpecContext) {
-				node := testutil.NewNode(ctx)
-				countSvc := openService(ctx, node)
-				base := countSvc.CountLimited()
-				first := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: 1,
-				}
-				second := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: 1,
-				}
-				virtual := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-					Virtual:  true,
-				}
-				builtin := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.Float64T,
-					Leaseholder: 1,
-				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					w := countSvc.NewWriter(tx)
-					if err := w.Create(ctx, &first); err != nil {
-						return err
-					}
-					if err := w.Create(ctx, &second); err != nil {
-						return err
-					}
-					if err := w.Create(ctx, &virtual); err != nil {
-						return err
-					}
-					if err := w.Declare(ctx, &builtin); err != nil {
-						return err
-					}
-					Expect(countSvc.CountLimited()).To(Equal(base))
-					return nil
-				})).To(Succeed())
-				Expect(countSvc.CountLimited()).To(Equal(base + 2))
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return countSvc.NewWriter(tx).Delete(ctx, second.Key(), false)
-				})).To(Succeed())
-				Expect(countSvc.CountLimited()).To(Equal(base + 1))
-			},
-		)
-	})
+	DescribeTable("Should fail to open without", func(
+		ctx SpecContext,
+		remove func(*channel.ServiceConfig),
+		message string,
+	) {
+		node := testutil.NewNode(ctx)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		remove(&cfg)
+		Expect(channel.OpenService(ctx, cfg)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(message)),
+		))
+	},
+		Entry("a time-series database", func(c *channel.ServiceConfig) {
+			c.TS = nil
+		}, "ts: must be non-nil"),
+		Entry("a folder service", func(c *channel.ServiceConfig) {
+			c.Group = nil
+		}, "group: must be non-nil"),
+		Entry("a framer", func(c *channel.ServiceConfig) {
+			c.Framer = nil
+		}, "framer: must be non-nil"),
+	)
 
 	Describe("Observe", func() {
-		It("Should return a non-nil observable", func() {
-			obs := svc.Observe()
-			Expect(obs).ToNot(BeNil())
-		})
 		It("Should notify when a channel is created", func(ctx SpecContext) {
 			var called atomic.Bool
 			disconnect := svc.Observe().OnChange(
@@ -111,14 +57,7 @@ var _ = Describe("Service", func() {
 				},
 			)
 			defer disconnect()
-			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
-				Leaseholder: 1,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			createTyped(ctx, db, svc, telem.Float64T)
 			Eventually(called.Load).Should(BeTrue())
 		})
 	})
@@ -133,14 +72,7 @@ var _ = Describe("Service", func() {
 					}
 				}),
 			)
-			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float64T,
-				Leaseholder: 1,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			ch := createTyped(ctx, db, svc, telem.Float64T)
 			Expect(names).To(Equal([]string{ch.Name}))
 		})
 	})

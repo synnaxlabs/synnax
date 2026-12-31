@@ -20,8 +20,8 @@ import (
 var _ = Describe("ChannelKeys", func() {
 	It("Should return the key of each channel", func() {
 		channels := []channel.Channel{
-			{Leaseholder: 1, LocalKey: 1},
-			{Leaseholder: 1, LocalKey: 2},
+			{RawKey: channel.NewKey(node.Key(1), 1)},
+			{RawKey: channel.NewKey(node.Key(1), 2)},
 		}
 		Expect(testutil.ChannelKeys(channels)).To(Equal(channel.Keys{
 			channel.NewKey(node.Key(1), 1),

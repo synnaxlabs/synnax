@@ -18,12 +18,12 @@ import type { Icon } from "@/icon";
 import type { Status } from "@/status/core";
 import { Description } from "@/status/Description";
 import { Indicator } from "@/status/Indicator";
-import { Text as BaseText } from "@/text";
+import { Text } from "@/text";
 
 /** Props for {@link Summary}. Pass a whole `status`, or its parts one by one. */
 export interface SummaryProps
   extends
-    Omit<BaseText.TextProps, "wrap" | "variant" | "status" | "color">,
+    Omit<Text.TextProps, "wrap" | "variant" | "status" | "color">,
     Partial<Pick<Status, "variant" | "message" | "description">> {
   hideIcon?: boolean;
   status?: Status;
@@ -51,7 +51,7 @@ export const Summary = ({
   const hasDescription = primitive.isNonZero(description);
   if (children == null) children = message;
   const baseText = (
-    <BaseText.Text
+    <Text.Text
       className={CSS.cls(className, !hasDescription && CSS.BE("status", "text"))}
       level={level}
       status={variant}
@@ -59,7 +59,7 @@ export const Summary = ({
     >
       {icon}
       {children}
-    </BaseText.Text>
+    </Text.Text>
   );
   if (description == null || !hasDescription) return baseText;
   const descriptionText = (

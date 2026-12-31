@@ -91,38 +91,18 @@ var _ = Describe(
 					})
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, data}
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    10 * telem.SecondTS,
-						Types: testutil.Types(
-							testutil.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							testutil.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						),
-					}))
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-						telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-						telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
-					}), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close(ctx)).To(Succeed())
+					Expect(commitOn(
+						ctx, db, idx, 10*telem.SecondTS,
+						testutil.Types(withIndex(idx, data, telem.Int64T)...),
+						telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
+						}),
+					)).To(Succeed())
 				})
 				values := func(ctx context.Context) []int64 {
 					GinkgoHelper()
-					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-					out := make([]int64, 0, 6)
-					for _, s := range fr.Get(data).Series {
-						out = append(out, s.Unmarshal[int64]()...)
-					}
-					return out
+					return readValues[int64](ctx, db, data)
 				}
 
 				It("Should end a channel Delete that waits behind a held Delete at "+

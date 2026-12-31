@@ -1,0 +1,43 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    overflow: hidden;
+    cursor: default;
+    user-select: none;
+}
+
+/* A box that scrolls up and down always keeps the room of its bar, so a bar that shows
+   moves nothing. */
+:root {
+    --pluto-scrollbar-width: 1rem;
+    --pluto-scrollbar-overflow: scroll;
+}
+
+/* A bar that always shows tells that a list or a page goes on. */
+::-webkit-scrollbar {
+    width: var(--pluto-scrollbar-width);
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius);
+}

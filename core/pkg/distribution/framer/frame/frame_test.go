@@ -290,34 +290,6 @@ var _ = Describe("Frame", func() {
 		})
 	})
 
-	Describe("ShallowCopy", func() {
-		It("Should create a shallow copy of the frame", func() {
-			original := frame.NewMulti(
-				[]channel.Key{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-				},
-			)
-
-			copied := original.ShallowCopy()
-
-			Expect(copied.KeysSlice()).To(Equal(original.KeysSlice()))
-			Expect(copied.SeriesSlice()).To(Equal(original.SeriesSlice()))
-
-			copied = copied.Append(4, telem.NewSeriesV[int32](10, 11, 12))
-			Expect(copied.KeysSlice()).To(HaveLen(4))
-			Expect(original.KeysSlice()).To(HaveLen(3))
-
-			newSeries := telem.NewSeriesV[int32](13, 14, 15)
-			copied.SetRawSeriesAt(0, newSeries)
-			Expect(SeriesAt(copied, 0)).To(Equal(newSeries))
-
-			Expect(SeriesAt(original, 0)).NotTo(Equal(newSeries))
-		})
-	})
-
 	Describe("NewFromStorage", func() {
 		It("Should create a new frame from its storage later representation", func() {
 			storageFrame := telem.UnaryFrame[cesium.ChannelKey](

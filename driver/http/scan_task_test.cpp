@@ -29,6 +29,7 @@
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/base64/base64.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
@@ -284,10 +285,44 @@ TEST(HTTPScanTask, CheckResponseNotJSON) {
     expected.expected_value = "ok";
     const auto status = check_response("not json", expected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_TRUE(
-        status.description.starts_with("The response body is not valid JSON: ")
-    );
+    EXPECT_TRUE(status.description.starts_with(
+        "The health check cannot read the response body as JSON: "
+    ));
     EXPECT_TRUE(status.description.ends_with('.'));
+}
+
+/// @brief it should not quote a body that is not JSON, which can hold a secret.
+TEST(HTTPScanTask, CheckResponseNotJSONHidesTheBody) {
+    srv::StringResponse expected;
+    expected.pointer = "/status";
+    expected.expected_value = "ok";
+    for (const std::string body: {R"({"token": "hunter2)", R"({"token": 72e999})"}) {
+        const auto status = check_response(body, expected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_TRUE(status.description.starts_with(
+            "The health check cannot read the response body as JSON: "
+        ));
+        EXPECT_FALSE(status.description.contains("hunter2")) << status.description;
+        EXPECT_FALSE(status.description.contains("72e999")) << status.description;
+    }
+}
+
+/// @brief it should fail the health check when the body nests deeper than the limit.
+TEST(HTTPScanTask, CheckResponseNestedTooDeep) {
+    srv::StringResponse expected;
+    expected.pointer = "";
+    expected.expected_value = "ok";
+    constexpr auto depth = x::json::MAX_NESTING + 1;
+    const auto status = check_response(
+        std::string(depth, '[') + std::string(depth, ']'),
+        expected
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(
+        status.description,
+        "The health check cannot read the response body as JSON: nests deeper than 256 "
+        "levels."
+    );
 }
 
 /// @brief it should fail the health check when the body has no value at the pointer.
@@ -1177,7 +1212,10 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_scan_test_rack"))
     );
-    synnax::task::Task task{.name = "HTTP Scanner", .type = SCAN_TASK_TYPE};
+    synnax::task::Task task{
+        .name = make_unique_channel_name("HTTP Scanner"),
+        .type = SCAN_TASK_TYPE,
+    };
     ASSERT_NIL(rack.tasks.create(task));
     testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
     ASSERT_NIL(mock.start());

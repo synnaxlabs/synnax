@@ -19,7 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { type Facts, type Key, Store } from "@/schematic/lens/store";
+import { type Facts, type Focus, type Key, Store } from "@/schematic/lens/store";
 
 const Context = createContext<Store | null>(null);
 Context.displayName = "Schematic.LensContext";
@@ -88,4 +88,27 @@ export const isLost = ({ channel, stale, received, deleted }: LostProps): boolea
 export const useHover = (): ((key: string | null) => void) => {
   const store = use(Context);
   return (key) => store?.setHovered(key);
+};
+
+/** @returns the lens in effect, a preview included. It is all outside a schematic. */
+export const useKey = (): Key => {
+  const store = use(Context);
+  return useSyncExternalStore(
+    store?.subscribe ?? subscribeNone,
+    () => store?.getLens() ?? "all",
+  );
+};
+
+/** Keeps only the given parts bright, over the lens. Null leaves it to the lens. */
+export const useFocus = (
+  parts: ReadonlySet<string> | null,
+  { fadesLost = false }: Pick<Focus, "fadesLost"> = {},
+): void => {
+  const store = use(Context);
+  useLayoutEffect(
+    () => store?.setFocus(parts == null ? null : { parts, fadesLost }),
+    [store, parts, fadesLost],
+  );
+  // Apart, so a move from one line to the next never brings every part back between.
+  useLayoutEffect(() => () => store?.setFocus(null), [store]);
 };

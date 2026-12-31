@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -223,8 +224,7 @@ var _ = Describe("Signal", func() {
 			defer cancel()
 			ctx.Go(func(ctx context.Context) error {
 				defer GinkgoRecover()
-				v, ok := pprof.Label(ctx, "routine")
-				Expect(ok).To(BeTrue())
+				v := MustBeOK(pprof.Label(ctx, "routine"))
 				Expect(v).To(Equal("routine-1"))
 				return nil
 			}, signal.WithKey("routine-1"))
@@ -355,6 +355,34 @@ var _ = Describe("Signal", func() {
 			wg.Wait()
 			Eventually(done).Should(BeClosed())
 		})
+
+		It("Should return an error the routine returns after a cancellation", func() {
+			ctx, cancel := signal.Isolated()
+			ctx.Go(func(ctx context.Context) error {
+				<-ctx.Done()
+				return errRoutineFailed
+			}, signal.WithRetryOnPanic())
+			closer := signal.NewHardShutdown(ctx, cancel)
+			Expect(closer.Close()).To(MatchError(errRoutineFailed))
+		})
+
+		DescribeTable("Should keep a failure joined with the context error",
+			func(opts ...signal.RoutineOption) {
+				ctx, cancel := signal.Isolated()
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return errors.Join(ctx.Err(), errRoutineFailed)
+				}, opts...)
+				closer := signal.NewHardShutdown(ctx, cancel)
+				Expect(closer.Close()).To(MatchError(errRoutineFailed))
+			},
+			Entry("without a retry"),
+			Entry("with a retry", signal.WithRetryOnPanic()),
+		)
 
 		It("Should report a restarted routine as running", func() {
 			var (

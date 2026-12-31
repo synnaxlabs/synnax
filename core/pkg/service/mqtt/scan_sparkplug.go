@@ -10,15 +10,14 @@
 package mqtt
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -98,13 +97,8 @@ func (s *scanner) browseSparkplug(
 				return browseSparkplugResult{}, err
 			}
 		}
-		if res.Nodes, err = browseNodes(
-			ctx,
-			s.ins,
-			cfg,
-			s.operationTimeout,
-			nodeFilters(b, args.Group),
-			duration,
+		if res.Nodes, err = s.browseNodes(
+			ctx, cfg, nodeFilters(b, args.Group), duration,
 		); err != nil {
 			return browseSparkplugResult{}, err
 		}
@@ -114,9 +108,7 @@ func (s *scanner) browseSparkplug(
 	if err := node.Validate(); err != nil {
 		return browseSparkplugResult{}, err
 	}
-	if res.Tags, err = browseTags(
-		ctx, s.ins, cfg, s.operationTimeout, node, duration,
-	); err != nil {
+	if res.Tags, err = s.browseTags(ctx, cfg, node, duration); err != nil {
 		return browseSparkplugResult{}, err
 	}
 	return res, nil
@@ -133,11 +125,9 @@ func nodeFilters(b broker.Broker, group string) []string {
 
 // browseNodes lists the edge nodes and devices that publish during duration. An edge
 // node reports by exception, so a quiet one does not appear.
-func browseNodes(
+func (s *scanner) browseNodes(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	cfg clientConfig,
-	operationTimeout time.Duration,
 	filters []string,
 	duration time.Duration,
 ) ([]browsedNode, error) {
@@ -145,7 +135,7 @@ func browseNodes(
 		mu    sync.Mutex
 		nodes = make(map[sparkplug.NodeID]set.Set[string])
 	)
-	opts := newClientOptions(cfg, operationTimeout)
+	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || topic.Type == sparkplug.State {
@@ -160,7 +150,7 @@ func browseNodes(
 			nodes[topic.Node].Add(topic.Device)
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
+	client, disconnect, err := s.connect(ctx, cfg, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +160,7 @@ func browseNodes(
 		subs[f] = 0
 	}
 	token := client.SubscribeMultiple(subs, nil)
-	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, s.operationTimeout); err != nil {
 		return nil, err
 	}
 	timer := time.NewTimer(duration)
@@ -199,21 +189,19 @@ func sortedNodes(nodes map[sparkplug.NodeID]set.Set[string]) []browsedNode {
 		slices.Sort(n.Devices)
 		res = append(res, n)
 	}
-	sort.Slice(res, func(i, j int) bool {
-		if res[i].Group != res[j].Group {
-			return res[i].Group < res[j].Group
-		}
-		return res[i].EdgeNode < res[j].EdgeNode
+	slices.SortFunc(res, func(a, b browsedNode) int {
+		return cmp.Or(
+			cmp.Compare(a.Group, b.Group),
+			cmp.Compare(a.EdgeNode, b.EdgeNode),
+		)
 	})
 	return res
 }
 
 // browseTags asks node for a rebirth and lists the tags of the births that follow.
-func browseTags(
+func (s *scanner) browseTags(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	cfg clientConfig,
-	operationTimeout time.Duration,
 	node sparkplug.NodeID,
 	duration time.Duration,
 ) ([]browsedTag, error) {
@@ -223,7 +211,7 @@ func browseTags(
 		// collected closes when the browse stops reading births.
 		collected = make(chan struct{})
 	)
-	opts := newClientOptions(cfg, operationTimeout).SetOrderMatters(true)
+	opts := newClientOptions(cfg, s.operationTimeout).SetOrderMatters(true)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		topic, err := sparkplug.ParseTopic(m.Topic())
 		if err != nil || !topic.Type.InSession() {
@@ -243,28 +231,14 @@ func browseTags(
 		case <-collected:
 		}
 	})
-	client, disconnect, err := connect(ctx, ins, cfg, opts, operationTimeout)
+	client, disconnect, err := s.connect(ctx, cfg, opts)
 	if err != nil {
 		return nil, err
 	}
 	defer disconnect()
 	// A handler that waits on births must end before the client disconnects.
 	defer close(collected)
-	filters := make(map[string]byte)
-	for _, filter := range node.Filters() {
-		filters[filter] = 0
-	}
-	token := client.SubscribeMultiple(filters, nil)
-	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
-		return nil, err
-	}
-	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
-	if err != nil {
-		return nil, err
-	}
-	if err := wait(ctx, client.Publish(
-		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
-	), operationTimeout); err != nil {
+	if err := requestRebirth(ctx, client, node, s.operationTimeout); err != nil {
 		return nil, err
 	}
 	tags, born, err := collectBirths(ctx, births, node, duration)
@@ -277,6 +251,30 @@ func browseTags(
 		)
 	}
 	return sortedTags(tags), nil
+}
+
+// requestRebirth subscribes client to the messages of node and asks node for a rebirth.
+func requestRebirth(
+	ctx context.Context,
+	client paho.Client,
+	node sparkplug.NodeID,
+	operationTimeout time.Duration,
+) error {
+	filters := make(map[string]byte)
+	for _, filter := range node.Filters() {
+		filters[filter] = 0
+	}
+	token := client.SubscribeMultiple(filters, nil)
+	if err := waitSubscribe(ctx, token, operationTimeout); err != nil {
+		return err
+	}
+	rebirth, err := sparkplug.EncodeRebirth(node, telem.Now())
+	if err != nil {
+		return err
+	}
+	return wait(ctx, client.Publish(
+		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
+	), operationTimeout)
 }
 
 // collectBirths returns the tags of the births of node, until duration passes with no
@@ -322,11 +320,8 @@ func sortedTags(tags map[tagID]browsedTag) []browsedTag {
 	for _, t := range tags {
 		res = append(res, t)
 	}
-	sort.Slice(res, func(i, j int) bool {
-		if res[i].Device != res[j].Device {
-			return res[i].Device < res[j].Device
-		}
-		return res[i].Name < res[j].Name
+	slices.SortFunc(res, func(a, b browsedTag) int {
+		return cmp.Or(cmp.Compare(a.Device, b.Device), cmp.Compare(a.Name, b.Name))
 	})
 	return res
 }

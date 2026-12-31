@@ -35,6 +35,7 @@ service EtherCATMasterDeleteService {
 
 message CreateRequest {
   repeated service.ethercat_master.pb.Master masters = 1;
+  bool rename_if_taken = 2;
 }
 
 message CreateResponse {

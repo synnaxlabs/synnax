@@ -11,7 +11,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sign_macos_binary.sh"
 
@@ -108,7 +108,7 @@ def sign(
         capture_output=True,
         text=True,
     )
-    calls = log.read_text().splitlines() if log.exists() else []
+    calls = read_lines(log)
     return result, calls
 
 

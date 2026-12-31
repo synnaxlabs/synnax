@@ -10,6 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
+from framework.utils import create_channel
 from x import random_name
 
 
@@ -22,8 +23,9 @@ class SelectionMenus(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         suffix = random_name()
-        self.state_ch = self.client.channels.create(
-            name=f"selection_menus_state_{suffix}",
+        self.state_ch = create_channel(
+            self.client,
+            f"selection_menus_state_{suffix}",
             data_type=sy.DataType.UINT8,
         )
         self.schematic_name = f"selection_menus_{suffix}"

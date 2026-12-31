@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Environments are the environments to store. A nil key mints a new one.
 		Environments []environment.Environment `json:"environments" msgpack:"environments"`
+		// RenameIfTaken gives an environment whose name is taken the first free number,
+		// such as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created environments with their keys.
 	CreateResponse struct {
@@ -127,14 +130,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Environment.NewWriter(tx)
+	w := s.cfg.Environment.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Environments {
 		req.Environments[i].Status = nil
 		if err := w.Create(ctx, &req.Environments[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Environments: req.Environments}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one environment.

@@ -14,7 +14,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import Table from "@/components/table/Table.astro";
+import Table from "@synnaxlabs/site-common/table/Table.astro";
 
 const PLATFORMS = [
     { key: "windows", label: "Windows", icon: Icon.Logo.Windows },
@@ -34,6 +34,18 @@ interface Integration {
 }
 
 const INTEGRATIONS = {
+    logix: {
+        name: "Allen-Bradley",
+        href: "/reference/hardware/allen-bradley/connect-controller",
+        connects: "ControlLogix and CompactLogix controllers over EtherNet/IP",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: true,
+        },
+    },
     can: {
         name: "CAN",
         href: "/reference/hardware/can/connect-bus",
@@ -299,7 +311,7 @@ const unsupported = PLATFORMS.filter(({ key }) => platforms?.[key] === false);
         & dt {
             font-size: var(--pluto-small-size);
             font-weight: 500;
-            color: var(--pluto-gray-l8);
+            color: var(--site-muted-color);
         }
 
         & dd {
@@ -318,12 +330,12 @@ const unsupported = PLATFORMS.filter(({ key }) => platforms?.[key] === false);
 
             & svg {
                 align-self: center;
-                color: var(--pluto-gray-l8);
+                color: var(--site-muted-color);
             }
         }
 
         & .docs-platform-list__none {
-            color: var(--pluto-gray-l8);
+            color: var(--site-muted-color);
         }
     }
 

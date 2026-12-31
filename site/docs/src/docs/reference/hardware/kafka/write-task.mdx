@@ -9,7 +9,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Kafka write task sends a record to a Kafka topic each time you write a value to a
@@ -55,8 +55,8 @@ The **Record key** of a target is the Kafka key of each of its records. Kafka ke
 records of one key in order. A target with no record key sends records with no key. One
 topic can have a target for each record key, such as `pump-1` and `pump-2`.
 
-The Kafka timestamp of a record comes from the index channel of its command channel. A
-command channel with no index takes the time at which the Core receives the command.
+The Kafka timestamp of a record is the time of the command. A command on a virtual
+channel has the time at which the Core receives it.
 
 When you upgrade the Core, it moves the channels of each write task from an earlier
 version into a new ICD named after the task. Each channel gets a message named after it,
@@ -88,17 +88,18 @@ of the topic hold. When one record key sent those records, the target takes it a
 record key. The first target creates an ICD named after the cluster, and each new target
 adds a message to it. To send a message of another ICD, select it in **Message format**.
 
-When you start the task, the Console creates a command channel for each field that sends
+When you start the task, the Core creates a command channel for each field that sends
 commands. For a cluster named "Plant cluster", the topic `plant.pumps`, the record key
 `pump-1`, and the field `speed`, it creates
-`Plant_cluster_plant_pumps_pump_1_speed_cmd`. Two targets share a command channel when
-they send the same field of the same ICD message to the same topic with the same record
-key in one task. To rename a channel, edit **Channel** after you start.
+`Plant_cluster_plant_pumps_pump_1_speed_cmd`. To send one command from two targets,
+select the same **Channel** in both. To rename a channel, edit its **Name** after you
+start.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -142,7 +143,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -292,16 +294,14 @@ reason for the last one:
 
 - **A field cannot hold the command** -> such as NaN in a JSON number, or a value
   outside the min and max of the field. The field keeps its last good command.
-- **The command arrived without its time** -> a command came with no timestamp from the
-  index channel of its command channel.
+- **The command arrived without its time** -> a command came with no timestamp.
 
 The warning clears 5 seconds after the last skip.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Write a value that the field can hold, or change the type of the field in the ICD. Write
-the index channel in the same frame as its command channel.
+Write a value that the field can hold, or change the type of the field in the ICD.
 
 </Problem.Fix>
 </Problem.Item>
@@ -348,8 +348,8 @@ The command channel of a target was deleted, or a channel binding has no channel
 </Problem.Cause>
 <Problem.Fix>
 
-Start the task in the Console. The Console creates a command channel for each binding
-that has no channel, or whose channel was deleted.
+Start the task in the Console. The Core creates a command channel for each binding that
+has no channel, or whose channel was deleted.
 
 </Problem.Fix>
 </Problem.Item>

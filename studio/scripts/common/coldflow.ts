@@ -89,13 +89,10 @@ export const startColdflow = async (
   await session.waitFor(diagram);
   await session.settle(1500);
 
-  // Indicators show while editing, so editing goes off before they hide.
   const table = leaf("Thermocouples").locator(".console-table").first();
-  for (const option of ["Disable editing", "Hide indicators", "Center table"]) {
-    await capture.contextMenu(session, table, option);
-    session.endZoom();
-    await session.settle(300);
-  }
+  await capture.contextMenu(session, table, "Disable editing");
+  session.endZoom();
+  await session.settle(300);
 
   // Replace the idle fuel plot with the Arc sequence that runs the stand.
   const fuel = leaf("Fuel Pressures");
@@ -276,11 +273,35 @@ export const openOperator = async (session: capture.CaptureSession): Promise<voi
 /** fitOperator fits the Operator schematic to its leaf once. */
 export const fitOperator = async (session: capture.CaptureSession): Promise<void> => {
   const diagram = session.page.locator(".pluto-diagram:visible").first();
-  const expand = capture.control(diagram, "expand");
-  // Each click also toggles fit on resize, so a second click turns it back off.
-  await expand.click();
-  await expand.click();
+  await capture.control(diagram, "expand").click();
   await session.settle(300);
+};
+
+/**
+ * stageOperator opens and fits the Operator schematic, starts the coldflow, aligns the
+ * Thermocouples table to its top left, and releases control of the schematic.
+ */
+export const stageOperator = async (
+  session: capture.CaptureSession,
+  world: fixtures.World,
+  client: ReturnType<typeof fixtures.connect>,
+): Promise<void> => {
+  const { page } = session;
+  const diagram = page.locator(".pluto-diagram:visible").first();
+  await openOperator(session);
+  await capture.control(diagram, "edit-off").click();
+  await fitOperator(session);
+  await startColdflow(session, world, client);
+  const table = page
+    .locator(".pluto-mosaic__leaf:visible")
+    .filter({ hasText: "Thermocouples" })
+    .first()
+    .locator(".console-table")
+    .first();
+  await capture.contextMenu(session, table, "Align table to top left");
+  session.endZoom();
+  // Released, the schematic's controls fade out instead of staying pinned.
+  await capture.control(diagram, "circle").click();
 };
 
 /**

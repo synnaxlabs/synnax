@@ -12,6 +12,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	arcjoin "github.com/synnaxlabs/arc/join"
@@ -73,6 +75,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
+	// Relabeled is a channel with other texts of its units than the store has. The
+	// calculation compiles as if the store had them.
+	//
+	// [OPTIONAL]
+	Relabeled *channel.Channel
 }
 
 var _ config.Config[Config] = Config{}
@@ -82,6 +89,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
 	c.Clocks = override.Nil(c.Clocks, other.Clocks)
+	c.Relabeled = override.Nil(c.Relabeled, other.Relabeled)
 	return c
 }
 
@@ -103,57 +111,26 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the expression of the calculation to discover channel references
-// and infer output types without building the full execution graph. It looks up
-// channels in snap.
-func PreProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-) (arc.Program, error) {
-	return preProcess(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-	)
-}
-
-func preProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-	symbols arc.SymbolResolver,
-) (arc.Program, error) {
-	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
-	result, err := ana.AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
-	if err != nil {
-		return arc.Program{}, err
-	}
-	fn := ir.Function{
-		Key: calculationKey,
-		Outputs: types.Params{
-			{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-		},
-		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-	}
-	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols))
-}
-
 // outputType returns the type of the output of the calculation of cfg, which result
-// analyzes: the expression's type, or the output channel's when they differ.
+// analyzes: the expression's type, or the output channel's when they differ. An
+// expression with a unit gives the unit of the output channel when that has one, so a
+// result in psi converts to a channel in bar. After a derivative, the channel does not
+// have the unit of the expression.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
-	return result.ExpressionReturnType
+	t := result.ExpressionReturnType
+	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
+		return t
+	}
+	if in := arcunits.In(
+		t,
+		channel.UnitOf(cfg.Channel, cfg.Calculation.Units),
+	); in.Unit != nil {
+		return in
+	}
+	return t
 }
 
 // Check compiles the calculation of cfg, which result analyzes, against snap, as
@@ -168,13 +145,7 @@ func Check(
 	if err != nil {
 		return err
 	}
-	_, err = compileAnalyzed(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-		result,
-	)
+	_, err = compileAnalyzed(ctx, snap, cfg, consistentSymbols(snap, cfg), result)
 	return err
 }
 
@@ -205,6 +176,45 @@ type Module struct {
 	Primary channel.Key
 }
 
+// SameCode reports whether m and other compute the same values from the same samples.
+// The names of their channels can differ.
+func (m Module) SameCode(other Module) bool { return bytes.Equal(m.WASM, other.WASM) }
+
+// CompileIn compiles the calculation of cfg against snap, as Compile does without its
+// retries.
+func CompileIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfgs ...Config,
+) (Module, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Module{}, err
+	}
+	return compile(ctx, snap, cfg, consistentSymbols(snap, cfg), nil)
+}
+
+// consistentSymbols returns the resolver of the channels that the calculation of cfg
+// reads through snap.
+func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
+	return resolver.NewConsistent(
+		cfg.relabel(resolver.New(
+			cfg.ChannelService,
+			snap,
+			cfg.Channel.Project,
+			cfg.Calculation.Units...,
+		)),
+	)
+}
+
+// relabel returns symbols with the units of c.Relabeled.
+func (c Config) relabel(symbols arc.SymbolResolver) arc.SymbolResolver {
+	if c.Relabeled == nil {
+		return symbols
+	}
+	return resolver.Relabeled(symbols, *c.Relabeled, c.Calculation.Units...)
+}
+
 // Compile builds a full execution Module for the given calculated channel. The module
 // includes WASM bytecode, an execution graph with operation nodes, and the channel
 // dependencies the calculation reads from and writes to. It reads db as
@@ -222,7 +232,13 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			resolver.NewChecked(cfg.ChannelService, snap, lookups),
+			cfg.relabel(resolver.NewChecked(
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				lookups,
+				cfg.Calculation.Units...,
+			)),
 			lookups,
 		)
 	})
@@ -464,7 +480,7 @@ func compile(
 	lookups *resolver.Lookups,
 ) (Module, error) {
 	result, err := NewAnalyzer(
-		symbols,
+		resolver.ForEvery(symbols),
 		snap,
 	).WithChannels(cfg.ChannelService, lookups).
 		AnalyzeExpression(
@@ -472,6 +488,7 @@ func compile(
 			cfg.Channel,
 			cfg.Calculation.Expression,
 			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Units,
 			cfg.Calculation.Reads...,
 		)
 	if err != nil {
@@ -488,21 +505,7 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
-	g := arc.Graph{
-		Functions: ir.Functions{
-			ir.Function{
-				Key: calculationKey,
-				Outputs: types.Params{
-					{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-				},
-				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-			},
-		},
-		Inputs: map[string]xmsgpack.EncodedJSON{},
-	}
-	addNode(&g, calculationKey, calculationKey, nil)
-	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
-	addOperations(&g, cfg.Calculation.Operations)
+	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
 		return Module{}, err
@@ -553,6 +556,27 @@ func compileAnalyzed(
 		}
 	}
 	return mod, nil
+}
+
+// newGraph returns the graph that computes the calculation of cfg, whose expression has
+// the type output, and writes its channel. It does not hold the reads.
+func newGraph(cfg Config, output types.Type) arc.Graph {
+	g := arc.Graph{
+		Functions: ir.Functions{
+			ir.Function{
+				Key: calculationKey,
+				Outputs: types.Params{
+					{Name: ir.DefaultOutputParam, Type: output},
+				},
+				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
+			},
+		},
+		Inputs: map[string]xmsgpack.EncodedJSON{},
+	}
+	addNode(&g, calculationKey, calculationKey, nil)
+	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
+	addOperations(&g, cfg.Calculation.Operations)
+	return g
 }
 
 // timeOutput returns deps with output, the one write of deps, in a group of its own on

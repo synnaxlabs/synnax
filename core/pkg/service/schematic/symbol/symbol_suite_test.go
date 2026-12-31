@@ -12,6 +12,7 @@ package symbol_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -36,12 +37,13 @@ func TestSymbol(t *testing.T) {
 }
 
 var (
-	db       *gorp.DB
-	proj     project.Project
-	svc      *symbol.Service
-	imexSvc  *imex.Service
-	groupSvc *group.Service
-	enumSvc  *enumeration.Service
+	db         *gorp.DB
+	proj       project.Project
+	projectSvc *project.Service
+	svc        *symbol.Service
+	imexSvc    *imex.Service
+	groupSvc   *group.Service
+	enumSvc    *enumeration.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -50,7 +52,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(db.Run)
 	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	imexSvc = imex.NewService()
-	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
 	enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
@@ -61,11 +63,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration:   enumSvc,
 		RemoveOrphans: noOrphans,
 	}))
-	proj.Name = "test-project"
+})
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-})
+}, OncePerOrdered)
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 

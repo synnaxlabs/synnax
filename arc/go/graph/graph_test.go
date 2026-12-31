@@ -61,8 +61,7 @@ var _ = Describe("Graph", func() {
 	Describe("ChannelKey", func() {
 		DescribeTable("Should read a number as a channel key",
 			func(v any, want uint32) {
-				k, ok := graph.ChannelKey(v)
-				Expect(ok).To(BeTrue())
+				k := MustBeOK(graph.ChannelKey(v))
 				Expect(k).To(Equal(want))
 			},
 			Entry("a decoded JSON number", float64(12), uint32(12)),
@@ -110,8 +109,12 @@ var _ = Describe("Graph", func() {
 					},
 				},
 			}
-			g = MustSucceed(graph.Parse(g))
-			Expect(g.Functions[0].Body.AST).ToNot(BeNil())
+			parsed := MustSucceed(graph.Parse(g))
+			block, ok := parsed.Functions[0].Body.AST.(parser.IBlockContext)
+			Expect(ok).To(BeTrue())
+			ret := block.Statement(0).ReturnStatement()
+			Expect(ret.Expression().GetText()).To(Equal("a+b"))
+			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
 		It("Should correctly parse a single function", func() {
@@ -180,6 +183,10 @@ var _ = Describe("Graph", func() {
 				Expect((*diags)[0].Code).To(Equal(code))
 			},
 			Entry("overflow", "{\n x i8 := 100 + 100\n}", codes.ConstantOverflow.Code),
+			Entry("negation of an unsigned series",
+				"{\n s series u8 := [1]\n x := -s\n}", codes.InvalidOperand.Code),
+			Entry("negation of an unsigned series literal",
+				"{\n s series u8 := -[0, 1]\n}", codes.InvalidOperand.Code),
 			Entry("division by zero", "{\n x := 1 / 0\n}", codes.DivisionByZero.Code),
 		)
 

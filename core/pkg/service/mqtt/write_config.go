@@ -11,7 +11,6 @@ package mqtt
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -69,11 +68,13 @@ func (r writeResolver) resolve(
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		err := r.enumerations.NewWriter(tx).
+			WithRenameIfTaken(true).
+			CreateMany(ctx, in.Pending())
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	}, nil
 }
 
@@ -141,15 +142,7 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, tg := range cfg.Targets {
 		if t, ok := tg.Variant.(PlainWriteTarget); ok && !t.Disabled {
-			w := write.Write{
-				Path:    []string{"targets", strconv.Itoa(i), "message"},
-				ICD:     t.ICD,
-				Message: t.Message,
-			}
-			if t.Topic != "" {
-				w.Name = "target " + t.Topic
-			}
-			writes = append(writes, w)
+			writes = append(writes, write.ToTopic(i, t.Topic, t.ICD, t.Message))
 		}
 	}
 	return writes

@@ -1,145 +1,51 @@
 # Distribution layer relay
 
-## 0 - Introduction
+The relay moves live telemetry through a Core. It takes each frame that the writers of
+the Core send, and puts it in the buffer of each streamer that demands one of its
+channels.
 
-The distribution layer handles the real-time movement of telemetry through a Core.
-Specifically, it taps into the Synnax write pipeline, taking written frames and
-forwarding them to a set of subscribers. As with the write and iteration pipelines, the
-relay relies heavily on the use of goroutines and channels to move telemetry in an
-efficient manner.
+```
+writers ──> Config.Writes ──> Relay.send ──┬──> buffer ──> streamer ──> caller
+                                           └──> buffer ──> streamer ──> caller
+```
 
-While this enables high performance, it adds complexity to the system, and we've needed
-to resolve a number of subtle concurrency issues to achieve stability. This document
-provides a detailed view into how the relay is structured and how both publishers and
-subscribers smoothly disconnect and reconnect.
+## 1 - Structure
 
-## 1 - High level structure
+- **The relay** (`relay.go`) has one goroutine, which `Run` starts. For each frame, it
+  keeps the series that any streamer demands, and puts the frame in the buffer of each
+  streamer that demands one of them. The relay does not read from storage: writers send
+  the frames of virtual and stored channels alike on `Config.Writes`.
+- **A streamer** (`streamer.go`) is the public interface to the relay. It is a
+  confluence segment with one goroutine. It takes requests with the channels to stream,
+  and sends responses with the frames from its buffer, filtered to its own channels.
+- **A buffer** (`buffer.go`) lies between the two. When it is full, the relay drops the
+  frame for that streamer alone, and records the time range of the lost samples when the
+  streamer asked for missed markers.
+- **Owed clocks** (`owed.go`) are the clocks whose stamps come in a later frame than the
+  samples that they time.
 
-<p align="center">
-    <img src="./img/relay.png" width="80%px" style="max-width: 800px">
-</p>
+## 2 - The two rules
 
-The relay has four main components:
+One mutex guards the list of streamers, their channels, and their buffers.
 
-### 1.0 - The streamer
+1. **The relay holds the mutex for one whole frame.** So a streamer connects, changes
+   its channels, or replaces other streamers between two frames, never inside one. That
+   is why an acknowledgement needs no wait: once the change returns, every later frame
+   follows it.
+2. **Nothing blocks while it holds the mutex.** The relay never waits for a full buffer,
+   and a streamer sends to its caller only after it releases the mutex. So a slow
+   streamer delays neither the writers nor the other streamers, and the relay cannot
+   deadlock. The relay does log under the mutex: one warning for a slow streamer, at the
+   first frame that it drops, and no more until the buffer is empty again.
 
-The streamer is the public interface to the relay, and a natural starting point for our
-discussion. It is a confluence segment that receives requests containing a list of
-channels that the caller desires to stream. It then sends responses containing received
-frames of the desired telemetry.
+## 3 - Life cycle
 
-The streamer forwards requests (now called `demands`) for channels to stream to the
-tapper, which sets the channels that the tap filters in. The streamer then receives
-frames from the delta, filtering out any undesired channels, and then sends them back
-out to the caller.
-
-Each streamer is assigned a unique UUID that identifies it throughout its lifetime.
-
-### 1.1 - The tapper
-
-The Tapper (`tapper`) receives demands (`demand`) from streamers to stream data. These
-demands contain the unique identifier for the streamer and a list of channel keys that
-the streamer wants to stream. The tapper aggregates the demands from all streamers and
-uses them to set the channels that the tap filters in. A streamer can update its
-demands. When a streamer is closed, it can also clear its demands.
-
-### 1.2 - The tap
-
-The tap (`writeTap`) filters the frames that the writers of this node send on
-`Config.Writes` (see 1.4). The tapper owns the one tap, and it sets the channels that
-the tap filters in before it acknowledges a demand, so a write issued after the
-acknowledgement reaches the streamer. The tap forwards the frames it filters in to the
-delta, not back to the tapper.
-
-### 1.3 - The dynamic delta
-
-The dynamic delta is used to multiply responses received from the tap to the streamers
-that requested them. It is dynamic because streamers can be added or removed at any
-time. The delta skips a response for a streamer when the response holds none of the
-streamer's channels, so traffic on other channels never fills that streamer's buffer.
-
-A new streamer can replace others (`StreamerConfig.Replaces`). The delta removes them
-and adds the new one in one step, between two responses. So each response goes to them
-or to the new streamer, never to both.
-
-### 1.4 - Writes
-
-The relay does not tap into storage. The writers of this node send every frame they
-write, for virtual and stored channels alike, on the outlet that the relay config takes
-as `Config.Writes`. The tap filters these frames for the streamers.
-
-## 2 - Component life cycles
-
-## 2.0 - Relay startup
-
-A call to `Open` builds the relay. It starts no goroutines. The steps are as follows:
-
-1. Create a new tapper and create a channel for it to receive demands on. We're going to
-   pass this channel to any new streamers we create. When the tapper first gets opened,
-   it will have no demands, and its tap filters in no channels.
-
-2. Create a new delta and create a channel for it to receive frames on. We'll pass this
-   channel to our tapper, so it can forward writes from the tap to the delta. The tap
-   pushes data into this single channel that the delta reads from. Blocking sends and
-   receives on this channel are a major source for deadlocks in the relay pipeline.
-   We'll discuss this in more detail in [Section 3](#3---avoiding-deadlocks).
-
-3. A call to `Run` starts the delta and the tapper under one `signal.Context`.
-
-## 2.1 - Streamer startup
-
-A call to `Relay.NewStreamer` returns an unstarted streamer. The streamer startup begins
-on a call to `Flow`, and is as follows:
-
-1. Send a demand to the tapper containing the streamers unique address and the list of
-   channels passed to `Relay.NewStreamer`. It's important that we make this call before
-   attaching the streamer to the delta, as we don't want to block receives on the outlet
-   channel given by the delta.
-
-2. Attach the streamer to the delta. This will cause the delta to begin sending frames
-   down the returned outlet channel. Beyond this point, we're at risk of deadlocking the
-   entire relay, so we need to be careful.
-
-3. Defer the shutdown of the streamer. See [the next section](#22---streamer-shutdown)
-   for more details.
-
-4. Move into streamer operation.
-
-## 2.2 - Streamer operation
-
-Streamer operation is a single for loop and select statement. This process is delicate,
-so be careful when making code changes here to prevent deadlocks. The selection process
-is as follows:
-
-1. Context cancellation, which does an immediate, hard shutdown of the streamer.
-2. Frames on the outlet channel from the delta. A response from the delta holds at least
-   one of the streamer's channels, but it can also contain series for channels that
-   other streamers requested, so we filter only the keys we want to send back to the
-   caller. This process results in excess allocations, and is a big performance hit. See
-   [Section 4](#4---performance-considerations) for more details.
-3. Requests containing updated key sets to stream. We push these requests through the
-   demand channel so the tapper can update its tap. If the caller closes this channel,
-   we shut down the streamer.
-
-## 2.2 - Streamer shutdown
-
-The streamer shutdown process is the same for both context cancellation and inlet
-channel closure, and is as follows:
-
-1. Disconnect from the delta. To do this, we first start a new goroutine that drains the
-   response channel for the streamer. Then, we send a disconnect command to the delta.
-   The delta will process our disconnect request and close the response channel. At this
-   point, the goroutine we started will exit, and we've safely disconnected from the
-   delta.
-2. Send a demand to the tapper telling it to release the streamers demands.
-
-## 2.3 - Relay shutdown
-
-The relay stops when the context given to `Run` ends. `Run` then stops the tap, drops
-every streamer, and returns. A streamer that runs after this fails. A `Close` before
-`Run` fails the streamers that wait and makes a later `Run` fail. A `Close` while `Run`
-runs returns an error.
-
-# 3 - Avoiding deadlocks
-
-# 4 - Performance considerations
+- `Open` starts no goroutine. A streamer that starts before `Run` waits for it.
+- A streamer connects, sends its open acknowledgement, and then forwards frames until
+  its context ends or its caller closes the request inlet. It then disconnects.
+- A new streamer can replace others (`StreamerConfig.Replaces`). Each frame goes to them
+  or to the new streamer, never to both. The replaced streamers send what their buffers
+  hold and end with no error.
+- `Run` returns when its context ends. It drops every streamer, and a streamer that
+  starts later fails. A `Close` before `Run` does the same.
+- A panic drops every streamer. The relay then goes on after `Config.RestartInterval`.

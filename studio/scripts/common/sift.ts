@@ -13,7 +13,7 @@ import { capture, fixtures } from "@/index";
 
 import { openProject } from "./desktop";
 import { CORE_RACK, type Server } from "./server";
-import { choose, fieldItem } from "./task";
+import { fieldItem } from "./task";
 
 const SIFT_PORT = 50551;
 const SIFT_HOST = "localhost";
@@ -44,14 +44,12 @@ export const SIFT: Server = {
     await session.press("ControlOrMeta+a");
     await session.type(`${SIFT_PORT}`);
     await session.hold(300);
-    await choose(session, modal, "Transport", "Plaintext");
-    await session.hold(400);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
       text: true,
     });
     const newSecret = page
       .locator(".lyra-select__dialog:visible")
-      .getByText("New secret", { exact: true })
+      .getByText("Create secret", { exact: true })
       .first();
     await session.waitFor(newSecret);
     await session.hold(400);
@@ -65,6 +63,10 @@ export const SIFT: Server = {
     await session.hold(500);
     await session.click(secret.getByRole("button", { name: "Create", exact: true }));
     await session.waitFor(modal.getByText(`${CONNECTION} API key`, { exact: true }));
+    await session.click(
+      fieldItem(modal, "Encryption").getByText("None", { exact: true }),
+      { text: true },
+    );
   },
 };
 
@@ -115,8 +117,33 @@ export const siftScript =
   };
 
 /**
+ * chooseChannels searches the channel list inside `within` and checks each channel.
+ * `search` is text that lists every one of them.
+ */
+export const chooseChannels = async (
+  session: capture.CaptureSession,
+  within: Locator,
+  search: string,
+  channels: string[],
+): Promise<void> => {
+  await session.click(within.getByPlaceholder("Search channels...").first());
+  await session.type(search);
+  await session.hold(500);
+  for (const name of channels) {
+    const check = within.getByRole("checkbox", { name: `Select ${name}`, exact: true });
+    await session.waitFor(check);
+    // A line below the visible part of the list is in the page, under the footer.
+    await check.scrollIntoViewIfNeeded();
+    await session.settle(200);
+    await session.click(check);
+    await session.hold(250);
+  }
+};
+
+/**
  * fillUpload picks the asset and the channels in the open Upload to Sift dialog, then
- * clicks Upload. `search` is text that lists every one of the channels.
+ * clicks Upload and waits until the dialog closes. `search` is text that lists every
+ * one of the channels.
  */
 export const fillUpload = async (
   session: capture.CaptureSession,
@@ -135,20 +162,11 @@ export const fillUpload = async (
   const tpc = page.getByRole("option", { name: ASSET, exact: true }).first();
   await session.waitFor(tpc);
   await session.click(tpc, { text: true });
-  const select = modal.getByText("Select channels to upload").first();
-  await session.click(select, { text: true });
-  await session.hold(500);
-  await session.type(search);
-  for (const name of channels) {
-    const option = page.getByRole("option", { name, exact: true }).first();
-    await session.waitFor(option);
-    await session.click(option, { text: true });
-    await session.hold(250);
-  }
-  await page.keyboard.press("Escape");
+  await chooseChannels(session, modal, search, channels);
   // The camera followed the clicks in the channel list, so frame the modal again.
   await session.zoom(modal);
   await session.hold(900);
   await session.click(modal.getByRole("button", { name: "Upload", exact: true }));
   session.endZoom();
+  await session.waitForHidden(modal);
 };

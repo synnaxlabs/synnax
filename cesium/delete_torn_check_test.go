@@ -10,9 +10,7 @@
 package cesium_test
 
 import (
-	"path"
 	"strconv"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,41 +20,17 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// failRemoveOnceFS fails the first Remove of name with err. Each later Remove of name
-// goes through.
-type failRemoveOnceFS struct {
-	xfs.FS
-	name   string
-	err    error
-	failed *atomic.Bool
-}
-
-func (f failRemoveOnceFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f failRemoveOnceFS) Remove(name string) error {
-	if name == f.name && f.failed.CompareAndSwap(false, true) {
-		return f.err
-	}
-	return f.FS.Remove(name)
-}
 
 var _ = Describe("Check: a removal that fails after its Drop", func() {
 	It("Should leave the key torn and not deleting, so that Keys lists it once, "+
 		"refuse a create of the key until the next Open removes its directory, and "+
 		"keep the channel that a later create makes", func(ctx SpecContext) {
 		var (
-			mem    = xfs.NewMem()
+			mem    = fstestutil.Intercept(xfs.NewMem())
 			key    = GenerateChannelKey()
 			dir    = strconv.Itoa(int(key))
 			errDir = errors.New("the removal of the directory failed")
@@ -89,25 +63,13 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		}
 		stamps := func() []telem.TimeStamp {
 			GinkgoHelper()
-			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-			out := make([]telem.TimeStamp, 0, len(series))
-			for _, s := range series {
-				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
-			}
-			return out
+			return readValues[telem.TimeStamp](ctx, db, key)
 		}
 		reopen := func() {
 			GinkgoHelper()
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			db = MustSucceed(
-				cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithLogFileSize(minLogFileSize),
-				),
-			)
+			db = openDBOnFS(ctx, mem)
 			stop = StartRun(db.Run)
 		}
 		DeferCleanup(func(ctx SpecContext) {
@@ -115,15 +77,11 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 			}
 		})
+		failNext(mem, removeOf(dir), errDir)
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(failRemoveOnceFS{
-				FS:     mem,
-				name:   dir,
-				err:    errDir,
-				failed: new(atomic.Bool),
-			}),
+			cesium.WithFS(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
@@ -141,7 +99,9 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			}
 			return stored
 		}
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		// The error can come before Run ends the removal, and Keys lists the key as
+		// deleted until then.
+		Eventually(ofKey).Should(Equal([]cesium.StoredKey{{Key: key}}))
 		Expect(write(2)).To(MatchError(cesium.ErrChannelNotFound))
 		reopen()
 		Expect(mem.Exists(dir)).To(BeFalse())
@@ -155,94 +115,45 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 	})
 })
 
-// errRootSync is the error of the sync of the root that rootSyncRefuseFS refuses.
-var errRootSync = errors.New("the sync of the root failed")
-
-// rootSyncRefuseFS refuses the first sync of its root after the removal of name.
-type rootSyncRefuseFS struct {
-	xfs.FS
-	dir, name string
-	removed   *atomic.Bool
-}
-
-func (f rootSyncRefuseFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-func (f rootSyncRefuseFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	if err == nil && path.Join(f.dir, name) == f.name {
-		f.removed.Store(true)
-	}
-	return err
-}
-
-func (f rootSyncRefuseFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
-		return errRootSync
-	}
-	return f.FS.SyncDir(name)
-}
-
 var _ = Describe("Check: a late removal of a directory whose root sync fails", func() {
 	It("Should list the key as deleted in Keys until its directory goes, then leave "+
 		"it out of Keys and free to create, and keep the channel that the create "+
 		"makes", func(ctx SpecContext) {
 		var (
-			mem       = xfs.NewMem()
+			mem       = fstestutil.Intercept(xfs.NewMem())
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			keys      = []cesium.ChannelKey{idx, data}
 			dir       = strconv.Itoa(int(data))
-			types     = testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)
-			errs = make(chan error, 8)
-			db   *cesium.DB
+			types     = testutil.Types(withIndex(idx, data, telem.Int64T)...)
+			errs      = make(chan error, 8)
+			db        *cesium.DB
 		)
 		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
 				Expect(db.Close(ctx)).To(Succeed())
 			}
 		})
+		refuseSync(mem, ".", dir)
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(
-				rootSyncRefuseFS{FS: mem, name: dir, removed: new(atomic.Bool)},
-			),
+			cesium.WithFS(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop := StartRun(db.Run)
 		write := func(first telem.TimeStamp, values ...int64) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    first * telem.SecondTS,
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			fr := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(first, first+1),
 				telem.NewSeries(values),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			})
+			Expect(commitOn(ctx, db, idx, first*telem.SecondTS, types, fr)).
+				To(Succeed())
 		}
 		values := func() []int64 {
 			GinkgoHelper()
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			out := make([]int64, 0, 2)
-			for _, s := range fr.Get(data).Series {
-				out = append(out, s.Unmarshal[int64]()...)
-			}
-			return out
+			return readValues[int64](ctx, db, data)
 		}
 		ofKey := func() []cesium.StoredKey {
 			GinkgoHelper()
@@ -271,7 +182,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
-			MatchError(errRootSync),
+			MatchError(errSyncRefused),
 			MatchError(
 				ContainSubstring("failed to remove the files of a deleted channel"),
 			),
@@ -284,14 +195,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		db = MustSucceed(
-			cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithLogFileSize(minLogFileSize),
-			),
-		)
+		db = openDBOnFS(ctx, mem)
 		StartRun(db.Run)
 		Expect(values()).To(Equal([]int64{3, 4}))
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/payload"
@@ -64,14 +65,16 @@ var _ = Describe("ImEx", func() {
 		Expect(env.Name).To(Equal("Exported"))
 		var id resource.ID
 		Expect(exportDB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = registry.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{})
+			id, err = registry.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
+				RenameIfTaken: true,
+			})
 			return err
 		})).To(Succeed())
 		Expect(id.Type).To(Equal(resource.TypeICD))
 		key := MustSucceed(uuid.Parse(id.Key))
 		Expect(key).ToNot(Equal(ic.Key))
 		res := retrieveICD(ctx, exportSvc, exportDB, key)
-		Expect(res.Name).To(Equal("Exported"))
+		Expect(res.Name).To(Equal("Exported (1)"))
 		Expect(res.Messages).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", ic.Messages[0].Key),
 			HaveField("Name", "Status"),
@@ -85,6 +88,41 @@ var _ = Describe("ImEx", func() {
 				Error().To(MatchError(query.ErrNotFound))
 		},
 	)
+
+	It("Should replace the ICD that the options name", func(ctx SpecContext) {
+		env := LoadEnvelope("testdata/released/v0.62.0/can.json")
+		id := MustSucceed(MustSucceed(svc.Decode(ctx, env))(
+			ctx, tx, imex.ImportOptions{},
+		))
+		key := MustSucceed(uuid.Parse(id.Key))
+		env.Name = "Replaced"
+		Expect(MustSucceed(svc.Decode(ctx, env))(
+			ctx, tx, imex.ImportOptions{Record: &id},
+		)).To(Equal(id))
+		res := retrieveICD(ctx, svc, tx, key)
+		Expect(res.Name).To(Equal("Replaced"))
+		Expect(canIdentifiers(res.Messages)).To(Equal(releasedCANIdentifiers))
+	})
+
+	It("Should return not found for an ICD to replace that does not exist", func(
+		ctx SpecContext,
+	) {
+		write := MustSucceed(svc.Decode(
+			ctx, LoadEnvelope("testdata/released/v0.62.0/can.json"),
+		))
+		Expect(write(
+			ctx, tx, imex.ImportOptions{Record: new(icd.ResourceID(uuid.New()))},
+		)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should report the form of the files that an export writes", func() {
+		Expect(svc.Format("icd")).To(Equal(imex.Format{
+			Type:    resource.TypeICD,
+			Version: versions.Latest,
+			Links:   versions.Links,
+			Updates: true,
+		}))
+	})
 
 	It(
 		"Should give the CAN messages of a file that 0.62.0 exported the frame transport",
@@ -181,6 +219,7 @@ var _ = Describe("ImEx", func() {
 			opts imex.ImportOptions,
 		) icd.ICD {
 			GinkgoHelper()
+			opts.RenameIfTaken = true
 			var id resource.ID
 			commit(ctx, func(tx gorp.Tx) (err error) {
 				id, err = registry.Import(ctx, tx, env, opts)
@@ -214,8 +253,7 @@ var _ = Describe("ImEx", func() {
 		// rewrite returns env with the carried part of its body changed by edit.
 		rewrite := func(env imex.Envelope, edit func(*carried)) imex.Envelope {
 			GinkgoHelper()
-			var body map[string]any
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+			body := MustSucceed(env.Decode[map[string]any]())
 			c := MustSucceed(env.Decode[carried]())
 			edit(&c)
 			body["enumeration_version"] = c.EnumerationVersion
@@ -229,7 +267,7 @@ var _ = Describe("ImEx", func() {
 		createLine := func(ctx SpecContext) (enumeration.Enumeration, icd.ICD) {
 			GinkgoHelper()
 			pump := enumeration.Enumeration{
-				Name:    "Pump",
+				Name:    "Fan",
 				Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
 			}
 			create(ctx, []*enumeration.Enumeration{&pump})
@@ -352,7 +390,7 @@ var _ = Describe("ImEx", func() {
 				Expect(states.Words).To(Equal(statesOf(plant, 0).Words))
 				Expect(count(ctx)).To(Equal(before + 1))
 				copied := retrieveEnumeration(ctx, states.Enumeration)
-				Expect(copied.Name).To(Equal("Breaker"))
+				Expect(copied.Name).To(Equal("Breaker (1)"))
 				Expect(copied.Entries).To(Equal(breaker.Entries))
 			},
 			Entry("when the importer can retrieve no record", nil, nil),
@@ -395,6 +433,95 @@ var _ = Describe("ImEx", func() {
 			Expect(count(ctx)).To(Equal(before + 1))
 		})
 
+		// intoProject moves plant and breaker into a new project and returns its key.
+		intoProject := func(ctx SpecContext) project.Key {
+			GinkgoHelper()
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
+			)
+			proj := project.Project{Name: uuid.New().String()}
+			commit(ctx, func(tx gorp.Tx) error {
+				return projects.NewWriter(tx).Create(ctx, &proj)
+			})
+			commit(ctx, func(tx gorp.Tx) error {
+				if err := apply(set(proj.Key, "project"))(ctx, tx); err != nil {
+					return err
+				}
+				return exportSvc.NewWriter(tx).Apply(ctx, plant.Key, icd.NewSetAction(
+					icd.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))
+			})
+			Expect(retrieveICD(ctx, exportSvc, exportDB, plant.Key).Project).
+				To(Equal(&proj.Key))
+			return proj.Key
+		}
+
+		DescribeTable(
+			"Should keep the enumeration that the replaced ICD links",
+			func(ctx SpecContext, inProject bool, allowed func(resource.ID) bool) {
+				if inProject {
+					intoProject(ctx)
+				}
+				env := export(ctx, plant)
+				before := count(ctx)
+				opts := imex.ImportOptions{
+					Record: new(icd.ResourceID(plant.Key)), Retrievable: allowed,
+				}
+				for range 2 {
+					ic := importFile(ctx, env, opts)
+					Expect(ic.Key).To(Equal(plant.Key))
+					Expect(statesOf(ic, 0)).To(Equal(statesOf(plant, 0)))
+				}
+				Expect(count(ctx)).To(Equal(before))
+			},
+			Entry("in the project of the ICD", true, retrievable),
+			Entry("in the project of the ICD, with no right to read it", true, nil),
+			Entry("with no project, with no right to read it", false, nil),
+		)
+
+		It("Should copy an enumeration that the replaced ICD does not link", func(
+			ctx SpecContext,
+		) {
+			pump, line := createLine(ctx)
+			env := export(ctx, line)
+			env.Name = plant.Name
+			before := count(ctx)
+			ic := importFile(
+				ctx, env, imex.ImportOptions{Record: new(icd.ResourceID(plant.Key))},
+			)
+			Expect(statesOf(ic, 0).Enumeration).ToNot(Equal(pump.Key))
+			Expect(statesOf(ic, 1).Enumeration).To(Equal(breaker.Key))
+			Expect(count(ctx)).To(Equal(before + 1))
+		})
+
+		It("Should import the ICD and enumeration of a project as global", func(
+			ctx SpecContext,
+		) {
+			projectKey := intoProject(ctx)
+			env := export(ctx, plant)
+			c := MustSucceed(env.Decode[struct {
+				carried
+				Project *project.Key `json:"project"`
+			}]())
+			Expect(c.Project).To(BeNil())
+			Expect(c.Enumerations).To(HaveExactElements(HaveField("Project", BeNil())))
+			ic := importFile(ctx, env, imex.ImportOptions{Retrievable: retrievable})
+			Expect(ic.Project).To(BeNil())
+			copied := statesOf(ic, 0).Enumeration
+			Expect(copied).ToNot(Equal(breaker.Key))
+			Expect(retrieveEnumeration(ctx, copied).Project).To(BeNil())
+			Expect(retrieveEnumeration(ctx, breaker.Key).Project).
+				To(Equal(&projectKey))
+		})
+
+		It("Should put the ICD of a tree file in its project", func(ctx SpecContext) {
+			projectKey := intoProject(ctx)
+			ic := importFile(ctx, export(ctx, plant), imex.ImportOptions{
+				Tree: true, Parent: project.ResourceID(projectKey),
+			})
+			Expect(ic.Project).To(Equal(&projectKey))
+		})
+
 		It("Should give each field the copy or stored record of its enumeration", func(
 			ctx SpecContext,
 		) {
@@ -407,7 +534,7 @@ var _ = Describe("ImEx", func() {
 			)
 			copied := statesOf(ic, 0).Enumeration
 			Expect(copied).ToNot(Equal(pump.Key))
-			Expect(retrieveEnumeration(ctx, copied).Name).To(Equal("Pump"))
+			Expect(retrieveEnumeration(ctx, copied).Name).To(Equal("Fan (1)"))
 			Expect(statesOf(ic, 1).Enumeration).To(Equal(breaker.Key))
 			Expect(statesOf(ic, 2).Enumeration).To(Equal(copied))
 			Expect(count(ctx)).To(Equal(before + 1))
@@ -461,10 +588,10 @@ var _ = Describe("ImEx", func() {
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"enumeration_version: enumeration version %d is newer than this "+
-						"Core supports (latest: %d): validation error",
-					newer,
+					"enumeration_version: this Core supports enumerations up to "+
+						"version %d, and the file has version %d: validation error",
 					enumerationversions.Latest,
+					newer,
 				)),
 			))
 		})
@@ -485,7 +612,9 @@ var _ = Describe("ImEx", func() {
 			env := rewrite(export(ctx, bare), func(c *carried) {
 				c.EnumerationVersion = enumerationversions.Latest + 1
 			})
-			Expect(importFile(ctx, env, imex.ImportOptions{}).Name).To(Equal("Bare"))
+			Expect(
+				importFile(ctx, env, imex.ImportOptions{}).Name,
+			).To(Equal("Bare (1)"))
 		})
 
 		It("Should refuse a word whose entry the carried enumeration lacks", func(
@@ -503,7 +632,7 @@ var _ = Describe("ImEx", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(`messages.0.payload.fields.0.states.words.1.entry: `+
-					`enumeration "Breaker" has no entry "closed": validation error`),
+					`enumeration "Breaker (1)" has no entry "closed": validation error`),
 			))
 		})
 

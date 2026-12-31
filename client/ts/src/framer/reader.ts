@@ -21,9 +21,15 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
-import { checkNoTime, Frame } from "@/framer/frame";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  type ReadUnitOptions,
+  scopeAlignments,
+} from "@/framer/adapter";
+import { Frame } from "@/framer/frame";
+import { unitSelectionZ } from "@/framer/types.gen";
 
 const READ_ENDPOINT = "/frame/read";
 const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
@@ -36,10 +42,11 @@ const reqZ = z.object({
   reduction: reductionZ.optional(),
   latest: z.number().optional(),
   earliest: z.number().optional(),
+  units: unitSelectionZ.optional(),
 });
 
 /** Options controlling how the Core resolves a read. */
-export interface ReadOptions {
+export interface ReadOptions extends channel.ProjectOptions, ReadUnitOptions {
   /** Reduces the samples of each channel. A read without one keeps every sample. */
   reduction?: Reduction;
   /** Reads only the newest count of samples of each channel. */
@@ -60,7 +67,7 @@ export interface ReadShape {
 }
 
 /** Options controlling how the Core resolves a CSV or TDMS read. */
-export interface ReadFileOptions {
+export interface ReadFileOptions extends channel.ProjectOptions, ReadUnitOptions {
   /** Keeps every factor-th sample of each channel. */
   reduction?: StrideReduction;
   /** Reads only the newest count of rows. */
@@ -87,8 +94,8 @@ export class Reader {
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The
    * samples of every range arrive in time order.
-   * @param channels - the channels to read, by key or by name. A frame read by name is
-   * keyed by name.
+   * @param channels - the channels to read, as channels, keys, or names. A frame read
+   * by name is keyed by name.
    * @param opts - see {@link ReadOptions}.
    * @param shape - see {@link ReadShape}.
    * @returns the samples as a frame.
@@ -103,12 +110,12 @@ export class Reader {
     { untimed = false, contiguous = false }: ReadShape = {},
   ): Promise<Frame> {
     const adapter = await ReadAdapter.open(
-      this.retrieveChannels,
+      inProject(this.retrieveChannels, opts.project),
       channels,
-      untimed ? undefined : this.readClock,
+      opts.unit,
     );
     const keys = Array.from(adapter.keys);
-    const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
+    const stream = await this.download(adapter, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
       contiguous,
     });
@@ -118,14 +125,9 @@ export class Reader {
       if (contiguous) scopeAlignments(part.series);
       frame.push(part);
     }
-    return await adapter.adaptStored(frame);
+    await adapter.learnUnits(frame);
+    return adapter.adapt(frame);
   }
-
-  /** Reads no samples of a clock, to learn whether the caller may read it. */
-  readonly readClock: ClockReader = async (clock) => {
-    const stream = await this.download([clock], TimeRange.ZERO, FRAME_ENCODING, {});
-    await Array.fromAsync(readRecords(stream));
-  };
 
   /**
    * Reads every sample the given channels hold within tr as CSV text. The header names
@@ -141,7 +143,8 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -164,7 +167,8 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
@@ -181,19 +185,16 @@ export class Reader {
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const lookups = channel.lookups(channels);
-    checkNoTime(lookups);
-    const payloads = await this.retrieveChannels(lookups);
-    return await this.download(
-      [...new Set(payloads.map((c) => c.key))],
-      tr,
-      encoding,
-      opts,
+    const adapter = await ReadAdapter.open(
+      inProject(this.retrieveChannels, opts.project),
+      channels,
+      opts.unit,
     );
+    return await this.download(adapter, tr, encoding, opts);
   }
 
   private async download(
-    keys: channel.Key[],
+    adapter: ReadAdapter,
     tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
     opts: ReadOptions,
@@ -202,12 +203,13 @@ export class Reader {
     return await this.file.download(
       READ_ENDPOINT,
       {
-        keys,
+        keys: Array.from(adapter.keys),
         ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
         latest: opts.latest,
         earliest: opts.earliest,
+        units: adapter.takeUnits(),
       },
       reqZ,
       { encoding },

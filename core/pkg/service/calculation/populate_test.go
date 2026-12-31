@@ -51,7 +51,6 @@ var _ = Describe("Failed index population", func() {
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
-			Framer:  node.Framer,
 		}))
 		Expect(svc.Outputs(ctx, db, channel.Key(1))).Error().
 			To(MatchError(ContainSubstring("index failed to populate")))

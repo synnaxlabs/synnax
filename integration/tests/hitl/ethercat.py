@@ -17,6 +17,8 @@ Position | Slave
 4 to 7   | IOLITEr 32xDO BUS1
 """
 
+import re
+
 from pydantic import JsonValue
 
 import synnax as sy
@@ -55,6 +57,9 @@ STG_DC: dict[str, JsonValue] = {
 FAULT: str | None = None
 """Why every EtherCAT test skips, or None when the rig is wired right."""
 
+_NUMBER = re.compile(r" \(\d+\)$")
+"""The number that the Core adds to a device name that is taken."""
+
 _SCAN_TIMEOUT = 30 * sy.TimeSpan.SECOND
 START_TIMEOUT = sy.TimeSpan.MINUTE
 """The Driver retries a bus start for up to a minute."""
@@ -92,7 +97,7 @@ def prepare_bus(case: TestCase) -> dict[int, sy.ethercat.slave.Slave]:
         case.skip(FAULT)
     client = case.client
     slaves = wait_for_slaves(
-        client, client.racks.retrieve_embedded_rack().key, dict(enumerate(SLAVES, 1))
+        client, client.racks.retrieve_embedded().key, dict(enumerate(SLAVES, 1))
     )
     for pos in STGS:
         client.ethercat.slaves.dispatch(
@@ -113,7 +118,8 @@ def wait_for_slaves(
     timeout: sy.CrudeTimeSpan = _SCAN_TIMEOUT,
 ) -> dict[int, sy.ethercat.slave.Slave]:
     """Returns the slaves on the bus of a master of a rack by position, once its Driver
-    reports the slave of each name in names present at its position.
+    reports the slave of each name in names present at its position. A slave whose name
+    was taken has a number after it, which does not count.
 
     :raises TimeoutError: If the Driver does not report the slaves within timeout.
     """
@@ -133,7 +139,7 @@ def wait_for_slaves(
                 and (status := slaves[key].status) is not None
                 and status.variant == "success"
             }
-            present = {p: found[p].name for p in names if p in found}
+            present = {p: _NUMBER.sub("", found[p].name) for p in names if p in found}
             if present == names:
                 return found
         return None

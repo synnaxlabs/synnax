@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -15,6 +15,7 @@ import type { control } from "@/control";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { createTestClient, TEST_CREDENTIALS, waitForStreamLive } from "@/testutil";
+import { user } from "@/user";
 
 const client = createTestClient();
 
@@ -37,7 +38,7 @@ describe("control client", () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "philadelphia", name: "philadelphia" },
+        controlSubject: { name: "philadelphia" },
       });
       try {
         const state = await client.control.retrieve(ch.key);
@@ -49,16 +50,39 @@ describe("control client", () => {
       }
     });
 
-    it("should name a writer whose subject has a key and no name", async () => {
+    it("should return the key, the source, and the login of a writer", async () => {
+      const ch = await createVirtual();
+      const source = { type: "schematic", key: uuid.create() };
+      const w = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { name: "reno", source },
+      });
+      try {
+        const { subject } = await client.control.retrieve(ch.key);
+        const u = await client.users.current.retrieve();
+        expect(w.subjectKey).not.toEqual("");
+        expect(subject).toEqual({
+          key: w.subjectKey,
+          name: "reno",
+          group: 0,
+          source,
+          owner: user.resourceID(u.key),
+        });
+      } finally {
+        await w.close();
+      }
+    });
+
+    it("should name a writer whose subject has a source and no name", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "reno" },
+        controlSubject: { source: { type: "schematic", key: uuid.create() } },
       });
       try {
         const state = await client.control.retrieve(ch.key);
-        expect(state.subject.key).toEqual("reno");
         const u = await client.users.current.retrieve();
         expect(state.subject.name).toEqual(`${u.name} (${TEST_CREDENTIALS.username})`);
       } finally {
@@ -66,15 +90,15 @@ describe("control client", () => {
       }
     });
 
-    it("should refuse a writer whose subject has an empty name", async () => {
+    it("should refuse a writer whose source is no kind of resource", async () => {
       const ch = await createVirtual();
       await expect(
         client.openWriter({
           start: TimeStamp.now(),
           channels: [ch.key],
-          controlSubject: { key: "reno", name: "" },
+          controlSubject: { source: { type: "clipboard", key: "1" } },
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("invalid type: clipboard");
     });
 
     it("should name an unnamed writer after the user and username", async () => {
@@ -104,7 +128,7 @@ describe("control client", () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "denver", name: "denver" },
+        controlSubject: { name: "denver" },
       });
       try {
         const states = await client.control.retrieve({});
@@ -119,7 +143,7 @@ describe("control client", () => {
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "boulder", name: "boulder" },
+        controlSubject: { name: "boulder" },
       });
       try {
         expect(await client.control.retrieve([])).toHaveLength(0);
@@ -140,7 +164,7 @@ describe("control client", () => {
         const w = await client.openWriter({
           start: TimeStamp.now(),
           channels: [ch.key],
-          controlSubject: { key: "helena", name: "helena" },
+          controlSubject: { name: "helena" },
         });
         try {
           await expect.poll(() => keysOf(live.getCached())).toContain(ch.key);
@@ -166,7 +190,7 @@ describe("control client", () => {
         const w = await client.openWriter({
           start: TimeStamp.now(),
           channels: [ch.key],
-          controlSubject: { key: "missoula", name: "missoula" },
+          controlSubject: { name: "missoula" },
         });
         try {
           // The witness sees the transfer land in the table, which rechecks every

@@ -190,3 +190,18 @@ var _ = Describe("Dispatch", func() {
 			To(Equal(req))
 	})
 })
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created rack with a bad group key", func(ctx SpecContext) {
+		transport.RackCreate.BindHandler(func(
+			context.Context,
+			rack.CreateRequest,
+		) (rack.CreateResponse, error) {
+			return rack.CreateResponse{}, nil
+		})
+		Expect(grpcrack.NewRackCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcrack.CreateRequest{Racks: []*rackpb.Rack{{Group: new("bad")}}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["racks"`)))
+	})
+})

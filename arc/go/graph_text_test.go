@@ -32,6 +32,7 @@ const (
 	armedKey    = 2
 	okKey       = 3
 	faultKey    = 4
+	safeKey     = 5
 )
 
 var (
@@ -60,12 +61,19 @@ var (
 			Type: types.Chan(types.Bool()),
 			ID:   faultKey,
 		},
+		{
+			Name: "safe",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.U8()),
+			ID:   safeKey,
+		},
 	}
 	textGraphDigests = []channels.Digest{
 		{Key: pressureKey, DataType: telem.Float32T},
 		{Key: armedKey, DataType: telem.Uint8T},
 		{Key: okKey, DataType: telem.BooleanT},
 		{Key: faultKey, DataType: telem.BooleanT},
+		{Key: safeKey, DataType: telem.Uint8T},
 	}
 )
 
@@ -126,6 +134,45 @@ func run(
 	return out
 }
 
+// comparison returns a graph that compares pressure with a constant of 500 by op, and
+// sends the result through each node of then, in order.
+func comparison(op string, then []textGraphNode, edges ...[4]string) graph.Graph {
+	nodes := append([]textGraphNode{
+		{key: "p", typ: "on", params: map[string]any{"channel": pressureKey}},
+		{key: "c", typ: "constant", params: map[string]any{"value": 500}},
+		{key: "cmp", typ: op},
+	}, then...)
+	return textGraph(nodes, append([][4]string{
+		{"p", "output", "cmp", "a"},
+		{"c", "output", "cmp", "b"},
+	}, edges...)...)
+}
+
+// faultBy returns a graph that writes the comparison by op to fault.
+func faultBy(op string) graph.Graph {
+	return comparison(
+		op,
+		[]textGraphNode{
+			{key: "w", typ: "write", params: map[string]any{"channel": faultKey}},
+		},
+		[4]string{"cmp", "output", "w", "input"},
+	)
+}
+
+// faultFrom is faultBy with the constant as the first input of op.
+func faultFrom(op string) graph.Graph {
+	g := faultBy(op)
+	g.Edges[0].Target.Param, g.Edges[1].Target.Param = "b", "a"
+	return g
+}
+
+// pressureSteps holds samples below, at, and above 500.
+var pressureSteps = []textGraphStep{
+	{pressureKey, telem.NewSeriesV[float32](100)},
+	{pressureKey, telem.NewSeriesV[float32](500)},
+	{pressureKey, telem.NewSeriesV[float32](400, 500, 900)},
+}
+
 var _ = Describe("Graph to text", func() {
 	DescribeTable("Should write text whose program writes what the graph writes",
 		func(ctx SpecContext, g graph.Graph, text string, steps []textGraphStep) {
@@ -166,11 +213,78 @@ var _ = Describe("Graph to text", func() {
 				{pressureKey, telem.NewSeriesV[float32](400, 700, 900)},
 			},
 		),
+		Entry("gt written to a channel", faultBy("gt"),
+			"pressure -> gt(b=500) -> fault\n", pressureSteps),
+		Entry("lt written to a channel", faultBy("lt"),
+			"pressure -> lt(b=500) -> fault\n", pressureSteps),
+		Entry("ge written to a channel", faultBy("ge"),
+			"pressure -> ge(b=500) -> fault\n", pressureSteps),
+		Entry("le written to a channel", faultBy("le"),
+			"pressure -> le(b=500) -> fault\n", pressureSteps),
+		Entry("eq written to a channel", faultBy("eq"),
+			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+		Entry("gt of a constant and a channel", faultFrom("gt"),
+			"pressure -> lt(b=500) -> fault\n", pressureSteps),
+		Entry("lt of a constant and a channel", faultFrom("lt"),
+			"pressure -> gt(b=500) -> fault\n", pressureSteps),
+		Entry("ge of a constant and a channel", faultFrom("ge"),
+			"pressure -> le(b=500) -> fault\n", pressureSteps),
+		Entry("le of a constant and a channel", faultFrom("le"),
+			"pressure -> ge(b=500) -> fault\n", pressureSteps),
+		Entry("eq of a constant and a channel", faultFrom("eq"),
+			"pressure -> eq(b=500) -> fault\n", pressureSteps),
+		Entry("ne of a constant and a channel", faultFrom("ne"),
+			"pressure -> ne(b=500) -> fault\n", pressureSteps),
+		Entry(
+			"a comparison that a stable_for follows",
+			comparison(
+				"gt",
+				[]textGraphNode{
+					{
+						key:    "st",
+						typ:    "stable_for",
+						params: map[string]any{"duration": 0},
+					},
+					{
+						key:    "w",
+						typ:    "write",
+						params: map[string]any{"channel": faultKey},
+					},
+				},
+				[4]string{"cmp", "output", "st", "input"},
+				[4]string{"st", "output", "w", "input"},
+			),
+			"import ( stable )\n\npressure -> gt(b=500) -> stable.for(duration=0) -> fault\n",
+			pressureSteps,
+		),
+		Entry("a select that routes to two channels",
+			comparison(
+				"gt",
+				[]textGraphNode{
+					{key: "s", typ: "select"},
+					{
+						key:    "t",
+						typ:    "write",
+						params: map[string]any{"channel": armedKey},
+					},
+					{
+						key:    "f",
+						typ:    "write",
+						params: map[string]any{"channel": safeKey},
+					},
+				},
+				[4]string{"cmp", "output", "s", "output"},
+				[4]string{"s", "true", "t", "input"},
+				[4]string{"s", "false", "f", "input"},
+			),
+			"pressure -> gt(b=500) -> select() -> { true: armed, false: safe }\n",
+			pressureSteps,
+		),
 		Entry(
 			"a negation",
-			textGraph(
+			comparison(
+				"gt",
 				[]textGraphNode{
-					{key: "o", typ: "on", params: map[string]any{"channel": okKey}},
 					{key: "n", typ: "not"},
 					{
 						key:    "w",
@@ -178,14 +292,12 @@ var _ = Describe("Graph to text", func() {
 						params: map[string]any{"channel": faultKey},
 					},
 				},
-				[4]string{"o", "output", "n", "input"},
+				[4]string{"cmp", "output", "n", "input"},
 				[4]string{"n", "output", "w", "input"},
 			),
-			"func negate() {input bool} bool {\n\treturn not input\n}\n\nok -> negate() -> fault\n",
-			[]textGraphStep{
-				{okKey, telem.NewSeriesV[bool](false)},
-				{okKey, telem.NewSeriesV[bool](true, false, true)},
-			},
+			"func negate() {input bool} bool {\n\treturn not input\n}\n\n"+
+				"pressure -> gt(b=500) -> negate() -> fault\n",
+			pressureSteps,
 		),
 	)
 })

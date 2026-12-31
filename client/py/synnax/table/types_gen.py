@@ -16,10 +16,26 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, color, group as group_, project as project_
+from synnax import (
+    channel as channel_,
+    color as color_,
+    group as group_,
+    project as project_,
+    text,
+    vis,
+)
 from synnax.resource import ID
-from x import color as color_, filter, notation as notation_, spatial, telem, text
+from x import filter, spatial, telem, text as text_
 from x.filter import shorthand
+
+GRIDLINES_ALWAYS: Literal["always"] = "always"
+
+GRIDLINES_EDITING: Literal["editing"] = "editing"
+
+GRIDLINES_NEVER: Literal["never"] = "never"
+
+
+Gridlines = Literal["always", "editing", "never"]
 
 SPARKLINE_STYLE_LINE: Literal["line"] = "line"
 
@@ -28,21 +44,21 @@ SPARKLINE_STYLE_AREA: Literal["area"] = "area"
 
 SparklineStyle = Literal["line", "area"]
 
+LINE_STYLE_SOLID: Literal["solid"] = "solid"
+
+LINE_STYLE_DASHED: Literal["dashed"] = "dashed"
+
+LINE_STYLE_DOTTED: Literal["dotted"] = "dotted"
+
+LINE_STYLE_NONE: Literal["none"] = "none"
+
+
+LineStyle = Literal["solid", "dashed", "dotted", "none"]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
 OrderField = Literal["name"]
-
-FLEX_ALIGNMENT_START: Literal["start"] = "start"
-
-FLEX_ALIGNMENT_CENTER: Literal["center"] = "center"
-
-FLEX_ALIGNMENT_END: Literal["end"] = "end"
-
-FLEX_ALIGNMENT_STRETCH: Literal["stretch"] = "stretch"
-
-
-FlexAlignment = Literal["start", "center", "end", "stretch"]
 
 Key: TypeAlias = UUID
 
@@ -60,12 +76,10 @@ class Column(BaseModel):
 
 
 class Sparkline(BaseModel):
-    """Is a small plot of recent samples, which a value cell draws.
+    """Is a small plot of recent samples, which a readout cell draws.
 
     Attributes:
         visible: Is true when the cell draws the sparkline.
-        value_location: Is where the cell places its value while the sparkline is
-            visible. A hidden sparkline leaves the value in the center.
         overlaid: Is true when the sparkline fills the cell behind the value. When
             false, it takes the free space beside, above, or below the value, and draws
             behind it when there is none.
@@ -78,9 +92,6 @@ class Sparkline(BaseModel):
     """
 
     visible: bool = False
-    value_location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
     overlaid: bool = False
     style: SparklineStyle = "line"
     redline_visible: bool = False
@@ -90,6 +101,21 @@ class Sparkline(BaseModel):
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+
+
+class Line(BaseModel):
+    """Is a line on one edge of a cell.
+
+    Attributes:
+        style: Is how the line is drawn.
+        width: Is the width of the line in pixels.
+        color: Is the color of the line, a named color or a fixed color. Absent takes
+            the color from the theme.
+    """
+
+    style: LineStyle = "solid"
+    width: int = Field(default=1, ge=1, le=8)
+    color: color_.Ref | None = None
 
 
 class Order(BaseModel):
@@ -167,39 +193,79 @@ class TextCellConfig(BaseModel):
 
     variant: Literal["text"] = "text"
     value: str = ""
-    level: text.Level = "h5"
-    weight: float = Field(default=400, ge=1, le=1000, allow_inf_nan=False)
-    align: FlexAlignment = "center"
-    fill_color: color.Ref | None = None
-    text_color: color.Ref | None = None
-
-
-class ValueCellConfig(BaseModel):
-    """Is the configuration for live telemetry value cells."""
-
-    variant: Literal["value"] = "value"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
-    fill_color: color.Ref | None = None
-    level: text.Level = "h5"
-    text_color: color.Ref | None = None
-    units: str = ""
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
+    text_color: color_.Ref | None = None
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
     )
-    staleness_color: color.Ref | None = None
+
+
+class ReadoutCellConfig(vis.ReadoutConfig):
+    """Is the configuration for a cell that shows the value of a channel."""
+
+    variant: Literal["readout"] = "readout"
+    text_style: text.Ref = Field(
+        default_factory=lambda: text.NamedRef(
+            type="named", key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
+    )
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
+
+
+class ButtonCellConfig(vis.ButtonConfig):
+    """Is the configuration for a cell that sends a command on a press."""
+
+    variant: Literal["button"] = "button"
+    label: str = ""
+
+
+class SwitchCellConfig(vis.SettableConfig):
+    """Is the configuration for a cell that turns a device on and off."""
+
+    variant: Literal["switch"] = "switch"
+
+
+class SetpointCellConfig(vis.SetpointConfig):
+    """Is the configuration for a cell that sends a number."""
+
+    variant: Literal["setpoint"] = "setpoint"
+    level: text_.Level = "h5"
+
+
+class SelectCellConfig(vis.SelectConfig):
+    """Is the configuration for a cell that sends one of several states."""
+
+    variant: Literal["select"] = "select"
 
 
 # Is the configuration of one cell. The variant selects which Pluto cell component
 # renders the cell.
 CellConfig = Annotated[
-    TextCellConfig | ValueCellConfig,
+    TextCellConfig
+    | ReadoutCellConfig
+    | ButtonCellConfig
+    | SwitchCellConfig
+    | SetpointCellConfig
+    | SelectCellConfig,
     Field(discriminator="variant"),
 ]
+
+
+class Borders(BaseModel):
+    """Are the lines on the edges of a cell.
+
+    Attributes:
+        top: Is the line on the top edge. Absent shows the gridline.
+        right: Is the line on the right edge. Absent shows the gridline.
+        bottom: Is the line on the bottom edge. Absent shows the gridline.
+        left: Is the line on the left edge. Absent shows the gridline.
+    """
+
+    top: Line | None = None
+    right: Line | None = None
+    bottom: Line | None = None
+    left: Line | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -228,10 +294,24 @@ class Cell(BaseModel):
     Attributes:
         key: Is the unique identifier for this cell within the table.
         config: Is the content the cell draws and its settings.
+        fill_color: Is the fill behind the cell, a named color or a fixed color. Absent
+            paints no fill.
+        borders: Are the lines on the edges of the cell.
+        align: Is where the cell places its content. Absent places a number beside a
+            visible sparkline at the left center, and centers any other content. A
+            control fills its cell, so it has no place.
+        merge: Is the same for each cell of a merged cell. The cells that share it show
+            as one cell when they fill a rectangle and only the first one has content.
+            Else each one shows on its own. A cell added among them needs the same value
+            to join them.
     """
 
     key: str
     config: CellConfig
+    fill_color: color_.Ref | None = None
+    borders: Borders = Field(default_factory=lambda: Borders())
+    align: spatial.LocationXY | None = None
+    merge: str | None = Field(default=None, min_length=1)
 
 
 class Row(BaseModel):
@@ -259,6 +339,13 @@ class Table(BaseModel):
         columns: Are the table columns in display order, left to right.
         group: Is the group the table sits in, if any.
         project: Is the project that holds the table.
+        gridlines: Is when the table shows the thin lines between its cells.
+        frozen_row: Is the key of the last row that stays in view while the other rows
+            scroll. The rows above it stay too. Absent, or the key of no row, keeps
+            none.
+        frozen_column: Is the key of the last column that stays in view while the other
+            columns scroll. The columns to the left of it stay too. Absent, or the key
+            of no column, keeps none.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -267,6 +354,9 @@ class Table(BaseModel):
     columns: list[Column] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
+    gridlines: Gridlines = "always"
+    frozen_row: str | None = Field(default=None, min_length=1)
+    frozen_column: str | None = Field(default=None, min_length=1)
 
     @_override
     def __hash__(self) -> int:

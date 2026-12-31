@@ -90,7 +90,7 @@ func CheckHTTPNames(r HTTPRequest) []validate.PathError {
 		switch {
 		case p.Name == "":
 			continue
-		case names[p.Location] != nil && names[p.Location].Contains(p.Name):
+		case names[p.Location].Contains(p.Name):
 			add(at, "duplicate %s %q", parameterNouns[p.Location], p.Name)
 		case p.Location == HTTPParameterLocationPath && inPath[p.Name] == 0:
 			add(at, "the path does not hold {%s}", p.Name)

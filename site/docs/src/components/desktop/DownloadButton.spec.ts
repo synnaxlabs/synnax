@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import type { Element, Properties, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
-import { elements, text } from "@/testutil/hast";
 import { renderWithReleases } from "@/testutil/releases";
 import type { Release } from "@/util/releases";
 
@@ -24,15 +24,29 @@ const RELEASES: Release[] = [
     prerelease: true,
     draft: false,
     published_at: null,
+    assets: [],
   },
-  { tag_name: "desktop/v1.0.0", prerelease: false, draft: false, published_at: null },
+  {
+    tag_name: "desktop/v1.0.0",
+    prerelease: false,
+    draft: false,
+    published_at: null,
+    assets: [],
+  },
   {
     tag_name: "desktop/v1.0.0-rc.2",
     prerelease: true,
     draft: false,
     published_at: null,
+    assets: [],
   },
-  { tag_name: "console/v0.60.0", prerelease: false, draft: false, published_at: null },
+  {
+    tag_name: "console/v0.60.0",
+    prerelease: false,
+    draft: false,
+    published_at: null,
+    assets: [],
+  },
 ];
 
 const DOWNLOAD = "https://github.com/synnaxlabs/synnax/releases/download/desktop";

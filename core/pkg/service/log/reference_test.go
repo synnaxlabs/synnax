@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -122,7 +123,10 @@ var _ = Describe("Channel references", func() {
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-					imex.ImportOptions{Parent: proj.ResourceID()})
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					})
 				return err
 			})).To(Succeed())
 			res := retrieve(ctx, db, MustSucceed(uuid.Parse(id.Key)))
@@ -153,6 +157,7 @@ var _ = Describe("Channel references", func() {
 		Expect(gorp.NewCreate[log.Key, *log.Log]().
 			Entry(&stored).
 			Exec(ctx, node.DB)).To(Succeed())
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: node.DB}))
 		MustOpen(log.OpenService(ctx, log.ServiceConfig{
 			DB:   node.DB,
 			ImEx: imex.NewService(),

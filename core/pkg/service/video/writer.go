@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
@@ -26,6 +27,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Video]
+	named      group.NamedTable[Key, *Video]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -36,14 +38,44 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a video whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given video view, assigning a new key when v.Key is zero. The
 // video view must belong to a project. A video view in a group belongs to the project
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
-// video view with v.Key exists.
+// video view with v.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, v *Video) error {
 	if v.Key == uuid.Nil() {
 		v.Key = uuid.New()
 	}
+	return w.write(ctx, v, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, v)
+	})
+}
+
+// replace gives v the key of the stored video view id and writes v in its place, by the
+// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, v *Video) (err error) {
+	if v.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, v, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Video](v.Key)).
+		Change(func(gorp.Context, *Video) *Video { return v }).
+		Exec))
+}
+
+// write fills in and checks v, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	v *Video,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if v.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, v.Group, resource.TypeVideo)
 		if err != nil {
@@ -57,7 +89,7 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 	if err := project.CheckMember(v.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(v).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -147,7 +179,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

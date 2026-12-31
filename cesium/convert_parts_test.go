@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -105,22 +106,48 @@ var _ = Describe("Converted segments in parts", func() {
 		closeDB()
 	}
 
+	It("Should keep the file until a delete takes each segment that names it", func(
+		ctx SpecContext,
+	) {
+		for deleted := bound; deleted < n; deleted += bound {
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				keys,
+				nil,
+				stamps[deleted-bound].Range(stamps[deleted]),
+			)).To(Succeed())
+			closeDB()
+			Expect(disk.Exists(file)).To(BeTrue())
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)[1]).
+				To(Equal(telem.NewSeries(stamps[deleted:]).Data))
+			closeDB()
+		}
+		db, closeDB := openConverted(ctx, disk)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
+		Eventually(disk.Exists).
+			WithArguments(file).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
+		closeDB()
+	})
+
 	It(
 		"Should wait for the part scan before deleting one of three segments",
 		func(ctx SpecContext) {
-			gated := &gateFS{FS: disk}
+			gated := fstestutil.Intercept(disk)
 			db := openDBOnFS(ctx, gated)
-			release := gated.arm(".part")
+			gate := gated.Hold(nth(1, at(".part", fstestutil.OpOpen)))
 			stop := StartRun(db.Run)
-			DeferCleanup(release)
-			Eventually(gated.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			waiting, cancel := context.WithCancel(ctx)
 			defer cancel()
 			tr := stamps[0].Range(stamps[bound])
 			Expect(db.DeleteTimeRange(cancelAtWait{waiting, cancel}, keys, nil, tr)).
 				To(MatchError(context.Canceled))
 			Expect(disk.Exists(file)).To(BeTrue())
-			release()
+			gate.Release()
 			Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -136,14 +163,13 @@ var _ = Describe("Converted segments in parts", func() {
 				db.DeleteTimeRange(ctx, keys, nil, stamps[0].Range(stamps[bound+1])),
 			).To(Succeed())
 			closeDB()
-			gated := &gateFS{FS: disk}
+			gated := fstestutil.Intercept(disk)
 			db = openDBOnFS(ctx, gated)
-			release := gated.arm(".part")
+			gate := gated.Hold(nth(1, at(".part", fstestutil.OpOpen)))
 			stop := StartRun(db.Run)
-			DeferCleanup(release)
-			Eventually(gated.waiting).Should(BeClosed())
+			Eventually(gate.Held).Should(BeClosed())
 			Expect(disk.Exists(file)).To(BeTrue())
-			release()
+			gate.Release()
 			Expect(
 				db.DeleteTimeRange(
 					ctx,

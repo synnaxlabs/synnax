@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, status as status_
+from synnax import channel as channel_, project as project_, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
 from x import filter
@@ -132,7 +132,8 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        directories: Matches the Arcs in any of the given directories.
+        folders: Matches the Arcs in any of the given folders.
+        projects: Matches the Arcs in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -142,9 +143,10 @@ class Where(BaseModel):
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
-    directories: list[UUID] | None = None
+    folders: list[UUID] | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("directories", mode="before")
+    @field_validator("folders", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -160,7 +162,8 @@ WhereInput = TypedDict(
         "not": "WhereInput",
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
-        "directories": UUID | list[UUID],
+        "folders": UUID | list[UUID],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -185,25 +188,31 @@ class Base(BaseModel):
         key: Is the unique identifier for this module.
         name: Is a human-readable name for the module.
         source: Is the Arc's source code, written as text or drawn as a graph.
-        directory: Is the key of the directory that holds the Arc.
+        folder: Is the key of the folder that holds the Arc.
         reads: Are the channels that the Arc reads, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             read, since each node config holds its own.
         writes: Are the channels that the Arc writes, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             write, since each node config holds its own.
+        units: Are the units that the numbers of the Arc are in, at most one for each
+            channel. 65535 is no unit: the numbers are from before the channel had one.
+            A channel of reads or writes with none here has the unit of its new samples.
+        project: Is the project that holds the Arc. Absent when the Arc is global.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
-    directory: UUID | None = None
+    folder: UUID | None = None
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
     writes: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    units: list[channel_.UnitUse] = Field(default_factory=list)
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

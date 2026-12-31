@@ -19,8 +19,10 @@
     width: 72px;
 }
 
-.console-table__variant {
-    margin-left: 1rem;
-    padding-left: 2rem;
-    border-left: var(--pluto-border-l6);
+.console-table__cell-preview {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
 }

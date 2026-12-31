@@ -87,6 +87,57 @@ describe("Enumeration.CreatePromptProvider", () => {
     ]);
   });
 
+  it("should create the entries in the order that a move gives them", async () => {
+    const entries = ["Off", "On", "Idle"].map((name, value) => ({
+      key: id.create(),
+      name,
+      value,
+      abnormal: false,
+    }));
+    const { result } = await openPrompt({ name: `Pump ${id.create()}`, entries });
+    await nameField();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Move entry 1" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    const key = await result;
+    if (key == null) throw new Error("expected the key of the new enumeration");
+    const e = await client.enumerations.retrieve(key);
+    expect(e.entries.map((en) => en.name)).toEqual(["On", "Off", "Idle"]);
+  });
+
+  it("should show the Core's refusal of a taken name at the name field", async () => {
+    const existing = await client.enumerations.create({ name: `Pump ${id.create()}` });
+    const { result } = await openPrompt({ name: existing.name, entries: [] });
+    const field = await nameField();
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    expect(
+      await screen.findByText(`An enumeration named ${existing.name} already exists`),
+    ).toBeTruthy();
+    const name = `Pump ${id.create()}`;
+    fireEvent.change(field, { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    const key = await result;
+    if (key == null) throw new Error("expected the key of the new enumeration");
+    expect((await client.enumerations.retrieve(key)).name).toBe(name);
+  });
+
+  it("should refuse a name that an enumeration in a project has", async () => {
+    const project = await client.projects.create({ name: `Stand ${id.create()}` });
+    const { name } = await client.enumerations.create({
+      name: `Pump ${id.create()}`,
+      project: project.key,
+    });
+    await openPrompt({ name, entries: [] });
+    await nameField();
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    expect(
+      await screen.findByText(
+        `An enumeration named ${name} already exists in the project ${project.name}`,
+      ),
+    ).toBeTruthy();
+  });
+
   it("should ask before an Escape drops a typed entry", async () => {
     await openPrompt({ name: "Pump", entries: PEnumeration.createEntries() });
     const field = await nameField();

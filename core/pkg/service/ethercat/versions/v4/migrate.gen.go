@@ -68,7 +68,6 @@ func autoMigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChanne
 			Index:           variant.Index,
 			SubIndex:        variant.SubIndex,
 			Calibrated:      variant.Calibrated,
-			Scale:           variant.Scale,
 		}}, nil
 	case v3.UnresolvedReadChannel:
 		baseReadChannel, err := MigrateBaseReadChannel(ctx, variant.BaseReadChannel)

@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { deep } from "@/deep";
+import { zod } from "@/zod";
 
 interface TestRecord {
   a: number;
@@ -101,7 +102,44 @@ describe("deepMerge", () => {
       const schema = z.object({ a: z.number(), b: z.object({ c: z.number() }) });
       expect(deep.overrideValidItems(base, override, schema)).toEqual(expected);
     });
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const schema = z.object({ date: z.date() });
+      const out = deep.overrideValidItems({ date: new Date(1) }, { date }, schema);
+      expect(out.date).toEqual(date);
+    });
   });
+  it.each([
+    ["optional", (s: z.ZodType) => s.optional()],
+    ["nullable", (s: z.ZodType) => s.nullable()],
+    ["default", (s: z.ZodType) => s.default({ b: 0, c: 0 })],
+    ["prefault", (s: z.ZodType) => s.prefault({ b: 0, c: 0 })],
+    ["readonly", (s: z.ZodType) => s.readonly()],
+    ["nullToUndefined", (s: z.ZodType) => zod.nullToUndefined(s)],
+  ])("should merge the fields of a nested %s object", (_, wrap) => {
+    const schema = z.object({ a: wrap(z.object({ b: z.number(), c: z.number() })) });
+    expect(
+      deep.overrideValidItems({ a: { b: 1, c: 2 } }, { a: { b: 5, c: "bad" } }, schema),
+    ).toEqual({ a: { b: 5, c: 2 } });
+  });
+
+  it("should merge the fields of a wrapped top-level object", () => {
+    const schema = z.object({ b: z.number(), c: z.number() }).readonly();
+    expect(deep.overrideValidItems({ b: 1, c: 2 }, { b: 5, c: "bad" }, schema)).toEqual(
+      { b: 5, c: 2 },
+    );
+  });
+
+  it("should not merge through a transform that can change the shape", () => {
+    const schema = z.object({
+      a: z.object({ b: z.number(), c: z.number() }).transform(({ b }) => ({ d: b })),
+    });
+    const base = { a: { d: 1 } };
+    expect(deep.overrideValidItems(base, { a: { b: 5, c: "bad" } }, schema)).toEqual(
+      base,
+    );
+  });
+
   it("should work correctly with refinements", () => {
     const base = {
       a: 1,
@@ -257,6 +295,12 @@ describe("deepMerge", () => {
       const out = deep.override(createBase(), source);
       expect(out.g).toEqual({ h: 1 });
       expect(out.g).not.toBe(source.g);
+    });
+
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const out = deep.override({ date: new Date(1) }, { date });
+      expect(out.date).toBe(date);
     });
 
     it("should drop a nested object over a value that is not an object", () => {

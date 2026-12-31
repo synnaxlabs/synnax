@@ -12,8 +12,10 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,6 +36,7 @@ import (
 var _ = Describe("The end of a clock with no channel", func() {
 	var (
 		fs          xfs.FS
+		calls       *Interceptor
 		db          *cesium.DB
 		lease       *clockLease
 		stop        func()
@@ -54,7 +57,8 @@ var _ = Describe("The end of a clock with no channel", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 	}
 	BeforeEach(func() {
-		fs, lease, opts = xfs.NewMem(), &clockLease{}, nil
+		calls, lease, opts = Intercept(xfs.NewMem()), &clockLease{}, nil
+		fs = calls
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
@@ -112,12 +116,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 	}
 	values := func(ctx SpecContext, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-		out := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return readValues[int64](ctx, db, key)
 	}
 	// clockSize returns the size of the stamps of clock, or false when the DB does not
 	// list clock, or lists it in a delete.
@@ -136,9 +135,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 	}
 	sizeOf := func(clock cesium.ChannelKey) telem.Size {
 		GinkgoHelper()
-		size, ok := clockSize(clock)
-		Expect(ok).To(BeTrue())
-		return size
+		return MustBeOK(clockSize(clock))
 	}
 	gone := func(clock cesium.ChannelKey) {
 		GinkgoHelper()
@@ -270,21 +267,11 @@ var _ = Describe("The end of a clock with no channel", func() {
 			})
 
 		Describe("While a delete of a time range is in flight", func() {
-			var hold *holdFS
-			BeforeEach(func() {
-				hold = &holdFS{FS: xfs.NewMem()}
-				fs = hold
-			})
-
 			It("Should begin again when another delete gives one of its keys an "+
 				"intent while it waits, and end the clock", func(ctx SpecContext) {
 				clock := wrote(ctx, seconds(10, 11), d1, d2)
 				tr := telem.NewRangeSeconds(10, 12)
-				hold.hold(binary.LittleEndian.AppendUint64(
-					binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
-					uint64(tr.End),
-				))
-				DeferCleanup(hold.unhold)
+				held := calls.Hold(tombstoneWrite(tr))
 				ranged := make(chan error, 1)
 				go func() {
 					ranged <- db.DeleteTimeRange(
@@ -294,7 +281,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 						tr,
 					)
 				}()
-				Eventually(hold.waiting).Should(Receive())
+				Eventually(held.Held).Should(BeClosed())
 				deleted := make(chan error, 1)
 				go func() { deleted <- db.Delete([]cesium.ChannelKey{d1, clock}) }()
 				Consistently(deleted, 100*time.Millisecond).ShouldNot(Receive())
@@ -303,7 +290,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 				only := make(chan error, 1)
 				go func() { only <- db.Delete([]cesium.ChannelKey{d1}) }()
 				Consistently(only, 100*time.Millisecond).ShouldNot(Receive())
-				hold.unhold()
+				held.Release()
 				Eventually(ranged).Should(Receive(BeNil()))
 				Eventually(only).Should(Receive(BeNil()))
 				Eventually(deleted).Should(Receive(BeNil()))
@@ -473,24 +460,17 @@ var _ = Describe("The end of a clock with no channel", func() {
 
 	Describe("A delete of a time range", func() {
 		Describe("While the Seal of a segment that it empties is not durable", func() {
-			var hold *holdFS
-			BeforeEach(func() {
-				hold = &holdFS{FS: xfs.NewMem()}
-				fs = hold
-			})
-
 			It("Should remove the clock once the Seal frees the segment",
 				func(ctx SpecContext) {
 					clock := wrote(ctx, seconds(10, 11), d1)
 					// The header of a Seal record: its type, then its size.
-					hold.hold([]byte{4, 0, 0, 0, 16, 0, 0, 0})
-					DeferCleanup(hold.unhold)
+					held := calls.Hold(logWriteOf([]byte{4, 0, 0, 0, 16, 0, 0, 0}))
 					deleteRange(ctx, telem.NewRangeSeconds(0, 30), d1)
-					Eventually(hold.waiting).Should(Receive())
+					Eventually(held.Held).Should(BeClosed())
 					Consistently(func() (bool, error) {
 						return fs.Exists(channelKeyToPath(clock))
 					}, 200*time.Millisecond).Should(BeTrue())
-					hold.unhold()
+					held.Release()
 					gone(clock)
 				})
 		})
@@ -530,6 +510,40 @@ var _ = Describe("The end of a clock with no channel", func() {
 				deleteRange(ctx, telem.NewRangeSeconds(10, 16), d1)
 				Expect(values(ctx, d2)).To(Equal([]int64{12, 13}))
 				Expect(sizeOf(clock)).To(Equal(before / 3))
+			})
+
+		It("Should cut the stamps of several time ranges and keep those between them",
+			func(ctx SpecContext) {
+				clock := wrote(ctx, seconds(10, 11, 12, 13, 14, 15), d1)
+				Expect(wrote(ctx, seconds(20, 21), d1, d2)).To(Equal(clock))
+				before := sizeOf(clock)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{d1},
+					[]cesium.ChannelKey{clock},
+					secondTimes(10, 12, 14, 16, 20, 21)...,
+				)).To(Succeed())
+				Expect(values(ctx, d1)).To(Equal([]int64{12, 13, 21}))
+				Expect(values(ctx, d2)).To(Equal([]int64{20, 21}))
+				Expect(sizeOf(clock)).To(Equal(before / 2))
+				read := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(13, 14), d1))
+				Expect(read.Get(d1).Len()).To(BeEquivalentTo(1))
+			})
+
+		It("Should end a clock with no sample left between several time ranges",
+			func(ctx SpecContext) {
+				clock := wrote(ctx, seconds(10, 11, 12, 13), d1)
+				half := 500 * telem.MillisecondTS
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{d1},
+					[]cesium.ChannelKey{clock},
+					(10 * telem.SecondTS).Range(11*telem.SecondTS+half),
+					(12*telem.SecondTS - 1).Range(12*telem.SecondTS+half),
+					(13*telem.SecondTS - 1).Range(14*telem.SecondTS),
+				)).To(Succeed())
+				Expect(values(ctx, d1)).To(BeEmpty())
+				gone(clock)
 			})
 
 		It("Should keep the samples of a live writer that are not durable",
@@ -603,23 +617,57 @@ var _ = Describe("The end of a clock with no channel", func() {
 			gone(clock)
 		})
 
-		Describe("With its log write held", func() {
-			var hold *holdFS
-			BeforeEach(func() {
-				hold = &holdFS{FS: xfs.NewMem()}
-				fs = hold
-			})
+		DescribeTable("Should keep a clock that it empties while a writer of several "+
+			"groups holds it, and leave no file of it when no sample came",
+			func(ctx SpecContext, goesOn bool) {
+				emptied := wrote(ctx, seconds(10, 11), d1)
+				kept := wrote(ctx, seconds(10, 11), d2)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{
+						{Keys: []cesium.ChannelKey{d1}},
+						{Keys: []cesium.ChannelKey{d2}},
+					},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						d1: telem.Int64T,
+						d2: telem.Int64T,
+					},
+					Start: 20 * telem.SecondTS,
+				}))
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{emptied, kept}))
+				deleteRange(ctx, telem.NewRangeSeconds(0, 20), d1)
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(isClock(emptied)).To(BeTrue())
+				want := []int64{}
+				if goesOn {
+					mustWrite(ctx, w, frame(emptied, seconds(20, 21), d1))
+					want = []int64{20, 21}
+				}
+				mustWrite(ctx, w, frame(kept, seconds(20, 21), d2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				if !goesOn {
+					Eventually(func() []int64 { return segmentSizes(fs, emptied) }).
+						Should(BeEmpty())
+				}
+				for range 2 {
+					Expect(isClock(emptied)).To(Equal(goesOn))
+					Expect(values(ctx, d1)).To(Equal(want))
+					Expect(values(ctx, d2)).To(Equal([]int64{10, 11, 20, 21}))
+					shut(ctx)
+					start(ctx)
+				}
+			},
+			Entry("with no later sample on that clock", false),
+			Entry("with later samples on that clock", true),
+		)
 
+		Describe("With its log write held", func() {
 			It("Should keep a writer of the clock out of a free part until it ends",
 				func(ctx SpecContext) {
 					clock := wrote(ctx, seconds(10, 11), d1, d2)
 					Expect(wrote(ctx, seconds(12, 13), d1)).To(Equal(clock))
 					tr := telem.NewRangeSeconds(10, 30)
-					hold.hold(binary.LittleEndian.AppendUint64(
-						binary.LittleEndian.AppendUint64(nil, uint64(tr.Start)),
-						uint64(tr.End),
-					))
-					DeferCleanup(hold.unhold)
+					held := calls.Hold(tombstoneWrite(tr))
 					ranged := make(chan error, 1)
 					go func() {
 						ranged <- db.DeleteTimeRange(
@@ -629,14 +677,14 @@ var _ = Describe("The end of a clock with no channel", func() {
 							tr,
 						)
 					}()
-					Eventually(hold.waiting).Should(Receive())
+					Eventually(held.Held).Should(BeClosed())
 					opened := make(chan *cesium.Writer, 1)
 					go func() {
 						defer GinkgoRecover()
 						opened <- open(ctx, 20, d2)
 					}()
 					Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
-					hold.unhold()
+					held.Release()
 					Eventually(ranged).Should(Receive(BeNil()))
 					var w *cesium.Writer
 					Eventually(opened).Should(Receive(&w))
@@ -679,6 +727,121 @@ var _ = Describe("The end of a clock with no channel", func() {
 				Expect(values(ctx, d2)).To(HaveLen(n))
 				Expect(sizeOf(clock)).To(Equal(before / 2))
 			})
+
+			It("Should remove a clock that the first entry ends while a later entry "+
+				"of the call is in flight", func(ctx SpecContext) {
+				// As in the spec above, the free parts of clock need more than one
+				// entry. d3 alone uses ended, so the first entry ends it.
+				n := log.Tombstones(log.EntryLimitAt(log.MinDeleteReserve)) + 100
+				all := make([]telem.TimeStamp, 2*n)
+				for i := range all {
+					all[i] = telem.TimeStamp(i) + 1
+				}
+				clock := wrote(ctx, all, d1, d2)
+				for i := range n {
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d2},
+						nil,
+						telem.NewRangeSeconds(2*i+2, 2*i+3),
+					)).To(Succeed())
+				}
+				d3, y1, y2 := GenerateChannelKey(), GenerateChannelKey(),
+					GenerateChannelKey()
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: d3, Index: idx, DataType: telem.Int64T},
+					testutil.Channel{Key: y1, Index: idx, DataType: telem.Int64T},
+					testutil.Channel{Key: y2, Index: idx, DataType: telem.Int64T},
+				)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{{Keys: []cesium.ChannelKey{d3}}},
+					Types:  types,
+					Start:  telem.SecondTS,
+				}))
+				ended := w.Clocks()[0]
+				Expect(ended).ToNot(Equal(clock))
+				mustWrite(ctx, w, frame(ended, seconds(1, 2), d3))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, y1, y2},
+					Clock:    idx,
+					Types:    types,
+					Start:    telem.SecondTS,
+				}))
+				mustWrite(ctx, w, frame(idx, seconds(1, 2), y1, y2))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				// The first entry holds the intent of ended. A later entry reads the
+				// stamps of clock, and two channel deletes run while it waits: the
+				// removal pass of the first takes ended, and the second starts once
+				// that pass ends. The marker is the log record of the intent of ended.
+				var began atomic.Bool
+				calls.After(logWriteOf(binary.LittleEndian.AppendUint32(
+					[]byte{10, 0, 0, 0, 8, 0, 0, 0},
+					ended,
+				)), func() { began.Store(true) })
+				calls.Add(nth(1, func(c *Call) bool {
+					return began.Load() && segmentRead(c) &&
+						path.Dir(c.Path) == channelKeyToPath(clock)
+				}), func(_ *Call, next func() error) error {
+					deleteKeys(db, y1)
+					deleteKeys(db, y2)
+					return next()
+				})
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{d1, d3},
+					[]cesium.ChannelKey{clock, ended},
+					telem.NewRangeSeconds(0, 2*n+1),
+				)).To(Succeed())
+				Expect(values(ctx, d1)).To(BeEmpty())
+				Expect(values(ctx, d3)).To(BeEmpty())
+				gone(ended)
+				removed, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				Expect(db.WaitRemoved(removed, []cesium.ChannelKey{ended})).
+					To(Succeed())
+			})
+
+			It(
+				"Should end the clock with an entry when a later entry of the call fails",
+				func(ctx SpecContext) {
+					// One entry takes a Tombstone of d1 and one of the clock for each
+					// of n time ranges, so the one that w holds goes in the next.
+					n := log.Tombstones(log.MinDeleteReserve/2) / 2
+					at, times := make([]telem.TimeStamp, n), secondTimes(9, 11)
+					for i := range at {
+						at[i] = telem.TimeStamp(2*i + 100)
+						times = append(times, telem.NewRangeSeconds(2*i+100, 2*i+101))
+					}
+					clock := wrote(ctx, at, d1)
+					start := 10 * telem.SecondTS
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, d1},
+						Clock:    idx,
+						Types: map[cesium.ChannelKey]telem.DataType{
+							idx: telem.TimestampT, d1: telem.Int64T,
+						},
+						Start:   start,
+						Bounded: true,
+					}))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d1},
+						[]cesium.ChannelKey{clock},
+						times...,
+					)).To(matchHeld(d1, start.Range(start+1)))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(values(ctx, d1)).To(BeEmpty())
+					gone(clock)
+				},
+			)
 		})
 
 		It("Should report the history change of each key, and none of a clock",

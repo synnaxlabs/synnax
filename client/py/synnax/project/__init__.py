@@ -21,6 +21,7 @@ from synnax.project.actions_gen import (
     set,
 )
 from synnax.project.client import Client
+from synnax.project.lookup import Lookup, look_up_key
 from synnax.project.types_gen import (
     TYPE_RESOURCE_ID,
     Cursor,
@@ -40,6 +41,7 @@ __all__ = [
     "Cursor",
     "InsertPayload",
     "Key",
+    "Lookup",
     "MovePayload",
     "Order",
     "Project",
@@ -49,6 +51,7 @@ __all__ = [
     "WhereInput",
     "create",
     "insert",
+    "look_up_key",
     "move",
     "remove",
     "resource_id",

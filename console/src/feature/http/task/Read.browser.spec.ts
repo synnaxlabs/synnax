@@ -9,22 +9,20 @@
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
+  createRunningRack,
   createTestClient,
   createTestClientWithRole,
-  holdRequests,
 } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { array, DataType, type http as xhttp, type payload, uuid } from "@synnaxlabs/x";
+import { DataType, type http as xhttp, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { page, server } from "vitest/browser";
 import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { ICD } from "@/platform/icd";
 import {
   pickMessageFormat,
@@ -32,12 +30,13 @@ import {
   retrieveNames,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
+import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
 import {
   answerNextCommand,
   awaitEditableForm,
   awaitTare,
-  clickDeploy,
   clickListButton,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -47,7 +46,12 @@ import {
   type RenderTaskFormTabOptions,
   reportTaskRunning,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, findIconButton, getLabeledInput } from "@/testutil";
+import {
+  expectFieldStatus,
+  findDialogTriggerByText,
+  findIconButton,
+  getLabeledInput,
+} from "@/testutil";
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -84,7 +88,11 @@ const ZERO_DRAFT: task.New<HTTP.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create(
+    { ...ZERO_DRAFT, name: uniqueName("http_read"), config },
+    HTTP.Task.READ_SCHEMAS,
+  );
 
 await preloadForms(HTTP.Task.FORMS);
 
@@ -159,7 +167,7 @@ const createEndpoint = async ({
   return {
     ...ep,
     icd: format.key,
-    request: { message: request.key, bindings: values },
+    request: icd.writeMessageZ.parse({ message: request.key, bindings: values }),
     messages: [icd.readMessageZ.parse({ message: message.key, bindings })],
   };
 };
@@ -242,7 +250,7 @@ const createSibling = async (
     http: icd.httpRequestZ.parse({ path }),
   };
   await insertMessage(ep, request);
-  return { ...ep, key, request: { message: request.key, bindings: [] } };
+  return { ...ep, key, request: icd.writeMessageZ.parse({ message: request.key }) };
 };
 
 /** @returns the message that ep reads at read, as the Core holds it. */
@@ -274,16 +282,11 @@ const commitCell = (name: string, value: string) => {
   fireEvent.blur(input);
 };
 
-// The form body renders against a server only. `as` is the client that renders the
-// form, when not the one that saves the task.
-const renderWithServer = async (
-  endpoints: HTTP.Task.ReadEndpoint[] = [],
-  reads: http.server.Read[] = [],
-  as: Synnax = client,
-) => {
-  const httpServer = await createHTTPServer(client, { reads });
+// The form body renders against a server only.
+const renderWithServer = async (endpoints: HTTP.Task.ReadEndpoint[] = []) => {
+  const httpServer = await createHTTPServer(client);
   const draft = await createDraft(client, createReadConfig(httpServer.key, endpoints));
-  const rendered = await renderRead({ client: as, taskKey: draft.key });
+  const rendered = await renderRead({ client, taskKey: draft.key });
   return { ...rendered, httpServer, draft };
 };
 
@@ -293,22 +296,6 @@ const createFloat = async (name: string): Promise<channel.Channel> =>
     name: uniqueName(name),
     dataType: DataType.FLOAT64,
   });
-
-/** @returns a read that a server stores for the pointer of a request. */
-const storedRead = (
-  ch: channel.Channel,
-  pointer: string,
-  path: string = "/data",
-  method: http.server.ReadRequest["method"] = "GET",
-): http.server.Read => ({
-  key: String(ch.key),
-  request: { method, path, query: [] },
-  pointer,
-  channel: ch.key,
-});
-
-const retrieveReads = async (key: string) =>
-  (await client.http.servers.retrieve({ key })).reads;
 
 /**
  * Stops and then starts reading the field named name, once its checkbox enables. Waits
@@ -343,6 +330,14 @@ describe("Read", () => {
     await renderRead();
     await screen.findByText("No device selected");
     expect(screen.queryByText("No endpoints")).toBeNull();
+  });
+
+  it("should show the error of the rate under it", async () => {
+    await renderWithServer();
+    commitFieldInput(getLabeledInput("Rate"), "0");
+    await expectFieldStatus("Rate", "error", "Must be greater than 0");
+    commitFieldInput(getLabeledInput("Rate"), "10001");
+    await expectFieldStatus("Rate", "error", "Must be at most 10000");
   });
 
   it("should name the ICD of each endpoint that reads one in the redeploy tooltip", async () => {
@@ -424,7 +419,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     const [request, response] = format.messages;
     expect(request.http).toEqual({
@@ -435,8 +430,14 @@ describe("Read", () => {
     });
     expect(request.replies).toEqual([response.key]);
     expect(request.payload).toEqual(icd.payloadZ.parse({ format: "text" }));
-    expect(ep.request).toEqual({ message: request.key, bindings: [] });
-    expect(ep.messages).toEqual([{ message: response.key, bindings: [] }]);
+    expect(ep.request).toEqual({
+      message: request.key,
+      bindings: [],
+      disabledBindings: [],
+    });
+    expect(ep.messages).toEqual([
+      { message: response.key, bindings: [], disabledBindings: [] },
+    ]);
     expect(await client.icds.check(format)).toEqual([]);
   });
 
@@ -538,7 +539,11 @@ describe("Read", () => {
       expect(messages[0].http).toMatchObject({ method: "GET", path: "" });
       expect(messages[0].replies).toEqual([reply.key]);
       const [{ request }] = await retrieveEndpoints(draft.key);
-      expect(request).toEqual({ message: messages[0].key, bindings: [] });
+      expect(request).toEqual({
+        message: messages[0].key,
+        bindings: [],
+        disabledBindings: [],
+      });
     });
     expect(screen.queryByRole("button", { name: "Add request" })).toBeNull();
   });
@@ -569,10 +574,12 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     expect(ep.request?.message).toBe(format.messages[0].key);
-    expect(ep.messages).toEqual([{ message: format.messages[1].key, bindings: [] }]);
+    expect(ep.messages).toEqual([
+      { message: format.messages[1].key, bindings: [], disabledBindings: [] },
+    ]);
   });
 
   it("should add a field to the message of an endpoint and read it", async () => {
@@ -808,7 +815,7 @@ describe("Read", () => {
       expect(within(tree).getByText(name)).toBeTruthy();
   });
 
-  it("should read a field again with the channel that the server stores for it", async () => {
+  it("should read a field again with the channel that it had", async () => {
     const ch = await createFloat("temperature");
     const temperature = createField("temperature");
     const ep = await createEndpoint({
@@ -816,7 +823,8 @@ describe("Read", () => {
       path: "/data",
       fields: [temperature],
     });
-    const { draft } = await renderWithServer([ep], [storedRead(ch, "/temperature")]);
+    ep.messages[0].bindings[0].channel = ch.key;
+    const { draft } = await renderWithServer([ep]);
     const bindings = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
@@ -863,7 +871,7 @@ describe("Read", () => {
     assertDefined(icdKey, "the endpoint reads no ICD");
     const { draft } = await renderWithServer([ep]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
-    await pickNewMessage("GET /data response", "New JSON message");
+    await pickNewMessage("GET /data response", "Create JSON message");
     await waitFor(async () => {
       const [read] = await retrieveEndpoints(draft.key);
       const { messages } = await client.icds.retrieve({ key: icdKey });
@@ -874,7 +882,7 @@ describe("Read", () => {
     });
   });
 
-  it("should keep the stored channel of a pointer when the message format changes", async () => {
+  it("should keep the channel of a pointer when the message format changes", async () => {
     const ch = await createFloat("temperature");
     const ep = await createEndpoint({
       key: "ep1",
@@ -890,11 +898,12 @@ describe("Read", () => {
     };
     await insertMessage(ep, message);
     const { name: icdName } = await retrieveICD(ep);
-    const { draft } = await renderWithServer([ep], [storedRead(ch, "/temperature")]);
+    ep.messages[0].bindings[0].channel = ch.key;
+    const { draft } = await renderWithServer([ep]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
     await pickMessageFormat("GET /data response", message.name, icdName);
     await waitFor(async () =>
-      expect((await retrieveEndpoints(draft.key))[0].messages).toEqual([
+      expect((await retrieveEndpoints(draft.key))[0].messages).toMatchObject([
         {
           message: message.key,
           bindings: [{ field: next.key, channel: ch.key }],
@@ -903,68 +912,7 @@ describe("Read", () => {
     );
   });
 
-  it("should not reuse a stored channel that another endpoint reads", async () => {
-    const ch = await createFloat("temperature");
-    const temperature = createField("temperature");
-    const ep = await createEndpoint({
-      key: "ep1",
-      path: "/data",
-      fields: [temperature],
-    });
-    const other = await createEndpoint({
-      key: "ep2",
-      path: "/other",
-      fields: [createField("reading")],
-    });
-    other.messages[0].bindings[0].channel = ch.key;
-    const { draft } = await renderWithServer(
-      [ep, other],
-      [storedRead(ch, "/temperature")],
-    );
-    const bindings = async () =>
-      (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
-    await readAgain("temperature", bindings);
-    await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
-    );
-  });
-
-  it("should not reuse a stored channel of another endpoint with the same path", async () => {
-    const ch = await createFloat("temperature");
-    const other = await createEndpoint({
-      key: "ep1",
-      method: "POST",
-      path: "/query",
-      disabled: true,
-      fields: [
-        icd.jsonFieldZ.parse({
-          name: "reading",
-          pointer: "/temperature",
-          type: "float",
-        }),
-      ],
-    });
-    other.messages[0].bindings[0].channel = ch.key;
-    const temperature = createField("temperature");
-    const ep = await createEndpoint({
-      key: "ep2",
-      method: "POST",
-      path: "/query",
-      fields: [temperature],
-    });
-    const { draft } = await renderWithServer(
-      [other, ep],
-      [storedRead(ch, "/temperature", "/query", "POST")],
-    );
-    const bindings = async () =>
-      (await retrieveEndpoints(draft.key))[1].messages[0].bindings;
-    await readAgain("temperature", bindings);
-    await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
-    );
-  });
-
-  it("should keep the channel of the first endpoint that reads a path and message", async () => {
+  it("should give two endpoints that read a path and message channels of their own", async () => {
     const temperature = createField("temperature");
     const first = await createEndpoint({
       key: "ep1",
@@ -983,70 +931,17 @@ describe("Read", () => {
         }),
       ],
     };
-    const { container, draft, httpServer } = await renderWithServer([first, later]);
+    const { container, draft } = await renderWithServer([first, later]);
     await screen.findAllByRole("treeitem", { name: /\/query/ });
     const created = await deploy(container, draft.key);
     const [kept, other] = created.config.endpoints.map(
       ({ messages }) => messages[0].bindings[0].channel,
     );
+    expect(kept).not.toBe(0);
+    expect(other).not.toBe(0);
     expect(kept).not.toBe(other);
-    const reads = await retrieveReads(httpServer.key);
-    expect(reads.map(({ channel }) => channel)).toEqual([kept]);
-    const channelOf = async () =>
-      (await retrieveEndpoints(draft.key))[0].messages[0].bindings[0]?.channel;
-    const [item] = await screen.findAllByRole("treeitem", { name: /^temperature/ });
-    fireEvent.click(item);
-    const box = await within(item).findByRole<HTMLInputElement>("checkbox", {
-      name: "Read temperature",
-    });
-    await waitFor(() => expect(box.disabled).toBe(false));
-    fireEvent.click(box);
-    await waitFor(async () => expect(await channelOf()).toBeUndefined());
-    fireEvent.click(box);
-    await waitFor(async () => expect(await channelOf()).toBe(kept));
   });
 
-  it("should not reuse a stored channel that the field does not convert to", async () => {
-    const ch = await createFloat("mode");
-    const mode = createField("mode", "string");
-    const ep = await createEndpoint({ key: "ep1", path: "/data", fields: [mode] });
-    const { draft } = await renderWithServer([ep], [storedRead(ch, "/mode")]);
-    const bindings = async () =>
-      (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
-    await readAgain("mode", bindings);
-    await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: mode.key, channel: 0 }]),
-    );
-  });
-
-  it("should wait for the data types of the stored channels before it binds", async () => {
-    const ch = await createFloat("temperature");
-    const ep = await createEndpoint({
-      key: "ep1",
-      path: "/data",
-      fields: [createField("temperature")],
-    });
-    // A new client has no channels cached, so the form fetches the stored one.
-    const viewer = createTestClient();
-    await viewer.connect();
-    const { release } = holdRequests(viewer, "/channel/retrieve");
-    await renderWithServer([ep], [storedRead(ch, "/temperature")], viewer);
-    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
-    const addField = await screen.findByRole("button", { name: "Add field" });
-    const format = await findDialogTriggerByText("GET /data response");
-    const read = await screen.findByRole<HTMLInputElement>("checkbox", {
-      name: "Read temperature",
-    });
-    expect(addField.getAttribute("aria-disabled")).toBe("true");
-    expect(format.getAttribute("aria-disabled")).toBe("true");
-    expect(read.disabled).toBe(true);
-    release();
-    await waitFor(() => {
-      expect(addField.getAttribute("aria-disabled")).toBeNull();
-      expect(format.getAttribute("aria-disabled")).toBeNull();
-      expect(read.disabled).toBe(false);
-    });
-  });
   it("should create and bind the channel of each field on deploy", async () => {
     const ep = await createEndpoint({
       key: "ep1",
@@ -1061,10 +956,22 @@ describe("Read", () => {
     expect(binding.channel).not.toBe(0);
     const ch = await client.channels.retrieve(binding.channel);
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
-    expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
 
-  it("should give the old time field a data channel with no index when it reads again", async () => {
+  it("should save the raw readings of a field beside its values", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("level")],
+    });
+    const { container, draft } = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await saveRawReading();
+    const { config } = await deploy(container, draft.key);
+    await expectRawChannel(client, config.endpoints[0].messages[0].bindings[0]);
+  });
+
+  it("should give the old time field a data channel when it reads again", async () => {
     const createTime = (name: string) =>
       icd.jsonFieldZ.parse({
         name,
@@ -1079,7 +986,7 @@ describe("Read", () => {
       path: "/data",
       fields: [createField("temperature"), sent, logged],
     });
-    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const { container, draft } = await renderWithServer([ep]);
     const retrieveMessage = async () =>
       (await retrieveEndpoints(draft.key))[0].messages[0];
     const retrieveChannel = async (field: string) => {
@@ -1104,17 +1011,13 @@ describe("Read", () => {
     );
     await deploy(container, draft.key);
     const read = await retrieveChannel(sent.key);
-    expect([read.isIndex, read.index]).toEqual([false, 0]);
-    const reads = await retrieveReads(httpServer.key);
-    const held = await client.channels.retrieve(reads.map((r) => r.channel));
-    expect(held.every((c) => c.index === 0)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);
     expect((await retrieveChannel(sent.key)).key).toBe(read.key);
   });
 
-  it("should name the channels of a later message after the endpoint and store them on the server", async () => {
+  it("should name the channels of a later message after the endpoint", async () => {
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -1127,7 +1030,6 @@ describe("Read", () => {
     const [, later] = created.config.endpoints[0].messages;
     const ch = await client.channels.retrieve(later.bindings[0].channel);
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_w`);
-    expect(await retrieveReads(httpServer.key)).toContainEqual(storedRead(ch, "/w"));
   });
   it("should add the kind of a later message to a channel name that another message takes", async () => {
     const ep = await createEndpoint({
@@ -1187,72 +1089,6 @@ describe("Read", () => {
     await screen.findByDisplayValue(`${httpServer.name}_data_level_2`);
   });
 
-  it("should deploy a new channel for a field whose stored channel a disabled endpoint binds", async () => {
-    const ch = await createFloat("temperature");
-    const other = await createEndpoint({
-      key: "ep1",
-      method: "POST",
-      path: "/query",
-      disabled: true,
-      fields: [createField("temperature")],
-    });
-    other.messages[0].bindings[0].channel = ch.key;
-    const ep = await createEndpoint({
-      key: "ep2",
-      method: "POST",
-      path: "/query",
-      fields: [createField("temperature")],
-    });
-    const { container, draft, httpServer } = await renderWithServer(
-      [other, ep],
-      [storedRead(ch, "/temperature", "/query", "POST")],
-    );
-    await screen.findAllByRole("treeitem", { name: /\/query/ });
-    const created = await deploy(container, draft.key);
-    const bound = created.config.endpoints[1].messages[0].bindings[0].channel;
-    expect(bound).not.toBe(0);
-    expect(bound).not.toBe(ch.key);
-    const reads = await retrieveReads(httpServer.key);
-    expect(reads.map(({ channel }) => channel)).toEqual([bound]);
-  });
-  it("should keep the channels of an earlier message when a later one fails", async () => {
-    const kept = await createFloat("kept");
-    const original = client.channels.create.bind(client.channels);
-    // A new channel of the later message fails.
-    const create = vi
-      .spyOn(client.channels, "create")
-      .mockImplementation(async (channels, options) => {
-        if (array.toArray(channels).some(({ name }) => name.endsWith("_w")))
-          throw new Error("connection lost");
-        return await original(channels, options);
-      });
-    onTestFinished(() => create.mockRestore());
-    const u = createField("u");
-    const ep = await createEndpoint({
-      key: "ep1",
-      path: "/data",
-      fields: [u, createField("v")],
-    });
-    ep.messages[0].bindings[0].channel = kept.key;
-    const z = createField("z");
-    await addMessage(ep, "failing", [z, createField("w")]);
-    const { container, httpServer } = await renderWithServer(
-      [ep],
-      [storedRead(kept, "/u")],
-    );
-    await screen.findAllByRole("treeitem", { name: /\/data/ });
-    await clickDeploy(container);
-    const v = await waitFor(async () => {
-      const read = (await retrieveReads(httpServer.key)).find(
-        ({ pointer }) => pointer === "/v",
-      );
-      expect(read?.channel).toBeGreaterThan(0);
-      return read?.channel ?? 0;
-    });
-    const ch = await client.channels.retrieve(v);
-    expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
-  });
-
   it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {
     const ep = await createEndpoint({ key: "ep1", fields: [createField("v")] });
     assertDefined(ep.icd, "the endpoint reads no ICD");
@@ -1262,78 +1098,42 @@ describe("Read", () => {
       ep.icd,
       icd.remove({ path: ["messages"], key: ep.messages[0].message }),
     );
-    const statuses: Status.NotificationSpec[] = [];
-    const { container } = await renderRead({
-      taskKey: draft.key,
-      onStatuses: (next) => {
-        statuses.length = 0;
-        statuses.push(...next);
-      },
-    });
+    await renderRead({ taskKey: draft.key });
     await screen.findByRole("treeitem", { name: /New endpoint/ });
-    await clickDeploy(container);
-    await waitFor(() =>
-      expect(statuses).toContainEqual(
-        expect.objectContaining({
-          message: "Failed to start task",
-          description: "The message of new GET endpoint is missing",
-        }),
-      ),
-    );
   });
 
-  it.each(["3", "7"])(
-    "should name the endpoint with unit %s in a deploy status by the path that its path parameter fills",
-    async (value) => {
-      const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
-      const bind = (v: string): icd.WriteBinding[] => [
-        { type: "value", field: unit.key, value: { type: "string", value: v } },
-      ];
-      const three = await createEndpoint({
-        key: "ep1",
-        path: "/units/{unit}/readings",
-        parameters: [unit],
-        values: bind("3"),
-        fields: [createField("v")],
-        disabled: value !== "3",
-      });
-      assertDefined(three.icd, "the endpoint reads no ICD");
-      assertDefined(three.request, "the endpoint sends no request");
-      const seven = {
-        ...three,
-        key: "ep2",
-        disabled: value !== "7",
-        request: { ...three.request, bindings: bind("7") },
-      };
-      const httpServer = await createHTTPServer(client);
-      const draft = await createDraft(
-        client,
-        createReadConfig(httpServer.key, [three, seven]),
-      );
-      await client.icds.dispatch(
-        three.icd,
-        icd.remove({ path: ["messages"], key: three.messages[0].message }),
-      );
-      const statuses: Status.NotificationSpec[] = [];
-      const { container } = await renderRead({
-        taskKey: draft.key,
-        onStatuses: (next) => {
-          statuses.length = 0;
-          statuses.push(...next);
-        },
-      });
-      await screen.findByRole("treeitem", { name: /\/units\/7\/readings/ });
-      await clickDeploy(container);
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to start task",
-            description: `The message of endpoint GET /units/${value}/readings is missing`,
-          }),
-        ),
-      );
-    },
-  );
+  it("should name each endpoint by the path that its path parameter fills when their message is gone", async () => {
+    const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+    const bind = (v: string): icd.WriteBinding[] => [
+      { type: "value", field: unit.key, value: { type: "string", value: v } },
+    ];
+    const three = await createEndpoint({
+      key: "ep1",
+      path: "/units/{unit}/readings",
+      parameters: [unit],
+      values: bind("3"),
+      fields: [createField("v")],
+    });
+    assertDefined(three.icd, "the endpoint reads no ICD");
+    assertDefined(three.request, "the endpoint sends no request");
+    const seven = {
+      ...three,
+      key: "ep2",
+      request: { ...three.request, bindings: bind("7") },
+    };
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(httpServer.key, [three, seven]),
+    );
+    await client.icds.dispatch(
+      three.icd,
+      icd.remove({ path: ["messages"], key: three.messages[0].message }),
+    );
+    await renderRead({ taskKey: draft.key });
+    await screen.findByRole("treeitem", { name: /\/units\/3\/readings/ });
+    await screen.findByRole("treeitem", { name: /\/units\/7\/readings/ });
+  });
 
   it("should skip a disabled endpoint on deploy", async () => {
     const ep = await createEndpoint({
@@ -1413,7 +1213,11 @@ describe("Read", () => {
       createReadConfig(httpServer.key, [{ ...ep, key: "ep2" }]),
     );
     const [saved] = await retrieveEndpoints(other.key);
-    expect(saved.request).toEqual({ message: ep.request?.message, bindings: [] });
+    expect(saved.request).toEqual({
+      message: ep.request?.message,
+      bindings: [],
+      disabledBindings: [],
+    });
   });
 
   it("should not mark a header with no value and no default", async () => {
@@ -1584,7 +1388,7 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should store the reads of an endpoint at the path that its path parameter fills", async () => {
+  it("should name the channels of an endpoint after the path that its path parameter fills", async () => {
     const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
     const ep = await createEndpoint({
       key: "ep1",
@@ -1604,9 +1408,9 @@ describe("Read", () => {
     const ch = await client.channels.retrieve(
       created.config.endpoints[0].messages[0].bindings[0].channel,
     );
-    expect(await retrieveReads(httpServer.key)).toEqual([
-      storedRead(ch, "/v", "/units/pump%201"),
-    ]);
+    expect(ch.name).toBe(
+      channel.escapeInvalidName(`${httpServer.name}/units/pump%201_v`),
+    );
   });
 });
 

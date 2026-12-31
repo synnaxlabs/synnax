@@ -16,7 +16,7 @@ package tz
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/base64"
+	_ "embed"
 	"io"
 	"slices"
 	"strings"
@@ -28,6 +28,11 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
+// zoneinfo is a zip of the TZif file of each zone. gen.go builds it.
+//
+//go:embed zoneinfo.zip
+var zoneinfo []byte
+
 // Database resolves zone names to locations. Names match without regard to case. A
 // Database is not safe for concurrent use.
 type Database struct {
@@ -37,13 +42,11 @@ type Database struct {
 	locations map[string]*time.Location
 }
 
-// readIndex decodes the embedded zone database once per process. The index it returns
-// is never written, and zip.File.Open is safe for concurrent use, so every Database
-// shares it. The database is a generated constant, so a decode error is a build defect
-// and panics.
+// readIndex reads the embedded zone database once per process. The index it returns is
+// never written, and zip.File.Open is safe for concurrent use, so every Database shares
+// it. The database is generated, so a read error is a build defect and panics.
 var readIndex = sync.OnceValue(func() map[string]*zip.File {
-	data := lo.Must(base64.StdEncoding.DecodeString(zoneinfo))
-	r := lo.Must(zip.NewReader(bytes.NewReader(data), int64(len(data))))
+	r := lo.Must(zip.NewReader(bytes.NewReader(zoneinfo), int64(len(zoneinfo))))
 	files := make(map[string]*zip.File, len(r.File))
 	for _, f := range r.File {
 		files[strings.ToLower(f.Name)] = f

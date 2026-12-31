@@ -9,8 +9,35 @@
 
 package v0
 
+import (
+	"math"
+	"strconv"
+)
+
 // Gigabytes returns the number of gigabytes in the size.
 func (s Size) Gigabytes() float64 { return float64(s) / float64(Gigabyte) }
+
+// String returns the size in its largest unit with at most three digits, such as "1.5
+// GB".
+func (s Size) String() string {
+	for _, u := range []struct {
+		name string
+		size Size
+	}{{"TB", Terabyte}, {"GB", Gigabyte}, {"MB", Megabyte}, {"KB", Kilobyte}} {
+		value := float64(s) / float64(u.size)
+		// 999.5 KB rounds to 1 MB, not to 1000 KB.
+		if math.Abs(value) < 0.9995 {
+			continue
+		}
+		if math.Abs(value) >= 99.95 {
+			value = math.Round(value)
+		} else {
+			value = math.Round(value*10) / 10
+		}
+		return strconv.FormatFloat(value, 'f', -1, 64) + " " + u.name
+	}
+	return strconv.FormatInt(int64(s), 10) + " B"
+}
 
 const (
 	// Byte is a single byte.

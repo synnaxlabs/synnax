@@ -257,7 +257,7 @@ class KafkaWriteBounds(KafkaWriteTaskCase):
                 write_commands(self.client, [(cmd, value)])
                 description = (
                     "Command for target plant.limit.set: message plant.limit.set: "
-                    f"field setpoint: {reason}: validation error"
+                    f"field setpoint: {reason}"
                 )
                 warning = watch.wait(
                     warning_of(description),

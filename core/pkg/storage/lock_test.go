@@ -26,21 +26,28 @@ import (
 // not see a mark.
 func locked(err error) bool { return errors.Is(err, storage.ErrLocked) }
 
+// holdData starts a process that holds the lock of the data directory dir, as a Core
+// does, until the end of the spec.
+func holdData(dir string) {
+	GinkgoHelper()
+	holder := exec.Command(MustSucceed(os.Executable()))
+	holder.Env = append(os.Environ(), holdLockEnv+"="+dir)
+	stdin := MustSucceed(holder.StdinPipe())
+	stdout := MustSucceed(holder.StdoutPipe())
+	Expect(holder.Start()).To(Succeed())
+	DeferCleanup(func() {
+		Expect(stdin.Close()).To(Succeed())
+		Expect(holder.Wait()).To(Succeed())
+	})
+	Expect(bufio.NewReader(stdout).ReadString('\n')).To(Equal("locked\n"))
+}
+
 var _ = Describe("Data directory lock", func() {
 	It(
 		"Should return ErrLocked when another process holds the data",
 		func(ctx SpecContext) {
 			dir := GinkgoT().TempDir()
-			holder := exec.Command(MustSucceed(os.Executable()))
-			holder.Env = append(os.Environ(), holdLockEnv+"="+dir)
-			stdin := MustSucceed(holder.StdinPipe())
-			stdout := MustSucceed(holder.StdoutPipe())
-			Expect(holder.Start()).To(Succeed())
-			DeferCleanup(func() {
-				Expect(stdin.Close()).To(Succeed())
-				Expect(holder.Wait()).To(Succeed())
-			})
-			Expect(bufio.NewReader(stdout).ReadString('\n')).To(Equal("locked\n"))
+			holdData(dir)
 			cfg := storage.LayerConfig{
 				Dirname:     dir,
 				Version:     "0.60.0",

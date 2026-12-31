@@ -29,6 +29,9 @@ import (
 
 // RouterConfig configures a Router.
 type RouterConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Errors encodes the errors that handlers return.
 	//

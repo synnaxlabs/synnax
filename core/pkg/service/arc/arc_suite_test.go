@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -70,8 +71,13 @@ var (
 	imexSvc    *imex.Service
 	arcTable   *arc.Table
 	clock      *timetestutil.Clock
+	// moves and importRetired are the ImportOptions.Move and the ImportRetired of the
+	// suite. Nil means none.
+	moves         gorp.MoveFunc
+	importRetired func(arc.Arc) (arc.RetiredIndexes, error)
 	// calculationSvc stores the calculations of the suite.
 	calculationSvc *calculation.Service
+	projectSvc     *project.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -89,22 +95,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	calculationSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
@@ -118,7 +116,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			racktestutil.CreateDriverRole(ctx, db, roleSvc),
 		),
 	}))
-	imexSvc = imex.NewService()
+	imexSvc = imex.NewService(imex.ServiceConfig{
+		Moves: func(imex.Envelope, imex.ImportOptions) gorp.MoveFunc { return moves },
+	})
 	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 	arcTaskSvc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
 		DB: db,
@@ -137,15 +137,26 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return rackSvc.NewWriter(tx).Create(ctx, testRack)
 	})).To(Succeed())
 	svc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-		DB:                  db,
-		Table:               arcTable,
-		Channel:             channelSvc,
-		Group:               groupSvc,
-		Task:                taskSvc,
-		MatchTasks:          arcTaskSvc.MatchArcs,
-		Status:              statusSvc,
-		Calculation:         calculationSvc,
-		ImEx:                imexSvc,
+		DB:          db,
+		Table:       arcTable,
+		Channel:     channelSvc,
+		Group:       groupSvc,
+		Task:        taskSvc,
+		MatchTasks:  arcTaskSvc.MatchArcs,
+		Status:      statusSvc,
+		Calculation: calculationSvc,
+		ImEx:        imexSvc,
+		ImportRetired: func(
+			_ context.Context,
+			_ gorp.Tx,
+			a arc.Arc,
+			_ imex.ImportOptions,
+		) (arc.RetiredIndexes, error) {
+			if importRetired == nil {
+				return arc.RetiredIndexes{}, nil
+			}
+			return importRetired(a)
+		},
 		TextSweepQuiescence: 5 * telem.Second,
 		TextSweepThreshold:  1,
 		TaskSyncDebounce:    5 * telem.Millisecond,
@@ -156,12 +167,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(svc.Run)
 })
 
-// rootDirectory returns the directory that holds every Arc.
-func rootDirectory(ctx SpecContext, tx gorp.Tx) directory.Directory {
+// renameFolder gives the folder with key the given name.
+func renameFolder(
+	ctx context.Context,
+	w arc.Writer,
+	key folder.Key,
+	name string,
+) error {
+	return w.ApplyFolder(ctx, key, folder.NewSetAction(
+		folder.SetPayload{Path: []string{"name"}, Value: name},
+	))
+}
+
+// rootFolder returns the folder that holds every Arc.
+func rootFolder(ctx SpecContext, tx gorp.Tx) folder.Folder {
 	GinkgoHelper()
-	var root directory.Directory
-	Expect(svc.NewDirectoryRetrieve().
-		Where(directory.MatchNested(false)).
+	var root folder.Folder
+	Expect(svc.NewFolderRetrieve().
+		Where(folder.MatchNested(false)).
 		Entry(&root).
 		Exec(ctx, tx)).To(Succeed())
 	return root
@@ -340,6 +363,31 @@ func retrieveTask(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
 		Entry(&tsk).
 		Exec(ctx, snap)).To(Succeed())
 	return tsk
+}
+
+// retrieveArc returns the stored Arc with key.
+func retrieveArc(ctx context.Context, key arc.Key) arc.Arc {
+	GinkgoHelper()
+	var a arc.Arc
+	Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
+		To(Succeed())
+	return a
+}
+
+// taskConfigHash returns a poll of the config hash of the task with key, or an empty
+// string when no task has key. The task sync runs on a debouncer, so a hash assertion
+// after a dispatch must poll.
+func taskConfigHash(ctx SpecContext, key task.Key) func() string {
+	return func() string {
+		var tsk task.Task
+		if err := taskSvc.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&tsk).
+			Exec(ctx, db); err != nil {
+			return ""
+		}
+		return tsk.ConfigHash
+	}
 }
 
 // newChannel creates a virtual float64 channel named name.

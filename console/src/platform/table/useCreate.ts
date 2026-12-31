@@ -7,35 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel, type project, table } from "@synnaxlabs/client";
+import { type panel, table } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
 import { useDispatch } from "react-redux";
 
 import { Panel } from "@/platform/panel";
-import { Project } from "@/platform/project";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
-  project?: project.Key;
   tabKey?: panel.TabKey;
 }
 
-export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
+export const useCreate = ({ tabKey }: UseCreateProps = {}): ((
   params?: Partial<table.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
-  const maybeChangeProject = Project.useMaybeChange();
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   const dispatch = useDispatch();
   const { update } = Table.useCreate({
     afterOptimistic: ({ data: { key } }) => {
-      maybeChangeProject(project ?? getActiveProject());
       dispatch(Session.Table.create({ key, editable: true }));
     },
     // A refused create must not leave a tab for a table that does not exist.
-    afterSuccess: ({ data: { key } }) =>
-      openTab({ variant: "resource", resource: table.resourceID(key), key: tabKey }),
+    afterSuccess: ({ data }) =>
+      openInProject({
+        resource: table.resourceID(data.key),
+        project: data.project,
+        key: tabKey,
+      }),
   });
   return (params = {}) =>
-    update({ name: "Table", ...params, project: project ?? getActiveProject() });
+    update({
+      name: "Table",
+      ...params,
+      project: params.project ?? getActiveProject(),
+    });
 };

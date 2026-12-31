@@ -20,7 +20,7 @@ import (
 
 // SeekFrom returns the stream offset where the sample k positions after the sample at
 // stream offset from starts, in s, a variable-density segment in r. buf is scratch
-// space of at least 16 bytes. SeekFrom walks the sample lengths to the end of the block
+// space of at least 20 bytes. SeekFrom walks the sample lengths to the end of the block
 // of from, reads the trailers of a logarithmic number of blocks, then walks the sample
 // lengths of at most one block and the tail. It reads the lengths through rd as Read
 // does, or as ReadStored does when rd is nil. It checks each trailer that it reads
@@ -94,8 +94,9 @@ func (s *Committed) CountWithin(
 }
 
 // skipTo returns the stream offset of a sample near stream offset to that starts at or
-// before it, and the count of the samples from x to that sample. x is the first start
-// of its block.
+// before it: x, a sample start at or before to, or the first start of a block from that
+// of x on. When x is the first start of its block, skipTo also returns the count of the
+// samples from x to that sample.
 func (s *Committed) skipTo(
 	r io.ReaderAt,
 	buf []byte,
@@ -139,15 +140,15 @@ func (s *Committed) fit(
 		lo, hi int64
 		n      uint32
 	)
-	for x < end && x+lengthSize <= to {
-		if x+lengthSize > hi {
+	for x < end && x+LengthSize <= to {
+		if x+LengthSize > hi {
 			size := min(int64(len(buf)), to-x)
 			if err := s.read(rd, r, buf[:size], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+size
 		}
-		next := x + lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		next := x + LengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
 		if next > to {
 			break
 		}
@@ -258,8 +259,8 @@ func (s *Committed) trailerAt(
 	buf []byte,
 	b int64,
 ) (firstPos, firstOff uint32, err error) {
-	at := s.FileOffset((b+1)*BlockSize) - variableTrailer
-	t := buf[:variableTrailer]
+	at := s.FileOffset((b+1)*BlockSize) - s.trailer()
+	t := buf[:s.trailer()]
 	if err = s.readTrailer(r, t, at); err != nil {
 		if err = s.readTrailer(r, t, at); errors.Is(err, place.ErrCorrupt) {
 			err = errors.Wrapf(err, "trailer of segment block %d of segment %d of key "+
@@ -278,12 +279,22 @@ func (s *Committed) trailerAt(
 	return firstPos, firstOff, nil
 }
 
+// lastKey returns the last_key of t, a trailer that trailerAt read, or noKeyframe when
+// s is not of KeyframeVersion.
+func (s *Committed) lastKey(t []byte) uint32 {
+	if s.Version != KeyframeVersion {
+		return noKeyframe
+	}
+	return binary.LittleEndian.Uint32(t[8:])
+}
+
 // readTrailer reads the trailer at file offset at into t, and checks it.
 func (s *Committed) readTrailer(r io.ReaderAt, t []byte, at int64) error {
 	if _, err := r.ReadAt(t, at); err != nil {
 		return corruptIfShort(err)
 	}
-	if s.place(at).Sum(t[:12]) != binary.LittleEndian.Uint32(t[12:]) {
+	body := len(t) - 4
+	if s.place(at).Sum(t[:body]) != binary.LittleEndian.Uint32(t[body:]) {
 		return errors.Wrapf(
 			place.ErrCorrupt,
 			"trailer at file offset %d fails its check",
@@ -319,7 +330,7 @@ func (s *Committed) walkTo(
 ) (int64, uint32, error) {
 	var lo, hi int64
 	for ; ; p++ {
-		if x+lengthSize > s.Length {
+		if x+LengthSize > s.Length {
 			return 0, 0, errors.Wrapf(
 				place.ErrCorrupt,
 				"sample %d at stream offset %d "+
@@ -332,13 +343,13 @@ func (s *Committed) walkTo(
 		if p == pos || x >= end {
 			return x, p, nil
 		}
-		if x+lengthSize > hi {
+		if x+LengthSize > hi {
 			n := min(int64(len(buf)), s.Length-x)
 			if err := s.read(rd, r, buf[:n], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+n
 		}
-		x += lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		x += LengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
 	}
 }

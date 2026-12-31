@@ -10,8 +10,13 @@
 package driver_test
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"uuid"
 
@@ -23,23 +28,20 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -51,6 +53,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,7 +63,9 @@ import (
 var (
 	node testutil.Node
 	// hookedKV stores the node, so a spec can intercept the commits of db.
-	hookedKV    *hookkv.DB
+	hookedKV *hookkv.DB
+	// readsKV is under hookedKV, so a spec can act on a read of db.
+	readsKV     *readHookDB
 	db          *gorp.DB
 	rackService *rack.Service
 	// coreRack is the key of the rack that each Driver of the suite runs on.
@@ -70,6 +75,7 @@ var (
 	channelSvc  *channel.Service
 	framerSvc   *framer.Service
 	statusSvc   *status.Service
+	scales      *scale.Service
 )
 
 func TestDriver(t *testing.T) {
@@ -93,6 +99,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		GinkgoT().Context(), storage.LayerConfig{ClockKeys: clockKeys},
 	))
 	hookedKV = DeferClose(hookkv.New())
+	readsKV = &readHookDB{DB: hookedKV.DB}
+	hookedKV.DB = readsKV
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{
@@ -104,12 +112,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	})
 	clocks.Bind(node.Channel)
 	db = node.DB
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: node.DB,
-	}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: node.DB,
-	}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	statusSvc = svcs.Status
+	channelSvc = svcs.Channel
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: node.DB,
 	}))
@@ -122,38 +128,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HealthCheckInterval: telem.Hour,
 	}))
 	coreRack = MustSucceed(rackService.RetrieveOrCreateEmbedded(ctx, "Node 1")).Key
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Framer:  node.Framer,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groups,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	framerSvc = svcs.OpenFramer(ctx, node)
 	secrets := secrettestutil.OpenService(ctx, node.DB)
 	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      node.DB,
@@ -235,6 +210,63 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: configs,
 	}))
 })
+
+// readHookDB is a kv.DB that runs a hook after a read of one key, in a transaction or
+// outside one.
+type readHookDB struct {
+	kv.DB
+	hook atomic.Pointer[readHook]
+}
+
+type readHook struct {
+	key []byte
+	run func()
+}
+
+// hookNextRead runs run once, after the next read of a key that contains key and before
+// that read returns.
+func (d *readHookDB) hookNextRead(key []byte, run func()) {
+	d.hook.Store(&readHook{key: key, run: run})
+	DeferCleanup(func() { d.hook.Store(nil) })
+}
+
+func (d *readHookDB) afterRead(key []byte) {
+	h := d.hook.Load()
+	if h != nil && bytes.Contains(key, h.key) && d.hook.CompareAndSwap(h, nil) {
+		h.run()
+	}
+}
+
+func (d *readHookDB) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	defer d.afterRead(key)
+	return d.DB.Get(key, opts...)
+}
+
+func (d *readHookDB) OpenTx() kv.Tx { return readHookTx{Tx: d.DB.OpenTx(), db: d} }
+
+type readHookTx struct {
+	kv.Tx
+	db *readHookDB
+}
+
+func (t readHookTx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	defer t.db.afterRead(key)
+	return t.Tx.Get(key, opts...)
+}
+
+// transactionWaits reports whether a goroutine is parked in gorp.DB.OpenTx.
+func transactionWaits() bool {
+	stacks := make([]byte, 1<<22)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	for g := range strings.SplitSeq(string(stacks), "\n\n") {
+		header, _, _ := strings.Cut(g, "\n")
+		if strings.Contains(header, "[sync.") &&
+			strings.Contains(g, "gorp.(*DB).OpenTx(") {
+			return true
+		}
+	}
+	return false
+}
 
 // createTask stores t so that it can own a status. It skips task.Writer, which writes
 // a status of its own, so a spec sees only the statuses the code under test writes.

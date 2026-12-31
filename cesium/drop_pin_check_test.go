@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"os"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,43 +36,23 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
+		db = mustOpenDBOnFS(
+			ctx, fs,
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			// A chunk of a fixed span holds two samples of one key.
 			cesium.WithChunkSize(2),
-		))
-		StartRun(db.Run)
+		)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		types = testutil.Types(
-			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 	// write writes the samples of seconds to both keys in one writer, so each key gets
 	// one segment for each call.
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    seconds[0] * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		fr := secondsFrame(keys, seconds...)
+		Expect(commitOn(ctx, db, idx, seconds[0]*telem.SecondTS, types, fr)).
+			To(Succeed())
 	}
 
 	DescribeTable(
@@ -122,17 +100,10 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			// unlink still closes.
 			for _, k := range dropped {
 				dir := strconv.Itoa(int(k))
-				Eventually(func() ([]string, error) {
-					infos, err := fs.List(dir)
-					if errors.Is(err, os.ErrNotExist) {
-						return nil, nil
-					}
-					names := make([]string, 0, len(infos))
-					for _, info := range infos {
-						names = append(names, info.Name())
-					}
-					return names, err
-				}).Should(BeEmpty(), "key %d", k)
+				Eventually(
+					dirNames,
+				).WithArguments(fs, dir).
+					Should(BeEmpty(), "key %d", k)
 			}
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		},
@@ -157,21 +128,14 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		write(ctx, 10, 11, 12)
 		idx2, other := GenerateChannelKey(), GenerateChannelKey()
 		others := []cesium.ChannelKey{idx2, other}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: others,
-			Clock:    idx2,
-			Start:    10 * telem.SecondTS,
-			Types: testutil.Types(
-				testutil.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: other, Index: idx2, DataType: telem.Int64T},
-			),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(others, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11, 12),
-			telem.NewSeriesV[int64](10, 11, 12),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx2, 10*telem.SecondTS,
+			testutil.Types(withIndex(idx2, other, telem.Int64T)...),
+			telem.MultiFrame(others, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](10, 11, 12),
+			}),
+		)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -204,13 +168,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 var _ = Describe("Check: the directory of a key a read holds at its Delete", func() {
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 		GinkgoHelper()
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 		return db, StartRun(db.Run)
 	}
 	stored := func(db *cesium.DB) []cesium.ChannelKey {
@@ -228,18 +186,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			Channels: []cesium.ChannelKey{breakIdx, breakData},
 			Clock:    breakIdx,
 			Start:    100 * telem.SecondTS,
-			Types: testutil.Types(
-				testutil.Channel{
-					Key:      breakIdx,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				testutil.Channel{
-					Key:      breakData,
-					Index:    breakIdx,
-					DataType: telem.Int64T,
-				},
-			),
+			Types:    testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
 		})
 		if err != nil {
 			return err

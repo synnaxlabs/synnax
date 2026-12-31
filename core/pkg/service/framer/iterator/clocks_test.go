@@ -596,6 +596,10 @@ var _ = Describe("The clocks that storage picks", func() {
 				"in v0.62",
 			func(ctx SpecContext) {
 				index, data := createIndexedPair(ctx, node, channelSvc, "limited_old")
+				node.Storage.TS.SetRecordedClocks(
+					[]cesium.ChannelKey{uint32(index.Key())},
+				)
+				DeferCleanup(func() { node.Storage.TS.SetRecordedClocks(nil) })
 				storeOnIndex(
 					ctx,
 					node,

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -49,6 +50,17 @@ func (r *countingResolver) RetrieveDataTypes(
 ) ([]telem.DataType, error) {
 	r.calls.Add(1)
 	return r.ChannelResolver.RetrieveDataTypes(ctx, keys)
+}
+
+// recode encodes req with c and returns the error of c when it decodes the result.
+func recode[RQ any](c *framer.Codec, req RQ) error {
+	GinkgoHelper()
+	encoded := MustSucceed(c.Encode(http.WSMessage[RQ]{
+		Type:    http.WSMessageTypeData,
+		Payload: req,
+	}))
+	var decoded http.WSMessage[RQ]
+	return c.Decode(encoded, &decoded)
 }
 
 var _ = Describe("FramerCodec", func() {
@@ -123,7 +135,7 @@ var _ = Describe("FramerCodec", func() {
 				Command: apiframer.WriterCommandOpen,
 				Config: apiframer.WriterConfig{
 					Keys:           keys,
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			}
 			msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
@@ -150,6 +162,22 @@ var _ = Describe("FramerCodec", func() {
 			Expect(msg.Payload.Config.TimeGroups).To(Equal([]channel.Keys{{3, 4}, {5}}))
 			Expect(msg.Payload.Config.TimeOf).To(Equal(channel.Key(7)))
 			Expect(msg.Payload.Config.ArrivalTimed).To(BeTrue())
+		})
+
+		It("Should ignore a subject key and an owner that a client sends", func(
+			ctx SpecContext,
+		) {
+			v := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+			raw := fmt.Sprintf(
+				`{"type":"data","payload":{"command":%d,"config":{"keys":[3],`+
+					`"control_subject":{"key":"picked","name":"rig","group":3,`+
+					`"owner":{"type":"user","key":"1"}}}}}`,
+				apiframer.WriterCommandOpen,
+			)
+			var msg http.WSMessage[framer.WriterRequest]
+			Expect(v.Decode(append([]byte{254}, raw...), &msg)).To(Succeed())
+			Expect(msg.Payload.Config.ControlSubject).
+				To(Equal(control.WriterSubject{Name: "rig", Group: 3}))
 		})
 
 		It("Should decode a write whose time is under the clock of a time group "+
@@ -229,6 +257,36 @@ var _ = Describe("FramerCodec", func() {
 		})
 	})
 
+	DescribeTable("Should reject a request with more keys than the limit", func(
+		ctx SpecContext, decode func(*framer.Codec, channel.Keys) error,
+	) {
+		c := framer.NewCodec(ctx, codec.NewDynamic(
+			&lookupCounter{},
+			codec.WithDecodeLimit(2*codec.SeriesOverhead),
+		))
+		Expect(decode(c, channel.Keys{1, 2, 3})).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("3 channel keys are more than the limit of 2")),
+		))
+	},
+		Entry("in a writer open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.WriterRequest{
+				Command: apiframer.WriterCommandOpen,
+				Config:  apiframer.WriterConfig{Keys: keys, ControlSubject: testWriter},
+			})
+		}),
+		Entry("in an iterator open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.IteratorRequest{Keys: keys})
+		}),
+		Entry("in a streamer open", func(c *framer.Codec, keys channel.Keys) error {
+			return recode(c, framer.StreamerRequest{Keys: keys})
+		}),
+		Entry("in a streamer update", func(c *framer.Codec, keys channel.Keys) error {
+			Expect(recode(c, framer.StreamerRequest{})).To(Succeed())
+			return recode(c, framer.StreamerRequest{Keys: keys})
+		}),
+	)
+
 	Describe("WithCodec", func() {
 		It("Should reject a write larger than the router's message limit", func(
 			ctx SpecContext,
@@ -298,7 +356,7 @@ var _ = Describe("FramerCodec", func() {
 				Command: apiframer.WriterCommandOpen,
 				Config: apiframer.WriterConfig{
 					Keys:           channel.Keys{ch.Key()},
-					ControlSubject: testSubject,
+					ControlSubject: testWriter,
 				},
 			})
 			Eventually(received).Should(Receive(BeNil()))
@@ -1016,7 +1074,7 @@ var _ = Describe("FramerCodec", func() {
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{1},
 						Authorities:    []uint32{255},
-						ControlSubject: testSubject,
+						ControlSubject: testWriter,
 					},
 				}
 				msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}

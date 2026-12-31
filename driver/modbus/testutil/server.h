@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -72,7 +73,8 @@ inline ::synnax::modbus::server::Server to_server(
 }
 
 /// @brief creates a Modbus server on the rack that connects as conn does.
-/// @returns the created server, and the error of the create.
+/// @returns the created server, whose name starts with name, and the error of the
+/// create.
 inline std::pair<::synnax::modbus::server::Server, x::errors::Error> create_server(
     const ::synnax::Synnax &client,
     const ::synnax::rack::Key rack,
@@ -80,7 +82,7 @@ inline std::pair<::synnax::modbus::server::Server, x::errors::Error> create_serv
     const ::synnax::modbus::server::RequestPolicy &policy = {},
     const std::string &name = "modbus_server"
 ) {
-    auto server = to_server(conn, rack, name, policy);
+    auto server = to_server(conn, rack, make_unique_name(name), policy);
     auto err = client.modbus.servers.create(server);
     return {std::move(server), err};
 }

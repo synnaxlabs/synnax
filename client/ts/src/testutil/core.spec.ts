@@ -28,11 +28,10 @@ const ms = (n: number): TimeStamp => TimeStamp.milliseconds(n);
 
 describe("SyntheticCore", () => {
   describe("channels", () => {
-    it("should retrieve the index and data channels by key or name", async () => {
+    it("should retrieve the time and data channels by key or name", async () => {
       const core = createCore();
       expect(await core.channels.retrieve(core.index.key)).toBe(core.index);
       expect(await core.channels.retrieve("data_0")).toBe(core.data[0]);
-      expect(core.data[0].index).toBe(core.index.key);
       expect(core.index.dataType).toEqual(DataType.TIMESTAMP);
     });
 

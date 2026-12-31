@@ -72,6 +72,30 @@ var _ = Describe("C++ Types Plugin", func() {
 		)
 	})
 
+	It(
+		"Should declare the save check of an lte rule on the struct that holds it",
+		func() {
+			resp := MustGenerate(`
+			@cpp output "client/cpp/x"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 {
+					@validate lte sample_rate
+				}
+			}
+
+			Child struct extends Base {
+				name string
+			}
+		`, "x", loader, cppPlugin)
+			Expect(strings.Count(
+				string(resp.Files[0].Content),
+				"void validate_save(x::json::Parser &parser) const;",
+			)).To(Equal(1))
+		},
+	)
+
 	Describe("Plugin Interface", func() {
 		It("Should have correct name", func() {
 			Expect(cppPlugin.Name()).To(Equal("cpp/types"))

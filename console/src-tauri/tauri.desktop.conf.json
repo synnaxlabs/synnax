@@ -14,10 +14,25 @@
       "icons/desktop/icon.ico"
     ],
     "externalBin": ["binaries/synnax-core"],
+    "windows": { "nsis": null, "wix": null },
+    "macOS": { "files": null, "minimumSystemVersion": "13.3" },
     "linux": {
       "deb": {
         "depends": ["desktop-file-utils", "libc6 (>= 2.39)", "libstdc++6 (>= 13)"]
       }
+    }
+  },
+  "app": {
+    "security": {
+      "capabilities": [
+        "migrated",
+        {
+          "identifier": "login-link",
+          "description": "Reads the login link of Synnax Desktop",
+          "windows": ["*"],
+          "permissions": ["deep-link:default"]
+        }
+      ]
     }
   },
   "plugins": {

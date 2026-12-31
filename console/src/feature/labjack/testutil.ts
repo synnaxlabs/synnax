@@ -26,7 +26,6 @@ const createIdentifier = (): string =>
 export interface CreateLabJackDeviceOptions {
   model?: Device.Model;
   configured?: boolean;
-  properties?: Partial<Device.Properties>;
 }
 
 const TYPED_MODELS: Record<Device.Model, labjack.device.Model> = {
@@ -37,16 +36,11 @@ const TYPED_MODELS: Record<Device.Model, labjack.device.Model> = {
 
 /**
  * Creates a rack and a LabJack device on the live Core with a unique identifier so
- * channels created from it never collide across runs, and stores the given properties
- * on it.
+ * channels created from it never collide across runs.
  */
 export const createLabJackDevice = async (
   client: Synnax,
-  {
-    model = Device.T4_MODEL,
-    configured = true,
-    properties = {},
-  }: CreateLabJackDeviceOptions = {},
+  { model = Device.T4_MODEL, configured = true }: CreateLabJackDeviceOptions = {},
 ): Promise<Device.Target> => {
   const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
   const typedModel = TYPED_MODELS[model];
@@ -56,41 +50,9 @@ export const createLabJackDevice = async (
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: typedModel,
-    ports: { model: typedModel },
     identifier: configured ? createIdentifier() : "",
   });
-  const { properties: before } = await Device.retrieveTarget(client, key);
-  await Device.writeProperties(client, key, before, { ...before, ...properties });
   return await Device.retrieveTarget(client, key);
-};
-
-export interface CreateTypedLabJackDeviceOptions {
-  model?: "t4" | "t7";
-  identifier?: string;
-}
-
-/**
- * Creates a rack and a LabJack device on the live Core, with a unique identifier unless
- * one is given.
- */
-export const createTypedLabJackDevice = async (
-  client: Synnax,
-  {
-    model = "t7",
-    identifier = createIdentifier(),
-  }: CreateTypedLabJackDeviceOptions = {},
-): Promise<string> => {
-  const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
-  const { key } = await client.labjack.devices.create({
-    rack: rack.key,
-    name: `lj_dev_${id.create()}`,
-    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-    connection: "LJM_ctUSB",
-    model,
-    identifier,
-    ports: { model },
-  });
-  return key;
 };
 
 /** Builds an analog read channel on the given port. */

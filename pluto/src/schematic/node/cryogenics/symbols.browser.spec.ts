@@ -14,7 +14,7 @@ import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { active, draw, find, MEDIUM, renderOnPipe } from "@/schematic/node/symboltest";
+import { active, asNode, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 
 const shown = (el: Element): boolean => computed(el, "display") !== "none";
 
@@ -101,7 +101,7 @@ describe("Vacuum and cryogenics", () => {
     it("should wrap its jacket around the width of its pipe", async () => {
       const heights: number[] = [];
       for (const tube of [6, 20]) {
-        const node = await renderOnPipe("bake_out_heater", tube);
+        const node = await asNode("bake_out_heater", { tube });
         const heater = await vi.waitUntil(() =>
           node.querySelector<SVGGraphicsElement>(".pluto-cryogenic__heater"),
         );

@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An Arc automation does not run from top to bottom. Synnax turns the code into a graph,
@@ -157,15 +157,11 @@ code wins. Put safety checks before the other transitions.
 
 An automation sends every value it writes, in the order of the code, not only the last
 value of a cycle. A flow such as `tank_pt -> scale() -> tank_pt_kpa` writes each value
-with the timestamp of the trigger value it came from. Two rules apply when timestamps
-meet:
+with the timestamp of the trigger value it came from. A trigger timestamp that repeats
+moves to 1 ns after the one before it.
 
-- A trigger timestamp that repeats moves to 1 ns after the one before it.
-- A trigger timestamp at or before a time that the automation itself wrote to the index
-  of the channel moves to 1 ns after the last timestamp on that index.
-
-Neither rule applies to a trigger timestamp before the last trigger timestamp on the
-index. This happens when two sensors write one channel and their samples arrive out of
+A trigger timestamp can also be before the last one that the automation wrote to the
+channel. This happens when two sensors write one channel and their samples arrive out of
 order. The Core leaves out that sample, does not store or stream it, and shows the
 warning "Core left out samples". The warning names each channel and how many samples it
 lost. The automation keeps running, and its next sample goes through. The same applies
@@ -201,9 +197,10 @@ A runtime error has no code and no line number. Examples are an integer division
 and an index outside a series.
 
 When a part of the automation has an error, Synnax drops the output of that part for the
-cycle, shows a warning, and keeps running. This is the same on the Core and on a Driver.
-A cycle that uses its whole loop budget stops the automation with **Program ran too
-long**. See [limits](/reference/control/arc/reference/statements#limits).
+cycle, shows a warning, and keeps running. A function whose argument has an error does
+not run in that cycle. This is the same on the Core and on a Driver. A cycle that uses
+its whole loop budget stops the automation with **Program ran too long**. See
+[limits](/reference/control/arc/reference/statements#limits).
 
 A failed `status.set` or `ranges` call also shows a warning.
 

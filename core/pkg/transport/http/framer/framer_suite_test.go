@@ -66,6 +66,7 @@ func openServices(ctx context.Context, node testutil.Node) {
 		Channel:     svc.Channel,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
@@ -74,6 +75,9 @@ func openServices(ctx context.Context, node testutil.Node) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// testWriter is what a client writer tells about its subject.
+var testWriter = control.WriterSubject{Name: "test_writer"}
 
 // encode writes value with e and returns the body.
 func encode(ctx context.Context, e http.Encoder, value any) ([]byte, error) {

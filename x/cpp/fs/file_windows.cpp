@@ -77,6 +77,24 @@ bool wait_for_release(const Op &op, const std::filesystem::path &path) {
     }
 }
 
+/// @brief opens path with access and disposition. FILE_SHARE_DELETE lets other handles
+/// rename or remove the file while it is open.
+HANDLE open_handle(
+    const std::filesystem::path &path,
+    const DWORD access,
+    const DWORD disposition
+) {
+    return CreateFileW(
+        path.c_str(),
+        access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        disposition,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+}
+
 bool seek_end(const HANDLE h) {
     return SetFilePointerEx(h, LARGE_INTEGER{}, nullptr, FILE_END) != 0;
 }
@@ -93,15 +111,10 @@ File::~File() {
 
 std::pair<std::unique_ptr<File>, x::errors::Error>
 File::open(const std::filesystem::path &path) {
-    // FILE_SHARE_DELETE lets other handles rename or remove the file while it is open.
-    const HANDLE h = CreateFileW(
-        path.c_str(),
+    const HANDLE h = open_handle(
+        path,
         GENERIC_WRITE | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
+        OPEN_ALWAYS
     );
     if (h == INVALID_HANDLE_VALUE)
         return {nullptr, last_error("failed to open " + path.string())};
@@ -118,15 +131,7 @@ File::open(const std::filesystem::path &path) {
 
 std::pair<std::unique_ptr<File>, x::errors::Error>
 File::open_read(const std::filesystem::path &path) {
-    const HANDLE h = CreateFileW(
-        path.c_str(),
-        GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
+    const HANDLE h = open_handle(path, GENERIC_READ, OPEN_EXISTING);
     if (h == INVALID_HANDLE_VALUE)
         return {nullptr, last_error("failed to open " + path.string())};
     return {
@@ -137,15 +142,7 @@ File::open_read(const std::filesystem::path &path) {
 
 std::pair<std::unique_ptr<File>, x::errors::Error>
 File::open_rw(const std::filesystem::path &path) {
-    const HANDLE h = CreateFileW(
-        path.c_str(),
-        GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
+    const HANDLE h = open_handle(path, GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING);
     if (h == INVALID_HANDLE_VALUE)
         return {nullptr, last_error("failed to open " + path.string())};
     return {
@@ -156,15 +153,7 @@ File::open_rw(const std::filesystem::path &path) {
 
 std::pair<std::unique_ptr<File>, x::errors::Error>
 File::create_rw(const std::filesystem::path &path) {
-    const HANDLE h = CreateFileW(
-        path.c_str(),
-        GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
+    const HANDLE h = open_handle(path, GENERIC_READ | GENERIC_WRITE, CREATE_NEW);
     if (h == INVALID_HANDLE_VALUE) {
         const auto code = GetLastError();
         if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
@@ -286,15 +275,7 @@ x::errors::Error
 replace(const std::filesystem::path &from, const std::filesystem::path &to) {
     HANDLE h = INVALID_HANDLE_VALUE;
     const auto open = [&] {
-        h = CreateFileW(
-            from.c_str(),
-            DELETE | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr
-        );
+        h = open_handle(from, DELETE | GENERIC_WRITE, OPEN_EXISTING);
         return h != INVALID_HANDLE_VALUE;
     };
     if (!wait_for_release(open, from))

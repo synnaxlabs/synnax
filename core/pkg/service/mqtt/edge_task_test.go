@@ -599,8 +599,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
 					g.Expect(stat.Description).To(Equal(
-						"tag count: 1.5 as Int32: value does not fit the data type: " +
-							"validation error",
+						"tag count: 1.5 as Int32: value does not fit the data type",
 					))
 				}).Should(Succeed())
 				// The birth carries the last value that fit.
@@ -647,8 +646,7 @@ var _ = Describe("Edge task", func() {
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Message).To(Equal("Failed to write data"))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 2.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 2.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -669,8 +667,7 @@ var _ = Describe("Edge task", func() {
 						stat := taskStatus(ctx, t)
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 1.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 1.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -1006,6 +1003,29 @@ var _ = Describe("Edge task", func() {
 					To(MatchSeriesData(telem.NewSeriesV(4.0)))
 			},
 		)
+
+		It("Should control its command channels as the task", func(ctx SpecContext) {
+			cmdData := createChannels(ctx, telem.Float64T)
+			_, t := start(ctx, edgeConfig(dev, commandTag(
+				createVirtual(ctx, telem.Float64T), cmdData[0],
+			)))
+			// The writer of a command closes at once, so its control state is brief.
+			subjects := make(chan control.Subject, 10)
+			DeferCleanup(framerSvc.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
+					for _, t := range u.Transfers {
+						if t.To != nil && t.To.Resource == cmdData[0].Key() {
+							subjects <- t.To.Subject
+						}
+					}
+				},
+			))
+			host.sendCommand(commandMetric("setpoint", 0, 1.5))
+			Eventually(subjects).Should(Receive(And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			)))
+		})
 
 		It("Should write with the authority of the config", func(ctx SpecContext) {
 			cmdData := createChannels(ctx, telem.Float64T)
@@ -1365,6 +1385,7 @@ var _ = Describe("Edge task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
 			Expect(stat.Description).To(containSubstringFold(message))
+			Expect(stat.Description).ToNot(ContainSubstring(".: "))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 			Expect(broker.clientCount()).To(BeZero())
 		}
@@ -1394,8 +1415,9 @@ var _ = Describe("Edge task", func() {
 			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
-					cfg["device"] = createBroker(ctx, createRack(ctx), broker.port).Key
-					return cfg, "device: broker Test Broker is on another rack"
+					other := createBroker(ctx, createRack(ctx), broker.port)
+					cfg["device"] = other.Key
+					return cfg, "device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {
@@ -1550,7 +1572,7 @@ var _ = Describe("Edge task", func() {
 					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel temp_cmd does not exist. " +
-							"Create it, then set its key"
+							"Create it, then set its key."
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",

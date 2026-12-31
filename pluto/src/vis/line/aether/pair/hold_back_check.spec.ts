@@ -67,10 +67,11 @@ const channel = (
   ]),
 });
 
-// Returns the held x value of each y stamp from a new hold, given x's look-back, which
-// ends at x's first sample.
-const heldBack = (
+// Returns the held x value of each y stamp from a new hold, given x's look-back read up
+// to end.
+const heldStale = (
   back: [number[], bigint[]],
+  end: bigint,
   x: [number[], bigint[]],
   yStamps: bigint[],
 ): number[] => {
@@ -85,13 +86,21 @@ const heldBack = (
   const out = new pair.Hold().x(xs.data, xs.time, ys.data, ys.time, {
     data: b.data,
     time: b.time,
-    end: new TimeStamp(x[1][0]),
+    end: new TimeStamp(end),
   });
   return out.series
     .filter((s) => s.clock === Y_CLOCK)
     .toSorted((p, q) => Number(p.alignment - q.alignment))
     .flatMap((s) => Array.from({ length: s.length }, (_, i) => Number(s.at(i, true))));
 };
+
+// Returns the held x value of each y stamp from a new hold, given x's look-back, which
+// ends at x's first sample.
+const heldBack = (
+  back: [number[], bigint[]],
+  x: [number[], bigint[]],
+  yStamps: bigint[],
+): number[] => heldStale(back, x[1][0], x, yStamps);
 
 describe("Hold with a look-back, against the rule of arc/go/join", () => {
   it.each(Array.from({ length: 200 }, (_, s) => s))(
@@ -125,33 +134,6 @@ describe("Hold with a look-back, against the rule of arc/go/join", () => {
     },
   );
 });
-
-// Returns the held x value of each y stamp from a new hold, given x's look-back read up
-// to end.
-const heldStale = (
-  back: [number[], bigint[]],
-  end: bigint,
-  x: [number[], bigint[]],
-  yStamps: bigint[],
-): number[] => {
-  const b = channel(...back, X_CLOCK, 1_000n);
-  const xs = channel(...x, X_CLOCK, 5_000n);
-  const ys = channel(
-    yStamps.map(() => 0),
-    yStamps,
-    Y_CLOCK,
-    0n,
-  );
-  const out = new pair.Hold().x(xs.data, xs.time, ys.data, ys.time, {
-    data: b.data,
-    time: b.time,
-    end: new TimeStamp(end),
-  });
-  return out.series
-    .filter((s) => s.clock === Y_CLOCK)
-    .toSorted((p, q) => Number(p.alignment - q.alignment))
-    .flatMap((s) => Array.from({ length: s.length }, (_, i) => Number(s.at(i, true))));
-};
 
 const S = 1_000n * MS;
 

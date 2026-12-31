@@ -56,7 +56,10 @@ export const Nav = ({ connection, badge, actions }: NavProps): ReactElement => {
           {badge ?? <Shell.Connection core={connection} />}
         </Shell.Island>
         {chrome && os === "Windows" && (
-          <Shell.Island data-tauri-drag-region>
+          <Shell.Island
+            className={CSS.BE("shell", "window-buttons")}
+            data-tauri-drag-region
+          >
             <Window.Controls visibleIfOS="Windows" forceOS={os} />
           </Shell.Island>
         )}

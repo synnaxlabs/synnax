@@ -28,15 +28,14 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
-import { fixedEnds, scalable } from "@/schematic/node/builtins";
+import { ownsEnds, scalable, scaleBounds } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
 import {
   readoutShown,
@@ -45,7 +44,10 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Synnax } from "@/synnax";
+import { Unit } from "@/unit";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -53,7 +55,32 @@ type Binding = schematic.StateBinding;
 
 const path = deep.path<schematic.SymbolNodeConfig>();
 
-const FormatFields = ({ binding, onChange }: NodeForm.BindingProps): ReactElement => (
+interface FormatFieldsProps extends NodeForm.BindingProps {
+  state: schematic.symbol.NumberState;
+}
+
+const UnitsField = ({ state, binding, onChange }: FormatFieldsProps): ReactElement => {
+  const range = binding.bounds ?? state.bounds;
+  const handleChange = ({ units, bounds }: Unit.Settings): void =>
+    onChange({
+      units: units === "" ? undefined : units,
+      // The symbol keeps the range of its drawing until a new unit converts it.
+      ...(bounds !== range && { bounds }),
+    });
+  return (
+    <Unit.Field
+      channel={Bind.channels([binding])[0] ?? 0}
+      settings={{ units: binding.units, bounds: range }}
+      onChange={handleChange}
+    />
+  );
+};
+
+const FormatFields = ({
+  state,
+  binding,
+  onChange,
+}: FormatFieldsProps): ReactElement => (
   <>
     <Input.Item label="Notation" padHelpText={false}>
       <Notation.Select
@@ -69,12 +96,7 @@ const FormatFields = ({ binding, onChange }: NodeForm.BindingProps): ReactElemen
         bounds={notation.PRECISION_BOUNDS}
       />
     </Input.Item>
-    <Input.Item label="Units" padHelpText={false}>
-      <Input.Text
-        value={binding.units ?? ""}
-        onChange={(units) => onChange({ units: units === "" ? undefined : units })}
-      />
-    </Input.Item>
+    <UnitsField state={state} binding={binding} onChange={onChange} />
   </>
 );
 
@@ -107,7 +129,7 @@ const DefaultEntry = ({
       label="Default"
       padHelpText={false}
       status={unmatched ? "warning" : undefined}
-      helpText={unmatched ? `No entry has the value ${value}.` : undefined}
+      helpText={unmatched ? `No entry has the value ${value}` : undefined}
     >
       <NodeForm.EntrySelect
         enumeration={key}
@@ -138,10 +160,10 @@ const EnumerationFields = ({
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
-  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
-    { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
+    { builtin, sourced: Bind.sourced(binding), defaulted: binding.default != null },
   );
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });
@@ -269,7 +291,9 @@ const StateSections = ({
     />
   );
   if (state.type === "number") {
-    const format = <FormatFields binding={binding} onChange={handleChange} />;
+    const format = (
+      <FormatFields state={state} binding={binding} onChange={handleChange} />
+    );
     if (named)
       return (
         <Base.Section title={state.name} actions={reset}>
@@ -439,7 +463,7 @@ const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
         />
       </Input.Item>
       {state.type === "number" && (
-        <FormatFields binding={binding} onChange={handleChange} />
+        <FormatFields state={state} binding={binding} onChange={handleChange} />
       )}
     </Base.Section>
   );
@@ -498,7 +522,7 @@ const ControlForm = (): ReactElement => {
               label={single ? "Channel" : command.name}
             />
           ))}
-          <NodeForm.ControlChipField />
+          <NodeForm.ControlIconField />
         </Base.Section>
       )}
       {clickable(spec) && (
@@ -508,7 +532,7 @@ const ControlForm = (): ReactElement => {
             label="Clickable"
             padHelpText={false}
           />
-          <NodeForm.ActivationDelayField />
+          <Command.DelayField />
         </Base.Section>
       )}
     </Base.Sections>
@@ -522,8 +546,8 @@ const StyleForm = ({
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
-  const fitted = useFittedCoils().has(nodeKey);
-  const fixed = ref.type === "builtin" && fixedEnds(ref.name);
+  const fitted = Coil.useFitted().has(nodeKey);
+  const fixed = ownsEnds(ref);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
@@ -545,7 +569,7 @@ const StyleForm = ({
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
         {scalable(config, fitted) && (
-          <NodeForm.ScaleField path={path.scale} config={config} />
+          <NodeForm.ScaleField path={path.scale} bounds={scaleBounds([config])} />
         )}
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}

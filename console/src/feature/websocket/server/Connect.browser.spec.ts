@@ -8,17 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { type secret, websocket } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "@/feature/websocket";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { getInputItem, openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,9 +60,20 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("feed.example.com")).toBeTruthy();
     expect(screen.getByDisplayValue("8443")).toBeTruthy();
     expect(screen.getByDisplayValue("/stream")).toBeTruthy();
+    screen.getByRole("button", {
+      name: "Headers and query parameters 1 header, 1 query parameter 2 changed",
+    });
+    screen.getByRole("button", { name: "Messages up to 65536 bytes 1 changed" });
+    await openSection("Headers and query parameters");
     expect(screen.getByDisplayValue("temps")).toBeTruthy();
     expect(screen.getByDisplayValue("graphql-transport-ws")).toBeTruthy();
+    await openSection("Messages");
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
+  });
+
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server with the trimmed host and report it", async () => {
@@ -156,17 +167,17 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should hide the TLS fields over plain text", async () => {
+  it("should hide the TLS fields with no encryption", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByText("Server trust")).toBeTruthy();
-    fireEvent.click(screen.getByText("Plain text"));
-    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
+    expect(await screen.findByText("Trust")).toBeTruthy();
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
+    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
   });
 
   it("should show the default port of the transport", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
     await screen.findByPlaceholderText("443");
-    fireEvent.click(screen.getByText("Plain text"));
+    fireEvent.click(within(getInputItem("Encryption")).getByText("None"));
     expect(await screen.findByPlaceholderText("80")).toBeTruthy();
   });
 
@@ -207,7 +218,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue("X-API-Key");
     fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Parameter/), {
+    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
       target: { value: "token" },
     });
     pressSubmit();
@@ -230,6 +241,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Headers and query parameters");
     fireEvent.change(await screen.findByDisplayValue("temps"), {
       target: { value: "pressures" },
     });
@@ -252,6 +264,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       [{ deviceKey: server.key }],
       { client },
     );
+    await openSection("Messages");
     commitFieldInput(
       await screen.findByDisplayValue<HTMLInputElement>(String(16 * 1024 * 1024)),
       "512 KiB",
@@ -265,6 +278,7 @@ describe("WebSocket.Server.useConnectModal", () => {
 
   it("should clamp a maximum message size to its bounds", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    await openSection("Messages");
     const input = await screen.findByDisplayValue<HTMLInputElement>(
       String(16 * 1024 * 1024),
     );

@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/node/common/primitive/Readout.css";
+
+import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { text } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode, Ref } from "react";
+import type { text, xy } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode, Ref, RefCallback } from "react";
 
 import { CSS } from "@/css";
 
@@ -40,6 +43,22 @@ export interface ReadoutProps {
   valueRef?: Ref<HTMLParagraphElement>;
 }
 
+/** The props of a hook that draws the value of a channel in a readout. */
+export interface UseReadoutProps {
+  nodeKey: string;
+  position?: xy.XY;
+  channel: channel.Key;
+  size: Component.Size;
+  stalenessTimeout?: number;
+}
+
+export interface UseReadoutReturn {
+  stale: boolean;
+  received: boolean;
+  /** valueRef receives the value cell of the readout. */
+  valueRef: RefCallback<HTMLParagraphElement>;
+}
+
 /**
  * Readout is a read-only tray that hangs under a field and shows the value a device
  * reports.
@@ -53,7 +72,7 @@ export const Readout = ({
   const level = READOUT_LEVELS[size];
   return (
     <div
-      className={CSS.BE("symbol-field", "readout")}
+      className={CSS.B("symbol-readout-tray")}
       style={{ height: readoutHeight(size) }}
     >
       <Text.Text
@@ -61,7 +80,7 @@ export const Readout = ({
         level={level}
         variant="numeric"
         overflow="fade"
-        className={CSS.BE("symbol-field", "readout-value")}
+        className={CSS.BE("symbol-readout-tray", "value")}
       >
         {value}
       </Text.Text>

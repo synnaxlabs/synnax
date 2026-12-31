@@ -41,7 +41,7 @@ trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 
 NAME=openssl-$OPENSSL_FIPS_VERSION
-curl -fsSL --retry 3 -o source.tar.gz \
+curl -fsSL --retry 5 --retry-all-errors -o source.tar.gz \
     "https://github.com/openssl/openssl/releases/download/$NAME/$NAME.tar.gz"
 if command -v sha256sum > /dev/null; then SUM=(sha256sum); else SUM=(shasum -a 256); fi
 echo "$OPENSSL_FIPS_SHA256  source.tar.gz" | "${SUM[@]}" -c -

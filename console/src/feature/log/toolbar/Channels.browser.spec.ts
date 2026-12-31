@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, log, type Synnax as Client } from "@synnaxlabs/client";
+import { type channel, DataType, log, type Synnax } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
@@ -41,7 +41,7 @@ const entry = (
 
 const roles = new RoleClients(client);
 
-const renderChannels = (channels: log.ChannelEntry[] = [], as?: Client) =>
+const renderChannels = (channels: log.ChannelEntry[] = [], as?: Synnax) =>
   renderLog(Toolbar, { log: { channels }, as });
 
 // The channel rows, not counting the add-channel row.
@@ -427,6 +427,29 @@ describe("Log toolbar channels tab", () => {
           key: named.key,
         }),
       );
+    });
+
+    it("lists no color of another project", async () => {
+      const other = await client.projects.create({ name: id.create() });
+      const shared = await client.colors.create({
+        name: id.create(),
+        light: "#00ff00",
+      });
+      const foreign = await client.colors.create({
+        name: id.create(),
+        light: "#0000ff",
+        project: other.key,
+      });
+      await renderChannels([entry(await createChannel())]);
+      const swatch = await waitFor(() => {
+        const found = channelRows()[0]?.querySelector(".lyra-color-swatch");
+        if (found == null || found.getAttribute("aria-disabled") === "true")
+          throw new Error("no enabled swatch in the channel row");
+        return found;
+      });
+      fireEvent.click(swatch);
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
     });
 
     it("shows a zero color as transparent black", async () => {

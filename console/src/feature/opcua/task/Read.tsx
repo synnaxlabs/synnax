@@ -9,37 +9,33 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import {
-  AccessDeniedError,
-  channel,
-  NotFoundError,
-  type opcua,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { opcua } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select as PSelect } from "@synnaxlabs/lyra/select";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Device } from "@/feature/opcua/device";
 import {
-  type ChannelKeyAndIDGetter,
+  type ChannelGetter,
   createForm,
   type ExtraItemProps,
 } from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
+  READ_RATES,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -80,7 +76,7 @@ const toChannel = ({ nodeId, nodeName, field }: opcua.TimeNode): ReadChannel =>
  * place of the entry, unless the list already reads it.
  */
 const useSetTime = (): ((entry: ReadChannel | null) => void) => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   return (entry) => {
     const channels = ctx.get(path.config.channels).value;
     const time = ctx.get(timePath, { optional: true })?.value;
@@ -103,8 +99,8 @@ const useSetTime = (): ((entry: ReadChannel | null) => void) => {
 const USE_AS_TIME_TOOLTIP = "Time every channel of the task by the value of this node";
 
 const UseAsTimeItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement | null => {
-  const ctx = PForm.useContext();
-  const dataType = PForm.useFieldValue(path.dataType, { optional: true });
+  const ctx = Form.useContext();
+  const dataType = Form.useFieldValue(path.dataType, { optional: true });
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   if (isPreview || !DataType.TIMESTAMP.equals(dataType ?? "")) return null;
@@ -128,9 +124,9 @@ const MOVE_TO_CHANNELS = "Move to channels";
 
 /** The node that gives the time of the task, or the Driver clock when it has none. */
 const TimeField = (): ReactElement => {
-  const time = PForm.useFieldValue(timePath, { optional: true });
-  const state = PForm.useFieldState(timePath, { optional: true });
-  PForm.useStatusDisplay(state == null ? null : timePath);
+  const time = Form.useFieldValue(timePath, { optional: true });
+  const state = Form.useFieldState(timePath, { optional: true });
+  Form.useStatusDisplay(state == null ? null : timePath);
   const isPreview = Task.useIsPreview();
   const setTime = useSetTime();
   const status = state?.status;
@@ -173,35 +169,39 @@ const TimeField = (): ReactElement => {
   );
 };
 
+const DEFAULT_STREAM_RATE = opcua.readConfigZ.parse({}).streamRate;
+
 const Properties = (): ReactElement => {
-  const samplingType = PForm.useFieldValue(path.config.sampling.type);
+  const samplingType = Form.useFieldValue(path.config.sampling.type);
   return (
     <>
       <Device.Select />
       <Flex.Box x wrap>
-        <PForm.Field<opcua.Sampling>
+        <Form.Field<opcua.Sampling>
           label="Sampling mode"
           path={path.config.sampling}
-          onChange={({ type }, { set }) => {
-            if (type === "unary") set(path.config.streamRate, 25);
+          onChange={({ type }, { get, set }) => {
+            if (type !== "unary") return;
+            const { value: sampleRate } = get(path.config.sampleRate);
+            set(path.config.streamRate, Math.min(DEFAULT_STREAM_RATE, sampleRate));
           }}
         >
           {({ value, onChange }) => (
-            <PSelect.Buttons<opcua.SamplingType>
+            <Select.Buttons<opcua.SamplingType>
               value={value.type}
               onChange={(type: opcua.SamplingType) =>
                 onChange(type === "array" ? { type, size: 1 } : { type })
               }
             >
-              <PSelect.Item itemKey="unary">Scalar</PSelect.Item>
-              <PSelect.Item itemKey="array">Array</PSelect.Item>
-            </PSelect.Buttons>
+              <Select.Item itemKey="unary">Scalar</Select.Item>
+              <Select.Item itemKey="array">Array</Select.Item>
+            </Select.Buttons>
           )}
-        </PForm.Field>
+        </Form.Field>
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <PForm.NumericField
+          <Task.Fields.Numeric
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
@@ -210,159 +210,31 @@ const Properties = (): ReactElement => {
           <Task.Fields.StreamRate />
         )}
         <Task.Fields.NaNFill />
+        <Task.FolderField />
       </Flex.Box>
     </>
   );
 };
 
-const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }) => ({
-  key: channel,
+const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
+  path: entry.channel,
+  label: "Channel",
   id: Task.getChannelNameID(key),
-});
-
-const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
-  channel: Device.readChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
   path: path.config.channels,
   convertNodeToChannel,
-  getChannelKeyAndID,
+  getChannel,
   contextMenuItems: Task.readChannelContextMenuItem,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,
-  resolve,
   timed: true,
   tareable: true,
 });
 
-const channelName = ({ name, nodeName }: ReadChannel): string =>
-  primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
-
-interface ReadPlan {
-  /** The channel that each enabled entry keeps, by key. */
-  keeps: Map<string, channel.Key>;
-  /** The name of the channel that deploying creates for each other entry, by key. */
-  creates: Map<string, string>;
-  /** The key of the first new entry that a task with a timing entry cannot take. */
-  refused?: string;
-}
-
-// An entry whose own channel is an index channel times that index with the value of its
-// node, as a v0.62 task did. It keeps that channel with no binding, and the Driver
-// refuses a stored channel with no index beside it, so such a task takes no new entry.
-// Every other entry keeps the channel that the server binds to its node. A channel that
-// the caller cannot retrieve is one of another task, so it counts as gone.
-const planReads = (
-  planner: Task.Planner,
-  { bindings }: Device.Target,
-  channels: ReadChannel[],
-): ReadPlan => {
-  const enabled = channels.filter(({ disabled }) => !disabled);
-  const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
-  const bound = new Map(
-    enabled.map((c) => {
-      const key = Device.readChannel(bindings, c);
-      const isOwn = primitive.isNonZero(key) && key === c.channel;
-      return [c.key, isOwn ? planner.retrieve(key) : planner.retrieveVisible(key)];
-    }),
-  );
-  planner.readNames(
-    enabled.filter(({ name }) => !primitive.isNonZero(name)).map(channelName),
-  );
-  const timesItself = (c: ReadChannel): boolean => own.get(c.key)?.isIndex === true;
-  const plan: ReadPlan = { keeps: new Map(), creates: new Map() };
-  for (const c of enabled) {
-    if (timesItself(c)) {
-      plan.keeps.set(c.key, c.channel);
-      continue;
-    }
-    const ch = bound.get(c.key);
-    if (ch == null) {
-      const name = primitive.isNonZero(c.name) ? c.name : planner.claim(channelName(c));
-      plan.creates.set(c.key, name);
-      continue;
-    }
-    plan.keeps.set(c.key, ch.key);
-  }
-  if (enabled.some(timesItself)) [plan.refused] = plan.creates.keys();
-  return plan;
-};
-
-const nodeLabel = ({ nodeName, nodeId }: ReadChannel): string =>
-  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
-
-// The plan treats a bound channel that the caller cannot retrieve as gone, and a new
-// channel would take its node from another task. The Core denies a caller with access
-// to only some channels both a hidden and a deleted channel, so such a caller is
-// refused for a deleted one too.
-const refuseHiddenReads = async (
-  client: Synnax,
-  { bindings }: Device.Target,
-  channels: ReadChannel[],
-  plan: ReadPlan,
-): Promise<void> => {
-  const hidden = await Promise.all(
-    channels.map(async (c) => {
-      if (c.disabled || !plan.creates.has(c.key)) return false;
-      const key = Device.readChannel(bindings, c);
-      if (!primitive.isNonZero(key) || key === c.channel) return false;
-      try {
-        await client.channels.retrieve(key);
-        return false;
-      } catch (e) {
-        if (AccessDeniedError.matches(e)) return true;
-        if (NotFoundError.matches(e)) return false;
-        throw errors.fromUnknown(e);
-      }
-    }),
-  );
-  const i = hidden.indexOf(true);
-  if (i === -1) return;
-  throw new Task.ConfigFieldError(
-    `channels.${i}.nodeId`,
-    `A channel that you cannot see reads ${nodeLabel(channels[i])}. A user who can ` +
-      "see that channel must unbind it from the node or deploy this task.",
-  );
-};
-
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  if (config.device == null) throw new Error("Select a server for the task");
-  const target = await Device.retrieveTarget(client, config.device);
-  const before = deep.copy(target.bindings);
-  const plan = await Task.planChannels(client, (planner) =>
-    planReads(planner, target, config.channels),
-  );
-  await refuseHiddenReads(client, target, config.channels, plan);
-  if (plan.refused != null) {
-    const i = config.channels.findIndex(({ key }) => key === plan.refused);
-    throw new Task.ConfigFieldError(
-      `channels.${i}.nodeId`,
-      `A node of this task gives the time of its other channels, so the task takes no ` +
-        `new channel. Read ${nodeLabel(config.channels[i])} in another task.`,
-    );
-  }
-  const toCreate = config.channels.filter(
-    (c) => !c.disabled && plan.creates.has(c.key),
-  );
-  const keys = new Map(plan.keeps);
-  await Task.withNewChannels(client, async (create) => {
-    const channels = await create(
-      toCreate.map((c) => ({
-        name: plan.creates.get(c.key) ?? channelName(c),
-        dataType: c.dataType,
-      })),
-    );
-    channels.forEach(({ key }, i) => {
-      keys.set(toCreate[i].key, key);
-      Device.bindRead(target.bindings, toCreate[i], key);
-    });
-    config.channels = config.channels.map((c) =>
-      c.disabled ? c : { ...c, channel: keys.get(c.key) ?? 0 },
-    );
-    await Device.writeBindings(client, target.key, before, target.bindings);
-  });
-  return [config, target.rack];
-};
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(Form.useFieldValue(path.config.channels)));
 
 export const Read = Task.wrapForm({
   type: "opc_read",
@@ -370,5 +242,6 @@ export const Read = Task.wrapForm({
   Form: TaskForm,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
-  onConfigure,
+  saveRule: READ_RATES,
+  useRedeployTooltip,
 });

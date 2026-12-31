@@ -9,7 +9,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -51,6 +50,16 @@ std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     reads->push_back(std::move(fr_1));
     reads->push_back(std::move(fr_2));
     return reads;
+}
+
+/// @returns a control pipeline that streams cfg from factory to sink and retries once
+/// after a fast wait.
+Control retrying(
+    std::shared_ptr<StreamerFactory> factory,
+    std::shared_ptr<Sink> sink,
+    synnax::framer::StreamerConfig cfg = {}
+) {
+    return Control(std::move(factory), std::move(cfg), std::move(sink), ONE_FAST_RETRY);
 }
 
 /// @returns a sink whose first write fails with err.
@@ -103,8 +112,10 @@ TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
     ASSERT_EVENTUALLY_TRUE(sink->opens.load() >= 1);
-    ASSERT_NIL(control.set_channels({2}));
+    const synnax::framer::Units units{{2, {.key = 1, .text = "psi"}}};
+    ASSERT_NIL(control.set_channels({2}, units));
     ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
+    ASSERT_EQ(sets->units(), std::vector{units});
     control.stop();
 }
 
@@ -115,11 +126,19 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
-    ASSERT_NIL(control.set_channels({3}));
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const synnax::channel::Unit volts{.key = 0, .text = "V"};
+    auto control = Control(
+        factory,
+        {.channels = {1, 2}, .units = {{1, psi}, {2, psi}}},
+        sink,
+        x::breaker::Config{}
+    );
+    ASSERT_NIL(control.set_channels({1, 3}, {{3, volts}}));
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
-    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{3});
+    ASSERT_EQ(factory->config.channels, (std::vector<synnax::channel::Key>{1, 3}));
+    ASSERT_EQ(factory->config.units, (synnax::framer::Units{{1, psi}, {3, volts}}));
     control.stop();
 }
 
@@ -417,12 +436,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
@@ -439,12 +453,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
@@ -460,12 +469,7 @@ TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::CRITICAL_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -494,12 +498,7 @@ TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 2);
@@ -516,12 +515,7 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -660,12 +654,7 @@ TEST(ControlPipeline, ReportsEachWaitToTheSink) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
@@ -689,7 +678,10 @@ public:
 
     void close_send() override { this->closed.set_value(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 
@@ -728,92 +720,9 @@ TEST(ControlPipeline, ForwardsWatchedCoreChangesToTheSink) {
 }
 
 namespace {
-/// @brief commands that a spec queues while the pipeline runs.
-struct Backlog {
-    std::mutex mu;
-    std::deque<Arrival> queue;
-    bool closed = false;
-
-    /// @brief queues one frame with a value for each channel, as if it arrived age ago.
-    void push(
-        const std::vector<std::pair<synnax::channel::Key, double>> &values,
-        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
-    ) {
-        auto fr = x::telem::Frame(values.size());
-        for (const auto &[key, value]: values)
-            fr.emplace(key, x::telem::Series(value));
-        std::lock_guard lock(this->mu);
-        this->queue.push_back(
-            {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
-        );
-    }
-
-    std::optional<Arrival> pop() {
-        std::lock_guard lock(this->mu);
-        if (this->queue.empty()) return std::nullopt;
-        auto next = std::move(this->queue.front());
-        this->queue.pop_front();
-        return next;
-    }
-
-    bool is_closed() {
-        std::lock_guard lock(this->mu);
-        return this->closed;
-    }
-
-    void close() {
-        std::lock_guard lock(this->mu);
-        this->closed = true;
-    }
-};
-
-/// @brief a streamer that holds its frames with their arrival times, as the bypass
-/// streamer does.
-class BacklogStreamer final : public Streamer {
-    std::shared_ptr<Backlog> backlog;
-
-public:
-    explicit BacklogStreamer(std::shared_ptr<Backlog> backlog):
-        backlog(std::move(backlog)) {}
-
-    std::optional<Arrival> poll() override { return this->backlog->pop(); }
-
-    std::pair<x::telem::Frame, x::errors::Error> read() override {
-        while (!this->backlog->is_closed()) {
-            if (auto next = this->backlog->pop())
-                return {std::move(next->frame), x::errors::NIL};
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        return {x::telem::Frame(), freighter::STREAM_CLOSED};
-    }
-
-    x::errors::Error close() override { return x::errors::NIL; }
-
-    void close_send() override { this->backlog->close(); }
-
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
-        return x::errors::NIL;
-    }
-};
-
-class BacklogStreamerFactory final : public StreamerFactory {
-    std::shared_ptr<Backlog> backlog;
-
-public:
-    explicit BacklogStreamerFactory(std::shared_ptr<Backlog> backlog):
-        backlog(std::move(backlog)) {}
-
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
-        synnax::framer::StreamerConfig,
-        const std::shared_ptr<freighter::Canceler> &
-    ) override {
-        return {std::make_unique<BacklogStreamer>(this->backlog), x::errors::NIL};
-    }
-};
-
 /// @brief a control pipeline on a Backlog whose sink fails its first writes.
 struct OutageTest {
-    std::shared_ptr<Backlog> backlog = std::make_shared<Backlog>();
+    std::shared_ptr<testutil::Backlog> backlog = std::make_shared<testutil::Backlog>();
     std::shared_ptr<testutil::Sink> sink;
     Control control;
 
@@ -834,7 +743,7 @@ struct OutageTest {
             )
         ),
         control(
-            std::make_shared<BacklogStreamerFactory>(this->backlog),
+            std::make_shared<testutil::BacklogStreamerFactory>(this->backlog),
             synnax::framer::StreamerConfig{.channels = {1, 2}},
             this->sink,
             x::breaker::Config{
@@ -971,10 +880,10 @@ public:
 /// drop, and never write it.
 TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
     const auto max_age = x::telem::MINUTE;
-    const auto backlog = std::make_shared<Backlog>();
+    const auto backlog = std::make_shared<testutil::Backlog>();
     const auto sink = std::make_shared<SlowReportSink>(max_age * 2);
     Control control(
-        std::make_shared<BacklogStreamerFactory>(backlog),
+        std::make_shared<testutil::BacklogStreamerFactory>(backlog),
         synnax::framer::StreamerConfig{.channels = {1, 2}},
         sink,
         x::breaker::Config{},
@@ -1006,6 +915,36 @@ TEST(ControlPipeline, SkipsToNewestCommandBehindASlowWrite) {
     EXPECT_EQ(t.value(0, 2), std::nullopt);
     ASSERT_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{2});
+}
+
+/// @brief it should give the sink the arrival time of a command that waited in the
+/// streamer.
+TEST(ControlPipeline, GivesTheArrivalTimeOfAWaitingCommand) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push({{1, 1}}, 30 * x::telem::SECOND);
+    const auto at = t.backlog->queue.front().at;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(1), at);
+}
+
+/// @brief it should give the sink the arrival time of each command when one frame holds
+/// commands of different ages.
+TEST(ControlPipeline, GivesTheArrivalTimeOfEachHeldCommand) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push({{1, 1}}, 2 * x::telem::MINUTE);
+    t.backlog->push({{1, 2}}, 30 * x::telem::SECOND);
+    t.backlog->push({{2, 3}});
+    const auto first = t.backlog->queue[1].at;
+    const auto second = t.backlog->queue[2].at;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.value(0, 1), 2);
+    EXPECT_EQ(t.value(0, 2), 3);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(1), first);
+    EXPECT_EQ(t.sink->arrivals.at(0).of(2), second);
 }
 
 /// @brief it should write each queued command in order while the sink takes them, so a

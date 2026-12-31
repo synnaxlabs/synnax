@@ -69,7 +69,7 @@ var _ = Describe("Put back", func() {
 	// part 7 holds.
 	begin := func() *state.Delete {
 		GinkgoHelper()
-		return MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		return MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 	}
 	// stored returns the durable segments of key 6.
 	stored := func() []state.Segment {

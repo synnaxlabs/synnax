@@ -595,7 +595,7 @@ var _ = Describe("Channel", func() {
 			})
 
 			It(
-				"Should keep the time range and clock of a batch trimmed at entry",
+				"Should keep the time range, clock, and unit of a batch trimmed at entry",
 				func(ctx SpecContext) {
 					source := createSource(10, types.F32())
 					source.Reset(rnode.Context{Context: ctx, Now: 101 * telem.SecondTS})
@@ -606,6 +606,7 @@ var _ = Describe("Channel", func() {
 					data := telem.NewSeriesV[float32](1.5, 2.5, 3.5)
 					data.TimeRange = tr
 					data.Clock = 11
+					data.Unit = 3
 					stamps := telem.NewSeriesSecondsTSV(100, 101, 102)
 					stamps.TimeRange = tr
 					stamps.Clock = 11
@@ -624,6 +625,7 @@ var _ = Describe("Channel", func() {
 					Expect(out.TimeRange).To(Equal(tr))
 					Expect(nodeState.OutputTime(0).TimeRange).To(Equal(tr))
 					Expect(out.Clock).To(Equal(uint32(11)))
+					Expect(out.Unit).To(Equal(uint16(3)))
 					Expect(nodeState.OutputTime(0).Clock).To(Equal(uint32(11)))
 				},
 			)
@@ -1736,6 +1738,80 @@ var _ = Describe("Channel", func() {
 				Expect(emittedValue("s0")).To(Equal(value))
 			}
 
+			// timeAt returns the times of clock 99 from the alignment at of stretch
+			// domain,
+			// one second after another from second.
+			timeAt := func(domain, at uint32, seconds ...telem.TimeStamp) telem.Series {
+				return onClock(
+					aligned(telem.NewSeriesSecondsTSV(seconds...), st(domain, at)),
+					99,
+				)
+			}
+			valuesAt := func(domain, at uint32, values ...float32) telem.Series {
+				return onClock(aligned(telem.NewSeriesV(values...), st(domain, at)), 99)
+			}
+
+			DescribeTable(
+				"Should give samples that come after their stamps those stamps",
+				func(
+					ctx SpecContext,
+					frames [][]telem.Series,
+					values telem.Series,
+					with []telem.Series,
+					seconds ...telem.TimeStamp,
+				) {
+					src := newSource("s0", 10)
+					for _, times := range frames {
+						for _, time := range times {
+							// A neighbor on the clock keeps its times in the state.
+							neighbor := telem.NewSeriesV(make([]float32, time.Len())...)
+							neighbor.Alignment, neighbor.Clock = time.Alignment, 99
+							fr := telem.UnaryFrame[uint32](12, neighbor)
+							channelState.Ingest(fr.Append(99, time))
+						}
+						channelState.ClearReads()
+					}
+					fr := telem.UnaryFrame[uint32](10, values)
+					for _, time := range with {
+						fr = fr.Append(99, time)
+					}
+					channelState.Ingest(fr)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(
+						progState.Node("s0").OutputTime(0).Unmarshal[telem.TimeStamp](),
+					).To(Equal(telem.NewSeriesSecondsTSV(seconds...).Unmarshal[telem.TimeStamp]()))
+				},
+				Entry("after an average, which is at its last sample",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3)}, {timeAt(1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("after an average in the frame of the stamps",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3), timeAt(1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("after a window that ends before the newest stamps",
+					[][]telem.Series{
+						{timeAt(1, 0, 1, 2, 3)},
+						{timeAt(1, 3, 4, 5, 6)},
+						{timeAt(1, 2, 3)},
+					},
+					valuesAt(1, 3, 4, 5, 6), nil,
+					telem.TimeStamp(4), telem.TimeStamp(5), telem.TimeStamp(6)),
+				Entry("when an average came before the stamps it ends with",
+					[][]telem.Series{{timeAt(1, 2, 3)}, {timeAt(1, 0, 1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("on a new stretch with fewer stamps",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3)}, {timeAt(2, 0, 7)}},
+					valuesAt(2, 0, 7), nil, telem.TimeStamp(7)),
+				Entry("when older stamps come again in two parts",
+					[][]telem.Series{{timeAt(1, 6, 7, 8, 9)}},
+					valuesAt(1, 0, 1, 2, 3, 4, 5, 6),
+					[]telem.Series{timeAt(1, 0, 1, 2, 3), timeAt(1, 3, 4, 5, 6)},
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3),
+					telem.TimeStamp(4), telem.TimeStamp(5), telem.TimeStamp(6)),
+			)
+
 			It(
 				"Should fire on each sample of a stored session after a stream-only session",
 				func(ctx SpecContext) {
@@ -2000,6 +2076,109 @@ var _ = Describe("Channel", func() {
 		})
 
 		Describe("Data Writing", func() {
+			It("Should write no element of a cycle when one does not convert", func(
+				ctx SpecContext,
+			) {
+				state := newState([]channels.Digest{{Key: 100, DataType: telem.Int32T}})
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				sink := MustSucceed(host.Create(rnode.Config{
+					Node: ir.Node{
+						Type: "write",
+						Inputs: types.Params{
+							{
+								Name: ir.DefaultInputParam,
+								Type: types.Series(types.F64()),
+							},
+							{Name: "channel", Type: types.U32(), Value: uint32(100)},
+						},
+					},
+					State: progState.Node("sink"),
+				}))
+				upstream := progState.Node("upstream")
+				*upstream.Output(0) = telem.NewSeriesV(
+					telem.NewSeriesV(1.0, 2.0).Data, telem.NewSeriesV(1e20).Data,
+				)
+				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+				upstream.MarkFresh(0)
+				var reported error
+				sink.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { Fail("a failed write must not emit") },
+					ReportError:   func(err error) { reported = err },
+				})
+				Expect(reported).To(MatchError(ContainSubstring("out of range")))
+				fr, _, _ := state.Flush(telem.Frame[uint32]{}, 1)
+				Expect(fr.Empty()).To(BeTrue())
+			})
+
+			It(
+				"Should write each element of a series 1 ns apart",
+				func(ctx SpecContext) {
+					sinkState := progState.Node("sink")
+					sink := MustSucceed(factory.Create(rnode.Config{
+						Node: ir.Node{
+							Type: "write",
+							Inputs: types.Params{
+								{
+									Name: ir.DefaultInputParam,
+									Type: types.Series(types.F64()),
+								},
+								{
+									Name:  "channel",
+									Type:  types.U32(),
+									Value: uint32(100),
+								},
+							},
+						},
+						State: sinkState,
+					}))
+					upstream := progState.Node("upstream")
+					// cycle sends each of series and returns what the cycle writes.
+					cycle := func(now telem.TimeStamp, series ...telem.Series) telem.Frame[uint32] {
+						GinkgoHelper()
+						data := make([][]byte, len(series))
+						stamps := make([]telem.TimeStamp, len(series))
+						for i, s := range series {
+							data[i], stamps[i] = s.Data, now
+						}
+						*upstream.Output(0) = telem.NewSeriesV(data...)
+						*upstream.OutputTime(0) = telem.NewSeriesV(stamps...)
+						upstream.MarkFresh(0)
+						changed := false
+						sink.Next(rnode.Context{
+							Context:       ctx,
+							ReserveStamps: testutil.ReserveStamps(0),
+							MarkChanged:   func(int) { changed = true },
+							ReportError: func(err error) {
+								Expect(err).ToNot(HaveOccurred())
+							},
+						})
+						Expect(changed).To(BeTrue())
+						fr, _, _ := channelState.Flush(telem.Frame[uint32]{}, now)
+						return fr
+					}
+
+					By("Writing two series of one cycle one after the other")
+					fr := cycle(500, telem.NewSeriesV(1.5, 2.5), telem.NewSeriesV(3.5))
+					Expect(fr.Get(100).Series).To(HaveLen(1))
+					Expect(
+						fr.Get(100).Series[0],
+					).To(MatchSeriesDataV[float32](1.5, 2.5, 3.5))
+					Expect(fr.Get(101).Series[0]).
+						To(MatchSeriesDataV[telem.TimeStamp](500, 501, 502))
+
+					By("Starting after the last write of the cycle before")
+					fr = cycle(501, telem.NewSeriesV(4.5, 5.5))
+					Expect(fr.Get(101).Series[0]).
+						To(MatchSeriesDataV[telem.TimeStamp](503, 504))
+
+					By("Writing nothing for an empty series")
+					Expect(cycle(600, telem.Series{DataType: telem.Float64T}).Empty()).
+						To(BeTrue())
+				},
+			)
+
 			It("Should write channel data when input available", func(ctx SpecContext) {
 				sinkState := progState.Node("sink")
 				sink := MustSucceed(factory.Create(rnode.Config{

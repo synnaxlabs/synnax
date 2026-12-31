@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/modbus_server"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -72,9 +73,33 @@ ReadChannel union on type extends BaseReadChannel {
         @doc value "reads a single bit from a discrete input."
     }
     holding_register extends RegisterValue {
+        scale scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
+
         @doc value "reads a typed value from one or more holding registers."
     }
     input_register extends RegisterValue {
+        scale scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw   scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
+
         @doc value "reads a typed value from one or more input registers."
     }
     holding_register_string extends RegisterString {

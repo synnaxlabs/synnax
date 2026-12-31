@@ -90,14 +90,6 @@ export const channelPrefix = ({
   return channel.escapeInvalidName(identifier);
 };
 
-export const commandStatePairZ = z.object({
-  command: channel.keyZ,
-  state: channel.keyZ,
-});
-
-export type CommandStatePair = z.infer<typeof commandStatePairZ>;
-export const ZERO_COMMAND_STATE_PAIR: CommandStatePair = { command: 0, state: 0 };
-
 /**
  * @returns the first idea that gives no taken channel name prefix. A taken idea takes
  * the lowest free number first, such as `iol_2`.

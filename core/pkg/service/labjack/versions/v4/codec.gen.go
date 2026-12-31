@@ -13,6 +13,7 @@ package v4
 
 import (
 	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -33,8 +34,19 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		if err := v.Scale.EncodeOrc(w); err != nil {
-			return err
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
 		}
 	case DigitalReadChannel:
 		w.String("digital")
@@ -57,8 +69,19 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		w.Float64(float64(v.CJCSlope))
 		w.Float64(float64(v.CJCOffset))
 		w.String(string(v.Units))
-		if err := v.Scale.EncodeOrc(w); err != nil {
-			return err
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
 		}
 	default:
 		return errors.Newf("ReadChannel: nil or unknown variant %T", rc.Variant)
@@ -94,8 +117,31 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 				v.NegChan = &hv
 			}
 		}
-		if err = v.Scale.DecodeOrc(r); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
+			}
 		}
 		rc.Variant = v
 	case "digital":
@@ -145,8 +191,31 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 			}
 			v.Units = TemperatureUnits(rawV)
 		}
-		if err = v.Scale.DecodeOrc(r); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
+			}
 		}
 		rc.Variant = v
 	default:
@@ -274,6 +343,69 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			rc.LjmScanBacklogWarnOnCount = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
+	switch v := wc.Variant.(type) {
+	case AnalogWriteChannel:
+		w.String("analog")
+		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
+			return err
+		}
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+	case DigitalWriteChannel:
+		w.String("digital")
+		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("WriteChannel: nil or unknown variant %T", wc.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "analog":
+		var v AnalogWriteChannel
+		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
+		}
+		wc.Variant = v
+	case "digital":
+		var v DigitalWriteChannel
+		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {
+			return err
+		}
+		wc.Variant = v
+	default:
+		return errors.Newf("WriteChannel: unknown variant %q", tag)
 	}
 	return nil
 }

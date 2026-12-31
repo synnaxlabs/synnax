@@ -38,11 +38,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -359,7 +356,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	if !sc.backlog {
 		startTask()
 	}
-	outlet, streamed, closeRequests := openBenchStreamer(ctx, groups)
+	streamed, outlet, closeRequests := streamGroups(ctx, groups)
 
 	var (
 		ll       latencyLog
@@ -401,6 +398,21 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	intervals := checkStored(ctx, sc, groups, bp.produced, ticks, &res)
 	res.IntervalJitterMs = stddevFrom(intervals, float64(period)/1e6)
 	return res
+}
+
+// streamGroups streams the first channel of each of groups, which stands for its group.
+// It returns those channels, their responses, and the function that ends the stream.
+func streamGroups(
+	ctx context.Context,
+	groups []benchGroup,
+) (set.Set[channel.Key], <-chan framer.StreamerResponse, func()) {
+	GinkgoHelper()
+	streamed := make(set.Set[channel.Key], len(groups))
+	for _, g := range groups {
+		streamed.Add(g.data[0].Key())
+	}
+	requests, outlet := attachStreamer(ctx, streamed.Slice()...)
+	return streamed, outlet, requests.Close
 }
 
 func statusText(stat task.Status) string {
@@ -497,34 +509,6 @@ func configureBenchTask(
 			To(Succeed())
 	}
 	return t, startTask
-}
-
-// openBenchStreamer streams the first channel of each of groups. It returns the
-// responses, the set of streamed keys, and a function that closes the requests.
-func openBenchStreamer(
-	ctx context.Context,
-	groups []benchGroup,
-) (<-chan framer.StreamerResponse, set.Set[channel.Key], func()) {
-	GinkgoHelper()
-	streamed := make(set.Set[channel.Key], len(groups))
-	for _, g := range groups {
-		streamed.Add(g.data[0].Key())
-	}
-	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-		Keys:        streamed.Slice(),
-		SendOpenAck: true,
-	}))
-	sCtx, cancel := signal.Isolated()
-	requests, responses := confluencetestutil.Attach(streamer, 1000)
-	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	// A streamer left open blocks the relay's close at suite teardown.
-	DeferCleanup(func() {
-		requests.Close()
-		cancel()
-		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
-	})
-	Eventually(responses.Outlet()).Should(Receive())
-	return responses.Outlet(), streamed, requests.Close
 }
 
 // benchMeasure measures the CPU time and allocations of a scenario.

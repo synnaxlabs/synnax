@@ -48,9 +48,7 @@ var _ = Describe("Actions", Ordered, func() {
 	create := func(ctx context.Context, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		ch.Name = UniqueChannelName()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	apply := func(ctx context.Context, key channel.Key, acts ...channel.Action) (
@@ -68,12 +66,7 @@ var _ = Describe("Actions", Ordered, func() {
 	}
 	retrieve := func(ctx context.Context, key channel.Key) channel.Channel {
 		GinkgoHelper()
-		var res channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(key)).
-			Entry(&res).
-			Exec(ctx, db)).To(Succeed())
-		return res
+		return retrieveChannel(ctx, svc, db, key)
 	}
 	set := func(path string, value any) channel.Action {
 		return channel.NewSetAction(
@@ -180,19 +173,19 @@ var _ = Describe("Actions", Ordered, func() {
 			GinkgoHelper()
 			return create(ctx, virtual)
 		}, "double", `unknown data type "double"`),
-		Entry("to video, when stored", func(ctx context.Context) channel.Channel {
-			GinkgoHelper()
-			return create(ctx, channel.Channel{DataType: telem.BytesT})
-		}, "video", "a video channel must be virtual"),
 	)
 
-	It("Should change the data type of a virtual channel to video", func(
+	DescribeTable("Should change the data type to video", func(
 		ctx SpecContext,
+		ch channel.Channel,
 	) {
-		ch := create(ctx, virtual)
+		ch = create(ctx, ch)
 		Expect(apply(ctx, ch.Key(), set("data_type", "video"))).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).DataType).To(Equal(telem.VideoT))
-	})
+	},
+		Entry("of a virtual channel", virtual),
+		Entry("of a stored channel", stored),
+	)
 
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, stored)
@@ -233,6 +226,19 @@ var _ = Describe("Actions", Ordered, func() {
 		}))
 	})
 
+	It("Should apply only the payload that the type of an action names", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, stored)
+		act := set("description", "Tank outlet")
+		act.Rename = &channel.RenamePayload{Name: UniqueChannelName()}
+		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
+		Expect(retrieve(ctx, ch.Key())).To(SatisfyAll(
+			HaveField("Name", ch.Name),
+			HaveField("Description", "Tank outlet"),
+		))
+	})
+
 	DescribeTable("Should refuse a path outside the editable fields", func(
 		ctx SpecContext,
 		path string,
@@ -244,7 +250,6 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
 		Entry("name", "name", "renamed"),
-		Entry("is_index", "is_index", false),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
 		Entry("operations", "operations", []any{}),
@@ -268,13 +273,13 @@ var _ = Describe("Actions", Ordered, func() {
 			channel.NewRemoveAction(channel.RemovePayload{Key: "name"}),
 		),
 		Entry(
-			"a remove of is_index",
-			channel.NewRemoveAction(channel.RemovePayload{Key: "is_index"}),
+			"a remove of virtual",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "virtual"}),
 		),
 		Entry(
-			"a move in is_index",
+			"a move in virtual",
 			channel.NewMoveAction(
-				channel.MovePayload{Path: []string{"is_index"}, Key: "a"},
+				channel.MovePayload{Path: []string{"virtual"}, Key: "a"},
 			),
 		),
 	)

@@ -291,6 +291,30 @@ var _ = Describe("Math", func() {
 			Expect(testutil.AsF64(res[0])).To(BeNumerically("~", 1.41421356, 0.0001))
 		})
 
+		DescribeTable("Should compute a float remainder", func(
+			ctx SpecContext,
+			a, b, expected float64,
+		) {
+			match := Equal(expected)
+			if math.IsNaN(expected) {
+				match = Satisfy(math.IsNaN)
+			}
+			res := rt.Call(ctx, "math", "mod_f64", testutil.F64(a), testutil.F64(b))
+			Expect(testutil.AsF64(res[0])).To(match)
+			res = rt.Call(
+				ctx, "math", "mod_f32",
+				testutil.F32(float32(a)), testutil.F32(float32(b)),
+			)
+			Expect(float64(testutil.AsF32(res[0]))).To(match)
+		},
+			Entry("of positive values", 5.5, 2.0, 1.5),
+			Entry("with the sign of a negative dividend", -5.5, 2.0, -1.5),
+			Entry("with the sign of a positive dividend", 5.5, -2.0, 1.5),
+			Entry("by zero", 5.5, 0.0, math.NaN()),
+			Entry("by infinity", 5.5, math.Inf(1), 5.5),
+			Entry("of infinity", math.Inf(1), 2.0, math.NaN()),
+		)
+
 		It("Should truncate negative integer exponents to zero", func(ctx SpecContext) {
 			negOne := int32(-1)
 			res := rt.Call(
@@ -1821,6 +1845,27 @@ var _ = Describe("Derivative", func() {
 		expectDerivOutput(s.state, 0.0, 100.0, 100.0)
 	})
 
+	DescribeTable("Should give nanoseconds per second for a time input",
+		func(ctx SpecContext, dt types.Type) {
+			s := openDeriv(ctx, dt)
+			const start telem.TimeStamp = 1_700_000_000_000_000_001
+			stamps := telem.NewSeriesV(start, start+1000, start+3000)
+			*s.inputNode.Output(0) = stamps
+			*s.inputNode.OutputTime(0) = stamps
+			s.inputNode.MarkFresh(0)
+			Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
+			expectDerivOutput(s.state, 0, 1e9, 1e9)
+
+			*s.inputNode.Output(0) = telem.NewSeriesV(start + 2000)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesV(start + 4000)
+			s.inputNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+			expectDerivOutput(s.state, -1e9)
+		},
+		Entry("timestamp", types.TimeStamp()),
+		Entry("time span", types.TimeSpan()),
+	)
+
 	It("Should compute negative derivatives", func(ctx SpecContext) {
 		s := openDeriv(ctx, types.F64())
 		*s.inputNode.Output(0) = telem.NewSeriesV(100.0, 80.0, 50.0)
@@ -1932,30 +1977,21 @@ var _ = Describe("Construction validation", func() {
 				Value: "a",
 			}
 			Expect(createWith(ctx, nodeType, input)).Error().
-				To(MatchError(nodeType + " does not support data type string"))
+				To(MatchError(
+					"the function " + nodeType + " does not support data type string",
+				))
 		},
 		Entry("avg", "avg"),
 		Entry("min", "min"),
 		Entry("max", "max"),
 	)
-	DescribeTable("Should not take the derivative of a series it cannot hold",
-		func(ctx SpecContext, input types.Param) {
-			Expect(createWith(ctx, "derivative", input)).Error().
-				To(MatchError(query.ErrNotFound))
-		},
-		Entry(
-			"string",
-			types.Param{Name: ir.DefaultInputParam, Type: types.String(), Value: "a"},
-		),
-		Entry(
-			"timestamp",
-			types.Param{
-				Name:  ir.DefaultInputParam,
-				Type:  types.TimeStamp(),
-				Value: telem.TimeStamp(0),
-			},
-		),
-	)
+	It("Should not take the derivative of a string", func(ctx SpecContext) {
+		Expect(createWith(ctx, "derivative", types.Param{
+			Name:  ir.DefaultInputParam,
+			Type:  types.String(),
+			Value: "a",
+		})).Error().To(MatchError(query.ErrNotFound))
+	})
 	It(
 		"Should error at construction when the window count value is invalid",
 		func(ctx SpecContext) {

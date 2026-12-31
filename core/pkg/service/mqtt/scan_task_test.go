@@ -17,9 +17,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/mochi-mqtt/server/v2/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -73,7 +76,7 @@ func withTLS(trust tls.ServerTrustVariant) func(*mqttbroker.Broker) {
 func createCA(ctx context.Context, caFile string) certificate.Key {
 	GinkgoHelper()
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Broker CA"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Pem:  string(MustSucceed(os.ReadFile(filepath.Clean(caFile)))),
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -102,7 +105,7 @@ func replaceCA(ctx context.Context, ca certificate.Key, caFile string) {
 func createPassword(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Broker password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
@@ -325,7 +328,7 @@ var _ = Describe("Scan task", func() {
 				scan(ctx)
 				// The Core cannot read a file secret of another rack.
 				file := secret.Secret{Variant: secret.FileSecret{
-					Base:     secret.Base{Name: "Broker password file"},
+					Base:     secret.Base{Name: uuid.New().String()},
 					Filename: "password.txt",
 					Rack:     rackKey,
 				}}
@@ -385,7 +388,7 @@ var _ = Describe("Scan task", func() {
 				login := func(password string) func(*mqttbroker.Broker) {
 					GinkgoHelper()
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(password))
@@ -1116,7 +1119,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + missing.String() + " does not exist: validation error",
+				"broker: broker " + missing.String() + " does not exist",
 			))
 		})
 
@@ -1129,7 +1132,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker Test Broker is on another rack: validation error",
+				"broker: broker " + other.Name + " is on another rack",
 			))
 		})
 	})
@@ -1221,7 +1224,7 @@ var _ = Describe("Scan task", func() {
 				},
 				func(ctx context.Context, b *mqttbroker.Broker) {
 					s := secret.Secret{Variant: secret.StoredSecret{
-						Base: secret.Base{Name: "Broker password"},
+						Base: secret.Base{Name: uuid.New().String()},
 					}}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return secretSvc.NewWriter(tx).Create(ctx, &s, []byte("wrong"))
@@ -1232,7 +1235,7 @@ var _ = Describe("Scan task", func() {
 					}}
 				},
 				"Authentication failed",
-				Equal("the broker rejected the username or password: not Authorized. "+
+				Equal("The broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
 			),
 			Entry("a client ID that it rejects",
@@ -1242,7 +1245,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Client ID rejected",
 				SatisfyAll(
-					HavePrefix("the broker rejected the client ID: "),
+					HavePrefix("The broker rejected the client ID: "),
 					HaveSuffix(". Set a client ID that the broker accepts."),
 				),
 			),
@@ -1253,7 +1256,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Broker not available",
 				SatisfyAll(
-					HavePrefix("the broker is not available: "),
+					HavePrefix("The broker is not available: "),
 					HaveSuffix(". Try again later."),
 				),
 			),
@@ -1494,7 +1497,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should reject a sample that repeats a topic", func(ctx SpecContext) {
@@ -1509,8 +1512,43 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal(`topics: must not repeat "plant/temp": validation error`))
+			).To(Equal(`topics: must not repeat "plant/temp"`))
 		})
+	})
+
+	Describe("Messages after the end", func() {
+		// The payload has a timestamp and a label, which each message adds to a map.
+		DescribeTable("Should not read what a message after the disconnect changes",
+			func(ctx SpecContext, topic, command string, args msgpack.EncodedJSON) {
+				broker := startBroker()
+				broker.publish(topic, `{"time":1767225600000,"state":"open"}`, true)
+				late := &lateMessages{done: make(chan struct{})}
+				DeferCleanup(late.end)
+				cfg := factoryConfig(64)
+				cfg.NewClient = late.newClient
+				factory = runFactory(cfg)
+				args["broker"] = createBroker(ctx, rackKey, broker.port).Key
+				configured, t := scan(ctx)
+				stat := answer(ctx, configured, t, task.Command{
+					Type: command, Key: command, Args: args,
+				})
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				// The second delivery from here on starts after the answer.
+				answeredAt := late.delivered.Load()
+				Eventually(late.delivered.Load).
+					Should(BeNumerically(">", answeredAt+1))
+			},
+			Entry("in a browse", "plant/a", "browse",
+				msgpack.EncodedJSON{"duration": 200},
+			),
+			Entry("in a sample", "plant/a", "sample",
+				msgpack.EncodedJSON{"topics": []string{"plant/#"}, "duration": 200},
+			),
+			Entry("in a browse of Sparkplug B nodes",
+				"spBv1.0/plant/DDATA/edge/device", "browse_sparkplug",
+				msgpack.EncodedJSON{"duration": 200},
+			),
+		)
 	})
 
 	Describe("Exec", func() {
@@ -1531,3 +1569,49 @@ var _ = Describe("Scan task", func() {
 		)
 	})
 })
+
+// lateMessages builds clients that stay in the handler of their first message until
+// Disconnect returns, and then deliver the message again and again until end. A real
+// client can also deliver messages after Disconnect stops its wait.
+type lateMessages struct {
+	done chan struct{}
+	once sync.Once
+	// delivered counts the messages that a handler took after a disconnect.
+	delivered atomic.Int64
+}
+
+func (l *lateMessages) end() { l.once.Do(func() { close(l.done) }) }
+
+func (l *lateMessages) newClient(opts *paho.ClientOptions) paho.Client {
+	var (
+		disconnected = make(chan struct{})
+		handle       = opts.DefaultPublishHandler
+	)
+	if handle != nil {
+		opts.SetDefaultPublishHandler(func(c paho.Client, m paho.Message) {
+			handle(c, m)
+			<-disconnected
+			for {
+				select {
+				case <-l.done:
+					return
+				default:
+					handle(c, m)
+					l.delivered.Add(1)
+				}
+			}
+		})
+	}
+	return &lateClient{Client: paho.NewClient(opts), disconnected: disconnected}
+}
+
+// lateClient closes disconnected once its Disconnect returns.
+type lateClient struct {
+	paho.Client
+	disconnected chan struct{}
+}
+
+func (c *lateClient) Disconnect(quiesce uint) {
+	c.Client.Disconnect(quiesce)
+	close(c.disconnected)
+}

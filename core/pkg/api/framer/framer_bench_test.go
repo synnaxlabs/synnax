@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -37,7 +36,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -57,11 +55,14 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		Insecure: new(true),
 	}))
 	layer := xtestutil.MustSucceed(service.OpenLayer(b.Context(), service.LayerConfig{
-		Distribution:    node.Layer,
-		Security:        sec,
-		Storage:         node.Storage,
-		RootCredentials: auth.Credentials{Username: "bench-root", Password: "p"},
-		SecretsKey:      secret.NewEncryptionKey(),
+		Distribution: node.Layer,
+		Security:     sec,
+		Storage:      node.Storage,
+		RootCredentials: auth.Credentials{
+			Username: "bench-root",
+			Password: "synnax-password",
+		},
+		SecretsKey: secret.NewEncryptionKey(),
 	}))
 	b.Cleanup(func() {
 		if err := layer.Close(b.Context()); err != nil {
@@ -147,25 +148,7 @@ func subjectContext(
 // read the first of them.
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-		DB:      db,
-		Channel: layer.Channel,
-		RBAC:    layer.RBAC,
-	}))
-	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:       namer,
-		DB:          db,
-		Framer:      layer.Framer,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		RBAC:        layer.RBAC,
-		Errors:      errors.NewCodec(),
-		User:        layer.User,
-		APIKey:      layer.APIKey,
-		Password:    layer.Password,
-		Rack:        layer.Rack,
-		Task:        layer.Task,
-	}))
+	api := openService(layer, db)
 	cases := []struct {
 		name            string
 		raw, calculated int
@@ -225,26 +208,9 @@ func BenchmarkCalculationChange(b *testing.B) {
 			b.Error(err)
 		}
 	})
-	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-		DB:      db,
-		Channel: layer.Channel,
-		RBAC:    layer.RBAC,
-	}))
-	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:       namer,
-		DB:          db,
-		Framer:      layer.Framer,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		RBAC:        layer.RBAC,
-		Errors:      errors.NewCodec(),
-		User:        layer.User,
-		APIKey:      layer.APIKey,
-		Password:    layer.Password,
-		Rack:        layer.Rack,
-		Task:        layer.Task,
-		Records:     layer.Signals.Records(),
-	}))
+	api := openService(layer, db, apiframer.ServiceConfig{
+		Records: layer.Signals.Records(),
+	})
 	for _, name := range []string{"sy_calculation_set", "sy_calculation_action_set"} {
 		for _, subscribers := range []int{1, 10, 100} {
 			b.Run(

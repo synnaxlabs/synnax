@@ -26,6 +26,7 @@ import {
 import { renderThemed, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { color, DataType, id, TimeSpan } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
+import type { ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -33,9 +34,9 @@ import { render } from "vitest-browser-react";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
-import { center } from "@/schematic/node/symboltest";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Problem } from "@/vis/problem";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
 const client = createTestClient();
@@ -85,13 +86,12 @@ const edge = (variant: string, key = "line") =>
   });
 
 const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
-  const { draw, renderedWidth } = Edge.resolveSpec(e.config.variant);
+  const { draw } = Edge.resolveSpec(e.config.variant);
   return {
     key: e.key,
-    variant: e.config.variant,
-    tubular: Edge.tubular(draw),
+    draw,
     color: e.config.strokeColor,
-    width: renderedWidth(2),
+    width: Edge.Lines.widthOf(draw, 2),
     strokeWidth: 2,
     points: [
       { x, y: 10 },
@@ -102,14 +102,21 @@ const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
     labels: [],
   };
 };
-const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
+
+/** Shows what each line reports, as the indicator of its pipe does. */
+const Reported = (): ReactElement[] =>
+  [...Problem.useReports()].map(([key, report]) => (
+    <div key={key} data-testid={`${key} report`}>
+      <Problem.Badges {...Problem.badgesOf(report)} />
+    </div>
+  ));
 
 const draw = async (
   edges: schematic.Edge[],
   lines = edges.map((e) => line(e)),
   synnax: Synnax | null = client,
 ) => {
-  const { sources, factory } = createChannelTelem({
+  const { sources, factory } = TelemTest.createChannels({
     [keys.rate]: VALUES.rate,
     [keys.boolean]: VALUES.boolean,
     [keys.uint8]: VALUES.uint8,
@@ -122,13 +129,16 @@ const draw = async (
   });
   const drawing = (lines: Edge.Lines.Line[]) => (
     <Wrapper>
-      <div style={{ width: 600, height: 400 }}>
-        <ReactFlow>
-          <svg>
-            <Edge.Lines.Drawing lines={lines} edges={edges} drawOf={drawOf} />
-          </svg>
-        </ReactFlow>
-      </div>
+      <Problem.Provider visible editable={false}>
+        <div style={{ width: 600, height: 400 }}>
+          <ReactFlow>
+            <svg>
+              <Edge.Lines.Drawing lines={lines} edges={edges} />
+            </svg>
+          </ReactFlow>
+        </div>
+        <Reported />
+      </Problem.Provider>
     </Wrapper>
   );
   const { container, rerender } = await render(drawing(lines));
@@ -157,7 +167,7 @@ describe("Live lines", () => {
             text: "LOX",
             at: { x: 290, y: 10 },
             angle: 0,
-            size: 12,
+            look: { size: 12, weight: 400 },
             along: 0.5,
             below: false,
             index: -1,
@@ -170,7 +180,7 @@ describe("Live lines", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: symbolNode.REGISTRY,
-      telemFactories: [createChannelTelem({ [keys.rate]: VALUES.rate }).factory],
+      telemFactories: [TelemTest.createChannels({ [keys.rate]: VALUES.rate }).factory],
     });
     const view = (faded: boolean, editable: boolean) => (
       <Wrapper>
@@ -180,7 +190,6 @@ describe("Live lines", () => {
               <Edge.Lines.Drawing
                 lines={lines}
                 edges={[live, plain]}
-                drawOf={drawOf}
                 faded={faded ? new Set(["live", "plain"]) : undefined}
               />
             </svg>
@@ -192,22 +201,30 @@ describe("Live lines", () => {
     const svg = container.querySelector(".pluto-lines")!;
     const easing = () =>
       [...svg.querySelectorAll("*")].filter((el) => el.getAnimations().length > 0);
+    // An ease can end before a slow computer looks at it, so this keeps each one.
+    const eased: Element[] = [];
+    svg.addEventListener("transitionrun", ({ target }) => {
+      if (target instanceof Element) eased.push(target);
+    });
     await withMotionAsync(async () => {
       // An ease starts from a style that the browser resolved, which this read forces.
       expect(easing().length).toBe(0);
       await rerender(view(true, false));
-      const eased = easing();
-      expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
-      expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
-      expect(eased.some((el) => el.matches("text"))).toBe(true);
+      await vi.waitFor(() => {
+        expect(easing().length).toBe(0);
+        expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
+        expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
+        expect(eased.some((el) => el.matches("text"))).toBe(true);
+      });
       // WebKit runs the ease of a child after the ease of the ink that it inherits.
       eased.forEach((el) =>
         expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
       );
-      await vi.waitFor(() => expect(easing().length).toBe(0));
+      eased.length = 0;
       await rerender(view(true, true));
       await rerender(view(false, true));
       expect(easing().length).toBe(0);
+      expect(eased).toHaveLength(0);
     });
   });
 
@@ -220,7 +237,7 @@ describe("Live lines", () => {
     const moving = (contents: number) => String(Flow.lineTint(contents, true));
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(1)));
     expect(marks.getAttribute("stroke-width")).toBe("7");
-    const phase = () => marks.getAttribute("stroke-dashoffset");
+    const phase = () => marks.firstElementChild?.getAttribute("stroke-dashoffset");
     const before = phase();
     await vi.waitFor(() => expect(phase()).not.toBe(before));
     set("contents", 3);
@@ -251,7 +268,7 @@ describe("Live lines", () => {
       expect(inks(container)).toEqual(new Set([color.hex(PICKED)]));
 
     it.each(["pipe", "power"])(
-      "should keep the color of a %s with no data, under an unknown badge",
+      "should keep the color of a %s with no data, and report it",
       async (variant) => {
         const { container, set } = await draw([picked(variant)]);
         const screen = page.elementLocator(container);
@@ -270,27 +287,37 @@ describe("Live lines", () => {
       },
     );
 
-    it("should keep the color of a line at a rate of zero, with no badge", async () => {
+    it("should keep the color of a line at a rate of zero, and report nothing", async () => {
       const { container, marks, set } = await draw([picked("power")]);
+      const unknown = page
+        .elementLocator(container)
+        .getByRole("img", { name: "Unknown" });
+      set("rate", NaN);
+      await expect.element(unknown).toBeInTheDocument();
       set("rate", 0);
+      await expect.element(unknown).not.toBeInTheDocument();
       await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("0"), {
         timeout: 3000,
       });
       keepsColor(container);
-      expect(container.querySelector(".pluto-lines__lost-data")).toBeNull();
     });
 
-    it("should keep the color of an empty capillary, with no badge", async () => {
+    it("should keep the color of an empty capillary, and report nothing", async () => {
       const capillary = picked("capillary");
       capillary.config.states = [bound("contents", keys.contents)];
       const { container, marks, set } = await draw([capillary], undefined, null);
+      const unknown = page
+        .elementLocator(container)
+        .getByRole("img", { name: "Unknown" });
+      set("contents", NaN);
+      await expect.element(unknown).toBeInTheDocument();
       set("contents", 0);
+      await expect.element(unknown).not.toBeInTheDocument();
       await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
       keepsColor(container);
-      expect(container.querySelector(".pluto-lines__lost-data")).toBeNull();
     });
 
-    it("should keep the color of a stale line, under a stale badge", async () => {
+    it("should keep the color of a stale line, and report it", async () => {
       const stale = picked("pipe");
       stale.config.stalenessTimeout = TimeSpan.milliseconds(50).nanoseconds;
       const { container, set } = await draw([stale]);
@@ -302,38 +329,21 @@ describe("Live lines", () => {
       keepsColor(container);
     });
 
-    it("should keep the color of a line whose channel was deleted, and say so", async () => {
+    it("should keep the color of a line whose channel was deleted, and report it", async () => {
       const key = await createChannel(DataType.FLOAT64);
       await client.channels.delete(key);
       const gone = picked("pipe");
       gone.config.states = [bound("flow", key)];
       const { container } = await draw([gone]);
       const screen = page.elementLocator(container);
-      await expect.element(screen.getByText("Deleted channel")).toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("img", { name: "Deleted channel" }))
+        .toBeInTheDocument();
       expect(screen.getByRole("img", { name: "Unknown" }).query()).toBeNull();
       keepsColor(container);
     });
 
-    it("should center its badge halfway along the line", async () => {
-      const bent = picked("pipe");
-      const ln = line(bent);
-      ln.points = [
-        { x: 0, y: 10 },
-        { x: 100, y: 10 },
-        { x: 100, y: 210 },
-      ];
-      const { container, marks, set } = await draw([bent], [ln]);
-      set("rate", NaN);
-      const badge = await vi.waitUntil(() =>
-        container.querySelector(".pluto-lines__lost-data"),
-      );
-      const { left, top } = marks.ownerSVGElement!.getBoundingClientRect();
-      const { x, y } = center(badge);
-      expect(x - left).toBeCloseTo(100, 0);
-      expect(y - top).toBeCloseTo(60, 0);
-    });
-
-    it("should show an unknown badge and no flow until it knows the channel's type", async () => {
+    it("should show no flow until it knows the channel's type, and report it", async () => {
       const { container, marks } = await draw([picked("pipe")], undefined, null);
       await expect
         .element(page.elementLocator(container).getByRole("img", { name: "Unknown" }))
@@ -345,7 +355,7 @@ describe("Live lines", () => {
       keepsColor(container);
     });
 
-    it("should show an unknown badge when the user cannot read the channel's type", async () => {
+    it("should report a channel whose type the user cannot read", async () => {
       const viewer = await createTestClientWithPolicy(client, {
         name: id.create(),
         objects: [
@@ -366,7 +376,10 @@ describe("Live lines", () => {
         .toBeInTheDocument();
       expect(marks.getAttribute("visibility")).toBe("hidden");
       expect(
-        page.elementLocator(container).getByText("Deleted channel").query(),
+        page
+          .elementLocator(container)
+          .getByRole("img", { name: "Deleted channel" })
+          .query(),
       ).toBeNull();
     });
   });
@@ -460,22 +473,21 @@ describe("Live lines", () => {
     ])(
       "should show a local value of $value with no channel to read",
       async ({ value, moving }) => {
-        const { marks, container } = await draw(
-          [
-            flowing(
-              schematic.stateBindingZ.parse({
-                key: "flow",
-                source: { type: "local", value },
-              }),
-            ),
-          ],
-          undefined,
-          null,
+        const local = flowing(
+          schematic.stateBindingZ.parse({
+            key: "flow",
+            source: { type: "local", value },
+          }),
         );
+        // It reads a channel of an unknown type, so it reports once its wait ends.
+        const lost = edge("pipe", "lost");
+        const { marks, container } = await draw([local, lost], undefined, null);
         await visible(marks);
         if (moving) await moves(marks);
         else expect(opacity(marks)).toBe(0);
-        expect(container.querySelector(".pluto-lines__lost-data")).toBeNull();
+        const screen = page.elementLocator(container);
+        await expect.element(screen.getByTestId("lost report")).toBeInTheDocument();
+        expect(screen.getByTestId("line report").query()).toBeNull();
       },
     );
 
@@ -503,7 +515,7 @@ describe("Live lines", () => {
     const phase = (key: string) =>
       Number(
         container
-          .querySelector(`[id$="-line-${key}-flow"]`)
+          .querySelector(`[id$="-line-${key}-flow"] > path`)
           ?.getAttribute("stroke-dashoffset"),
       );
     await vi.waitFor(() => expect(phase("right") - phase("left")).toBeCloseTo(180));
@@ -518,7 +530,8 @@ describe("Live lines", () => {
     const current = () => container.querySelector('[id$="-flow"]');
     await update([ln]);
     expect(current() === marks).toBe(true);
-    expect(container.querySelectorAll('clipPath[id*="-gaps-"]')).toHaveLength(2);
+    // When a clip has a clip of its own, WebKit is slow and cuts off the outer walls.
+    expect(container.querySelector("clipPath[clip-path]")).toBeNull();
     const group = marks.parentElement!;
     const svg = marks.ownerSVGElement!;
     const probe = document.createElementNS(svg.namespaceURI, "rect");
@@ -577,6 +590,6 @@ describe("Live lines", () => {
           marks.firstElementChild?.getAttribute("stroke-dasharray")?.split(" ").length,
         ).toBeGreaterThan(2),
       );
-    else expect(marks.hasAttribute("stroke-dashoffset")).toBe(true);
+    else expect(marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(true);
   });
 });

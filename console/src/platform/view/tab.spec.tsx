@@ -73,11 +73,16 @@ describe("View.createTab", () => {
     expect(await screen.findByText("status explorer")).toBeTruthy();
   });
 
-  it("names the tab after the type and the name of its view", async () => {
+  it("names the tab after its view alone", async () => {
     const saved = await createView("status");
-    await renderShowing(saved, <TAB.Name />);
-    expect(await screen.findByText(saved.name)).toBeTruthy();
-    expect(screen.getByText("Statuses ›")).toBeTruthy();
+    await renderShowing(
+      saved,
+      <div data-testid="name">
+        <TAB.Name />
+      </div>,
+    );
+    await screen.findByText(saved.name);
+    expect(screen.getByTestId("name").textContent).toBe(saved.name);
   });
 
   it("follows a rename of its view", async () => {
@@ -115,8 +120,7 @@ describe("View.createTab", () => {
         true,
       ),
     );
-    const { key: project } = await client.projects.create({ name: uniqueName("proj") });
-    await restore({ client, project, resource: view.resourceID(saved.key) });
+    await restore({ client, resource: view.resourceID(saved.key) });
     // The restoring client writes through its own cache, so a second client reads it.
     const restored = await createTestClient().views.retrieve({ key: saved.key });
     expect(restored.name).toEqual(saved.name);

@@ -15,11 +15,14 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 )
 
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Project]
+	named      group.NamedTable[Key, *Project]
+	handled    group.HandledTable[Key, *Project]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -30,17 +33,27 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a project whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates p, assigning a new key when p.Key is zero. The commit carries a create
 // action that holds the stored project. Create returns an error wrapping
-// validate.ErrValidation when a project with p.Key exists.
+// validate.ErrValidation when a project with p.Key or p.Name exists.
 func (w Writer) Create(ctx context.Context, p *Project) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
 	}
+	if err := w.handled.Take(ctx, w.tx, p); err != nil {
+		return err
+	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(p).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, p); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, p.Key, NewCreateAction(CreatePayload{Project: *p}))
@@ -66,7 +79,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil
@@ -97,6 +110,9 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	)
 }
 
+// Delete deletes the projects with keys and each record that they hold, as Gorp
+// cascades. It stops no running task and calls no delete of the service of a record, so
+// delete a project that can hold tasks or Arcs through impact.Service, which does both.
 func (w Writer) Delete(
 	ctx context.Context,
 	keys ...Key,

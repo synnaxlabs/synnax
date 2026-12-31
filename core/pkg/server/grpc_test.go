@@ -17,6 +17,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,7 +25,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
+	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
@@ -67,6 +70,22 @@ func grpcRequest() []byte {
 	return append([]byte(http2Preface), frames.Bytes()...)
 }
 
+// requestTranslator reads the message of a request.
+type requestTranslator struct{}
+
+// Backward implements fgrpc.BackwardTranslator.
+func (requestTranslator) Backward(_ context.Context, req *v1.Request) (string, error) {
+	return req.Message, nil
+}
+
+// responseTranslator writes the message of a response.
+type responseTranslator struct{}
+
+// Forward implements fgrpc.ForwardTranslator.
+func (responseTranslator) Forward(_ context.Context, msg string) (*v1.Response, error) {
+	return &v1.Response{Message: msg}, nil
+}
+
 // healthTransport serves the gRPC health service, whose Watch stream stays open.
 type healthTransport struct{ *health.Server }
 
@@ -107,19 +126,19 @@ func (t *lingeringTransport) Watch(
 }
 
 var _ = Describe("gRPC", func() {
-	It("Should start a gRPC server", func() {
-		b := MustSucceed(server.Serve(server.Config{
+	It("Should start a gRPC server", func(ctx SpecContext) {
+		_, stop := start(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
-		}))
-		Expect(b.Close()).To(Succeed())
+		})
+		stop(ctx)
 	})
 
 	It("Should hold a stream past MaxConcurrentStreams until one closes", func(
 		ctx SpecContext,
 	) {
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
@@ -128,8 +147,7 @@ var _ = Describe("gRPC", func() {
 				},
 				MaxConcurrentStreams: 1,
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		conn := MustSucceed(grpc.NewClient(
 			passthrough+xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -155,17 +173,86 @@ var _ = Describe("gRPC", func() {
 		Expect(watch(ctx)).To(Succeed())
 	})
 
+	DescribeTable("Should fail only a call whose message is over the size limit", func(
+		ctx SpecContext, branch server.GRPCBranch, limit int,
+	) {
+		branch.Transports = []fgrpc.BindableTransport{
+			healthTransport{Server: health.NewServer()},
+		}
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&branch},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := healthpb.NewHealthClient(conn)
+		// The message also holds a few bytes for the tag and length of the string.
+		check := func(size int) error {
+			_, err := client.Check(ctx, &healthpb.HealthCheckRequest{
+				Service: strings.Repeat("a", size),
+			})
+			return err
+		}
+		// The health server answers a service that it does not know with NotFound.
+		Expect(check(limit - 16)).To(MatchError(ContainSubstring("code = NotFound")))
+		Expect(check(limit)).
+			To(MatchError(ContainSubstring("code = ResourceExhausted")))
+		Expect(check(1)).To(MatchError(ContainSubstring("code = NotFound")))
+	},
+		Entry("by default, at 32 MiB", server.GRPCBranch{}, 32<<20),
+		Entry("when set", server.GRPCBranch{MessageSizeLimit: 1 << 10}, 1<<10),
+	)
+
+	DescribeTable("Should limit a request below the size limit of a message", func(
+		ctx SpecContext, branch server.GRPCBranch, limit int,
+	) {
+		unary := &fgrpc.UnaryServer[string, *v1.Request, string, *v1.Response]{
+			RequestTranslator:  requestTranslator{},
+			ResponseTranslator: responseTranslator{},
+			ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
+			Errors:             errors.NewCodec(),
+		}
+		unary.BindHandler(func(context.Context, string) (string, error) {
+			return "", nil
+		})
+		branch.Transports = []fgrpc.BindableTransport{unary}
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&branch},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := v1.NewTestUnaryServiceClient(conn)
+		send := func(size int) error {
+			_, err := client.Exec(ctx, &v1.Request{Message: strings.Repeat("a", size)})
+			return err
+		}
+		Expect(send(limit - 16)).To(Succeed())
+		Expect(send(limit)).
+			To(MatchError(ContainSubstring("code = ResourceExhausted")))
+	},
+		Entry("by default, at 4 MiB", server.GRPCBranch{}, 4<<20),
+		Entry("when set", server.GRPCBranch{RequestSizeLimit: 1 << 10}, 1<<10),
+	)
+
 	Describe("Close with a call in flight", func() {
 		var transport *lingeringTransport
-		// open serves transport, opens a call on it, and starts to close the server. It
-		// returns a channel that receives the result of the close.
-		open := func(ctx context.Context, timeout time.Duration) chan error {
+		// open serves transport, opens a call on it, and ends the run.
+		open := func(ctx context.Context, timeout time.Duration) *server.Server {
 			GinkgoHelper()
 			transport = &lingeringTransport{
 				canceled: make(chan struct{}),
 				release:  make(chan struct{}),
 			}
-			b := MustSucceed(server.Serve(server.Config{
+			b := MustOpenContext(server.Open(ctx, server.Config{
 				Listeners: []server.Listener{{Address: localhost}},
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Branches: []server.Branch{&server.GRPCBranch{
@@ -173,6 +260,7 @@ var _ = Describe("gRPC", func() {
 					ShutdownTimeout: timeout,
 				}},
 			}))
+			stopRun := StartRun(b.Run)
 			conn := MustSucceed(grpc.NewClient(
 				passthrough+xnet.HostPort(b.Addresses()[0], 0),
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -183,14 +271,21 @@ var _ = Describe("gRPC", func() {
 					Watch(ctx, &healthpb.HealthCheckRequest{}),
 			)
 			MustSucceed(stream.Recv())
+			stopRun()
+			return b
+		}
+		// startClose starts to close b and waits until the call is canceled. It returns
+		// a channel that receives the result of the close.
+		startClose := func(ctx context.Context, b *server.Server) chan error {
+			GinkgoHelper()
 			closed := make(chan error, 1)
-			go func() { closed <- b.Close() }()
+			go func() { closed <- b.Close(ctx) }()
 			Eventually(transport.canceled).Should(BeClosed())
 			return closed
 		}
 
 		It("Should return only once the handler returns", func(ctx SpecContext) {
-			closed := open(ctx, 0)
+			closed := startClose(ctx, open(ctx, 0))
 			Consistently(closed, 250*time.Millisecond).ShouldNot(Receive())
 			close(transport.release)
 			Eventually(closed).Should(Receive(Succeed()))
@@ -199,22 +294,33 @@ var _ = Describe("gRPC", func() {
 		It("Should not wait past ShutdownTimeout for the handler", func(
 			ctx SpecContext,
 		) {
-			closed := open(ctx, 50*time.Millisecond)
+			closed := startClose(ctx, open(ctx, 50*time.Millisecond))
 			DeferCleanup(func() { close(transport.release) })
+			Eventually(closed).Should(Receive(Succeed()))
+		})
+
+		It("Should not wait past the end of its context for the handler", func(
+			ctx SpecContext,
+		) {
+			b := open(ctx, time.Hour)
+			DeferCleanup(func() { close(transport.release) })
+			closeCtx, cancel := context.WithCancel(ctx)
+			closed := startClose(closeCtx, b)
+			Expect(closed).ToNot(Receive())
+			cancel()
 			Eventually(closed).Should(Receive(Succeed()))
 		})
 	})
 
 	It("Should close a connection that stops answering pings", func() {
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				KeepaliveTime:    time.Second,
 				KeepaliveTimeout: 100 * time.Millisecond,
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(b.Addresses()[0], 0)))
 		DeferCleanup(conn.Close)
 		// The headers of a gRPC call, then silence: the client reads the Core's pings
@@ -294,7 +400,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		healthSrv = health.NewServer()
-		b := MustSucceed(server.Serve(server.Config{
+		b := run(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
@@ -302,8 +408,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 					healthTransport{Server: healthSrv},
 				},
 			}},
-		}))
-		DeferCleanup(b.Close)
+		})
 		silent = openSilent(xnet.HostPort(b.Addresses()[0], 0), grpcRequest())
 		unmatched = openSilent(xnet.HostPort(b.Addresses()[0], 0), []byte(http2Preface))
 		secureAddr, anchors := serveSecure(
@@ -320,7 +425,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 			}),
 		))
 		DeferCleanup(conn.Close)
-		watchCtx, cancel := context.WithCancel(context.Background())
+		watchCtx, cancel := context.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		stream = MustSucceed(
 			healthpb.NewHealthClient(conn).

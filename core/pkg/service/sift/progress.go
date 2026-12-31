@@ -18,7 +18,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -87,32 +86,14 @@ func (r *progressRegistry) load(ctx context.Context, t task.Task) error {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return err
 	}
-	p, err := r.track(ctx, t.Key, cfg.Channels)
-	if err != nil {
-		return err
-	}
+	p := r.track(t.Key, cfg.Channels)
 	p.fills.Start(s.Details.Start, fromFills(s.Details.Fills)...)
 	return nil
 }
 
 // track returns the progress of the task with key, which sends channels from now on. It
 // drops the late data of every other channel.
-func (r *progressRegistry) track(
-	ctx context.Context,
-	key task.Key,
-	keys channel.Keys,
-) (*progress, error) {
-	facts, err := channel.IndexFactsOf(ctx, r.cfg.DB, keys)
-	if err != nil {
-		return nil, err
-	}
-	// An index in the config sends nothing.
-	data := lo.Reject(
-		slices.Collect(maps.Keys(facts)),
-		func(k channel.Key, _ int) bool {
-			return facts[k].IsIndex
-		},
-	)
+func (r *progressRegistry) track(key task.Key, keys channel.Keys) *progress {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.tasks[key]
@@ -120,8 +101,8 @@ func (r *progressRegistry) track(
 		p = &progress{cfg: r.cfg, key: key, fills: ingest.NewFills()}
 		r.tasks[key] = p
 	}
-	p.fills.Track(data)
-	return p, nil
+	p.fills.Track(keys)
+	return p
 }
 
 // drop forgets the progress of the task with key.
@@ -132,17 +113,28 @@ func (r *progressRegistry) drop(key task.Key) {
 }
 
 // onHistoryChange adds a change of stored data to the progress of each task that sends
-// the channel. A writer waits for it, so it does no I/O. It does not compare the change
-// with the position of a task, which can move past the change at any time: the reader
-// of the task leaves out what its position still covers.
+// the channel. It does no I/O for a write, whose writer waits for it. It does not
+// compare the change with the position of a task, which can move past the change at any
+// time: the reader of the task leaves out what its position still covers.
+//
+// A delete or a loss of the newest samples also moves positions back, to the end of
+// what storage still holds, since storage reports no write after that end. The end is
+// read here, as a later read can see a write that came after the change.
 func (r *progressRegistry) onHistoryChange(
 	_ context.Context,
 	c framer.HistoryChange,
 ) {
+	end := telem.TimeStampMax
+	if c.Kind != framer.HistoryAdded {
+		end = r.cfg.Channel.End(c.Key)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, p := range r.tasks {
 		if p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
+			p.unsaved.Store(true)
+		}
+		if end < c.TimeRange.End && p.fills.MoveBack(c.Key, end) {
 			p.unsaved.Store(true)
 		}
 	}
@@ -177,9 +169,9 @@ func (r *progressRegistry) save(ctx context.Context) {
 type progress struct {
 	cfg FactoryConfig
 	key task.Key
-	// fills holds the late data that Sift has not confirmed.
+	// fills holds the late data and the moves back that Sift has not confirmed.
 	fills *ingest.Fills
-	// unsaved is set while fills can differ from the saved status.
+	// unsaved is set while the status can lack a change of fills.
 	unsaved atomic.Bool
 	mu      sync.Mutex
 	// status is the status that the running task saves. It is guarded by mu.
@@ -212,12 +204,19 @@ func (p *progress) open(
 	case !p.fills.Started():
 		p.fills.Start(s.Details.Start, fromFills(s.Details.Fills)...)
 	}
+	s.Details.Positions = p.lower(s.Details.Positions)
 	p.status = s
 	return &taskProgress{progress: p, task: t, asset: asset}, nil
 }
 
-// saveFills saves the late data into the stored status, if it is unsaved. It never
-// creates the status, as a user can delete it to start again from the current time.
+// lower returns positions with each channel that a delete or a loss moved back.
+func (p *progress) lower(positions []Position) []Position {
+	return toPositions(p.fills.Lower(fromPositions(positions)))
+}
+
+// saveFills saves the late data and the positions that a delete or a loss moved back
+// into the stored status, if they are unsaved. It never creates the status, as a user
+// can delete it to start again from the current time.
 func (p *progress) saveFills(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -234,6 +233,7 @@ func (p *progress) saveFills(ctx context.Context) {
 			return err
 		}
 		s.Details.Fills = toFills(p.fills.All())
+		s.Details.Positions = p.lower(s.Details.Positions)
 		return p.cfg.Status.NewWriter(tx).Set(ctx, &s)
 	}); err != nil {
 		p.unsaved.Store(true)
@@ -259,16 +259,11 @@ type taskProgress struct {
 	samples uint64
 }
 
-// from returns the saved positions of the task. A v0.62 Core kept one position for each
-// index, and in Behind an earlier one for each channel whose values lagged its index.
+// from returns the saved positions of the task.
 func (p *taskProgress) from() ingest.Positions {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	from := fromPositions(p.status.Details.Positions)
-	for _, pos := range p.status.Details.Behind {
-		from[pos.Channel] = pos.Time
-	}
-	return from
+	return fromPositions(p.status.Details.Positions)
 }
 
 // through returns the time the task started to send from, the time before which Sift
@@ -286,7 +281,6 @@ func (p *taskProgress) begin(ctx context.Context, from ingest.Positions) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.status.Details.Positions = toPositions(from)
-	p.status.Details.Behind = []ChannelPosition{}
 	p.sent = slices.Min(slices.Collect(maps.Values(from)))
 	p.write(ctx)
 }
@@ -319,6 +313,7 @@ func (p *taskProgress) write(ctx context.Context) {
 	// A notice during the write sets unsaved again.
 	p.unsaved.Store(false)
 	p.status.Details.Fills = toFills(p.fills.All())
+	p.status.Details.Positions = p.lower(p.status.Details.Positions)
 	p.status.Message = "Sent to Sift"
 	p.status.Description = fmt.Sprintf(
 		"Sent %s to asset %s since the task started.",
@@ -357,14 +352,14 @@ func (p *taskProgress) write(ctx context.Context) {
 func retrieveProgress(
 	ctx context.Context,
 	cfg FactoryConfig,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key task.Key,
 	s *ProgressStatus,
 ) error {
 	return cfg.Status.NewRetrieve[StreamDetails]().
 		Where(status.MatchKeys[StreamDetails](ProgressKey(key))).
 		Entry(s).
-		Exec(ctx, tx)
+		Exec(ctx, snap)
 }
 
 func toFills(fills []ingest.Fill) []Fill {

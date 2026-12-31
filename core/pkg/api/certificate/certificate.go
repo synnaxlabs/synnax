@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -90,6 +91,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the certificate.
 	Name string `json:"name"`
+	// Handle is the handle of the certificate. An empty handle asks the Core to make
+	// one from the name.
+	Handle handle.Handle `json:"handle"`
 	// Pem is the leaf-first chain of a stored certificate.
 	Pem string `json:"pem"`
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
@@ -105,7 +109,7 @@ type Input struct {
 }
 
 func (in Input) certificate() (Certificate, error) {
-	base := certificate.Base{Key: in.Key, Name: in.Name}
+	base := certificate.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
 	v := validate.New()
 	var c Certificate
 	switch in.Source {
@@ -137,6 +141,9 @@ func (in Input) certificate() (Certificate, error) {
 type CreateRequest struct {
 	// Certificates are the certificates to create.
 	Certificates []Input `json:"certificates"`
+	// RenameIfTaken gives a certificate whose name is taken the first free number, such
+	// as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created certificates.
@@ -189,7 +196,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	res := CreateResponse{Certificates: make([]Certificate, len(req.Certificates))}
 	for i, in := range req.Certificates {
 		c, err := in.certificate()

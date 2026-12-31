@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // readEntry is the part of a read channel that timeParts reads.
@@ -52,7 +51,8 @@ func timeParts(
 	return parts
 }
 
-// entryFacts returns the index fact of each channel of entries that exists, by key.
+// entryFacts returns the v0.62 index fact of each channel of entries that exists, or
+// that was an index channel until the upgrade, by key.
 func entryFacts(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -64,7 +64,7 @@ func entryFacts(
 			keys = append(keys, e.channel)
 		}
 	}
-	return channel.IndexFactsOf(ctx, tx, keys)
+	return channel.ImportFactsOf(ctx, tx, keys)
 }
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
@@ -155,8 +155,8 @@ func restoreTimeEntry(
 
 // reconcileTime gives c the time node of the entry that gives the one time of its read,
 // as readIndexMigration and the v3 migration do for stored configs. It covers imports
-// and the configs that tasks held inline, which skip those steps. A config with a time
-// node keeps it, and one with more than one time does not change.
+// of v0.62 files and the configs that tasks held inline, which skip those steps. A
+// config with a time node keeps it, and one with more than one time does not change.
 func reconcileTime(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -249,17 +249,17 @@ func (s *Service) TimeMigration(create config.SplitTask) gorp.Migration {
 }
 
 // importTimes gives the config c of an imported task its first time. It disables the
-// entries with another time, and writes a warning status that names them.
+// entries with another time, and returns a warning that names them. It returns false
+// when all entries have one time.
 func importTimes(
 	ctx context.Context,
-	statuses *status.Service,
 	tx gorp.Tx,
 	name string,
 	c *ReadConfig,
-) error {
+) (status.Status[any], bool, error) {
 	parts, err := readParts(ctx, tx, *c)
 	if err != nil || len(parts) < 2 {
-		return err
+		return status.Status[any]{}, false, err
 	}
 	var disabled []string
 	disable := func(i int) {
@@ -285,7 +285,7 @@ func importTimes(
 	at := parts[0].Time
 	c.Time = timeNodeOf(c.Channels[at])
 	c.Channels = append(c.Channels[:at:at], c.Channels[at+1:]...)
-	return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+	return status.Status[any]{
 		Name:    name,
 		Variant: status.VariantWarning,
 		Message: "Imported a task with some channels disabled",
@@ -295,6 +295,5 @@ func importTimes(
 				"them, create a second task that has their time.",
 			strings.Join(disabled, ", "),
 		),
-		Time: telem.Now(),
-	})
+	}, true, nil
 }

@@ -13,17 +13,21 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
-import type { Line } from "@/schematic/edge/common/lines/layout";
+import { type Line, widthOf } from "@/schematic/edge/common/lines/layout";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Route } from "@/schematic/edge/common/route";
-import type { Glyph, Stroke } from "@/schematic/edge/spec";
+import { type Draw, type Glyph, type Stroke, tubular } from "@/schematic/edge/spec";
 import { GroupBox } from "@/schematic/node/groupBox";
 
 /** BASE is the stroke width the sizes below are given at. */
 const BASE = 2;
 
-/** INK is the color of a line that has no color of its own. */
-export const INK = "var(--pluto-gray-l9)";
+/**
+ * @returns the color of a line that has no color of its own. A tube draws in the
+ * default color of a symbol, and a signal line one step lighter.
+ */
+export const inkOf = (draw: Draw): string =>
+  tubular(draw) ? "var(--pluto-gray-l10)" : "var(--pluto-gray-l9)";
 
 /** TEXT is the color of the label of a line that has no color of its own. */
 export const TEXT = "var(--pluto-gray-l10)";
@@ -103,7 +107,7 @@ const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
     if (parallel(label.angle, part.angle))
       near(
         label.at,
-        line.width / 2 + Labels.GAP + label.size + 1,
+        line.width / 2 + Labels.GAP + label.look.size + 1,
         Labels.spanOf(label) / 2 + CLEAR,
       );
   return rests;
@@ -214,8 +218,9 @@ export const TubeMarks = ({
   );
 };
 
-export const penWidth = (line: Line): number =>
-  line.variant === "power" ? line.width : (PEN * line.strokeWidth) / BASE;
+/** penWidth returns the width of the pen that draws a signal line. */
+export const penWidth = (stroke: Stroke, strokeWidth: number): number =>
+  stroke.heavy === true ? widthOf(stroke, strokeWidth) : (PEN * strokeWidth) / BASE;
 
 export interface SignalProps {
   line: Line;
@@ -233,7 +238,7 @@ export interface SignalProps {
  */
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
-  const pen = penWidth(line);
+  const pen = penWidth(stroke, line.strokeWidth);
   const ps = Strokes.parts(line.drawn ?? line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;

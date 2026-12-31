@@ -48,6 +48,13 @@ func chainGenerate(
 	mainRel, ns string,
 ) *plugin.Response {
 	GinkgoHelper()
+	return MustSucceed(goPlugin.Generate(chainRequest(files, mainRel, ns)))
+}
+
+// chainRequest writes files into a temp repo, analyzes the schema at mainRel seeded
+// with its resource namespace, and returns a chain-backed request.
+func chainRequest(files map[string]string, mainRel, ns string) *plugin.Request {
+	GinkgoHelper()
 	root := GinkgoT().TempDir()
 	for rel, content := range files {
 		full := filepath.Join(root, rel)
@@ -60,13 +67,12 @@ func chainGenerate(
 		files[mainRel], mainRel, ns, diskLoader, table,
 	)
 	Expect(diag).To(HaveNoDiagnostics())
-	req := &plugin.Request{
+	return &plugin.Request{
 		Resolutions: table,
 		Versions: versions.NewResolver(
 			MustSucceed(versions.Discover(root)), diskLoader,
 		),
 	}
-	return MustSucceed(goPlugin.Generate(req))
 }
 
 var _ = Describe("Go Types Plugin", func() {
@@ -80,19 +86,12 @@ var _ = Describe("Go Types Plugin", func() {
 		goPlugin = types.New(types.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(goPlugin.Name()).To(Equal("go/types"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(goPlugin.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should have no dependencies", func() {
-			Expect(goPlugin.Requires()).To(BeNil())
-		})
-	})
+	DescribePlugin(
+		types.New(types.DefaultOptions()),
+		"go/types",
+		[]string{"go"},
+		nil,
+	)
 
 	Describe("Generate", func() {
 		It("Should generate the recursive Where of a filter", func() {
@@ -994,10 +993,9 @@ var _ = Describe("Go Types Plugin", func() {
 					resp := MustSucceed(
 						goPlugin.Generate(&plugin.Request{Resolutions: table}),
 					)
-					file, ok := lo.Find(resp.Files, func(f plugin.File) bool {
+					file := MustBeOK(lo.Find(resp.Files, func(f plugin.File) bool {
 						return strings.HasPrefix(f.Path, "core/modbus/")
-					})
-					Expect(ok).To(BeTrue())
+					}))
 					content := string(file.Content)
 					Expect(content).To(ContainSubstring(`type DataType string`))
 					Expect(

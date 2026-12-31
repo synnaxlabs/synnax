@@ -191,7 +191,9 @@ an exact index answers time questions with no second copy.
 - **Budget**: One byte budget covers all blocks. The least recently used block leaves
   first, and a block that a subscription holds never leaves.
 - **Live writes**: A streamed write goes into the newest raw block, which stays open,
-  and marks the reduced blocks that cover it out of date.
+  and marks the reduced blocks that cover it out of date. A plot reads those blocks
+  again at most once a second. A block whose fetch saw the channel's data reach its end
+  misses no late sample, so it stays valid. A writer on time causes no read.
 - **Validity**: A block stays valid until a history change signal (§3.6) names its
   channel and range. No signal names an append, which lands only after the channel's
   last sample, so this holds only for a block whose fetch saw the channel's data reach

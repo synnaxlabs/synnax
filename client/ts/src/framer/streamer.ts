@@ -15,11 +15,17 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  type ReadUnitOptions,
+  unitParamsZ,
+} from "@/framer/adapter";
 import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
+import { unitSelectionZ } from "@/framer/types.gen";
 
 const reqZ = z.object({
   keys: z.number().array(),
@@ -29,6 +35,7 @@ const reqZ = z.object({
   excludeGroups: z.uint32().array().optional(),
   ackRequested: z.boolean().optional(),
   missedRequested: z.boolean().optional(),
+  units: unitSelectionZ.optional(),
 });
 
 /** A request that opens or updates a streamer on the Core. */
@@ -58,7 +65,7 @@ const resZ = z.object({
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
-const intermediateStreamerConfigZ = z.object({
+const intermediateStreamerConfigZ = channel.projectOptionsZ.extend({
   /** The channels to stream data from. Can be channel keys, names, or payloads. */
   channels: channel.paramsZ,
   /** Optional factor to downsample the data by. Defaults to 1 (no downsampling). */
@@ -77,6 +84,11 @@ const intermediateStreamerConfigZ = z.object({
    * other channel's samples come with the time series of their clock.
    */
   untimedKeys: channel.keyZ.array().default([]),
+  /**
+   * The unit to get the samples in. See {@link ReadUnitOptions}. A channel keeps its
+   * unit for as long as the stream has it.
+   */
+  unit: unitParamsZ.optional(),
 });
 
 /** Zod schema for {@link StreamerConfig}. A bare channel list parses as a config. */
@@ -106,7 +118,7 @@ export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
 /** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
-  | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
+  | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks & ReadUnitOptions)
   | z.input<typeof channel.paramsZ>;
 
 /** Options for {@link Streamer.update}. */
@@ -123,6 +135,11 @@ export interface StreamerUpdateOptions {
    * to none.
    */
   untimedKeys?: channel.Key[];
+  /**
+   * The keys among the channels that take the unit that they have now. Any other
+   * channel that the stream had keeps the unit that it came in.
+   */
+  renewedUnits?: channel.Key[];
 }
 
 /**
@@ -164,23 +181,16 @@ export interface StreamOpener {
  * Creates a function that opens streamers with the given channel resolver and client.
  * @param retrieveChannels - Resolves channel params to payloads for the codec
  * @param client - The WebSocket client to use for streaming
- * @param readClock - Asks the Core to read a clock
  * @returns A function that opens streamers with the given configuration
  */
 export const createStreamOpener =
-  (
-    retrieveChannels: ChannelRetriever,
-    client: WebSocketClient,
-    readClock?: ClockReader,
-  ): StreamOpener =>
+  (retrieveChannels: ChannelRetriever, client: WebSocketClient): StreamOpener =>
   async (config) => {
     const cfg = zod.parse(streamerConfigZ, config, { label: "streamer config" });
-    // A stream with untimed keys lacks their time by request.
-    const timed = cfg.untimedKeys.length === 0;
     const adapter = await ReadAdapter.open(
-      retrieveChannels,
+      inProject(retrieveChannels, cfg.project),
       cfg.channels,
-      timed ? readClock : undefined,
+      cfg.unit,
     );
     client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
@@ -202,6 +212,7 @@ export const createStreamOpener =
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
       missedRequested: onMissed != null,
+      units: adapter.takeUnits(),
     });
     try {
       await stream.receive();
@@ -216,16 +227,13 @@ export const createStreamOpener =
  * Opens a new streamer with the given configuration.
  * @param retrieveChannels - Resolves channel params to payloads for the codec
  * @param client - The WebSocket client to use for streaming
- * @param readClock - Asks the Core to read a clock
  * @returns A promise that resolves to a new streamer
  */
 export const openStreamer = async (
   retrieveChannels: ChannelRetriever,
   client: WebSocketClient,
   config: StreamerConfig,
-  readClock?: ClockReader,
-): Promise<Streamer> =>
-  await createStreamOpener(retrieveChannels, client, readClock)(config);
+): Promise<Streamer> => await createStreamOpener(retrieveChannels, client)(config);
 
 class BaseStreamer implements Streamer {
   declare [Symbol.dispose]: () => void;
@@ -300,15 +308,21 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)), true);
+      const frame = new Frame(keys, series.map(seriesFromPayload));
+      await this.adapter.learnUnits(frame);
+      return this.adapter.adapt(frame);
     }
   }
 
   async update(
     channels: channel.Params,
-    { waitForAck = false, untimedKeys = [] }: StreamerUpdateOptions = {},
+    {
+      waitForAck = false,
+      untimedKeys = [],
+      renewedUnits = [],
+    }: StreamerUpdateOptions = {},
   ): Promise<void> {
-    const hasChanged = await this.adapter.update(channels);
+    const hasChanged = await this.adapter.update(channels, renewedUnits);
     // A read that failed while the channels resolved left no reader for the ack.
     if (this.failure != null) throw this.failure;
     const untimedChanged = !array.equalAsSets(untimedKeys, this.untimedKeys);
@@ -322,6 +336,7 @@ class BaseStreamer implements Streamer {
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,
       ackRequested: waitForAck,
+      units: this.adapter.takeUnits(),
     });
     if (!waitForAck) return await sent;
     // Queued before send can wait, so a read that fails meanwhile rejects it.

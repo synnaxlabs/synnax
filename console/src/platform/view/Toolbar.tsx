@@ -12,6 +12,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Filter } from "@/platform/view/filter";
+import { Selection } from "@/platform/view/Selection";
 
 export interface ToolbarProps<W> extends PropsWithChildren {
   /** The properties that the filter menu offers and the chips show. */
@@ -19,8 +20,8 @@ export interface ToolbarProps<W> extends PropsWithChildren {
 }
 
 /**
- * The filter bar of a view: the filter menu and its chips, then the children, such as
- * sort and create, at the trailing edge.
+ * The filter bar of a view: the filter menu and its chips, then the count of selected
+ * items and the children, such as sort and create, at the trailing edge.
  */
 export const Toolbar = <W extends { and?: W[] }>({
   properties,
@@ -32,6 +33,7 @@ export const Toolbar = <W extends { and?: W[] }>({
       <Filter.Chips properties={properties} />
     </div>
     <Flex.Box x align="center" gap="small" className={CSS.BE("view", "actions")}>
+      <Selection />
       {children}
     </Flex.Box>
   </Flex.Box>

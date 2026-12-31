@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/query"
@@ -220,7 +221,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the log into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			dest := project.Project{Name: "destination"}
+			dest := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &dest)).To(Succeed())
 			v := defaults.Fill(log.Log{Project: &proj.Key, Name: "moved"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
@@ -672,6 +673,28 @@ var _ = Describe("Writer", func() {
 					Expect(retrieve(ctx, l.Key).Channels).To(Equal(l.Channels))
 				},
 			)
+
+			It("Should set the style and color of the text", func(ctx SpecContext) {
+				l := defaults.Fill(log.Log{Project: &proj.Key, Name: "text"})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &l)
+				})).To(Succeed())
+				Expect(dispatch(ctx, l.Key, "", []log.Action{
+					log.NewSetTextStyleAction(log.SetTextStylePayload{
+						TextStyle: texttestutil.Fixed(16, 600),
+					}),
+					log.NewSetTextColorAction(log.SetTextColorPayload{
+						TextColor: fixedColor("#ff0000"),
+					}),
+				})).To(Succeed())
+				var res log.Log
+				Expect(svc.NewRetrieve().
+					Where(log.MatchKeys(l.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.TextStyle).To(Equal(texttestutil.Fixed(16, 600)))
+				Expect(res.TextColor).To(Equal(fixedColor("#ff0000")))
+			})
 
 			It(
 				"Should set the timestamp precision via SetTimestampPrecision",

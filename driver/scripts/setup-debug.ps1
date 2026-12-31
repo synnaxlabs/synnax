@@ -34,24 +34,17 @@ Write-Host "Downloading artifacts from run $RunId..."
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $TempDir = Join-Path $OutputDir "tmp"
 
-# Download artifacts (try simple names first, then versioned names)
+# A release run also has the Driver of its tests, so the released one comes first.
 $ErrorActionPreference = "SilentlyContinue"
-gh run download $RunId `
-    --repo synnaxlabs/synnax `
-    --name synnax-driver-windows `
-    --name synnax-driver-debug-symbols-windows `
-    --dir $TempDir 2>&1 | Out-Null
-$ErrorActionPreference = "Stop"
-
-# Check if download succeeded, if not try versioned names
-$hasFiles = (Get-ChildItem -Path $TempDir -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0
-if (-not $hasFiles) {
+foreach ($Label in "tag-v*-", "", "v*-") {
     gh run download $RunId `
         --repo synnaxlabs/synnax `
-        --pattern "synnax-driver-v*-windows" `
-        --pattern "synnax-driver-debug-symbols-v*-windows" `
-        --dir $TempDir
+        --pattern "synnax-driver-${Label}windows" `
+        --pattern "synnax-driver-debug-symbols-${Label}windows" `
+        --dir $TempDir 2>&1 | Out-Null
+    if (Get-ChildItem -Path $TempDir -Filter "*.exe" -Recurse) { break }
 }
+$ErrorActionPreference = "Stop"
 
 $Exe = Get-ChildItem -Path $TempDir -Filter "*.exe" -Recurse | Select-Object -First 1
 if (-not $Exe) {

@@ -61,9 +61,9 @@ type ResolvedRead struct {
 // value. Any other fill value becomes the default of its field, and an optional float
 // field with no fill value takes the default NaN. A number or boolean field with enum
 // values then gets states through intern, as icdv1.InternStates gives them. An endpoint
-// whose fields are all disabled becomes disabled. note receives the path and each
-// change. ResolveReadConfig returns an error when a staged endpoint is not an endpoint
-// of cfg.
+// whose staged fields are all disabled becomes disabled, but not one whose fields only
+// lose their channels. note receives the path and each change. ResolveReadConfig
+// returns an error when a staged endpoint is not an endpoint of cfg.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -87,99 +87,36 @@ func ResolveReadConfig(
 	if err != nil {
 		return ResolvedRead{}, false, err
 	}
-	lifted := icdv0.ICD{
-		Key:      uuid.New(),
-		Name:     name,
-		Messages: make([]icdv0.Message, len(staged)),
-	}
-	paths := make([]string, len(staged))
-	timed := make([]set.Set[string], len(staged))
-	inline := make([][]icdv0.InlineField, len(staged))
-	requests := make([]icdv1.Message, len(staged))
-	names := make(set.Set[string])
-	texts := make(map[string]string)
-	claimed := make(map[channel.Key]string)
-	var further [][]ReadEndpoint
+	l := newReadLift(cfg, found, name, note)
 	for i, e := range staged {
-		at := slices.IndexFunc(cfg.Endpoints, func(ep ReadEndpoint) bool {
-			return ep.Key == e.Key
-		})
-		if at < 0 {
-			return ResolvedRead{}, false, errors.Newf(
-				"staged endpoint %s is not an endpoint of the config",
-				e.Key,
-			)
-		}
-		ep := &cfg.Endpoints[at]
-		paths[i] = "endpoints." + strconv.Itoa(at)
-		fields, index, times := readFields(e, found, claimed, paths[i], note)
-		timed[i] = times
-		inline[i] = fields
-		msg, read := icdv0.LiftMessage(fields, index, found, paths[i], note)
-		r := stagedRequest{
-			method:      e.Method,
-			path:        e.Path,
-			headers:     e.Headers,
-			queryParams: e.QueryParams,
-			body:        e.Body,
-		}
-		if err = r.prepareRead(paths[i], note); err != nil {
+		if err := l.lift(ctx, i, e); err != nil {
 			return ResolvedRead{}, false, err
-		}
-		requestName := icdv0.UniqueName(names, r.requestName())
-		msg.Name = icdv0.UniqueName(names, r.requestName()+" response")
-		lifted.Messages[i] = msg
-		var request icdv1.WriteMessage
-		requests[i], request = liftRequest(
-			r,
-			msg.Key,
-			requestName,
-			paths[i],
-			texts,
-			note,
-		)
-		ep.Request = &request
-		ep.ICD = new(lifted.Key)
-		reads, err := splitTimes(ctx, read, found)
-		if err != nil {
-			return ResolvedRead{}, false, err
-		}
-		if read.Index != nil && reads[0].Time == nil {
-			note(paths[i]+".index", "field "+index+" gives no time, because no other "+
-				"field writes a channel on its index channel")
-		}
-		ep.Messages = reads[:1]
-		if !ep.Disabled && len(e.Fields) > 0 &&
-			lo.EveryBy(e.Fields, func(f ReadField) bool { return f.Disabled }) {
-			ep.Disabled = true
-			note(paths[i], "was disabled, because each of its fields is disabled")
-		}
-		for j, read := range reads[1:] {
-			if j == len(further) {
-				further = append(further, nil)
-			}
-			next := *ep
-			next.Messages = []icdv1.ReadMessage{read}
-			further[j] = append(further[j], next)
 		}
 	}
-	ic, err := icdv1.MigrateICD(ctx, lifted)
+	ic, err := icdv1.MigrateICD(ctx, l.replies)
 	if err != nil {
 		return ResolvedRead{}, false, err
 	}
-	liftFills(ic, lifted, staged, inline, paths, timed, note)
-	if err := icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
+	liftFills(ic, l.replies, staged, l.inline, l.paths, l.timed, note)
+	if err := icdv1.InternStates(
+		ctx,
+		&ic,
+		l.replies,
+		l.paths,
+		intern,
+		note,
+	); err != nil {
 		return ResolvedRead{}, false, err
 	}
 	replies := ic.Messages
 	ic.Messages = make([]icdv1.Message, 0, 2*len(replies))
 	for i, reply := range replies {
-		ic.Messages = append(ic.Messages, requests[i], reply)
+		ic.Messages = append(ic.Messages, l.requests[i], reply)
 	}
 	cfg.Inline = nil
 	return ResolvedRead{
 		ICD: ic,
-		Further: lo.Map(further, func(eps []ReadEndpoint, _ int) ReadConfig {
+		Further: lo.Map(l.further, func(eps []ReadEndpoint, _ int) ReadConfig {
 			next := *cfg
 			next.Key, next.Endpoints = uuid.Nil(), eps
 			return next
@@ -187,13 +124,182 @@ func ResolveReadConfig(
 	}, true, nil
 }
 
+// readLift lifts the staged endpoints of cfg for ResolveReadConfig.
+type readLift struct {
+	cfg   *ReadConfig
+	found map[channel.Key]icdv0.Channel
+	note  func(path, change string)
+	// replies holds the reply message of each staged endpoint.
+	replies icdv0.ICD
+	// requests, paths, timed, and inline hold the request message, the path, the keys
+	// of the fields that can give a time, and the fields of each staged endpoint.
+	requests []icdv1.Message
+	paths    []string
+	timed    []set.Set[string]
+	inline   [][]icdv0.InlineField
+	// names holds the message names, and texts the texts of liftRequest.
+	names set.Set[string]
+	texts map[string]string
+	// claimed holds the field that writes each channel.
+	claimed map[channel.Key]string
+	// further holds the endpoints of each config of ResolvedRead.Further.
+	further [][]ReadEndpoint
+}
+
+// newReadLift returns the readLift of cfg, whose replies are the messages of a new ICD
+// named name.
+func newReadLift(
+	cfg *ReadConfig,
+	found map[channel.Key]icdv0.Channel,
+	name string,
+	note func(path, change string),
+) *readLift {
+	n := len(cfg.Inline.Endpoints)
+	return &readLift{
+		cfg:   cfg,
+		found: found,
+		note:  note,
+		replies: icdv0.ICD{
+			Key:      uuid.New(),
+			Name:     name,
+			Messages: make([]icdv0.Message, n),
+		},
+		requests: make([]icdv1.Message, n),
+		paths:    make([]string, n),
+		timed:    make([]set.Set[string], n),
+		inline:   make([][]icdv0.InlineField, n),
+		names:    make(set.Set[string]),
+		texts:    make(map[string]string),
+		claimed:  make(map[channel.Key]string),
+	}
+}
+
+// lift lifts e, staged endpoint i, into its endpoint of the config.
+func (l *readLift) lift(ctx context.Context, i int, e InlineEndpoint) error {
+	at, err := stagedIndex(l.cfg.Endpoints, e.Key, func(ep ReadEndpoint) string {
+		return ep.Key
+	})
+	if err != nil {
+		return err
+	}
+	ep := &l.cfg.Endpoints[at]
+	l.paths[i] = "endpoints." + strconv.Itoa(at)
+	fields, index, times := readFields(e, l.found, l.claimed, l.paths[i], l.note)
+	l.timed[i] = times
+	l.inline[i] = fields
+	msg, read, off := icdv0.LiftMessage(fields, index, l.found, l.paths[i], l.note)
+	r := stagedRequest{
+		method:      e.Method,
+		path:        e.Path,
+		headers:     e.Headers,
+		queryParams: e.QueryParams,
+		body:        e.Body,
+	}
+	if err = r.prepareRead(l.paths[i], l.note); err != nil {
+		return err
+	}
+	requestName := icdv0.UniqueName(l.names, r.requestName())
+	msg.Name = icdv0.UniqueName(l.names, r.requestName()+" response")
+	l.replies.Messages[i] = msg
+	var request icdv1.WriteMessage
+	l.requests[i], request = liftRequest(
+		r,
+		msg.Key,
+		requestName,
+		l.paths[i],
+		l.texts,
+		l.note,
+	)
+	ep.Request = &request
+	ep.ICD = new(l.replies.Key)
+	return l.split(ctx, i, ep, read, off, index, e)
+}
+
+// split sets the messages of ep, the lift of e, staged endpoint i, to the first time of
+// read, whose index field is index, and adds the other times to further. off holds the
+// bindings of the disabled fields of e.
+func (l *readLift) split(
+	ctx context.Context,
+	i int,
+	ep *ReadEndpoint,
+	read icdv0.ReadMessage,
+	off []icdv0.ReadBinding,
+	index string,
+	e InlineEndpoint,
+) error {
+	path := l.paths[i]
+	reads, err := splitTimes(ctx, read, off, l.found)
+	if err != nil {
+		return err
+	}
+	if read.Index != nil && reads[0].Time == nil {
+		l.note(path+".index", "field "+index+" gives no time, because no other "+
+			"field writes a channel on its index channel")
+	}
+	for _, rm := range reads {
+		l.noteNewTimes(path, l.replies.Messages[i], read, rm)
+	}
+	ep.Messages = reads[:1]
+	if !ep.Disabled && len(e.Fields) > 0 &&
+		lo.EveryBy(e.Fields, func(f ReadField) bool { return f.Disabled }) {
+		ep.Disabled = true
+		l.note(path, "was disabled, because each of its fields is disabled")
+	}
+	for j, read := range reads[1:] {
+		if j == len(l.further) {
+			l.further = append(l.further, nil)
+		}
+		next := *ep
+		next.Messages = []icdv1.ReadMessage{read}
+		l.further[j] = append(l.further[j], next)
+	}
+	return nil
+}
+
+// noteNewTimes notes each disabled field of rm, a part of read, the read of msg at
+// path, that takes the time of the time field of rm when it is enabled, where the
+// Driver gave its time before.
+func (l *readLift) noteNewTimes(
+	path string,
+	msg icdv0.Message,
+	read icdv0.ReadMessage,
+	rm icdv1.ReadMessage,
+) {
+	if rm.Time == nil {
+		return
+	}
+	at, ok := lo.Find(read.Bindings, func(b icdv0.ReadBinding) bool {
+		return b.Field == *rm.Time
+	})
+	if !ok {
+		return
+	}
+	names := make(map[icdv0.FieldKey]string)
+	if p, ok := msg.Payload.Variant.(icdv0.JSONPayload); ok {
+		for _, f := range p.Fields {
+			names[f.Base().Key] = f.Base().Name
+		}
+	}
+	for _, b := range rm.DisabledBindings {
+		ch := l.found[b.Channel]
+		if ch.Index || ch.IndexKey == 0 || ch.IndexKey == at.Channel {
+			continue
+		}
+		l.note(path, "field "+names[b.Field]+" keeps channel "+ch.Name+
+			". When it is enabled, field "+names[*rm.Time]+
+			" gives its time, which the Driver gave before")
+	}
+}
+
 // splitTimes returns one read of the message of read, lifted to v1, for each part that
 // config.SplitTimes makes of its bindings, with the index facts in found. The part of
 // the index field of read leads. An index field whose channel found lacks gives the
-// time of each binding whose index channel no field writes.
+// time of each binding whose index channel no field writes. off holds the bindings of
+// the disabled fields, which give no time and which their part keeps disabled.
 func splitTimes(
 	ctx context.Context,
 	read icdv0.ReadMessage,
+	off []icdv0.ReadBinding,
 	found map[channel.Key]icdv0.Channel,
 ) ([]icdv1.ReadMessage, error) {
 	first := slices.IndexFunc(read.Bindings, func(b icdv0.ReadBinding) bool {
@@ -204,8 +310,57 @@ func splitTimes(
 		_, exists := found[read.Bindings[first].Channel]
 		missing = !exists
 	}
+	all := slices.Concat(read.Bindings, off)
+	parts := config.SplitTimes(
+		timedEntries(all, len(read.Bindings), found, first, missing),
+		first,
+	)
+	reads := make([]icdv1.ReadMessage, len(parts))
+	for i, p := range parts {
+		next := icdv0.ReadMessage{
+			Message:  read.Message,
+			Bindings: []icdv0.ReadBinding{},
+		}
+		var nextOff []icdv0.ReadBinding
+		switch {
+		case p.Time >= 0:
+			next.Index = new(read.Bindings[p.Time].Field)
+		case missing:
+			next.Index = read.Index
+		}
+		for _, at := range p.Entries {
+			if at < len(read.Bindings) {
+				next.Bindings = append(next.Bindings, all[at])
+			} else {
+				nextOff = append(nextOff, all[at])
+			}
+		}
+		var err error
+		if reads[i], err = icdv1.LiftReadMessage(
+			ctx,
+			next,
+			nextOff,
+			found,
+		); err != nil {
+			return nil, err
+		}
+	}
+	return reads, nil
+}
+
+// timedEntries returns the entry of each of bindings, of which the first enabled ones
+// are enabled, with the index facts in found. When missing is true, the binding at
+// position first writes an index channel that found lacks. That channel then times each
+// binding whose index channel no enabled binding writes.
+func timedEntries(
+	bindings []icdv0.ReadBinding,
+	enabled int,
+	found map[channel.Key]icdv0.Channel,
+	first int,
+	missing bool,
+) []config.TimedEntry {
 	written := make(set.Set[channel.Key])
-	for _, b := range read.Bindings {
+	for _, b := range bindings[:enabled] {
 		if found[b.Channel].Index {
 			written.Add(b.Channel)
 		}
@@ -215,43 +370,19 @@ func splitTimes(
 	for written.Contains(standIn) {
 		standIn++
 	}
-	parts := config.SplitTimes(
-		lo.Map(read.Bindings, func(b icdv0.ReadBinding, i int) config.TimedEntry {
-			ch, ok := found[b.Channel]
-			var fact servicechannel.IndexFact
-			switch {
-			case missing && i == first:
-				fact.Key, fact.Index, fact.IsIndex = standIn, standIn, true
-			case missing && !ch.Index && !written.Contains(ch.IndexKey):
-				fact.Key, fact.Index = b.Channel, standIn
-			case ok:
-				fact.Key, fact.Index, fact.IsIndex = b.Channel, ch.IndexKey, ch.Index
-			}
-			return config.TimedEntry{Fact: fact}
-		}),
-		first,
-	)
-	reads := make([]icdv1.ReadMessage, len(parts))
-	for i, p := range parts {
-		next := icdv0.ReadMessage{
-			Message:  read.Message,
-			Bindings: make([]icdv0.ReadBinding, len(p.Entries)),
-		}
+	return lo.Map(bindings, func(b icdv0.ReadBinding, i int) config.TimedEntry {
+		ch, ok := found[b.Channel]
+		var fact servicechannel.IndexFact
 		switch {
-		case p.Time >= 0:
-			next.Index = new(read.Bindings[p.Time].Field)
-		case missing:
-			next.Index = read.Index
+		case missing && i == first:
+			fact.Key, fact.Index, fact.IsIndex = standIn, standIn, true
+		case missing && !ch.Index && !written.Contains(ch.IndexKey):
+			fact.Key, fact.Index = b.Channel, standIn
+		case ok:
+			fact.Key, fact.Index, fact.IsIndex = b.Channel, ch.IndexKey, ch.Index
 		}
-		for j, at := range p.Entries {
-			next.Bindings[j] = read.Bindings[at]
-		}
-		var err error
-		if reads[i], err = icdv1.MigrateReadMessage(ctx, next); err != nil {
-			return nil, err
-		}
-	}
-	return reads, nil
+		return config.TimedEntry{Fact: fact, Disabled: i >= enabled}
+	})
 }
 
 // readFields returns the fields of e to lift, the key of its index field, and the keys
@@ -284,7 +415,7 @@ func readFields(
 		at := path + ".fields." + strconv.Itoa(j)
 		if other, ok := claimed[f.Channel]; ok {
 			f.Disabled = true
-			note(at, "binds no channel, because "+other+" also writes channel "+
+			note(at, "was disabled, because "+other+" also writes channel "+
 				strconv.FormatUint(uint64(f.Channel), 10))
 			continue
 		}

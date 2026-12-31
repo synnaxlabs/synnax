@@ -20,10 +20,13 @@ const client = createTestClient();
 
 const ACTIVATED: license.Info = { state: "ok", warning: "", fingerprint: ["a"] };
 
-/** A license client whose Core answers every request with info. */
-const createClient = (info: license.Info): license.Client =>
+/** A license client whose Core answers every request with info, or through send. */
+const createClient = (
+  info: license.Info,
+  send = vi.fn().mockResolvedValue(info),
+): license.Client =>
   new license.Client({
-    unary: { send: vi.fn().mockResolvedValue(info), use: vi.fn() },
+    unary: { send, use: vi.fn() },
     connection: {
       status: connection.DEFAULT_STATUS,
       onChange: () => () => {},
@@ -70,6 +73,18 @@ describe("license", () => {
     it("should cache an activated license", async () => {
       const licenses = createClient(ACTIVATED);
       await licenses.activate("key");
+      expect(licenses.watch().getCached()).toEqual(ACTIVATED);
+    });
+
+    it("should keep a license activated while the first read is in flight", async () => {
+      const { promise: read, resolve: land } = Promise.withResolvers<license.Info>();
+      const send = vi.fn().mockReturnValueOnce(read).mockResolvedValue(ACTIVATED);
+      const licenses = createClient(ACTIVATED, send);
+      const retrieved = licenses.retrieve();
+      await expect.poll(() => send.mock.calls.length).toBe(1);
+      await licenses.activate("key");
+      land({ state: "missing", warning: "", fingerprint: ["a"] });
+      await retrieved;
       expect(licenses.watch().getCached()).toEqual(ACTIVATED);
     });
 

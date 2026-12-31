@@ -15,7 +15,7 @@ import { actions } from "@/actions";
 import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
+import { compact, createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -65,6 +65,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   schematics: schematicZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
@@ -118,8 +119,9 @@ export class Client extends actions.Retriever<
         dispatchReqZ,
         dispatchResZ,
       ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
@@ -177,37 +179,38 @@ export class Client extends actions.Retriever<
 
   async create(
     schematic: New,
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic>;
   async create(
     schematics: New[],
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic[]>;
   async create(
     schematics: New | New[],
-    opts: query.WriteOptions<Schematic[]> = {},
+    opts: query.CreateOptions<Schematic[]> = {},
   ): Promise<Schematic | Schematic[]> {
     const isMany = Array.isArray(schematics);
     const optimistic = array
       .toArray(schematics)
       .map((s) => zod.parse(schematicZ, s, { label: "schematic" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/schematic/create",
-              { dispatchKey, schematics: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.schematics);
-    return isMany ? res.schematics : res.schematics[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/schematic/create",
+            {
+              dispatchKey,
+              schematics: optimistic,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).schematics,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

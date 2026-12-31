@@ -10,7 +10,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { POST as createRoute } from "@/pages/api/referrals";
+import { POST } from "@/pages/api/referrals";
 import { POST as mailRoute } from "@/pages/api/referrals/[key]/mail";
 import { POST as visitRoute } from "@/pages/api/referrals/[key]/visit";
 import { schema } from "@/server/db";
@@ -62,27 +62,27 @@ describe("referral routes", () => {
 
   describe("POST /api/referrals", () => {
     it("should refuse a visitor who is not logged in", async () => {
-      const res = await h.call(createRoute, { body: { recipient: "Ada" } });
+      const res = await h.call(POST, { body: { recipient: "Ada" } });
       expect(res.status).toBe(401);
     });
 
     it("should refuse a user who is not staff", async () => {
       h.signIn(ADA);
-      const res = await h.call(createRoute, { body: { recipient: "Bob" } });
+      const res = await h.call(POST, { body: { recipient: "Bob" } });
       expect(res.status).toBe(403);
       expect(await body(res)).toEqual({ error: "Staff only" });
     });
 
     it("should refuse a link for nobody", async () => {
       h.signIn(STAFF);
-      const res = await h.call(createRoute, { body: { recipient: "  " } });
+      const res = await h.call(POST, { body: { recipient: "  " } });
       expect(res.status).toBe(400);
       expect(await body(res)).toEqual({ error: "Say who the link is for" });
     });
 
     it("should make a link with a short random key", async () => {
       h.signIn(STAFF);
-      const res = await h.call(createRoute, { body: { recipient: " Ada " } });
+      const res = await h.call(POST, { body: { recipient: " Ada " } });
       expect(res.status).toBe(200);
       const { key } = await body<{ key: string }>(res);
       expect(key).toMatch(/^[A-Za-z0-9_-]{12}$/);

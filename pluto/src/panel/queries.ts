@@ -203,6 +203,8 @@ export const useRoot = Scope.bindHook(createSelector(({ root }) => root));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useIcon = Scope.bindHook(createSelector(({ icon }) => icon));
 
 /** Reports whether the panel is a draft, which has an owner. */
@@ -268,6 +270,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, panel.Pa
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.panels.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

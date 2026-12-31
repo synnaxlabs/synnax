@@ -11,6 +11,9 @@ package mqtt_test
 
 import (
 	"context"
+	"log/slog"
+	"net"
+	"net/url"
 	"runtime"
 	"strings"
 	"sync"
@@ -19,11 +22,12 @@ import (
 	"uuid"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
+	"github.com/eclipse/paho.mqtt.golang/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -181,6 +185,8 @@ func (c *stallingClient) Publish(
 type subscribeStall struct {
 	// stalled is true once a subscribe stalled.
 	stalled atomic.Bool
+	// operationTimeout is the operation timeout of the factory. Zero keeps the default.
+	operationTimeout time.Duration
 }
 
 func (s *subscribeStall) factory() driver.Factory {
@@ -193,6 +199,7 @@ func (s *subscribeStall) factory() driver.Factory {
 		Framer:      framerSvc,
 		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         64,
+		OperationTimeout:  s.operationTimeout,
 		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &subscribeStallingClient{Client: paho.NewClient(opts), stall: s}
@@ -214,6 +221,163 @@ func (c *subscribeStallingClient) Subscribe(
 		return c.Client.Subscribe(topic, qos, callback)
 	}
 	return stalledToken{}
+}
+
+// heldCall holds the first subscribe or unsubscribe of its factory's clients until the
+// connection of that client closes. The client is a real one, so it fails or blocks the
+// call as it does when the connection closes under it.
+type heldCall struct {
+	// line is the line that Paho logs in the held call after it checked the connection
+	// and before it queues the packet.
+	line string
+	// queued holds the call at line, in place of before the call. The client then
+	// blocks for the write timeout.
+	queued bool
+	ins    alamos.Instrumentation
+	taken  atomic.Bool
+	// client receives the client whose call is held.
+	client chan paho.Client
+	// release closes to let the held call go on.
+	release chan struct{}
+	// returned closes when the held call returns.
+	returned chan struct{}
+}
+
+const (
+	subscribeLine   = "subscribe packet"
+	unsubscribeLine = "sending unsubscribe message"
+)
+
+func newHeldCall(line string, queued bool) *heldCall {
+	return &heldCall{
+		line:     line,
+		queued:   queued,
+		client:   make(chan paho.Client, 1),
+		release:  make(chan struct{}),
+		returned: make(chan struct{}),
+	}
+}
+
+// heldCallTimeout is the operation timeout of the factory of a heldCall. It is longer
+// than the default timeout of Eventually, so a start or stop that waits for it fails.
+const heldCallTimeout = 3 * time.Second
+
+func (h *heldCall) factory() driver.Factory {
+	GinkgoHelper()
+	cfg := factoryConfig(64)
+	cfg.Instrumentation = h.ins
+	cfg.OperationTimeout = heldCallTimeout
+	cfg.NewClient = func(opts *paho.ClientOptions) paho.Client {
+		c := &holdingClient{held: h}
+		if h.queued {
+			opts.SetLogger(slog.New(&holdingLogHandler{
+				Handler: slog.DiscardHandler, client: c,
+			}))
+		}
+		c.Client = paho.NewClient(opts)
+		return c
+	}
+	return runFactory(cfg)
+}
+
+// closeUnder waits for the held call, calls closeConn, and lets the call go on once the
+// connection of its client is closed. A failed check also lets it go on, so that the
+// task can stop.
+func (h *heldCall) closeUnder(closeConn func()) {
+	GinkgoHelper()
+	defer close(h.release)
+	var client paho.Client
+	Eventually(h.client).Should(Receive(&client))
+	closeConn()
+	Eventually(client.IsConnectionOpen).Should(BeFalse())
+}
+
+func (h *heldCall) hold(c paho.Client) {
+	h.client <- c
+	<-h.release
+}
+
+type holdingClient struct {
+	paho.Client
+	held *heldCall
+}
+
+func (c *holdingClient) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	return c.call(subscribeLine, func() paho.Token {
+		return c.Client.Subscribe(topic, qos, callback)
+	})
+}
+
+func (c *holdingClient) Unsubscribe(topics ...string) paho.Token {
+	return c.call(unsubscribeLine, func() paho.Token {
+		return c.Client.Unsubscribe(topics...)
+	})
+}
+
+func (c *holdingClient) call(line string, call func() paho.Token) paho.Token {
+	if c.held.line != line || !c.held.taken.CompareAndSwap(false, true) {
+		return call()
+	}
+	defer close(c.held.returned)
+	if !c.held.queued {
+		c.held.hold(c.Client)
+	}
+	return call()
+}
+
+// holdingLogHandler holds the call of client at the line of its heldCall.
+type holdingLogHandler struct {
+	slog.Handler
+	client *holdingClient
+	seen   atomic.Bool
+}
+
+func (h *holdingLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *holdingLogHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == h.client.held.line && h.seen.CompareAndSwap(false, true) {
+		h.client.held.hold(h.client.Client)
+	}
+	return nil
+}
+
+// brokenSubscribeFactory returns a factory whose first subscribe fails to write to the
+// network, as on a connection that the network reset. The broker sees no drop before
+// the client closes the connection.
+func brokenSubscribeFactory() driver.Factory {
+	GinkgoHelper()
+	var broken atomic.Bool
+	cfg := factoryConfig(64)
+	cfg.NewClient = func(opts *paho.ClientOptions) paho.Client {
+		open := opts.CustomOpenConnectionFn
+		return paho.NewClient(opts.SetCustomOpenConnectionFn(
+			func(uri *url.URL, opts paho.ClientOptions) (net.Conn, error) {
+				conn, err := open(uri, opts)
+				if err != nil {
+					return nil, err
+				}
+				return &brokenSubscribeConn{Conn: conn, broken: &broken}, nil
+			},
+		))
+	}
+	return runFactory(cfg)
+}
+
+type brokenSubscribeConn struct {
+	net.Conn
+	broken *atomic.Bool
+}
+
+func (c *brokenSubscribeConn) Write(p []byte) (int, error) {
+	if len(p) > 0 && p[0]>>4 == packets.Subscribe &&
+		c.broken.CompareAndSwap(false, true) {
+		return 0, errors.New("connection reset by peer")
+	}
+	return c.Conn.Write(p)
 }
 
 // createRack creates a rack that runs the MQTT integration, for the brokers and tasks
@@ -239,7 +403,7 @@ func createBroker(
 	edits ...func(*mqttbroker.Broker),
 ) mqttbroker.Broker {
 	GinkgoHelper()
-	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker"}
+	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker " + uuid.New().String()}
 	b.SetDefaults()
 	b.Address.Host = "127.0.0.1"
 	if port != 0 {
@@ -283,9 +447,8 @@ func createChannels(
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    dt,
-			Leaseholder: host,
+			Name:     UniqueChannelName(),
+			DataType: dt,
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -300,10 +463,10 @@ func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Chan
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    dt,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     UniqueChannelName(),
+			DataType: dt,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

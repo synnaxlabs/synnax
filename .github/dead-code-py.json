@@ -1,6 +1,11 @@
 {
   "client/py/examples/opcua/sim.py": ["unused variable 'iserver'"],
   "client/py/synnax/channel/client.py": [
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
+    "unused variable 'global_'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'",
@@ -29,6 +34,11 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
+  "client/py/synnax/retention/client.py": [
+    "unused variable 'has_target'",
+    "unused variable 'has_target'",
+    "unused variable 'has_target'"
+  ],
   "client/py/synnax/schematic/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
@@ -49,11 +59,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/tests/test_frame_streamer.py": [
-    "unused variable 'req_t'",
-    "unused variable 'req_t'"
-  ],
-  "client/py/tests/test_frame_writer.py": ["unused variable 'req_t'"],
   "freighter/py/freighter/stream.py": [
     "unused variable 'req_t'",
     "unused variable 'req_t'"

@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { DataType, NotFoundError } from "@/index";
+import { DataType, NotFoundError, PathError, ValidationError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
@@ -115,8 +115,8 @@ describe("Status", () => {
 
     it("should keep the stored labels on an update and ignore the carried ones", async () => {
       const [held, carried] = await client.labels.create([
-        { name: "Held", color: { type: "fixed", value: "#0000FF" } },
-        { name: "Carried", color: { type: "fixed", value: "#FF0000" } },
+        { name: `Held ${id.create()}`, color: { type: "fixed", value: "#0000FF" } },
+        { name: `Carried ${id.create()}`, color: { type: "fixed", value: "#FF0000" } },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -616,7 +616,7 @@ describe("Status", () => {
         time: TimeStamp.now(),
       });
       const l = await client.labels.create({
-        name: "dispatch",
+        name: `dispatch ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       await client.statuses.dispatch(
@@ -640,7 +640,7 @@ describe("Status", () => {
           key,
           status.set({ path: ["message"], value: "changed" }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toSatisfy(ValidationError.matches);
       expect((await createTestClient().statuses.retrieve({ key })).message).toBe(
         "keep me",
       );
@@ -661,8 +661,14 @@ describe("Status", () => {
     };
     const createLabels = async () =>
       await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
     const labelsOf = async (key: status.Key) =>
       (await createTestClient().statuses.retrieve({ key })).labels.toSorted();
@@ -677,7 +683,10 @@ describe("Status", () => {
     it("should keep labels in the order they were added", async () => {
       const [l1, l2] = await createLabels();
       const [l3] = await client.labels.create([
-        { name: "Label Three", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label Three ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = await createStatus();
       await client.statuses.editLabels(key, { added: [l1.key] });
@@ -749,7 +758,7 @@ describe("Status", () => {
     it("should send the edits of a status in the order they were made", async () => {
       const labels = await client.labels.create(
         [1, 2, 3, 4, 5].map((i) => ({
-          name: `Label ${i}`,
+          name: `Label ${i} ${id.create()}`,
           color: { type: "fixed" as const, value: "#E774D0" },
         })),
       );
@@ -794,8 +803,14 @@ describe("Status", () => {
   describe("setLabelsRequest", () => {
     it("should replace the labels in the same batch as a set", async () => {
       const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+        {
+          name: `Label One ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
+        {
+          name: `Label Two ${id.create()}`,
+          color: { type: "fixed", value: "#E774D0" },
+        },
       ]);
       const key = uuid.create();
       await client.statuses.set({
@@ -834,7 +849,9 @@ describe("Status", () => {
 
       await client.statuses.delete(s.key);
 
-      await expect(async () => await client.statuses.retrieve(s.key)).rejects.toThrow();
+      await expect(async () => await client.statuses.retrieve(s.key)).rejects.toThrow(
+        NotFoundError,
+      );
     });
 
     it("should delete multiple statuses", async () => {
@@ -876,11 +893,11 @@ describe("Status", () => {
   describe("with labels", () => {
     it("should correctly retrieve a status with labels attached", async () => {
       const label1 = await client.labels.create({
-        name: "Label 1",
+        name: `Label 1 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
       const label2 = await client.labels.create({
-        name: "Label 2",
+        name: `Label 2 ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const stat = await client.statuses.set({
@@ -902,7 +919,7 @@ describe("Status", () => {
 
     it("should update a subscribed labels answer when labels change", async () => {
       const lbl = await client.labels.create({
-        name: "Membership Label",
+        name: `Membership Label ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const member = uuid.create();
@@ -1237,7 +1254,7 @@ describe("fromException", () => {
     expect(s.variant).toBe("error");
     expect(s.name).toBe("");
     expect(s.message).toBe(HEADING);
-    expect(s.description).toBe("boom");
+    expect(s.description).toBe("Boom");
     expect(typeof s.details.stack).toBe("string");
     expect(s.details.error).toBeInstanceOf(Error);
   });
@@ -1249,7 +1266,7 @@ describe("fromException", () => {
     });
     expect(s.name).toBe("Main schematic");
     expect(s.message).toBe("Failed to export");
-    expect(s.description).toBe("boom");
+    expect(s.description).toBe("Boom");
   });
 
   it("should append the cause chain to the error message", () => {
@@ -1259,8 +1276,32 @@ describe("fromException", () => {
     const s = status.fromException(err, "Failed to load projects");
     expect(s.message).toBe("Failed to load projects");
     expect(s.description).toBe(
-      "failed to reconcile projects cache: projects not found: query",
+      "Failed to reconcile projects cache: projects not found: query",
     );
+  });
+
+  it("should keep the case of a quoted value at the start of the error", () => {
+    const s = status.fromException(new Error('"pump" is taken'), HEADING);
+    expect(s.description).toBe('"pump" is taken');
+  });
+
+  it.each([
+    [["name"], "Name: required"],
+    [["data_type"], 'Field "data_type": required'],
+    [["records", "0", "name"], 'Field "records.0.name": required'],
+  ])("should start the text of an error at the path %j with a word", (path, text) => {
+    const err = new PathError(path, new Error("required"));
+    expect(status.fromException(err, HEADING).description).toBe(text);
+  });
+
+  it("should keep the text of a status that a person or a script wrote", () => {
+    const written = status.create({
+      variant: "error",
+      message: "abort",
+      description: "pressure over limit",
+    });
+    const s = status.fromException(status.toError(written), HEADING);
+    expect(s.description).toBe("abort. pressure over limit");
   });
 
   it("should put the heading's description before the error", () => {
@@ -1323,7 +1364,7 @@ describe("fromException", () => {
     const err = new MessageOnlyError("outer", { cause: new Error("inner") });
     const s = status.fromException(err, HEADING);
     expect(s.message).toBe(HEADING);
-    expect(s.description).toBe("Failed to parse task config. outer: inner");
+    expect(s.description).toBe("Failed to parse task config. Outer: inner");
   });
 
   it("should leave out an empty toStatus() description", () => {
@@ -1341,7 +1382,7 @@ describe("fromException", () => {
       new Error("", { cause: new Error("inner") }),
       HEADING,
     );
-    expect(s.description).toBe("inner");
+    expect(s.description).toBe("Inner");
   });
 
   it("should merge custom toStatus() details with the stack and original error", () => {

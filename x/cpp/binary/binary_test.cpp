@@ -24,10 +24,17 @@ TEST(BinaryWriter, testUint8Write) {
     writer.uint8(0x34);
     writer.uint8(0x56);
 
-    ASSERT_EQ(buffer.size(), 3);
-    ASSERT_EQ(buffer[0], 0x12);
-    ASSERT_EQ(buffer[1], 0x34);
-    ASSERT_EQ(buffer[2], 0x56);
+    ASSERT_EQ(buffer, (std::vector<uint8_t>{0x12, 0x34, 0x56}));
+}
+
+/// @brief it should correctly write a uint16 value in little-endian byte order.
+TEST(BinaryWriter, testUint16Write) {
+    std::vector<uint8_t> buffer;
+    Writer writer(buffer, 3);
+
+    writer.uint16(0x1234);
+
+    ASSERT_EQ(buffer, (std::vector<uint8_t>{0x34, 0x12, 0x00}));
 }
 
 /// @brief it should correctly write a uint32 value in little-endian byte order.
@@ -37,12 +44,7 @@ TEST(BinaryWriter, testUint32Write) {
 
     writer.uint32(0x12345678);
 
-    ASSERT_EQ(buffer.size(), 5);
-    ASSERT_EQ(buffer[0], 0x78);
-    ASSERT_EQ(buffer[1], 0x56);
-    ASSERT_EQ(buffer[2], 0x34);
-    ASSERT_EQ(buffer[3], 0x12);
-    ASSERT_EQ(buffer[4], 0x00);
+    ASSERT_EQ(buffer, (std::vector<uint8_t>{0x78, 0x56, 0x34, 0x12, 0x00}));
 }
 
 /// @brief it should correctly write a uint64 value in little-endian byte order.
@@ -52,15 +54,10 @@ TEST(BinaryWriter, testUint64Write) {
 
     writer.uint64(0x1234567890ABCDEF);
 
-    ASSERT_EQ(buffer.size(), 8);
-    ASSERT_EQ(buffer[0], 0xEF);
-    ASSERT_EQ(buffer[1], 0xCD);
-    ASSERT_EQ(buffer[2], 0xAB);
-    ASSERT_EQ(buffer[3], 0x90);
-    ASSERT_EQ(buffer[4], 0x78);
-    ASSERT_EQ(buffer[5], 0x56);
-    ASSERT_EQ(buffer[6], 0x34);
-    ASSERT_EQ(buffer[7], 0x12);
+    ASSERT_EQ(
+        buffer,
+        (std::vector<uint8_t>{0xEF, 0xCD, 0xAB, 0x90, 0x78, 0x56, 0x34, 0x12})
+    );
 }
 
 /// @brief it should correctly write raw bytes to a buffer.
@@ -71,12 +68,7 @@ TEST(BinaryWriter, testRawWrite) {
     const uint8_t data[] = {0x12, 0x34, 0x56, 0x78, 0x90};
     writer.write(data, 5);
 
-    ASSERT_EQ(buffer.size(), 5);
-    ASSERT_EQ(buffer[0], 0x12);
-    ASSERT_EQ(buffer[1], 0x34);
-    ASSERT_EQ(buffer[2], 0x56);
-    ASSERT_EQ(buffer[3], 0x78);
-    ASSERT_EQ(buffer[4], 0x90);
+    ASSERT_EQ(buffer, (std::vector<uint8_t>{0x12, 0x34, 0x56, 0x78, 0x90}));
 }
 
 /// @brief it should correctly write a sequence of different types to a buffer.

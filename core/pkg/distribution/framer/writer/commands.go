@@ -102,9 +102,8 @@ func (cs *controls) openCommands(
 
 // piece is what one Cesium call of the running write stored for c on clock: the clock
 // of c, or one that storage moved a channel of c to. A sample and its stamp have the
-// same alignment. A writer with Config.TimeOf can write a sample before its stamp, so a
-// piece can hold one without the other. Two pieces of a clock can hold other channels,
-// since each call reads control.
+// same alignment. Two pieces of a clock can hold other channels, since each call reads
+// control.
 type piece struct {
 	c     *clockWriter
 	clock cesium.ChannelKey
@@ -148,11 +147,11 @@ func (s *session) addPieces(c *clockWriter, fr cesium.Frame) {
 func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
 	var (
 		old     []Late
-		arrival = telem.NewTimeStamp(s.clock.Now())
+		arrival = telem.NewTimeStamp(s.svc.cfg.Clock.Now())
 	)
 	for i := range s.pieces {
 		p := &s.pieces[i]
-		if s.skipsLate {
+		if *s.cfg.SkipsLate {
 			old = s.removeOld(p, old)
 		}
 		s.recordCommands(*p, arrival)
@@ -185,7 +184,7 @@ func (s *session) removeOld(p *piece, old []Late) []Late {
 		if t == nil {
 			continue
 		}
-		last := t.besides(s.subject)
+		last := t.besides(s.cfg.ControlSubject.Key)
 		n, stamp := samplesBefore(series, stamps, last-telem.TimeStamp(maxCommandAge))
 		if n == 0 {
 			continue
@@ -283,7 +282,7 @@ func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
 	at := min(stampAt(stamps, n-1), arrival)
 	for key, series := range p.fr.Entries() {
 		if t := s.commands[key]; t != nil && series.Len() > 0 {
-			t.add(s.subject, at)
+			t.add(s.cfg.ControlSubject.Key, at)
 		}
 	}
 }

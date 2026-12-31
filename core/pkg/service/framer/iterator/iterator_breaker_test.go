@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -34,10 +33,10 @@ var _ = Describe("Iterator breaker", func() {
 			DataType: telem.Float32T,
 		}
 		output := channel.Channel{
-			Name:        "brk_output",
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: distnode.KeyFree,
+			Name:     "brk_output",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)

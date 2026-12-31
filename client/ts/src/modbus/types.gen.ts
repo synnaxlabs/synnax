@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { modbusServer } from "@/modbus/server";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const registerValueZSchema = z.object({
   /** dataType is the data type the register contents are interpreted as. */
@@ -197,6 +198,13 @@ const holdingRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("holding_register"),
+    /**
+     * scale is the key of the scale that turns the reading into the value of the channel,
+     * if any.
+     */
+    scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type HoldingRegisterReadChannelZSchema = typeof holdingRegisterReadChannelZSchema;
 export interface HoldingRegisterReadChannelZ extends HoldingRegisterReadChannelZSchema {}
@@ -213,6 +221,13 @@ const inputRegisterReadChannelZSchema = baseReadChannelZ
   .extend(registerValueZ.shape)
   .extend({
     type: z.literal("input_register"),
+    /**
+     * scale is the key of the scale that turns the reading into the value of the channel,
+     * if any.
+     */
+    scale: zod.nullToUndefined(scale.keyZ),
+    /** raw says where the task saves the readings, if it does. */
+    raw: zod.nullToUndefined(scale.rawReadingsZ),
   });
 type InputRegisterReadChannelZSchema = typeof inputRegisterReadChannelZSchema;
 export interface InputRegisterReadChannelZ extends InputRegisterReadChannelZSchema {}

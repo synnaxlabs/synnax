@@ -107,17 +107,7 @@ func BenchmarkLookupQueryViaIndex(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(nameIdx.Filter(target)),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 1 {
-					b.Fatalf("expected 1 result, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, nameIdx.Filter(target), 1)
 			}
 		})
 	}
@@ -136,19 +126,16 @@ func BenchmarkLookupQueryViaScan(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
-							return e.Name == target, nil
-						})),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 1 {
-					b.Fatalf("expected 1 result, got %d", len(out))
-				}
+				expectRetrieved(
+					b,
+					ctx,
+					db,
+					table,
+					gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+						return e.Name == target, nil
+					}),
+					1,
+				)
 			}
 		})
 	}
@@ -348,6 +335,27 @@ func seedBenchDB(b *testing.B, size int) *gorp.DB {
 	return db
 }
 
+// expectRetrieved retrieves the entries of table that match filter, and fails b when
+// the retrieve fails or finds other than want entries.
+func expectRetrieved(
+	b *testing.B,
+	ctx context.Context,
+	db *gorp.DB,
+	table *gorp.Table[int32, *indexBenchEntry],
+	filter gorp.Filter[int32, *indexBenchEntry],
+	want int,
+) {
+	b.Helper()
+	var out []indexBenchEntry
+	if err := gorp.BindValues(table.NewRetrieve().Where(filter), &out).
+		Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	if len(out) != want {
+		b.Fatalf("expected %d results, got %d", want, len(out))
+	}
+}
+
 // openIndexBenchTable opens a table on db with indexes and closes it when the benchmark
 // ends.
 func openIndexBenchTable(
@@ -409,20 +417,10 @@ func BenchmarkComposeAndIndexed(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(gorp.And(
-							nameIdx.Filter(targetName),
-							categoryIdx.Filter(targetCat),
-						)),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 1 {
-					b.Fatalf("expected 1 result, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, gorp.And(
+					nameIdx.Filter(targetName),
+					categoryIdx.Filter(targetCat),
+				), 1)
 			}
 		})
 	}
@@ -443,28 +441,18 @@ func BenchmarkComposeAndScan(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(gorp.And(
-							gorp.Match(
-								func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
-									return e.Name == targetName, nil
-								},
-							),
-							gorp.Match(
-								func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
-									return e.Category == targetCat, nil
-								},
-							),
-						)),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 1 {
-					b.Fatalf("expected 1 result, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, gorp.And(
+					gorp.Match(
+						func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+							return e.Name == targetName, nil
+						},
+					),
+					gorp.Match(
+						func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+							return e.Category == targetCat, nil
+						},
+					),
+				), 1)
 			}
 		})
 	}
@@ -484,20 +472,10 @@ func BenchmarkComposeOrIndexed(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(gorp.Or(
-							nameIdx.Filter(targetA),
-							nameIdx.Filter(targetB),
-						)),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 2 {
-					b.Fatalf("expected 2 results, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, gorp.Or(
+					nameIdx.Filter(targetA),
+					nameIdx.Filter(targetB),
+				), 2)
 			}
 		})
 	}
@@ -521,17 +499,7 @@ func BenchmarkComposeOrIndexedShared(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(shared),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 2 {
-					b.Fatalf("expected 2 results, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, shared, 2)
 			}
 		})
 	}
@@ -553,17 +521,7 @@ func BenchmarkComposeNestedAnd(b *testing.B) {
 					categoryIdx.Filter(targetCat),
 				)
 				outer := gorp.And(inner, nameIdx.Filter(targetName))
-				var out []indexBenchEntry
-				if err := gorp.BindValues(
-					table.NewRetrieve().
-						Where(outer),
-					&out,
-				).Exec(ctx, db); err != nil {
-					b.Fatal(err)
-				}
-				if len(out) != 1 {
-					b.Fatalf("expected 1 result, got %d", len(out))
-				}
+				expectRetrieved(b, ctx, db, table, outer, 1)
 			}
 		})
 	}

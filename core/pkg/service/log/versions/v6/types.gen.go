@@ -16,12 +16,14 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"strconv"
+	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -107,6 +109,11 @@ type Log struct {
 	Channels []ChannelEntry `json:"channels" msgpack:"channels"`
 	// TimestampPrecision is the precision of displayed timestamps (0-9).
 	TimestampPrecision uint8 `json:"timestamp_precision" msgpack:"timestamp_precision"`
+	// TextStyle is the size and weight of every line of the log.
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
+	// TextColor is the color of the text, a named color or a fixed color. Absent uses
+	// the color of the text style, or else the text color of the theme.
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
 	// ChannelNamesHidden is true when channel names are hidden.
 	ChannelNamesHidden bool `json:"channel_names_hidden" msgpack:"channel_names_hidden"`
 	// TimestampsHidden is true when entry timestamps are hidden.
@@ -121,6 +128,12 @@ type Log struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (l *Log) SetDefaults() {
+	l.TimestampPrecision = 3
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		l.TextStyle.Variant = v0
+	}
 	l.TimeZone = "local"
 }
 
@@ -152,6 +165,10 @@ func (l Log) Validate() error {
 	v.LessThanEq("timestamp_precision", l.TimestampPrecision, 9)
 	for i := range l.Channels {
 		v.Exec(func() error { return validate.PathedError(l.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
+	}
+	v.Exec(func() error { return validate.PathedError(l.TextStyle.Validate(), "text_style") })
+	if l.TextColor != nil {
+		v.Exec(func() error { return validate.PathedError(l.TextColor.Validate(), "text_color") })
 	}
 	return v.Error()
 }

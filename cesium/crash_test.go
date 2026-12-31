@@ -337,11 +337,24 @@ func commitFrame(
 			clock = ch.Clock()
 		}
 	}
+	return commitOn(ctx, db, clock, start, cstestutil.Types(chs...), fr)
+}
+
+// commitOn writes fr from start with one writer on clock, with the data types of
+// types, commits it, and closes the writer.
+func commitOn(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	start telem.TimeStamp,
+	types map[cesium.ChannelKey]telem.DataType,
+	fr cesium.Frame,
+) error {
 	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
+		Channels: fr.KeysSlice(),
 		Clock:    clock,
 		Start:    start,
-		Types:    cstestutil.Types(chs...),
+		Types:    types,
 	})
 	if err != nil {
 		return err

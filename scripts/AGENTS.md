@@ -34,6 +34,9 @@ easy to get wrong by hand.
 - `python3 scripts/check_client_includes_cpp.py` reports C++ files in `driver` and
   `arc/cpp` that include `client/cpp/synnax.h` but do not use the `Synnax` client.
   Include the client modules the file uses instead. The C++ test job runs it.
+- `python3 scripts/check_test_briefs_cpp.py [paths...]` reports C++ tests with no
+  `/// @brief it should ...` comment above their `TEST` or `TEST_F`. No CI job runs it
+  until the existing tests have briefs.
 
 Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo script.
 
@@ -107,11 +110,15 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   relative), then `git add --intent-to-add` so new generated files show up in
   `git diff`. Verifies generated Go output is checked in and current; not a fix-up.
 
+- `python3 scripts/common_passwords.py` writes the list of common passwords that the
+  Core refuses, `core/pkg/service/auth/password/common.txt`. It downloads about 150 MB
+  from pinned commits.
+
 ## Agents
 
-- `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####` — sends an
-  `agent-task` dispatch that asks a remote agent to fix a Linear issue, then prints the
-  run link. Used by the `bug-from-email` skill.
+- `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] [--repo owner/name] SY-####`
+  — sends an `agent-task` dispatch that asks a remote agent to fix a Linear issue, then
+  prints the run link. Used by the `bug-from-email` skill.
 
 ## Versioning and release
 
@@ -131,9 +138,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 ## Bazel
 
 - `run_bazel.sh <bazel arguments...>` — runs Bazel, and recovers once from an external
-  repo that a repo contents cache deletion left unloadable, or from a link against
-  archives a dependency bump made stale. Only the Windows CI steps use it, because those
-  runners hold one output base for weeks.
+  repo that a repo contents cache deletion left unloadable, or from an external link or
+  compile against outputs of another dependency version. Only the Windows CI steps use
+  it, because those runners hold one output base for weeks.
 
 ## Coding agents
 
@@ -239,6 +246,15 @@ again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 The agent deploy skips a stopped runner that AWS has no capacity to start, spot or
 on-demand, and puts a warning on the run. That runner updates its agent when it starts,
 but it keeps its old start scripts and services until a later agent deploy reaches it.
+
+On Ubuntu, `runner-updates.service` runs `security_updates.py` at boot, once a day, and
+the GitHub runner starts once it reports ready. The package timers of Ubuntu stay
+masked, because they fire minutes after a boot, during a job. A run that is not done 110
+s after the boot stops, and goes on at a boot at least an hour later, so a large backlog
+takes a few boots. The runner starts 150 s after the boot at the latest, which must stay
+below `--boot-grace` in `controller.py`. Packages from outside Ubuntu, such as Docker
+and LLVM, never change. `uv run updates_check.py` lists the runners that are behind,
+stopped ones included, from the reports in SSM Compliance.
 
 A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
 instance the `RunnerAgent` tag, with the name its agent reports under as the value. It

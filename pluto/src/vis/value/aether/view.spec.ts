@@ -39,10 +39,10 @@ const mount = () => {
   const setRegion = (region: box.Box): void =>
     m.stack.driver.update(path, value.View.TYPE, { region });
   setRegion(REGION);
-  const source = telemTest.source<string>("0");
+  const source = telemTest.source<number>(0);
   m.stack.driver.update([...path, "value"], value.Value.TYPE, {
     box: box.construct(0, 0, box.width(REGION), box.height(REGION)),
-    telem: telemTest.stringSourceSpec(source),
+    telem: telemTest.numberSourceSpec(source),
     clip: true,
   });
   m.frame();
@@ -78,7 +78,7 @@ describe("View", () => {
 
   it("should draw again when its value changes, on the text canvas only", () => {
     const m = mount();
-    m.source.setValue("1");
+    m.source.setValue(1);
     m.frame();
     const { requests } = m.stats();
     expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
@@ -97,7 +97,7 @@ describe("View", () => {
 
   it("should draw nothing after it goes", () => {
     const m = mount();
-    m.source.setValue("1");
+    m.source.setValue(1);
     m.remove();
     m.frame();
     expect(textAt(m.recorder.upper2d.calls)).toBeNull();
@@ -108,7 +108,7 @@ describe("View", () => {
     vi.spyOn(m.value, "draw").mockImplementation(() => {
       throw new Error("no ink");
     });
-    m.source.setValue("1");
+    m.source.setValue(1);
     expect(() => m.frame()).not.toThrow();
     expect(m.stack.providers.status?.state.statuses.at(-1)?.message).toBe(
       "Failed to render value",

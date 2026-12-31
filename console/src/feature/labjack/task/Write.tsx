@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, labjack, NotFoundError } from "@synnaxlabs/client";
+import { channel, labjack, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { deep, errors, id, primitive } from "@synnaxlabs/x";
-import type { FC } from "react";
+import { deep, id, primitive } from "@synnaxlabs/x";
+import { type FC, useState } from "react";
+import type { z } from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { uniqueTerminalsZ } from "@/feature/labjack/task/checks";
@@ -28,6 +29,7 @@ import { SelectWriteChannelType } from "@/feature/labjack/task/SelectWriteChanne
 import {
   createWriteChannel,
   deployWriteConfigZ,
+  WRITE_CHANNEL_SCHEMAS,
   WRITE_SCHEMAS,
   type WriteChannel,
   type WriteChannelType,
@@ -35,6 +37,7 @@ import {
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
@@ -44,6 +47,7 @@ const Properties = () => (
     <Device.Select />
     <Flex.Box x>
       <Task.Fields.StateUpdateRate />
+      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -54,15 +58,6 @@ const commandName = (c: WriteChannel, identifier: string): string =>
     ? c.cmdChannelName
     : `${identifier}_${c.port}_cmd`;
 
-/** The name a channel's state channel shows by. */
-const stateName = (c: WriteChannel, identifier: string): string =>
-  primitive.isNonZero(c.stateChannelName)
-    ? c.stateChannelName
-    : `${identifier}_${c.port}_state`;
-
-const portOf = (c: WriteChannel): string =>
-  `${convertWriteChannelTypeToPortType(c.type)}/${c.port}`;
-
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   device: Device.View;
 }
@@ -70,6 +65,7 @@ interface ChannelListItemProps extends Task.ChannelListItemProps {
 const COLUMNS: List.Column[] = [
   { name: "Type", width: "24rem", field: true },
   { name: "Port", width: "22rem", field: true },
+  { name: "Scale", width: "22rem", field: true },
 ];
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
@@ -78,17 +74,18 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const entry = path.config.channels[rest.itemKey];
   const { get, set } = PForm.useContext();
   const item = PForm.useFieldValue(entry);
-  const skipped = Task.useSkipped(path.config.channels, rest.itemKey, portOf);
-  const { port, type, cmdChannel, stateChannel } = item;
-  return (
+  const { port, type, cmdChannel, stateChannel, disabled } = item;
+  const [scaling, setScaling] = useState(false);
+  const scalePath =
+    type === "analog" ? deep.variant(entry, "type", type).scale : undefined;
+  const listItem = (
     <Task.Views.ListChannelItem
       {...rest}
       path={entry}
       channel={cmdChannel}
-      defaultName={commandName(item, identifier)}
       stateChannel={stateChannel}
-      stateDefaultName={stateName(item, identifier)}
-      skipped={skipped}
+      skipped={disabled}
+      selectable
     >
       <List.Cell>
         <PForm.Field<WriteChannelType>
@@ -105,7 +102,7 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
               Port.getOpen(others, model, [portType]) ??
               Device.PORTS[model][portType][0]
             ).key;
-            set(entry, { ...item, type: value, port });
+            set(entry, moveTo(item, value, port));
           }}
         >
           {selectWriteChannelType}
@@ -135,11 +132,45 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
           )}
         </PForm.Field>
       </List.Cell>
+      <List.Cell>
+        {scalePath != null && (
+          <Scale.Toggle path={scalePath} open={scaling} onOpenChange={setScaling} />
+        )}
+      </List.Cell>
     </Task.Views.ListChannelItem>
+  );
+  return (
+    <>
+      {listItem}
+      {scaling && scalePath != null && (
+        <Scale.Drawer
+          path={scalePath}
+          channelPath={entry.cmdChannel}
+          stateChannel={stateChannel}
+          channels={path.config.channels}
+          unit="V"
+          range={Device.DAC_RANGES[model]}
+        />
+      )}
+    </>
   );
 };
 
 const selectWriteChannelType = Component.renderProp(SelectWriteChannelType);
+
+/**
+ * @returns the channel as one of the type on the port. It keeps each field that the
+ * type has, so a digital output drops its scale.
+ */
+const moveTo = (
+  c: WriteChannel,
+  type: WriteChannelType,
+  port: string,
+): WriteChannel => ({
+  ...deep.overrideValidItems(createWriteChannel(type), c, WRITE_CHANNEL_SCHEMAS[type]),
+  type,
+  port,
+});
 
 /** Creates a channel on the port, of the type the port takes. */
 const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({
@@ -168,11 +199,9 @@ const createNextChannel = (
   if (port == null) return null;
   if (template == null) return createChannelOn(port);
   return {
-    ...deep.copy(template),
+    ...moveTo(template, convertPortTypeToWriteChannelType(port.type), port.key),
     ...Task.WRITE_CHANNEL_OVERRIDE,
-    type: convertPortTypeToWriteChannelType(port.type),
     key: id.create(),
-    port: port.key,
   };
 };
 
@@ -183,7 +212,6 @@ interface ChannelListProps {
 const ChannelList = ({ device }: ChannelListProps) => {
   const { model } = device;
   const identifier = channel.escapeInvalidName(device.identifier);
-  const properties = Device.useProperties(device.key);
   PForm.useCheck(path.config, uniqueTerminalsZ(model));
   const createChannel = (channels: WriteChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
@@ -203,13 +231,6 @@ const ChannelList = ({ device }: ChannelListProps) => {
       compact
     />
   );
-  const resolve = (c: WriteChannel) => {
-    if (properties == null) return null;
-    const pair =
-      properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
-      PlatformDevice.ZERO_COMMAND_STATE_PAIR;
-    return { cmdChannel: pair.command, stateChannel: pair.state };
-  };
   return (
     <Task.Views.List<WriteChannel>
       path={path.config.channels}
@@ -219,7 +240,6 @@ const ChannelList = ({ device }: ChannelListProps) => {
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
-      resolve={resolve}
       map={map}
     />
   );
@@ -233,83 +253,17 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelList,
 });
 
-const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
-  client,
-  config,
-) => {
+const checkDevice = async (
+  client: Synnax,
+  config: z.infer<WriteSchemas["config"]>,
+): Promise<void> => {
   const dev = await Device.retrieveTarget(client, config.device);
-  const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  const identifier = channel.escapeInvalidName(dev.properties.identifier);
-  const commandChannelsToCreate: WriteChannel[] = [];
-  const stateChannelsToCreate: WriteChannel[] = [];
-  for (const channel of Task.firstPerPort(config.channels, portOf)) {
-    const key = channel.port;
-    const type = convertWriteChannelTypeToPortType(channel.type);
-    const existingPair = dev.properties[type].channels[key];
-    if (existingPair == null) {
-      commandChannelsToCreate.push(channel);
-      stateChannelsToCreate.push(channel);
-    } else {
-      const { state, command } = existingPair;
-      try {
-        await client.channels.retrieve(state);
-      } catch (e) {
-        if (NotFoundError.matches(e)) stateChannelsToCreate.push(channel);
-        else throw errors.fromUnknown(e);
-      }
-      try {
-        await client.channels.retrieve(command);
-      } catch (e) {
-        if (NotFoundError.matches(e)) commandChannelsToCreate.push(channel);
-        else throw errors.fromUnknown(e);
-      }
-    }
-  }
-  if (stateChannelsToCreate.length > 0 || commandChannelsToCreate.length > 0)
-    await Task.withNewChannels(client, async (create) => {
-      const stateChannels = await Device.createChannels(
-        client,
-        create,
-        stateChannelsToCreate.map((c) => ({
-          name: c.stateChannelName,
-          defaultName: stateName({ ...c, stateChannelName: "" }, identifier),
-          dataType: c.type === "analog" ? "float32" : "uint8",
-        })),
-        dev.properties,
-      );
-      stateChannels.forEach((c, i) => {
-        const { port, type } = stateChannelsToCreate[i];
-        const { channels } = dev.properties[convertWriteChannelTypeToPortType(type)];
-        if (port in channels) channels[port].state = c.key;
-        else channels[port] = { state: c.key, command: 0 };
-      });
-      const commandChannels = await Device.createChannels(
-        client,
-        create,
-        commandChannelsToCreate.map((c) => ({
-          name: c.cmdChannelName,
-          defaultName: commandName({ ...c, cmdChannelName: "" }, identifier),
-          dataType: c.type === "analog" ? "float32" : "uint8",
-        })),
-        dev.properties,
-      );
-      commandChannels.forEach((c, i) => {
-        const { port, type } = commandChannelsToCreate[i];
-        const { channels } = dev.properties[convertWriteChannelTypeToPortType(type)];
-        if (port in channels) channels[port].command = c.key;
-        else channels[port] = { state: 0, command: c.key };
-      });
-      await Device.writeProperties(client, dev.key, before, dev.properties);
-    });
-
-  config.channels = config.channels.map((c) => {
-    const pair =
-      dev.properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port];
-    return { ...c, cmdChannel: pair.command, stateChannel: pair.state };
-  });
-  return [config, dev.rack];
+  Task.assertPasses(uniqueTerminalsZ(dev.model), config);
 };
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
 
 export const Write = Task.wrapForm({
   Properties,
@@ -317,5 +271,6 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: "labjack_write",
-  onConfigure,
+  checkDevice,
+  useRedeployTooltip,
 });

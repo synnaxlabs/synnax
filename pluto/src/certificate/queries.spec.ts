@@ -9,10 +9,11 @@
 
 import type { certificate, rack } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
+import type { z } from "zod";
 
 import { Certificate } from "@/certificate";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -92,54 +93,114 @@ describe("queries", () => {
     });
 
     it("should update when the certificate is renamed", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createCertificate("before rename");
       const { result } = await renderHookSuspended(
         () => Certificate.use({ key: created.key }),
         { wrapper },
       );
       await act(async () => {
-        await client.certificates.rename(created.key, "after rename");
+        await client.certificates.rename(created.key, renamed);
       });
-      await waitFor(() => expect(result.current.name).toEqual("after rename"));
+      await waitFor(() => expect(result.current.name).toEqual(renamed));
     });
   });
 
-  describe("useCreate", () => {
-    it("should create a stored certificate with its private key", async () => {
-      let created: certificate.Certificate | undefined;
-      const { result } = renderHook(
+  describe("useCreateForm", () => {
+    const path = Certificate.createFormPath;
+
+    type Values = z.infer<typeof Certificate.createFormSchema>;
+
+    const renderCreateForm = (values: Partial<Values>) =>
+      renderHook(
         () =>
-          Certificate.useCreate({
-            afterSuccess: ({ data }) => {
-              created = data;
-            },
+          Certificate.useCreateForm({
+            query: null,
+            initialValues: { ...Certificate.ZERO_CREATE_FORM_VALUES, ...values },
           }),
         { wrapper },
-      );
+      ).result;
+
+    it("should create a stored certificate with the trimmed name and its private key", async () => {
+      const name = `new certificate ${id.create()}`;
+      const result = renderCreateForm({ name: ` ${name} `, ...CERTIFICATE });
       await act(async () => {
-        await result.current.updateAsync({
-          name: "new certificate",
-          source: "stored",
-          ...CERTIFICATE,
-        });
+        expect(await result.current.saveAsync()).toBe(true);
       });
-      assert(created?.source === "stored");
+      const { key } = result.current.form.value();
+      assert(key != null);
+      const created = await client.certificates.retrieve(key);
+      assert(created.source === "stored");
+      expect(created.name).toBe(name);
       expect(created.details.subject).toContain("Synnax Test Client");
       expect(created.privateKey).toBeDefined();
-      expect(await client.certificates.retrieve(created.key)).toEqual(created);
+    });
+
+    it("should keep the details of a file only for the path that has them", async () => {
+      const details = {
+        subject: "CN=client",
+        issuer: "CN=ca",
+        notBefore: TimeStamp.now(),
+        notAfter: TimeStamp.now().add(TimeSpan.days(1)),
+        sha1: "",
+        sha256: "",
+      };
+      const picked = { path: "/etc/synnax/client.crt", details };
+      const save = async (path: string) => {
+        const result = renderCreateForm({
+          name: `file certificate ${id.create()}`,
+          source: "file",
+          path,
+          rack: rackKey,
+          picked,
+        });
+        await act(async () => {
+          expect(await result.current.saveAsync()).toBe(true);
+        });
+        const { key } = result.current.form.value();
+        assert(key != null);
+        const created = await client.certificates.retrieve(key);
+        assert(created.source === "file");
+        return created.details?.subject;
+      };
+      expect(await save(picked.path)).toBe("CN=client");
+      expect(await save("/etc/synnax/other.crt")).toBeUndefined();
+    });
+
+    it("should create nothing for a name that another certificate has", async () => {
+      const existing = await createCertificate(`taken ${id.create()}`);
+      const result = renderCreateForm({ name: existing.name, ...CERTIFICATE });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(false);
+      });
+      expect(result.current.form.value().key).toBeUndefined();
+    });
+
+    it("should refuse a blank name, an empty certificate, and a missing required key", () => {
+      const result = renderCreateForm({ name: "  ", privateKeyRequired: true });
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      const { form } = result.current;
+      expect(form.get(path.name).status.message).toBe("Name is required");
+      expect(form.get(path.pem).status.message).toBe("Certificate is required");
+      expect(form.get(path.privateKeyPem).status.message).toBe(
+        "Private key is required",
+      );
     });
   });
 
   describe("useRename", () => {
     it("should rename a certificate", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createCertificate("before rename");
       const { result } = renderHook(() => Certificate.useRename(), { wrapper });
       await act(async () => {
-        await result.current.updateAsync({ key: created.key, name: "after rename" });
+        await result.current.updateAsync({ key: created.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const retrieved = await createTestClient().certificates.retrieve(created.key);
-      expect(retrieved.name).toEqual("after rename");
+      expect(retrieved.name).toEqual(renamed);
     });
   });
 

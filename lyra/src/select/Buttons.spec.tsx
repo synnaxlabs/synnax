@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "@/dialog";
+import { List } from "@/list";
+import { Menu } from "@/menu";
 import { Select } from "@/select";
 
 const renderButtons = (
@@ -48,7 +50,41 @@ const pressArrowDownEnter = (
   return onChange;
 };
 
+interface ItemMenuProps {
+  onKeys: (keys: string[]) => void;
+}
+
+// A selected list item that holds select buttons, inside a menu that acts on items.
+const ItemMenu = ({ onKeys }: ItemMenuProps): ReactElement => {
+  const menuProps = Menu.useContextMenu();
+  return (
+    <Menu.ContextMenu
+      {...menuProps}
+      menu={({ keys }) => {
+        onKeys(keys);
+        return null;
+      }}
+    >
+      <div onContextMenu={menuProps.open}>
+        <List.Item itemKey="title" index={0} selected>
+          <Select.Text.Weight value={600} onChange={vi.fn()} />
+        </List.Item>
+      </div>
+    </Menu.ContextMenu>
+  );
+};
+
 describe("Select.Item", () => {
+  it.each(["Normal", "Bold"])(
+    "should open the menu of the list item that holds it from the %s button",
+    (name) => {
+      const onKeys = vi.fn();
+      const c = render(<ItemMenu onKeys={onKeys} />);
+      fireEvent.contextMenu(c.getByRole("button", { name }));
+      expect(onKeys).toHaveBeenLastCalledWith(["title"]);
+    },
+  );
+
   it("should render a collection of buttons", () => {
     const onChange = vi.fn();
     const c = renderButtons({ onChange }, 3);
@@ -140,6 +176,64 @@ describe("Select.Item", () => {
     });
   });
 
+  describe("selection props", () => {
+    it("should select the first option when autoSelectOnNone is set", () => {
+      const onChange = vi.fn();
+      renderButtons({ value: undefined, onChange, autoSelectOnNone: true });
+      expect(onChange).toHaveBeenCalledWith(1, { clicked: 1 });
+    });
+
+    it("should start the hover at initialHover", () => {
+      const onChange = vi.fn();
+      render(
+        <Dialog.Frame visible>
+          <Select.Buttons value={undefined} onChange={onChange} initialHover={1}>
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      act(() => {
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+      });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(2, { clicked: 2 });
+    });
+
+    it("should call moveX with the hovered option on the right arrow key", () => {
+      const moveX = vi.fn();
+      renderButtons({ moveX, initialHover: 0, keysActive: true });
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+      });
+      expect(moveX).toHaveBeenCalledExactlyOnceWith(1, "right");
+    });
+
+    it.each([
+      { does: "keep the dialog open by default", closes: false },
+      {
+        does: "close the dialog with closeDialogOnSelect",
+        closeDialogOnSelect: true,
+        closes: true,
+      },
+    ])("should $does on a selection", ({ closeDialogOnSelect, closes }) => {
+      const onVisibleChange = vi.fn();
+      const c = render(
+        <Dialog.Frame visible onVisibleChange={onVisibleChange}>
+          <Select.Buttons
+            value={1}
+            onChange={vi.fn()}
+            closeDialogOnSelect={closeDialogOnSelect}
+          >
+            <Select.Item itemKey={1}>Option 1</Select.Item>
+            <Select.Item itemKey={2}>Option 2</Select.Item>
+          </Select.Buttons>
+        </Dialog.Frame>,
+      );
+      fireEvent.click(c.getByText("Option 2"));
+      expect(onVisibleChange.mock.calls).toEqual(closes ? [[false]] : []);
+    });
+  });
+
   describe("disabled", () => {
     it("should ignore a click on a button", () => {
       const onChange = vi.fn();
@@ -207,6 +301,35 @@ describe("picker button order", () => {
       "500",
       "600",
     ]));
+
+  it("should show a weight that has no name as a selected button", () => {
+    const c = render(<Select.Text.Weight value={700} onChange={vi.fn()} />);
+    expect(ids(c)).toEqual(["250", "400", "500", "600", "700"]);
+    expect(c.getByRole("button", { pressed: true }).textContent).toBe("700");
+  });
+
+  it("should draw each weight button in the size it takes", () => {
+    const sizes = (size?: "small"): boolean[] => {
+      const c = render(
+        <Select.Text.Weight value={700} size={size} onChange={vi.fn()} />,
+      );
+      const small = c
+        .getAllByRole("button")
+        .map((b) => b.classList.contains("lyra--height-small"));
+      c.unmount();
+      return small;
+    };
+    expect(sizes("small")).toEqual([true, true, true, true, true]);
+    expect(sizes()).toEqual([false, false, false, false, false]);
+  });
+
+  it.each([
+    [400, "Normal"],
+    [600, "Bold"],
+    [700, "700"],
+  ])("should name the weight %i %s", (weight, name) =>
+    expect(Select.Text.weightName(weight)).toBe(name),
+  );
 
   it("should render alignments from start to end", () =>
     expect(

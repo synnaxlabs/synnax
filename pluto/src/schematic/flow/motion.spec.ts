@@ -37,7 +37,8 @@ describe("line motion", () => {
   it("should ease from motion to rest without a jump and release the loop", () => {
     const m = new Flow.Motion(),
       t = createTrack();
-    const offset = () => Number(t.marks.getAttribute("stroke-dashoffset"));
+    const offset = () =>
+      Number(t.marks.firstElementChild?.getAttribute("stroke-dashoffset"));
     expect(m.update(t, sample, false)).toBe(true);
     m.step(0);
     const initial = offset();
@@ -51,6 +52,30 @@ describe("line motion", () => {
     for (let i = 3; i < 30; i++) m.step(i * 100);
     expect(m.step(3000)).toBe(false);
     expect(t.marks.getAttribute("opacity")).toBe("0");
+  });
+  it("should move each layer by itself, so none inherits a value that changes", () => {
+    const t = createTrack();
+    t.marks.append(t.marks.children[0].cloneNode());
+    const m = new Flow.Motion();
+    m.update(t, sample, false);
+    m.step(0);
+    m.step(100);
+    expect(t.marks.hasAttribute("stroke-dashoffset")).toBe(false);
+    const offsets = [...t.marks.children].map((l) =>
+      l.getAttribute("stroke-dashoffset"),
+    );
+    expect(Number(offsets[0])).toBeLessThan(0);
+    expect(offsets).toEqual([offsets[0], offsets[0]]);
+  });
+  it("should draw packets with no offset from the pattern before them", () => {
+    const m = new Flow.Motion(),
+      t = createTrack();
+    m.update(t, sample, false);
+    m.step(0);
+    m.step(100);
+    expect(t.marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(true);
+    m.update({ ...t, pattern: Flow.DATA }, sample, false);
+    expect(t.marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(false);
   });
   it("should discard motion when the line loses data", () => {
     const m = new Flow.Motion(),
@@ -103,18 +128,19 @@ describe("line motion", () => {
 });
 
 describe("line tint", () => {
-  it("should tint a resting liquid at 10% and a moving liquid at 40%", () => {
-    expect(Flow.lineTint(2, false)).toBe(Flow.TINT.rest);
-    expect(Flow.lineTint(2, true)).toBe(Flow.TINT.moving);
+  it.each([1, 2, 3])("should tint contents %d at 10%% at rest", (contents) => {
+    expect(Flow.lineTint(contents, false)).toBe(Flow.TINT.rest);
   });
 
-  it("should tint gas and two phase at their share of a liquid", () => {
-    expect(Flow.lineTint(1, false)).toBeCloseTo(0.035);
+  it("should tint moving gas and two phase at their share of a liquid", () => {
+    expect(Flow.lineTint(1, true)).toBeCloseTo(0.14);
+    expect(Flow.lineTint(2, true)).toBe(Flow.TINT.moving);
     expect(Flow.lineTint(3, true)).toBeCloseTo(0.26);
   });
 
   it("should give an empty line no tint and an unknown contents value none", () => {
     expect(Flow.lineTint(0, true)).toBe(0);
+    expect(Flow.lineTint(0, false)).toBe(0);
     expect(Flow.lineTint(7, false)).toBeUndefined();
   });
 });

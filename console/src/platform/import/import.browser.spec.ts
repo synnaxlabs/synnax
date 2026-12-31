@@ -32,6 +32,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { fakePickedFile, interceptFilePicker, type TestStore } from "@/testutil";
 
@@ -79,6 +80,24 @@ const logChannelsIn = async (proj: project.Project): Promise<channel.Key[][]> =>
   (await client.logs.retrieve({ projects: [proj.key] })).map(({ channels }) =>
     channels.map(({ channel }) => channel),
   );
+
+/**
+ * Makes each plan of client move key to path, or to a channel that it does not name. A
+ * Core plans this only for a time channel that the update to v0.63 removed.
+ */
+const planMoveOf = (key: channel.Key, path?: string): void => {
+  const plan = client.impact.plan.bind(client.impact);
+  const spy = vi.spyOn(client.impact, "plan").mockImplementation(async (...args) => {
+    const result = await plan(...args);
+    return {
+      ...result,
+      entries: result.entries.map((e) =>
+        e.record.key === String(key) ? { ...e, effect: "retarget", path } : e,
+      ),
+    };
+  });
+  onTestFinished(() => spy.mockRestore());
+};
 
 const findGroupOf = async (title: string): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: title });
@@ -145,7 +164,7 @@ const pickFilesWithStore = async (
   const picker = interceptFilePicker();
   const { store } = await renderModalOpener(Import.use, [proj.key], {
     client,
-    preloadedState: { project: { version: 0, selected: proj.key } },
+    preloadedState: { project: createActiveState(proj) },
   });
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
   picker.selectFiles(files.map(({ name, text }) => fakePickedFile(name, text)));
@@ -212,8 +231,10 @@ describe("import through the change dialog", () => {
     await pickFiles(client, proj, [{ name: "Exported.json", text }]);
     await waitFor(async () =>
       expect(
-        (await client.logs.retrieve({ projects: [proj.key] })).map(({ name }) => name),
-      ).toEqual([original.name, original.name]),
+        (await client.logs.retrieve({ projects: [proj.key] }))
+          .map(({ name }) => name)
+          .toSorted(),
+      ).toEqual([original.name, `${original.name} (1)`]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -341,6 +362,38 @@ describe("import through the change dialog", () => {
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });
 
+  it("should show the channel that replaces a removed time channel", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const moved = await createDeletedKey(folder);
+    planMoveOf(moved, "Tank.daq_time");
+    await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
+    await findImportDialog("Keys.json");
+    const replaced = await findGroupOf("Time channel with a replacement");
+    expect(replaced.textContent).toContain("Tank.daq_time");
+    expect(replaced.textContent).not.toContain(String(moved));
+    expect(within(replaced).queryByRole("checkbox")).toBeNull();
+    within(replaced).getByText(
+      "The update to v0.63 removed the time channel that the file names. The import " +
+        "uses this channel in its place.",
+    );
+  });
+
+  it("should show the key of a removed time channel when the plan names no replacement", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const moved = await createDeletedKey(folder);
+    planMoveOf(moved);
+    await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([moved]) }]);
+    await findImportDialog("Keys.json");
+    const replaced = await findGroupOf("Time channel with a replacement");
+    within(replaced).getByText(String(moved));
+    within(replaced).getByText(
+      "The update to v0.63 removed the time channel with this key. The import chooses " +
+        "what to use in its place.",
+    );
+  });
+
   it("should import nothing when the user cancels", async () => {
     const proj = await createProject();
     const folder = await createFolder();
@@ -433,7 +486,7 @@ describe("import through the change dialog", () => {
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
     const dialog = await findModalWithText("Failed to import Missing.json");
-    expect(dialog.textContent).toContain(`no channel is at "${path}"`);
+    expect(dialog.textContent).toContain(`No channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
     expect(within(dialog).queryByText(/Try again/)).toBeNull();

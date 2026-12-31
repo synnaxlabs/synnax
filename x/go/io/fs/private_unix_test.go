@@ -37,3 +37,13 @@ var _ = Describe("CreatePrivateDir", func() {
 		).To(Equal(xfs.UserRWX | xfs.GroupRX))
 	})
 })
+
+var _ = Describe("OwnByAdmins", func() {
+	It("Should do nothing", func() {
+		file := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		before := MustSucceed(os.Stat(file))
+		Expect(xfs.OwnByAdmins(file)).To(Succeed())
+		Expect(MustSucceed(os.Stat(file)).Sys()).To(Equal(before.Sys()))
+	})
+})

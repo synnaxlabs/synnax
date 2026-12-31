@@ -207,7 +207,10 @@ func (r *reader) indexes() error {
 		if err == nil {
 			err = h.cuts(clocks[i])
 		}
-		return errors.Join(err, h.close())
+		if err = errors.Join(err, h.close()); err != nil {
+			return err
+		}
+		return r.advance(1)
 	}); err != nil {
 		return err
 	}
@@ -595,7 +598,10 @@ func (r *reader) splitData() error {
 		h := &handle{fs: r.FS, w: r.w}
 		key := chs[i].Key
 		pieces[i], err = h.data(chs[i], r.clocks[chs[i].Index], r.ptrs[key])
-		return errors.Join(err, h.close())
+		if err = errors.Join(err, h.close()); err != nil {
+			return err
+		}
+		return r.advance(1)
 	}); err != nil {
 		return err
 	}

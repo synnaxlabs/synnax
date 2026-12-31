@@ -8,11 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { calculation } from "@/calculation";
 import { channel } from "@/channel";
-import { NotFoundError, PathError, type Synnax, ValidationError } from "@/index";
+import {
+  DisconnectedError,
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@/index";
 import { query } from "@/query";
 import {
   countRequests,
@@ -30,6 +37,7 @@ import {
   spyOnSend,
   waitForCacheCurrent,
   waitForStreamLive,
+  waitForUnreachable,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -85,10 +93,13 @@ describe("Channel", () => {
       expect(ch.payload.calculation).toBeDefined();
     });
 
-    test("create a stored channel with no index channel", async () => {
+    test("create a stored channel", async () => {
       const ch = await newStoredChannel(client, DataType.FLOAT32);
       expect(ch.key).not.toEqual(0);
-      expect(ch).toMatchObject({ virtual: false, isIndex: false, index: 0 });
+      expect(ch).toMatchObject({
+        virtual: false,
+        concurrency: control.Concurrency.exclusive,
+      });
     });
 
     test("create bool channel", async () => {
@@ -309,7 +320,7 @@ describe("Channel", () => {
     test("refuse a name that only a channel in a folder holds, naming its path", async () => {
       const { ch, path } = await createInFolder();
       await expect(client.channels.retrieve(ch.name)).rejects.toThrow(
-        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+        new NotFoundError(`channel ${ch.name} does not exist. Did you mean ${path}?`),
       );
     });
     test("retrieve a list of keys and paths, dropping a miss and a bare folder name", async () => {
@@ -326,7 +337,7 @@ describe("Channel", () => {
     test("read a string that holds only digits as a path", async () => {
       const top = await createVirtual();
       await expect(client.channels.retrieve(String(top.key))).rejects.toThrow(
-        `${top.key} does not exist`,
+        `channel ${top.key} does not exist`,
       );
       const res = await client.channels.retrieve([String(top.key), top.name]);
       expect(res.map((c) => c.key)).toEqual([top.key]);
@@ -452,11 +463,11 @@ describe("Channel", () => {
       const rack = await client.racks.create({ name: "test" });
       const device = await client.modbus.servers.create({
         rack: rack.key,
-        name: "plc",
+        name: uniqueName("plc"),
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "modbus_read",
         config: {
           device: device.key,
@@ -769,7 +780,7 @@ describe("cached reads", () => {
     it("should fail a lookup that finds no channel with the Core's hint", async () => {
       const { ch, path } = await createInFolder();
       await expect(client.channels.lookUp([ch.name])).rejects.toThrow(
-        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+        new NotFoundError(`channel ${ch.name} does not exist. Did you mean ${path}?`),
       );
     });
 
@@ -820,9 +831,13 @@ describe("cached reads", () => {
       await proxy.sever();
       // A change made while the stream is down never arrives, so the path can name
       // another channel by now.
-      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
-      await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
-      await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
+      await waitForUnreachable(local.connection);
+      await expect(local.channels.retrieve(ch.name)).rejects.toSatisfy(
+        DisconnectedError.matches,
+      );
+      await expect(local.channels.retrieve([ch.name])).rejects.toSatisfy(
+        DisconnectedError.matches,
+      );
     }, 30000);
 
     it("sends an old path to the Core while the cache reconciles after the stream comes back", async () => {
@@ -860,7 +875,7 @@ describe("cached reads", () => {
         .then((chs) => chs.map(({ key }) => key));
       await expect(keys).rejects.toThrow(
         new NotFoundError(
-          `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
+          `channel ${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
         ),
       );
       expect(requestsTo(send, "/channel/retrieve")).toContainEqual({
@@ -878,11 +893,12 @@ describe("cached reads", () => {
       });
       const ch = await createVirtual(local);
       await proxy.sever();
+      await waitForUnreachable(local.connection);
       // The store cannot prove it holds every virtual channel named this, so
       // any field narrowing the request beyond names disqualifies it.
       await expect(
         local.channels.retrieve({ name: [ch.name], virtual: true }),
-      ).rejects.toThrow();
+      ).rejects.toSatisfy(DisconnectedError.matches);
     }, 30000);
 
     it("stops resolving a stale name after a rename", async () => {

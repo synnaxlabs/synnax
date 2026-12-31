@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { can } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -28,9 +27,7 @@ import {
   useForm,
 } from "@/feature/can/bus/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
-import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -40,22 +37,30 @@ const beforeValidate = ({
   if (adapter.backend === "socketcan") set(INTERFACE_PATH, adapter.interface.trim());
 };
 
-const BackendField = Form.buildSelectField<can.bus.Backend>({
-  fieldProps: {
-    label: "Backend",
-    padHelpText: false,
-    onChange: (backend, { set }) => set(formPath.adapter, EMPTY_ADAPTERS[backend]),
-  },
-  inputProps: {
-    resourceName: "backend",
-    allowNone: false,
-    children: can.bus.BACKENDS.map((backend) => (
-      <Select.Item<can.bus.Backend> key={backend} itemKey={backend}>
-        {BACKEND_NAMES[backend]}
-      </Select.Item>
-    )),
-  },
-});
+const BackendField = (): ReactElement => {
+  const { set } = Form.useContext();
+  const value = Form.useFieldValue(formPath.adapter.backend);
+  const handleChange = (backend: can.bus.Backend) =>
+    set(formPath.adapter, EMPTY_ADAPTERS[backend]);
+  return (
+    <Input.Item label="Backend" padHelpText={false}>
+      <Form.Halves>
+        <Select.Simple<can.bus.Backend>
+          value={value}
+          onChange={handleChange}
+          resourceName="backend"
+          allowNone={false}
+        >
+          {can.bus.BACKENDS.map((backend) => (
+            <Select.Item<can.bus.Backend> key={backend} itemKey={backend}>
+              {BACKEND_NAMES[backend]}
+            </Select.Item>
+          ))}
+        </Select.Simple>
+      </Form.Halves>
+    </Input.Item>
+  );
+};
 
 const FD = can.bus.fdZ.parse({});
 
@@ -64,7 +69,7 @@ const FDFields = (): ReactElement => {
   const { set } = Form.useContext();
   const fd = Form.useFieldValue(formPath.fd, { optional: true });
   return (
-    <Flex.Box x>
+    <Form.Pair>
       <Input.Item label="CAN FD" padHelpText={false}>
         <Input.Checkbox
           value={fd != null}
@@ -79,84 +84,63 @@ const FDFields = (): ReactElement => {
           inputProps={BITRATE_INPUT_PROPS}
         />
       )}
-    </Flex.Box>
+    </Form.Pair>
   );
 };
+
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "CAN",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
 
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "CAN",
-    rack: rackKey,
-  });
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.CAN />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Bus name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
-      <Form.Section title="Interface">
-        <Flex.Box x>
-          <InterfaceField blocked={reason} />
-          <BackendField path={formPath.adapter.backend} />
-        </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
+        <InterfaceField blocked={result.reason} />
+        <BackendField />
       </Form.Section>
       <Form.Section title="Bus">
-        <Flex.Box x>
-          <Form.NumericField
-            path={formPath.bitrate}
-            label="Bitrate"
-            padHelpText={false}
-            inputProps={BITRATE_INPUT_PROPS}
-          />
-          <Form.CheckboxField
-            path={formPath.listenOnly}
-            label="Listen only"
-            padHelpText={false}
-          />
-        </Flex.Box>
+        <Form.NumericField
+          path={formPath.bitrate}
+          label="Bitrate"
+          padHelpText={false}
+          inputProps={BITRATE_INPUT_PROPS}
+        />
         <FDFields />
+        <Form.CheckboxField
+          path={formPath.listenOnly}
+          label="Listen only"
+          padHelpText={false}
+        />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "CAN bus"];
+const TITLE = "CAN bus";
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "CAN",
-  title: "CAN bus",
+  title: TITLE,
   description: "Read and write ICD messages on a CAN bus.",
   icon: <Icon.CAN />,
   make: MAKE,

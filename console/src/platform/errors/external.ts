@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export { Diagnostics } from "@/platform/errors/Diagnostics";
+export * from "@/platform/errors/nameRefusal";
 export * from "@/platform/errors/Overlay";
 export * from "@/platform/errors/SuspenseBoundary";

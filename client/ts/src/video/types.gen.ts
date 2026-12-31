@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { project } from "@/project";
+import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -39,6 +40,8 @@ const videoZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** channel is the channel whose video the view shows, if any. */
   channel: zod.nullToUndefined(channel.keyZ),
+  /** range is the range that the view opens at. Absent opens at live video. */
+  range: zod.nullToUndefined(ranger.keyZ),
   /** group is the group the video view sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the video view. */

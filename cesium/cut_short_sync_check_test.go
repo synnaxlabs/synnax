@@ -21,47 +21,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var errCutShortSync = errors.New("sync refused for the cut-short check")
-
-// cutShortSyncFS refuses the first sync of its root after the removal of target, and
-// leaves the removal not durable, as a failed sync of the disk does.
-type cutShortSyncFS struct {
-	xfs.FS
-	dir, target string
-	removed     *atomic.Bool
-}
-
-func (f cutShortSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS, f.dir = sub, path.Join(f.dir, name)
-	return f, nil
-}
-
-func (f cutShortSyncFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	if err == nil && path.Join(f.dir, name) == f.target {
-		f.removed.Store(true)
-	}
-	return err
-}
-
-func (f cutShortSyncFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
-		return errCutShortSync
-	}
-	return f.FS.SyncDir(name)
-}
 
 var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-short "+
 	"directory", func() {
@@ -90,25 +58,6 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			got = append(got, s.Unmarshal[int64]()...)
 		}
 		return got
-	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-			Types: testutil.Types(testutil.Channel{
-				Key:      breakIdx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// open opens db on fs and returns the errors that db sends to its error handler.
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func() []error) {
@@ -193,11 +142,27 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			}
 			return images
 		}
-		db, failed := open(ctx, cutShortSyncFS{
-			FS:      disk,
-			target:  dir,
-			removed: &atomic.Bool{},
+		// The first sync of the root after the removal of dir fails, and leaves the
+		// removal not durable.
+		var removed atomic.Bool
+		refusing := fstestutil.Intercept(disk)
+		refusing.Add(
+			removeOf(dir),
+			func(_ *fstestutil.Call, remove func() error) error {
+				err := remove()
+				if err == nil {
+					removed.Store(true)
+				}
+				return err
+			},
+		)
+		refusing.Add(rootSync, func(_ *fstestutil.Call, next func() error) error {
+			if removed.Swap(false) {
+				return errCutShortSync
+			}
+			return next()
 		})
+		db, failed := open(ctx, refusing)
 		// The first root sync of Run makes the removal durable, so a crash before Run
 		// starts is the one that finds the directory again.
 		var images []*fault.FS
@@ -259,7 +224,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			nil,
 		),
 		Entry("at a crash after a write to the index",
-			func(ctx context.Context, db *cesium.DB) { writeIdx(ctx, db, 30) },
+			func(ctx context.Context, db *cesium.DB) { breakWriteIdx(ctx, db, 30) },
 			[]cesium.ChannelKey{breakIdx},
 			[]int64{10, 11, 12, 30},
 			nil,

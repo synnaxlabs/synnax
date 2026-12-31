@@ -7,7 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Edition } from "@/components/edition";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the message or symptom that you see, then follow its fix. Each command runs from
@@ -224,8 +224,8 @@ hardware** under it. Click it to connect the device and select it.
   work on NI Linux Real-Time. See
   [supported integrations](/reference/hardware#supported-integrations).
 - **LabJack on the network** -> the Driver can take about a minute to find it.
-- **Modbus, OPC UA, HTTP, serial, TCP, UDP, WebSocket, and RTSP** -> Synnax does not
-  look for these devices. Connect them by hand. See
+- **Allen-Bradley, Modbus, OPC UA, HTTP, serial, TCP, UDP, WebSocket, and RTSP** ->
+  Synnax does not look for these devices. Connect them by hand. See
   [connect a device](/reference/hardware/devices#connect-a-device).
 
 </Problem.Fix>

@@ -67,6 +67,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a policy whose name is taken the first free number, such
+		// as "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse holds the created policies.
 	CreateResponse struct {
@@ -82,7 +85,8 @@ func (s *Service) Create(
 	req CreateRequest,
 ) (CreateResponse, error) {
 	w := s.internal.Policy.NewWriter(tx, allowInternal).
-		WithDispatchKey(req.DispatchKey)
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	if err := w.CreateMany(ctx, &req.Policies); err != nil {
 		return CreateResponse{}, err
 	}

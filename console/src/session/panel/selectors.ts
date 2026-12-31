@@ -111,6 +111,13 @@ const selectMounted = (state: StoreState): panel.Key[] => {
 export const useSelectMounted = (): panel.Key[] =>
   useSelector(selectMounted, shallowEqual);
 
+const selectFlashing = (state: StoreState): WindowState["flashing"] =>
+  selectWindowState(state).flashing;
+
+/** @returns the flash of a tab in the active window, if any. */
+export const useSelectFlashing = (): WindowState["flashing"] =>
+  useSelector(selectFlashing);
+
 const selectOverlaid = (state: StoreState): boolean =>
   selectWindowState(state).isOverlaid;
 
@@ -285,4 +292,14 @@ export const useSelectIsTabVisible = (
   return useSelector((state: StoreState) =>
     selectIsTabVisible(state, scoped, resolvedTab),
   );
+};
+
+/**
+ * @returns true if the surface that holds the caller shows: its tab is visible, or it
+ * is in no tab, as a modal and the project splash are.
+ */
+export const useSelectIsSurfaceVisible = (): boolean => {
+  const inTab = Panel.useOptionalTabKey() != null;
+  const visible = useSelectIsTabVisible();
+  return visible || !inTab;
 };

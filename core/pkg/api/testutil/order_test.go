@@ -56,22 +56,6 @@ func (r *orderRoute) retrieve(
 	if q.Field != "" && q.After != nil && q.AfterName == nil {
 		return nil, invalid("after.name", "is required to resume an order by name")
 	}
-	compare := func(a, b Named[uuid.UUID]) int {
-		if q.Field == "" {
-			return bytes.Compare(a.Key[:], b.Key[:])
-		}
-		ak, bk := a.Key, b.Key
-		slices.Reverse(ak[:])
-		slices.Reverse(bk[:])
-		c := cmp.Or(
-			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
-			bytes.Compare(ak[:], bk[:]),
-		)
-		if q.Descending {
-			return -c
-		}
-		return c
-	}
 	if !r.granted {
 		return nil, nil
 	}
@@ -88,17 +72,37 @@ func (r *orderRoute) retrieve(
 			if q.AfterName != nil {
 				after.Name = *q.AfterName
 			}
-			if compare(e, after) <= 0 {
+			if compareOrder(q, e, after) <= 0 {
 				continue
 			}
 		}
 		res = append(res, e)
 	}
-	slices.SortFunc(res, compare)
+	slices.SortFunc(res, func(a, b Named[uuid.UUID]) int {
+		return compareOrder(q, a, b)
+	})
 	if q.Limit != nil && len(res) > int(*q.Limit) {
 		res = res[:*q.Limit]
 	}
 	return res, nil
+}
+
+// compareOrder compares a and b in the order that q asks for.
+func compareOrder(q OrderQuery[uuid.UUID], a, b Named[uuid.UUID]) int {
+	if q.Field == "" {
+		return bytes.Compare(a.Key[:], b.Key[:])
+	}
+	ak, bk := a.Key, b.Key
+	slices.Reverse(ak[:])
+	slices.Reverse(bk[:])
+	c := cmp.Or(
+		strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+		bytes.Compare(ak[:], bk[:]),
+	)
+	if q.Descending {
+		return -c
+	}
+	return c
 }
 
 var _ = Describe("DescribeRetrieve", func() {

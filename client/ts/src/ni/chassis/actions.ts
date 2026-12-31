@@ -7,17 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/ni/chassis/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/ni/chassis/actions.gen";
 import type { Chassis } from "@/ni/chassis/types.gen";
 import { rack } from "@/rack";
 
@@ -28,14 +22,12 @@ const documentZ = z.object({
   resourceName: z.string(),
   model: z.string(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
-
-const applyPath = (state: Draft<Chassis>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { chassis }) => actions.replace(state, chassis),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

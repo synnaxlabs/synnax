@@ -48,6 +48,15 @@ func insertCharActions(inserts []crdt.Insert) []arc.Action {
 	return out
 }
 
+// deleteCharActions returns a delete action for each of deletes.
+func deleteCharActions(deletes []crdt.Delete) []arc.Action {
+	out := make([]arc.Action, len(deletes))
+	for i, op := range deletes {
+		out[i] = arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID})
+	}
+	return out
+}
+
 var _ = Describe("UpdateTask", func() {
 	var (
 		a  arc.Arc
@@ -457,38 +466,7 @@ var _ = Describe("Task sync", func() {
 			src.Variant = arc.GraphSource{}
 		}
 		a = newAutomation(arc.Base{Name: "syncable", Source: src})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
-	}
-
-	// taskConfigHash returns a poll function for Eventually/Consistently: the task
-	// sync runs on a debouncer, so hash assertions after a dispatch must wait.
-	taskConfigHash := func(ctx SpecContext, key task.Key) func() string {
-		return func() string {
-			var tsk task.Task
-			if err := taskSvc.NewRetrieve().
-				Where(task.MatchKeys(key)).
-				Entry(&tsk).
-				Exec(ctx, db); err != nil {
-				return ""
-			}
-			return tsk.ConfigHash
-		}
-	}
-
-	toDeleteActions := func(deletes []crdt.Delete) []arc.Action {
-		out := make([]arc.Action, len(deletes))
-		for i, op := range deletes {
-			out[i] = arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID})
-		}
-		return out
+		createScoped(ctx, &a)
 	}
 
 	setNode := func(x float64) []arc.Action {
@@ -738,7 +716,7 @@ var _ = Describe("Task sync", func() {
 					ctx,
 					a.Base().Key,
 					"dk",
-					toDeleteActions(client.Delete(0, 1)),
+					deleteCharActions(client.Delete(0, 1)),
 				),
 			).
 				To(Succeed())
