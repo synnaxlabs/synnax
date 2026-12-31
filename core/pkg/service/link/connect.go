@@ -20,6 +20,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -33,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -66,7 +68,8 @@ type peer struct {
 	// ctx ends when the link changes, when it is deleted, or when Run ends.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// refusal is the releaseError for which the link is not connected, or nil.
+	// refusal is the releaseError for each call that updatePaths does not hold, or nil
+	// for a Core of the same minor release.
 	refusal atomic.Pointer[error]
 	// token is the login for each try to dial, until the other Core refuses it. Only
 	// the goroutine that dials uses it. A login for each try would store a session on
@@ -278,14 +281,14 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 			return use()
 		})
 	}
-	up := func() error {
+	check := func(calls conn.Calls) error {
 		// A Core that shuts down can still open a connection, but answers no call.
-		if _, err := s.reach(opening, p, "http://core", p.caller); err != nil {
-			return err
-		}
+		_, err := s.reach(opening, p, "http://core", calls)
+		return err
+	}
+	up := func() {
 		onUp()
 		s.report(p, nil)
-		return nil
 	}
 	if route.User != nil {
 		cfg.URL += "?" + serveParam + "=true"
@@ -300,7 +303,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	}
 	var called error
 	hold(calls, func() error {
-		called = p.caller.Use(calls, up)
+		called = p.caller.Use(calls, check, up)
 		return called
 	})
 	err = g.Wait()
@@ -352,8 +355,8 @@ func (s *Service) introduce(
 	return err
 }
 
-// reach returns a client of the Core that transport reaches, once it runs a release
-// that this one can work with.
+// reach returns a client of the Core that transport reaches, and limits the calls of p
+// when that Core runs another minor release.
 func (s *Service) reach(
 	ctx context.Context,
 	p *peer,
@@ -372,6 +375,13 @@ func (s *Service) reach(
 	}
 	if theirs.ClusterKey != uuid.Nil() {
 		p.cluster = &theirs.ClusterKey
+	}
+	if _, ok := errors.AsType[releaseError](err); ok {
+		p.refusal.Store(&err)
+		return client, nil
+	}
+	if err == nil {
+		p.refusal.Store(nil)
 	}
 	return client, err
 }
@@ -466,21 +476,20 @@ func (s *Service) Accept(
 	}
 	defer context.AfterFunc(r.Context(), func() { s.close(c) })()
 	defer context.AfterFunc(p.ctx, func() { s.close(c) })()
-	err = p.caller.Use(c, func() error {
+	var session openedSession
+	err = p.caller.Use(c, func(calls conn.Calls) error {
 		ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
 		defer cancel()
-		client, err := s.reach(ctx, p, "http://core", p.caller)
+		client, err := s.reach(ctx, p, "http://core", calls)
 		if err != nil {
 			return err
 		}
-		session, err := s.logIn(ctx, p, client)
-		if err != nil {
-			return err
-		}
+		session, err = s.logIn(ctx, p, client)
+		return err
+	}, func() {
 		// The login only shows which Core this is.
 		s.logOut(p, session)
 		s.report(p, nil)
-		return nil
 	})
 	s.report(p, openedError{err})
 	return nil
@@ -563,9 +572,38 @@ func (s *Service) peer(key Key) (*peer, bool) {
 	return p, ok
 }
 
+// updatePaths are the only routes that work between two minor releases. Each later
+// release must keep them, and the shapes of their requests and answers.
+var updatePaths = set.New(
+	checkPath,
+	loginPath,
+	renewPath,
+	logoutPath,
+	apiRoot+"installation/retrieve",
+	apiRoot+"installation/update",
+	apiRoot+"installation/update/resume",
+	apiRoot+"installation/update/cancel",
+)
+
+// refuse returns why this Core does not send a call to path, or nil.
+func (p *peer) refuse(path string) error {
+	if refusal := p.refusal.Load(); refusal != nil && !updatePaths.Contains(path) {
+		return *refusal
+	}
+	return nil
+}
+
 // RoundTrip implements http.RoundTripper.
 func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	res, err := p.caller.RoundTrip(r)
+	// refusal is set before the calls of a connection are here, so read it after them.
+	calls := p.caller.Calls()
+	if err := p.refuse(r.URL.EscapedPath()); err != nil {
+		if r.Body != nil {
+			err = errors.Combine(err, r.Body.Close())
+		}
+		return nil, err
+	}
+	res, err := calls.RoundTrip(r)
 	return res, p.explain(err)
 }
 
@@ -575,33 +613,44 @@ func (p *peer) dial(
 	ctx context.Context,
 	network, address string,
 ) (net.Conn, error) {
-	c, err := p.caller.Dial(ctx, network, address)
+	// As in RoundTrip, read refusal after the calls.
+	calls := p.caller.Calls()
+	if refusal := p.refusal.Load(); refusal != nil {
+		return nil, *refusal
+	}
+	c, err := calls.Dial(ctx, network, address)
 	return c, p.explain(err)
 }
 
-// explain returns the error of a call for its caller: it names the other Core, and says
-// when that one runs a release that this Core cannot work with.
+// explain returns the error of a call for its caller: it names the other Core.
 func (p *peer) explain(err error) error {
 	if err == nil {
 		return nil
 	}
-	if refusal := p.refusal.Load(); refusal != nil && errors.Is(err, conn.ErrDown) {
-		return *refusal
-	}
 	return nameError(err, p.link.Load().Name)
 }
 
-// report sets the status of the link of p: connected, or why it is not. It leaves a
-// status that says the same, so the time of a status says since when it holds. A Core
-// that said that it shuts down does not answer, so its link stays shut down.
+// report sets the status of the link of p: connected, limited to an update, or why it
+// is not connected. It leaves a status that says the same, so the time of a status says
+// since when it holds. A Core that said that it shuts down does not answer, so its link
+// stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
 	}
-	if _, ok := errors.AsType[releaseError](cause); ok {
-		p.refusal.Store(&cause)
-	} else {
-		p.refusal.Store(nil)
+	if refusal := p.refusal.Load(); refusal != nil {
+		switch {
+		case cause == nil:
+			cause = limitedError{*refusal}
+		case wasOpen(cause), isUnanswered(cause),
+			errors.IsAny(cause, conn.ErrShutDown, auth.ErrAuth):
+			p.refusal.Store(nil)
+		default:
+			// The releases differ, which can explain any other failure.
+			cause = releaseError{unsentError(
+				(*refusal).Error() + " " + describe(cause, *p.link.Load()),
+			)}
+		}
 	}
 	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
 		cause = conn.ErrShutDown
@@ -618,7 +667,11 @@ func (s *Service) report(p *peer, cause error) {
 	}
 	if cause != nil {
 		s.cfg.L.Info(
-			"a link is not connected",
+			lo.Ternary(
+				st.Details.State == StateOtherRelease,
+				"a link passes only an update",
+				"a link is not connected",
+			),
 			zap.String("link", st.Name),
 			zap.Error(cause),
 		)
@@ -643,12 +696,15 @@ func (s *Service) report(p *peer, cause error) {
 	p.reported = st
 }
 
-// stateAfter returns the state of a link that cause ended, or that is up when cause is
-// nil.
+// stateAfter returns the state of a link that cause ended or limits, or that is up when
+// cause is nil.
 func stateAfter(cause error) State {
+	_, isLimited := errors.AsType[limitedError](cause)
 	switch {
 	case cause == nil:
 		return StateConnected
+	case isLimited:
+		return StateOtherRelease
 	case errors.Is(cause, conn.ErrShutDown):
 		return StateShutDown
 	case errors.Is(cause, errConnecting):
@@ -658,7 +714,7 @@ func stateAfter(cause error) State {
 	}
 }
 
-// newStatus returns the status of l since at: up when cause is nil, or why it is not.
+// newStatus returns the status of l since at: up when cause is nil, or what is wrong.
 func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 	st := Status{
 		Owner:   new(l.ResourceID()),
@@ -671,6 +727,9 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 		st.Variant, st.Message = status.VariantSuccess, "Connected"
 	case StateConnecting:
 		st.Variant, st.Message = status.VariantLoading, "Connecting"
+	case StateOtherRelease:
+		st.Variant, st.Message = status.VariantWarning, "Needs an update"
+		st.Description = describe(cause, l)
 	case StateShutDown:
 		st.Variant, st.Message = status.VariantDisabled, "Shut down"
 		st.Description = describe(cause, l)
