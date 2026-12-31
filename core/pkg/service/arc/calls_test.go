@@ -11,10 +11,15 @@ package arc_test
 
 import (
 	"crypto/rand"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Import of a call that only the compiler can write", func() {
@@ -66,4 +71,120 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 			"The samples in `c` stay the same",
 		),
 	)
+})
+
+var _ = Describe("NewStoredSymbols", func() {
+	It("Should let text call a function that only the compiler can call now", func() {
+		internal := map[string]bool{}
+		for _, s := range arc.NewStoredSymbols() {
+			internal[s.Name] = s.Internal
+		}
+		Expect(internal).To(And(
+			HaveKeyWithValue("on", false),
+			HaveKeyWithValue("write", false),
+			HaveKeyWithValue("gt", false),
+		))
+	})
+})
+
+var _ = Describe("ConvertCalls", func() {
+	var x, high channel.Channel
+	BeforeEach(func(ctx SpecContext) {
+		tag := rand.Text()
+		chs := []channel.Channel{
+			{Name: "convert_x_" + tag, Virtual: true, DataType: telem.Float32T},
+			{Name: "convert_high_" + tag, Virtual: true, DataType: telem.Uint8T},
+		}
+		createChannels(ctx, chs)
+		x, high = chs[0], chs[1]
+	})
+	stored := func(raw string) arc.Base {
+		b := textArc(raw)
+		b.Name = "convert_" + rand.Text()
+		return b
+	}
+
+	It("Should not change a graph", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		a := newAutomation(pipeBase("convert_graph", x.Key(), x.Key()))
+		Expect(svc.ConvertCalls(ctx, tx, &a)).To(Equal(arc.Calls{}))
+		Expect(graphOf(a.Base()).Nodes).To(HaveLen(2))
+	})
+
+	It("Should not change text that does not parse", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		raw := x.Name + " -> gt(b=5 -> " + high.Name
+		a := newAutomation(stored(raw))
+		Expect(svc.ConvertCalls(ctx, tx, &a)).To(Equal(arc.Calls{}))
+		Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
+	})
+
+	It("Should convert the text of a module", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		m := newModule(stored(
+			"export stage s() {\n    " + x.Name + " -> gt(b=5) -> " + high.Name + "\n}\n",
+		))
+		calls := MustSucceed(svc.ConvertCalls(ctx, tx, &m))
+		Expect(calls).To(Equal(arc.Calls{Changed: true, Compares: true}))
+		Expect(textOf(m.Base()).Materialize().Raw).
+			ToNot(ContainSubstring("-> gt("))
+	})
+
+	It("Should report a comparison in a module that the Arc imports", func(
+		ctx SpecContext,
+	) {
+		b := stored(
+			"export stage s() {\n    " + x.Name + " -> gt(b=5) -> " + high.Name + "\n}\n",
+		)
+		m := createDeleted(ctx, newModule(b))
+		tx := DeferClose(db.OpenTx())
+		name := m.Base().Name
+		a := newAutomation(stored(
+			"import " + name + "\n\n" + x.Name + " > 1 => " + name + ".s()\n",
+		))
+		Expect(svc.ConvertCalls(ctx, tx, &a)).To(Equal(arc.Calls{Compares: true}))
+	})
+})
+
+var _ = Describe("DisableAutoStart", func() {
+	// create stores an Arc whose task is on the rack with key.
+	create := func(ctx SpecContext, key rack.Key, starts bool) arc.Key {
+		GinkgoHelper()
+		b := textArc("")
+		b.Name = "held_" + rand.Text()
+		a := createDeleted(ctx, newAutomation(b))
+		Expect(write(ctx, func(w arc.Writer) error {
+			_, err := w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
+				Rack: new(key), AutoStart: new(starts),
+			})
+			return err
+		})).To(Succeed())
+		return a.Base().Key
+	}
+
+	DescribeTable("Should turn off the automatic start of a task on a Driver",
+		func(ctx SpecContext, starts bool) {
+			key := create(ctx, testRack.Key, starts)
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.DisableAutoStart(ctx, tx, key, rackSvc)).To(BeTrue())
+			Expect(svc.AutoStarts(ctx, tx, key)).To(BeEmpty())
+		},
+		Entry("that starts by itself", true),
+		Entry("that a person starts", false),
+	)
+
+	It("Should keep the automatic start of a task on a Core", func(ctx SpecContext) {
+		core := MustSucceed(rackSvc.RetrieveOrCreateEmbedded(
+			ctx, rack.CoreName(testRack.Key.Node()),
+		))
+		key := create(ctx, core.Key, true)
+		tx := DeferClose(db.OpenTx())
+		Expect(svc.DisableAutoStart(ctx, tx, key, rackSvc)).To(BeFalse())
+		Expect(svc.AutoStarts(ctx, tx, key)).To(HaveLen(1))
+	})
+
+	It("Should report no task for an Arc that has none", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		Expect(svc.DisableAutoStart(ctx, tx, uuid.New(), rackSvc)).To(BeFalse())
+	})
 })
