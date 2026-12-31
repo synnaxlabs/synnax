@@ -21,7 +21,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
@@ -111,7 +111,7 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
       try {
         await restore({ client, resource });
       } catch (e) {
-        if (!TooLargeError.matches(e)) throw e;
+        if (!TooLargeError.matches(e)) throw errors.fromUnknown(e);
         addStatus({ ...heading, variant: "error", description: TOO_LARGE });
       }
     }, heading);
