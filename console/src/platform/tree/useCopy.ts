@@ -11,6 +11,7 @@ import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
+import { Address } from "@/platform/address";
 import type { Clipboard } from "@/platform/clipboard";
 import { Link } from "@/platform/link";
 import { useItems } from "@/platform/tree/context";
@@ -43,8 +44,8 @@ export interface Copy {
 
 /**
  * Copies tree resources in two forms. Plain text holds their names, one per line, for
- * code. HTML holds the same names as links where a link opens the type, for chat and
- * email.
+ * code. HTML holds the same names as links where a link opens the type and others can
+ * reach the Core, for chat and email.
  */
 export const useCopy = (): Copy => {
   const items = useItems();
@@ -60,6 +61,7 @@ export const useCopy = (): Copy => {
         if (
           Session.Runtime.LINKS_DISABLED ||
           core == null ||
+          Address.isLoopback(core.host) ||
           items[id.type]?.linkable !== true
         )
           return escaped;

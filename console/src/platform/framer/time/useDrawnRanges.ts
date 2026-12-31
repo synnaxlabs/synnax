@@ -21,10 +21,10 @@ export const useDrawnRanges = (
   keys: ranger.Key[],
 ): SavedData.DrawnRange[] | undefined => {
   const ranges = Ranger.useResultMultiple({ keys }).data;
-  const resolve = Color.useResolve();
-  return ranges?.map(({ key, name, timeRange, color: ref }) => {
-    const resolved = resolve(ref);
-    const hex = resolved == null ? undefined : color.hex(resolved);
+  const colors = Color.useValues(ranges?.map((r) => r.color) ?? []);
+  return ranges?.map(({ key, name, timeRange }, i) => {
+    const value = colors[i];
+    const hex = value == null ? undefined : color.hex(value);
     return { key, name, timeRange, color: hex };
   });
 };

@@ -710,13 +710,13 @@ describe("useModal", () => {
     await screen.findByText("Use 15 to 256 characters");
     await type("New password", "a".repeat(14));
     expect(
-      await screen.findAllByText("Password must be at least 15 characters long"),
-    ).not.toHaveLength(0);
+      await screen.findByText("Password must be at least 15 characters long"),
+    ).toBeTruthy();
     expect(disabled()).toBe("true");
     await type("New password", "a".repeat(257));
     expect(
-      await screen.findAllByText("Password must be at most 256 characters long"),
-    ).not.toHaveLength(0);
+      await screen.findByText("Password must be at most 256 characters long"),
+    ).toBeTruthy();
     expect(disabled()).toBe("true");
     await type("New password", "a".repeat(15));
     await vi.waitFor(() => expect(disabled()).not.toBe("true"));
@@ -923,8 +923,8 @@ describe("useModal", () => {
     await screen.findByText("Use 15 to 256 characters");
     await type("Password", "short");
     expect(
-      await screen.findAllByText("Password must be at least 15 characters long"),
-    ).not.toHaveLength(0);
+      await screen.findByText("Password must be at least 15 characters long"),
+    ).toBeTruthy();
     expect(findButton("Create password").getAttribute("aria-disabled")).toBe("true");
     await type("Password", "created-password");
     fireEvent.click(findButton("Create password"));

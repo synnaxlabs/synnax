@@ -118,7 +118,7 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn, macos.Actions{
+			return errors.Combine(core().Answer(c.Context(), conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },
