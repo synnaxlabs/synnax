@@ -35,8 +35,9 @@ import (
 
 // Parse parses a complete Oracle schema from source code.
 //
-// Returns an ISchemaContext representing the parsed schema's abstract syntax tree,
-// or diagnostics containing syntax errors if the source is malformed.
+// Returns an ISchemaContext representing the parsed schema's abstract syntax tree, or
+// diagnostics if the source is malformed, larger than 1 MiB, or has more than 100 open
+// brackets at one place.
 //
 // Example:
 //
@@ -59,6 +60,10 @@ func parseWithContext[T any](
 	source string,
 	parseFn func(*OracleParser) T,
 ) (T, *diagnostics.Diagnostics) {
+	var zeroT T
+	if diag := checkSize(source); diag != nil {
+		return zeroT, diag
+	}
 	var (
 		input  = antlr.NewInputStream(source)
 		lexer  = NewOracleLexer(input)
@@ -71,9 +76,12 @@ func parseWithContext[T any](
 	lexer.AddErrorListener(errLis)
 	parser.RemoveErrorListeners()
 	parser.AddErrorListener(errLis)
+	stream.Fill()
+	if diag := checkNesting(stream); diag != nil {
+		return zeroT, diag
+	}
 	result := parseFn(parser)
 	if !diag.Ok() {
-		var zeroT T
 		return zeroT, diag
 	}
 	return result, nil

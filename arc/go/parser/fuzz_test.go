@@ -12,13 +12,16 @@ package parser_test
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
+	"go.lsp.dev/protocol"
 )
 
 // checkDiagnostics fails t when diags is not nil exactly when the parse of source gave
-// no tree, or when a diagnostic is outside source.
+// no tree, or when a range of a diagnostic is outside source. A range can end one
+// column past the end of a line, where the parser reports the end of the source.
 func checkDiagnostics(
 	t *testing.T,
 	source string,
@@ -35,10 +38,28 @@ func checkDiagnostics(
 	if diags.Ok() {
 		t.Fatalf("no tree and no error for %q", source)
 	}
-	last := uint32(strings.Count(source, "\n"))
+	lines := strings.Split(source, "\n")
+	inside := func(p protocol.Position) bool {
+		return int(p.Line) < len(lines) &&
+			int(p.Character) <= utf8.RuneCountInString(lines[p.Line])+1
+	}
+	check := func(r protocol.Range) {
+		t.Helper()
+		ordered := r.Start.Line < r.End.Line ||
+			r.Start.Line == r.End.Line && r.Start.Character <= r.End.Character
+		if !ordered || !inside(r.Start) || !inside(r.End) {
+			t.Fatalf("range %v is not inside %q", r, source)
+		}
+	}
 	for _, d := range *diags {
-		if d.Range.Start.Line > last || d.Range.End.Line > last {
-			t.Fatalf("range %v is past line %d of %q", d.Range, last, source)
+		check(d.Range)
+		for _, note := range d.Notes {
+			check(note.Location.Range)
+		}
+		for _, fix := range d.Fixes {
+			for _, edit := range fix.Edits {
+				check(edit.Range)
+			}
 		}
 	}
 }
