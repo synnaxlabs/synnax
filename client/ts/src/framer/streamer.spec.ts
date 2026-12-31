@@ -1082,8 +1082,16 @@ describe("update against a local server", () => {
     const streamer = await open(() => {});
     const ws = await connected;
     replyData(ws);
-    replyData(ws);
     for await (const _ of streamer) break;
+    const received = new Promise<Buffer>((resolve) => ws.once("message", resolve));
+    // Fails when the send side is closed.
+    await streamer.update([2]);
+    const request = new binary.JSONCodec().decode(
+      await received,
+      z.object({ payload: z.object({ keys: z.number().array() }) }),
+    );
+    expect(request.payload.keys).toEqual([2]);
+    replyData(ws);
     expect((await streamer.read()).keys).toEqual([]);
     streamer.close();
   });
