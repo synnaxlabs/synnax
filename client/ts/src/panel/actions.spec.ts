@@ -27,7 +27,7 @@ const viewTab = (key: string, type: string = "selector"): panel.Tab => ({
 
 const lineplotID = (key: string): resource.ID => ({ type: "lineplot", key });
 
-const resourceTab = (key: string, resourceKey: string = key): panel.Tab => ({
+const resourceTab = (key: string, resourceKey: string = key): panel.ResourceTab => ({
   variant: "resource",
   key,
   resource: lineplotID(resourceKey),
@@ -587,6 +587,23 @@ describe("reduceAll", () => {
         panel.setTabResource({ key: b, resource: lineplotID(a) }),
       ]);
       expect(next).toBe(prev);
+    });
+
+    it("should swap the resource of another Core to the same resource of this Core", () => {
+      const far: panel.Tab = { ...resourceTab(a, c), core: missing };
+      const { next } = panel.reduceAll(state({ variant: "leaf", tabs: [far] }), [
+        panel.setTabResource({ key: a, resource: lineplotID(c) }),
+      ]);
+      expect(panel.tabs(next.root)).toEqual([resourceTab(a, c)]);
+    });
+
+    it("should not count a tab of another Core as a tab of the resource", () => {
+      const far: panel.Tab = { ...resourceTab(a, c), core: missing };
+      const prev = state({ variant: "leaf", tabs: [far, viewTab(b)] });
+      const { next } = panel.reduceAll(prev, [
+        panel.setTabResource({ key: b, resource: lineplotID(c) }),
+      ]);
+      expect(panel.tabs(next.root)).toEqual([far, resourceTab(b, c)]);
     });
 
     it("should be a no-op when no tab matches the key", () => {

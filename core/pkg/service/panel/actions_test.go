@@ -1082,6 +1082,34 @@ var _ = Describe("Actions", func() {
 			},
 		)
 
+		It("Should swap the resource of another Core to the same resource of this Core",
+			func() {
+				p := panel.Panel{Root: leafNode(farTab(tab1, tab3, uuid.New()))}
+				next := MustSucceed(panel.SetTabResourcePayload{
+					Key:      tab1,
+					Resource: tabResource(tab3),
+				}.Handle(p))
+				Expect(MustBeOK(tabByKey(next.Root, tab1)).Variant).
+					To(Equal(panel.ResourceTab{
+						Key:      tab1,
+						Resource: tabResource(tab3),
+					}))
+			},
+		)
+
+		It("Should not count a tab of another Core as a tab of the resource", func() {
+			far := farTab(tab1, tab3, uuid.New())
+			p := panel.Panel{Root: leafNode(far, viewTab(tab2, "selector"))}
+			next := MustSucceed(panel.SetTabResourcePayload{
+				Key:      tab2,
+				Resource: tabResource(tab3),
+			}.Handle(p))
+			Expect(MustBeOK(asLeaf(next.Root)).Tabs).To(Equal([]panel.Tab{
+				far,
+				{Variant: panel.ResourceTab{Key: tab2, Resource: tabResource(tab3)}},
+			}))
+		})
+
 		It("Should be a no-op when the resource already backs another tab", func() {
 			p := panel.Panel{Root: leafNode(tab(tab1), viewTab(tab2, "selector"))}
 			next := MustSucceed(

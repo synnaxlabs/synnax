@@ -117,8 +117,8 @@ var _ = Describe("Tabs of another project", func() {
 	It("Should not check the tab of a plot that another Core has", func(
 		ctx SpecContext,
 	) {
-		// This Core has a plot of the same key in another project, as a restored
-		// backup does. It is not the plot that the tab shows.
+		// This Core has a plot of the same key in another project, as the plot of the
+		// sample project does. It is not the plot that the tab shows.
 		plot := createPlot(ctx, other.Key)
 		createPanel(ctx, panel.Tab{Variant: panel.ResourceTab{
 			Key:      uuid.New(),
