@@ -22,6 +22,9 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
+// nameSpacePrefix starts the name of each space of NewNameIndex.
+const nameSpacePrefix = "name."
+
 // NewNameIndex returns the index that keeps the name of each record of a table unique
 // at its place, among the records of every table whose index has the same space.
 // siblingOf returns the place of a record, and false for a record that can share its
@@ -30,7 +33,7 @@ func NewNameIndex[K gorp.Key, E gorp.Entry[K]](
 	space string,
 	siblingOf func(E) (Sibling, bool),
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewOwnedUniqueIndex("sibling", "name."+space, siblingOf)
+	return gorp.NewOwnedUniqueIndex("sibling", nameSpacePrefix+space, siblingOf)
 }
 
 // NamedTable is a table whose index keeps each name unique at its place.

@@ -156,10 +156,13 @@ var vowelTypes = set.New(
 )
 
 // groupNoun returns the word of the Console for a group that holds the names or handles
-// of the clash: a palette for named colors, else a folder.
+// of the clash: a palette for named colors and their groups, else a folder.
 func groupNoun(clash gorp.UniqueError) string {
-	if clash.Space == siblingSpace(resource.TypeColor) ||
-		clash.Space == handleSpacePrefix+handleSpace(resource.TypeColor) {
+	switch clash.Space {
+	case siblingSpace(resource.TypeColor),
+		handleSpacePrefix + handleSpace(resource.TypeColor),
+		nameSpacePrefix + string(resource.TypeColor),
+		handleSpacePrefix + string(resource.TypeColor):
 		return "palette"
 	}
 	return "folder"

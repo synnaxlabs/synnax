@@ -162,7 +162,7 @@ describe("Rename", () => {
           expect.objectContaining({
             variant: "error",
             message: "Failed to save name",
-            description: "connection lost",
+            description: "Connection lost",
           }),
         ]),
       );
