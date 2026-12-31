@@ -1019,8 +1019,10 @@ class TestMain:
         executable(
             bindir / "claude",
             "i = sys.argv.index('--append-system-prompt-file')\n"
-            "system = open(sys.argv[i + 1]).read()\n"
-            f"open({str(prompt)!r}, 'w').write(system + '\\n\\n' + sys.stdin.read())\n"
+            "system = open(sys.argv[i + 1], newline='').read()\n"
+            f"out = open({str(prompt)!r}, 'w', newline='')\n"
+            "out.write(system + '\\n\\n' + sys.stdin.read())\n"
+            "out.close()\n"
             "print(json.dumps({'type': 'result', 'is_error': False,"
             " 'total_cost_usd': 0.5, 'duration_ms': 1, 'num_turns': 2,"
             " 'usage': {'input_tokens': 3,"
@@ -1283,7 +1285,7 @@ class TestMain:
         """Commits a.pub, whose bytes are not UTF-8, as the head. It has no NUL byte, so
         Git shows it as text."""
         head = Path(env["HEAD_DIR"])
-        (head / "a.pub").write_bytes(b"\xc2\t\x0b \x89\r\nend \xc3\xa9\n")
+        (head / "a.pub").write_bytes(b"\xc2\t\x0b \x89\r \r\nend \xc3\xa9\n")
         git(head, "add", ".")
         git(head, "commit", "-qm", "key")
         monkeypatch.setenv("HEAD_SHA", git(head, "rev-parse", "HEAD"))
@@ -1293,8 +1295,8 @@ class TestMain:
     ) -> None:
         self.commit_key(env, monkeypatch)
         main(["run", str(tmp_path / "review.json")])
-        text = (tmp_path / "prompt.txt").read_text()
-        assert "     1 +\\xc2\t\x0b \\x89\n" in text
+        text = (tmp_path / "prompt.txt").read_text(newline="")
+        assert "     1 +\\xc2\t\x0b \\x89\r \r\n" in text
         assert "     2 +end é\n" in text
 
     def test_should_show_a_new_commit_with_bytes_that_are_not_utf_8(
@@ -1309,7 +1311,7 @@ class TestMain:
     ) -> None:
         head = Path(env["HEAD_DIR"])
         git(head, "checkout", "-qb", "old")
-        (head / "a.pub").write_bytes(b"\xc3\t\x0b \x89\r\nend \xc3\xa9\n")
+        (head / "a.pub").write_bytes(b"\xc3\t\x0b \x89\r \r\nend \xc3\xa9\n")
         git(head, "add", ".")
         git(head, "commit", "-qm", "old key")
         dropped = git(head, "rev-parse", "HEAD")

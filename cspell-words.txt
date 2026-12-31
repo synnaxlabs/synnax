@@ -48,6 +48,7 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
