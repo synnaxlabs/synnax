@@ -50,6 +50,18 @@ const type = (label: string, value: string): void => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
 
+// Presses a button that has the focus, as a person does.
+const press = (text: string): void => {
+  const button = screen.getByText(text, { selector: "button" });
+  button.focus();
+  fireEvent.click(button);
+};
+
+const expectFocus = async (label: string): Promise<void> =>
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText(label)),
+  );
+
 describe("Reset", () => {
   stubBackground();
 
@@ -100,6 +112,34 @@ describe("Reset", () => {
       strategy: "totp",
       code: "654321",
     });
+  });
+
+  it("should focus the field with an error at each step", async () => {
+    clerk.client.signIn.create.mockResolvedValue({
+      supportedFirstFactors: [
+        { strategy: "reset_password_email_code", emailAddressId: "idn_email" },
+      ],
+      prepareFirstFactor: vi.fn(async () => ({})),
+    });
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [TOTP],
+    });
+    render(<Auth.Reset target="/" />);
+    press("Send code");
+    await expectFocus("Email");
+    type("Email", "ada@acme.co");
+    press("Send code");
+    await screen.findByText("Set a new password");
+    type("Code", "123456");
+    press("Set password and log in");
+    await expectFocus("New password");
+    type("New password", "correct horse");
+    press("Set password and log in");
+    await screen.findByText("Two-step verification");
+    press("Verify");
+    await expectFocus("Code");
+    expect(clerk.client.signIn.attemptSecondFactor).not.toHaveBeenCalled();
   });
 
   it("should keep the second step when its code fails to send", async () => {

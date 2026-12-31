@@ -162,6 +162,7 @@ describe("Licenses.Activate", () => {
     renderActivate({ machine: { ...MACHINE, name: "" } });
     fireEvent.click(screen.getByText("Activate"));
     expect(await screen.findByText("Name the machine")).toBeTruthy();
+    expect(document.activeElement?.getAttribute("aria-invalid")).toBe("true");
     expect(fetch).not.toHaveBeenCalled();
   });
 
