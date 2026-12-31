@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { escapeHTML } from "@synnaxlabs/site-common/util/html";
+import { strings } from "@synnaxlabs/x";
 
 import type { Post } from "@/util/posts";
 
@@ -18,10 +18,10 @@ export const rssItem = (
 ): string => {
   const link = new URL(route, site).href;
   return `<item>
-<title>${escapeHTML(title)}</title>
+<title>${strings.escapeHTML(title)}</title>
 <link>${link}</link>
 <guid>${guid ?? link}</guid>
-<description>${escapeHTML(description)}</description>
+<description>${strings.escapeHTML(description)}</description>
 <pubDate>${published.toUTCString()}</pubDate>
 </item>`;
 };

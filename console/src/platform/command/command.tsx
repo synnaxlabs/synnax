@@ -43,7 +43,7 @@ export interface Command extends FC<CommandProps> {
   icon: Icon.ReactElement;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys: string[];
-  /** Other words that find the command in the palette. */
+  /** Other words that a search finds the command by. */
   aliases: string[];
   /** The group of the shortcut sheet that lists the command. */
   job: Job;
@@ -102,7 +102,7 @@ const ListItem = ({
 
 /**
  * @returns the texts that a search for the command reads: its name, then its aliases.
- * It leaves out the key, since a match on it would show no reason.
+ * It leaves out the key, whose words a person never sees.
  */
 export const searchTexts = ({
   commandName,

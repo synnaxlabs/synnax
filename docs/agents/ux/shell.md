@@ -240,7 +240,9 @@
   outlined one, in Settings too, and the button that searches by keys joins its end.
 - A search fades what does not match and moves nothing, so a person learns where each
   key is. In a short window, it scrolls to the first match. It matches the start of each
-  word, so "cut" finds Cut and not every name with "shortcuts".
+  word, so "cut" finds Cut and not every name with "shortcuts". It also matches the
+  other words of a command, as the command palette does, so "mirror" finds Flip
+  horizontal. The search in Settings does the same.
 - A search that finds no key that works now lists the matches that work elsewhere, each
   under what to do to use it: "Edit a schematic and click its canvas to use:". Each
   command holds that text (`requires`), so change it when the condition of the keys
