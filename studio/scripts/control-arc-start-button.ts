@@ -50,7 +50,7 @@ const createChannels = async (): Promise<void> => {
   try {
     const [, , , , stage] = await client.channels.create(
       [...CHANNELS, { name: "press_stage", dataType: "uint8" }],
-      { retrieveIfNameExists: true },
+      { retrieveIfExists: true },
     );
     const named = await client.enumerations.retrieve({ name: [STAGE_NAMES] });
     if (named.length === 0)

@@ -28,7 +28,7 @@ const dataChannel = await client.channels.create(
     name: "basic_read_write_data",
     dataType: DataType.FLOAT32,
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const N_SAMPLES = 5000;

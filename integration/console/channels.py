@@ -496,7 +496,7 @@ class ChannelClient(ResourceClient):
         :param name: The new name of the channel.
         """
         self.layout.confirm_change(
-            "Rename", lambda: self.client.channels.retrieve(key).name == name
+            "Rename", lambda: self.client.channels.retrieve(key).handle == name
         )
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:

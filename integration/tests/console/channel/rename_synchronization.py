@@ -93,7 +93,7 @@ class RenameSynchronization(ConsoleCase):
         console.channels.hide_channels()
 
         ch = self.client.channels.retrieve(self.new_name)
-        assert ch.name == self.new_name, (
+        assert ch.handle == self.new_name, (
             f"Server should have channel with name {self.new_name}"
         )
 

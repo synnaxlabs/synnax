@@ -28,19 +28,19 @@ arduino_command = client.channels.create(
     name="arduino_command",
     data_type=sy.DataType.UINT8,
     virtual=True,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 arduino_state = client.channels.create(
     name="arduino_state",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 arduino_value = client.channels.create(
     name="arduino_value",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 with (

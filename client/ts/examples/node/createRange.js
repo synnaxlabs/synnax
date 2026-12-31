@@ -43,7 +43,7 @@ const dataChannel = await client.channels.create(
     name: "create_range_data",
     dataType: DataType.FLOAT64,
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 // Write the data to the Synnax cluster, with the time of each sample.

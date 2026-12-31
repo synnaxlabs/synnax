@@ -21,12 +21,12 @@ dev = client.ni.devices.retrieve(model="USB-6289", one=True)
 di_0 = client.channels.create(
     name="di_0",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 di_1 = client.channels.create(
     name="di_1",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Instantiate the task. A task is a background process that can be used to acquire data

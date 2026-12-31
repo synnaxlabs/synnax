@@ -92,14 +92,14 @@ tank_pressure, tank_temperature = client.channels.create(
         sy.Channel(name="tank_pressure", data_type=sy.DataType.FLOAT32, unit="psi"),
         sy.Channel(name="tank_temperature", data_type=sy.DataType.FLOAT32, unit="°C"),
     ],
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 ```
 
 `create` takes one channel or a list of channels. One call with a list is faster than
 many calls with one channel each.
 
-With `retrieve_if_name_exists=True`, `create` returns the existing channel when a
+With `retrieve_if_exists=True`, `create` returns the existing channel when a
 channel with the same name exists in the same folder. A channel in no folder matches a
 channel at the top level of the same project, or of Global. It does not compare the data
 type. Use this option to run the same script many times.
@@ -116,14 +116,14 @@ const [tankPressure, tankTemperature] = await client.channels.create(
     { name: "tank_pressure", dataType: DataType.FLOAT32, unit: "psi" },
     { name: "tank_temperature", dataType: DataType.FLOAT32, unit: "°C" },
   ],
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 ```
 
 `create` takes one channel or an array of channels. One call with an array is faster
 than many calls with one channel each.
 
-With `retrieveIfNameExists: true`, `create` returns the existing channel when a channel
+With `retrieveIfExists: true`, `create` returns the existing channel when a channel
 with the same name exists in the same folder. A channel in no folder matches a channel
 at the top level of the same project, or of Global. It does not compare the data type.
 Use this option to run the same script many times.

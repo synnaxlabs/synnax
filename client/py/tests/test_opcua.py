@@ -224,7 +224,7 @@ class TestOPCReadTask:
         task.config.channels[0].name = random_name()
         client.tasks.configure(task)
         key = task.config.channels[0].channel
-        assert client.channels.retrieve(key).name == task.config.channels[0].name
+        assert client.channels.retrieve(key).handle == task.config.channels[0].name
 
     @pytest.mark.parametrize(
         "data_type", ["boolean", "uint8", "int16", "string", "timestamp"]

@@ -27,14 +27,14 @@ client = sy.Synnax()
 data_ch_1 = client.channels.create(
     name="data_ch_1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Data for the second channel.
 data_ch_2 = client.channels.create(
     name="data_ch_2",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # We'll start our write at the current time. This timestamp should be the same as or
@@ -50,8 +50,8 @@ rough_rate = sy.Loop(sy.Rate.HZ * 30)
 # channels do not share their times, so each one goes in a group of its own.
 with client.open_writer(
     start,
-    [data_ch_1.name, data_ch_2.name],
-    time_groups=[[data_ch_1.name], [data_ch_2.name]],
+    [data_ch_1.handle, data_ch_2.handle],
+    time_groups=[[data_ch_1.handle], [data_ch_2.handle]],
 ) as writer:
     i = 0
     while rough_rate.wait():
@@ -61,7 +61,7 @@ with client.open_writer(
         writer.write(
             {
                 "time": [now, now_2],
-                data_ch_1.name: [math.sin(i / 10), math.sin((i + 1) / 10)],
+                data_ch_1.handle: [math.sin(i / 10), math.sin((i + 1) / 10)],
             }
         )
 
@@ -79,7 +79,7 @@ with client.open_writer(
             writer.write(
                 {
                     "time": [second_time, second_time_2],
-                    data_ch_2.name: [math.sin(i / 100), math.sin((i + 1) / 100)],
+                    data_ch_2.handle: [math.sin(i / 100), math.sin((i + 1) / 100)],
                 }
             )
         i += 1

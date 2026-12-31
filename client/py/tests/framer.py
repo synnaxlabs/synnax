@@ -45,7 +45,7 @@ class ChannelUnaryClient:
         self._by_ref = {}
         for ch in channels:
             self._by_ref[ch.key] = ch
-            self._by_ref[ch.name] = ch
+            self._by_ref[ch.handle] = ch
 
     def use(self, *middleware: Middleware) -> None:
         pass
@@ -83,7 +83,7 @@ class SlowUnaryClient(ChannelUnaryClient):
     def __init__(self, *names: str) -> None:
         super().__init__(
             [
-                Payload(key=i, name=name, data_type=DataType.FLOAT64)
+                Payload(key=i, handle=name, data_type=DataType.FLOAT64)
                 for i, name in enumerate(names or ("slow",), 1)
             ]
         )
@@ -112,7 +112,7 @@ class HeldUnaryClient(ChannelUnaryClient):
     def __init__(self, held: int | str) -> None:
         super().__init__(
             [
-                Payload(key=i, name=name, data_type=DataType.FLOAT64)
+                Payload(key=i, handle=name, data_type=DataType.FLOAT64)
                 for i, name in enumerate(("a", "b"), 1)
             ]
         )

@@ -217,8 +217,13 @@ APIChannel struct {
         """
         @key
     }
-    handle      Handle                {
-        @doc value "names the channel in paths, Arc programs, files, and scripts."
+    handle      string = "" {
+        @doc value           """
+            names the channel in paths, Arc programs, files, and scripts. In a create,
+            an empty handle asks the Core to make one from the name.
+        """
+        @validate max_length 128
+        @validate pattern    "^([A-Za-z_][A-Za-z0-9_-]*)?$"
     }
     name        string = "" {
         @doc value           """

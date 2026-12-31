@@ -33,4 +33,4 @@ data_channels = [
 # Notice how we reassign the result of the create call to the data_channels variable.
 # This means that all of the channels will have the correct key given to the channel by
 # the server.
-data_channels = client.channels.create(data_channels, retrieve_if_name_exists=True)
+data_channels = client.channels.create(data_channels, retrieve_if_exists=True)

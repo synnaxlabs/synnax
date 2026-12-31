@@ -303,7 +303,7 @@ def _send_oob_and_assert_state_kept(
                 if state_val == oob_val:
                     cmd_ch = client.channels.retrieve(cmd_key)
                     raise AssertionError(
-                        f"{task_name}: Channel '{cmd_ch.name}' state "
+                        f"{task_name}: Channel '{cmd_ch.handle}' state "
                         f"matches OOB command {oob_val} — expected "
                         f"the last written value"
                     )

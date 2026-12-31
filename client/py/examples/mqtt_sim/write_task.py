@@ -35,7 +35,7 @@ broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 cmd = client.channels.create(
     name="mqtt_valve_cmd",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # The ICD message holds the format of the payload. The position field takes the value
@@ -82,11 +82,11 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[cmd.name],
+            channels=[cmd.handle],
         ) as writer:
             position = 0.0
             while True:
-                writer.write({"time": sy.Timestamp.now(), cmd.name: position})
+                writer.write({"time": sy.Timestamp.now(), cmd.handle: position})
                 print(f"position={position:.0f}", end="\r", flush=True)
                 position = (position + 10) % 100
                 sy.sleep(1)

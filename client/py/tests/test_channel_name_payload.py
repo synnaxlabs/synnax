@@ -23,7 +23,7 @@ class _Creator:
         self.sent: list[Payload] = []
 
     def create(
-        self, channels: list[Payload], retrieve_if_name_exists: bool
+        self, channels: list[Payload], retrieve_if_exists: bool
     ) -> list[Payload]:
         self.sent = channels
         return [c.model_copy(update={"key": i + 1}) for i, c in enumerate(channels)]
@@ -36,46 +36,40 @@ def _client(creator: _Creator) -> Client:
 
 
 @pytest.mark.channel
-class TestChannelDescriptionPayload:
-    def test_to_payload_keeps_the_description(self) -> None:
+class TestChannelNamePayload:
+    def test_to_payload_keeps_the_name_and_the_handle(self) -> None:
         ch = Channel(
-            name="pt_01", data_type=sy.DataType.FLOAT32, description="Inlet pressure"
+            handle="pt_01", name="Inlet pressure", data_type=sy.DataType.FLOAT32
         )
-        assert ch.to_payload().description == "Inlet pressure"
+        assert ch.to_payload().handle == "pt_01"
+        assert ch.to_payload().name == "Inlet pressure"
 
-    def test_create_of_a_channel_sends_its_description(self) -> None:
+    def test_create_of_a_channel_sends_both(self) -> None:
         creator = _Creator()
         created = _client(creator).create(
             Channel(
-                name="pt_02",
+                handle="pt_02",
+                name="Inlet pressure",
                 data_type=sy.DataType.FLOAT32,
                 virtual=True,
-                description="Inlet pressure",
             )
         )
-        assert creator.sent[0].description == "Inlet pressure"
-        assert created.description == "Inlet pressure"
+        assert creator.sent[0].handle == "pt_02"
+        assert creator.sent[0].name == "Inlet pressure"
+        assert created.name == "Inlet pressure"
 
-    def test_create_by_keyword_takes_a_description(self) -> None:
+    def test_create_by_name_leaves_the_handle_to_the_core(self) -> None:
         creator = _Creator()
         create: Any = _client(creator).create
-        create(
-            name="pt_03",
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
-            description="Inlet pressure",
-        )
-        assert creator.sent[0].description == "Inlet pressure"
+        create(name="PT 03", data_type=sy.DataType.FLOAT32, virtual=True)
+        assert creator.sent[0].handle == ""
+        assert creator.sent[0].name == "PT 03"
+
+    def test_refuse_an_invalid_handle(self) -> None:
+        with pytest.raises(ValueError, match="should match pattern"):
+            Channel(handle="PT 04", data_type=sy.DataType.FLOAT32)
 
     def test_cap_counts_code_points_as_the_core_does(self) -> None:
-        Channel(
-            name="pt_04",
-            data_type=sy.DataType.FLOAT32,
-            description="\U0001f600" * 1024,
-        )
+        Channel(name="\U0001f600" * 1024, data_type=sy.DataType.FLOAT32)
         with pytest.raises(ValueError, match="at most 1024 characters"):
-            Channel(
-                name="pt_05",
-                data_type=sy.DataType.FLOAT32,
-                description="\U0001f600" * 1025,
-            )
+            Channel(name="\U0001f600" * 1025, data_type=sy.DataType.FLOAT32)

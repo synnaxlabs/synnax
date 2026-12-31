@@ -43,12 +43,12 @@ server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 my_float_0 = client.channels.create(
     name="my_float_0",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 my_float_1 = client.channels.create(
     name="my_float_1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create the OPC UA Read Task

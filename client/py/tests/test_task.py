@@ -1413,7 +1413,7 @@ class TestTaskClient:
         made, skipped = _read_channels(tsk)
         assert skipped == 0
         ch = client.channels.retrieve(made)
-        assert (ch.name, ch.group) == (name, folder.key)
+        assert (ch.handle, ch.group) == (name, folder.key)
         assert tsk.channel_group == folder.key
         client.tasks.configure(tsk)
         assert _read_channels(tsk) == [made, 0]

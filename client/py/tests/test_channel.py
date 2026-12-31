@@ -41,7 +41,7 @@ class TestChannel:
         """Should create a channel that stores its samples."""
         name = channel_name()
         channel = client.channels.create(name=name, data_type=sy.DataType.FLOAT64)
-        assert channel.name == name
+        assert channel.handle == name
         assert channel.key != 0
         assert channel.data_type == sy.DataType.FLOAT64
         assert channel.virtual is False
@@ -82,7 +82,7 @@ class TestChannel:
         channels = client.channels.create([ch_one, ch_two])
         assert len(channels) == 2
         for channel in channels:
-            assert channel.name.startswith("test")
+            assert channel.handle.startswith("test")
             assert channel.key != 0
 
     def test_create_from_single_instance(self, client: sy.Synnax) -> None:
@@ -90,11 +90,11 @@ class TestChannel:
         name = channel_name()
         channel = sy.Channel(name=name, data_type=sy.DataType.TIMESTAMP)
         channel = client.channels.create(channel)
-        assert channel.name == name
+        assert channel.handle == name
         assert channel.key != 0
         assert channel.data_type == sy.DataType.TIMESTAMP
 
-    def test_create_retrieve_if_name_exists(self, client: sy.Synnax) -> None:
+    def test_create_retrieve_if_exists(self, client: sy.Synnax) -> None:
         """Should return the existing channel and create no duplicate"""
         name = channel_name()
         ch = client.channels.create(
@@ -104,12 +104,12 @@ class TestChannel:
             name=name,
             virtual=True,
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         assert again.key == ch.key
         assert [c.key for c in client.channels.retrieve([name])] == [ch.key]
 
-    def test_create_retrieve_if_name_exists_concurrent(self, client: sy.Synnax) -> None:
+    def test_create_retrieve_if_exists_concurrent(self, client: sy.Synnax) -> None:
         """Should create one channel when creates of the same name run at once"""
         name = channel_name()
 
@@ -118,7 +118,7 @@ class TestChannel:
                 name=name,
                 virtual=True,
                 data_type=sy.DataType.FLOAT32,
-                retrieve_if_name_exists=True,
+                retrieve_if_exists=True,
             )
 
         with ThreadPoolExecutor(max_workers=10) as pool:
@@ -126,9 +126,7 @@ class TestChannel:
         assert len(keys) == 1
         assert {c.key for c in client.channels.retrieve([name])} == keys
 
-    def test_create_retrieve_if_name_exists_keeps_order(
-        self, client: sy.Synnax
-    ) -> None:
+    def test_create_retrieve_if_exists_keeps_order(self, client: sy.Synnax) -> None:
         """Should return the channels in the order they were passed"""
         name = channel_name()
         ch = client.channels.create(
@@ -140,9 +138,9 @@ class TestChannel:
                 sy.Channel(name=new_name, virtual=True, data_type=sy.DataType.FLOAT32),
                 sy.Channel(name=name, virtual=True, data_type=sy.DataType.FLOAT32),
             ],
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
-        assert [c.name for c in created] == [new_name, name]
+        assert [c.handle for c in created] == [new_name, name]
         assert created[1].key == ch.key
 
     def test_create_bool(self, client: sy.Synnax) -> None:
@@ -236,11 +234,11 @@ class TestChannel:
 
     def test_retrieve_by_list_of_names(self, client: sy.Synnax) -> None:
         """Should retrieve channels using list of names"""
-        names = [create_stored(client, sy.DataType.FLOAT64).name for _ in range(2)]
+        names = [create_stored(client, sy.DataType.FLOAT64).handle for _ in range(2)]
         res_channels = client.channels.retrieve(names)
         assert len(res_channels) >= 2
         for channel in res_channels:
-            assert channel.name in names
+            assert channel.handle in names
 
     def test_retrieve_list_of_names_not_found(self, client: sy.Synnax) -> None:
         """Should retrieve an empty list when can't find channels"""
@@ -267,7 +265,7 @@ class TestChannel:
         )
         with pytest.raises(sy.NotFoundError, match=f"{ch.key} does not exist"):
             client.channels.retrieve(str(ch.key))
-        assert client.channels.retrieve(ch.key).name == ch.name
+        assert client.channels.retrieve(ch.key).handle == ch.handle
 
     def test_retrieve_names_exactly(self, client: sy.Synnax) -> None:
         """Should match each name in a list exactly and never as a pattern"""
@@ -278,7 +276,7 @@ class TestChannel:
                 sy.Channel(name=f"{prefix}_b", virtual=True, data_type="float32"),
             ]
         )
-        res = client.channels.retrieve([a.name, f"{prefix}_[ab]"])
+        res = client.channels.retrieve([a.handle, f"{prefix}_[ab]"])
         assert [ch.key for ch in res] == [a.key]
 
     def test_retrieve_where(self, client: sy.Synnax) -> None:
@@ -293,7 +291,7 @@ class TestChannel:
         )
         res = client.channels.retrieve(
             where=sy.channel.Where(
-                name=filter.String(regex=f"^{prefix}"),
+                handle=filter.String(regex=f"^{prefix}"),
                 data_type=filter.Set[sy.DataType](eq=sy.DataType.FLOAT32),
             )
         )
@@ -311,7 +309,7 @@ class TestChannel:
             ]
         )
         res = client.channels.retrieve(
-            [a.name, b.name, c.name],
+            [a.handle, b.handle, c.handle],
             where=sy.channel.Where(
                 not_=sy.channel.Where(key=filter.Set[sy.channel.Key](eq=c.key))
             ),
@@ -368,7 +366,7 @@ class TestChannel:
                 ),
             ]
         )
-        names = [channel.name for channel in channels]
+        names = [channel.handle for channel in channels]
         client.channels.delete(names)
         results = client.channels.retrieve(names)
         assert len(results) == 0
@@ -401,7 +399,7 @@ class TestChannel:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                f"cannot delete channel {virtual_channel.name} because task "
+                f"cannot delete channel {virtual_channel.handle} because task "
                 f"{task.name} uses it"
             ),
         ):
@@ -419,7 +417,7 @@ class TestChannel:
                 virtual=True,
                 data_type=sy.DataType.FLOAT64,
             ),
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         ch_retrieved = client.channels.retrieve(name)
         assert ch.key == ch_retrieved.key
@@ -432,7 +430,7 @@ class TestChannel:
                 virtual=True,
                 data_type=sy.DataType.FLOAT64,
             ),
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
         assert ch2.key != ch.key
         ch2_retrieved = client.channels.retrieve(name)
@@ -452,7 +450,7 @@ class TestChannel:
         new_name = channel_name()
         client.channels.rename(channel.key, new_name)
         retrieved = client.channels.retrieve(new_name)
-        assert retrieved.name == new_name
+        assert retrieved.handle == new_name
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(name)
 
@@ -465,7 +463,7 @@ class TestChannel:
         channel = client.channels.retrieve(name)
         new_name = channel_name()
         channel.rename(new_name)
-        assert channel.name == new_name
+        assert channel.handle == new_name
         assert client.channels.retrieve(new_name).key == channel.key
 
     def test_rename_refused_keeps_name(self, client: sy.Synnax) -> None:
@@ -482,7 +480,7 @@ class TestChannel:
             ),
         ):
             channel.rename(channel_name())
-        assert channel.name == name
+        assert channel.handle == name
 
     def test_multiple_rename(self, client: sy.Synnax) -> None:
         """Should rename multiple channels"""
@@ -504,7 +502,7 @@ class TestChannel:
         client.channels.rename([channel.key for channel in channels], new_names)
         for name in new_names:
             retrieved = client.channels.retrieve(name)
-            assert retrieved.name == name
+            assert retrieved.handle == name
 
     def test_multiple_rename_missing_key(self, client: sy.Synnax) -> None:
         """Should rename no channel when one key of the batch does not exist"""
@@ -532,7 +530,7 @@ class TestChannel:
             client.channels.rename(
                 [kept.key, removed.key], [channel_name(), channel_name()]
             )
-        assert client.channels.retrieve(kept.key).name == kept.name
+        assert client.channels.retrieve(kept.key).handle == kept.handle
 
     @pytest.fixture(scope="class")
     @classmethod
@@ -551,18 +549,18 @@ class TestChannel:
         """Should create a list of 100 valid channels"""
         assert len(hundred_channels) == 100
         for channel in hundred_channels:
-            assert channel.name.startswith("sensor")
+            assert channel.handle.startswith("sensor")
             assert channel.key != 0
 
     def test_retrieve_list(
         self, client: sy.Synnax, hundred_channels: list[sy.Channel]
     ) -> None:
         """Should retrieve a list of 100 valid channels"""
-        names = [ch.name for ch in hundred_channels]
+        names = [ch.handle for ch in hundred_channels]
         res_channels = client.channels.retrieve(names)
         assert len(res_channels) == 100
         for channel in res_channels:
-            assert channel.name.startswith("sensor")
+            assert channel.handle.startswith("sensor")
             assert channel.key != 0
             assert isinstance(channel.data_type.density, sy.Density)
 
@@ -603,7 +601,7 @@ class TestChannelRetrieveFilters:
 
     @staticmethod
     def names(channels: tuple[sy.Channel, ...]) -> list[str]:
-        return [ch.name for ch in channels]
+        return [ch.handle for ch in channels]
 
     @staticmethod
     def keys(channels: list[sy.Channel]) -> set[sy.channel.Key]:
@@ -630,7 +628,7 @@ class TestChannelRetrieveFilters:
     ) -> None:
         """Should apply filters to a single key or name"""
         virt = create_channels[2]
-        assert client.channels.retrieve(virt.name, virtual=True).key == virt.key
+        assert client.channels.retrieve(virt.handle, virtual=True).key == virt.key
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(virt.key, virtual=False)
 
@@ -749,7 +747,7 @@ class TestChannelRetrieveFilters:
         """Should return one channel for a plain key or name beside other fields"""
         _, data, virt = create_channels
         assert client.channels.retrieve(key=virt.key, virtual=True).key == virt.key
-        assert client.channels.retrieve(name=data.name, virtual=False).key == data.key
+        assert client.channels.retrieve(name=data.handle, virtual=False).key == data.key
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(key=virt.key, virtual=False)
 
@@ -760,7 +758,9 @@ class TestChannelRetrieveFilters:
     ) -> None:
         """Should keep the channels that match any filter in or_"""
         stamp, _, virt = create_channels
-        res = client.channels.retrieve(or_=[{"name": stamp.name}, {"key": [virt.key]}])
+        res = client.channels.retrieve(
+            or_=[{"handle": stamp.handle}, {"key": [virt.key]}]
+        )
         assert self.keys(res) == {stamp.key, virt.key}
 
     def test_one(
@@ -811,7 +811,7 @@ class TestChannelRetriever:
         b = client.channels.create(
             data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
-        found = client.channels._retriever.look_up([a.key, b.name, a.name, b.key])
+        found = client.channels._retriever.look_up([a.key, b.handle, a.handle, b.key])
         assert [ch.key for ch in found] == [a.key, b.key, a.key, b.key]
 
     def test_look_up_not_found(self, client: sy.Synnax) -> None:
@@ -831,7 +831,7 @@ class TestChannelRetriever:
             data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
         with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
-            client.channels._retriever.look_up([1234, a.name])
+            client.channels._retriever.look_up([1234, a.handle])
 
     def test_look_up_keys_alone(self) -> None:
         """Should look up keys alone with one retrieve that is not strict, and return
@@ -863,8 +863,8 @@ class TestChannelRetriever:
             data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
         missing = channel_name()
-        found = client.channels._retriever.look_up_found([a.name, missing])
-        assert {k: ch.key for k, ch in found.items()} == {a.name: a.key}
+        found = client.channels._retriever.look_up_found([a.handle, missing])
+        assert {k: ch.key for k, ch in found.items()} == {a.handle: a.key}
 
 
 @pytest.mark.channel
@@ -906,7 +906,9 @@ class TestChannelRetrieveAccess:
         )
         user_client = self.retrieving_client(client, shown)
         channels: list[int | str] = (
-            [hidden.key, shown.name] if hidden_by == "key" else [shown.key, hidden.name]
+            [hidden.key, shown.handle]
+            if hidden_by == "key"
+            else [shown.key, hidden.handle]
         )
         with pytest.raises(
             sy.AccessDenied, match=f"cannot retrieve channel:{hidden.key}:"
@@ -1002,7 +1004,7 @@ class TestChannelGroup:
             virtual=True,
             group=g.key,
         )
-        path = f"{g.name}.{ch.name}"
+        path = f"{g.handle}.{ch.handle}"
         for got in (
             client.channels.retrieve(path=path),
             client.channels.retrieve(path=[path]),
@@ -1018,18 +1020,7 @@ class TestChannelGroup:
             virtual=True,
             group=g.key,
         )
-        return ch, f"{g.name}.{ch.name}"
-
-    def test_top_level(self, client: sy.Synnax) -> None:
-        """Should return the channel of a name that is in no group, and nothing for a
-        name that finds none.
-        """
-        ch, _ = self.in_folder(client)
-        top = client.channels.create(
-            name=ch.name, data_type=sy.DataType.FLOAT32, virtual=True
-        )
-        found = client.channels._retriever.top_level([ch.name, channel_name()])
-        assert [c.key for c in found] == [top.key]
+        return ch, f"{g.handle}.{ch.handle}"
 
     def test_retrieve_one_by_path(self, client: sy.Synnax) -> None:
         """Should look up one channel in a folder by its path."""
@@ -1040,9 +1031,10 @@ class TestChannelGroup:
         """Should refuse the bare name of a channel in a folder, naming its path."""
         ch, path = self.in_folder(client)
         with pytest.raises(
-            sy.NotFoundError, match=rf"{ch.name} does not exist. Did you mean {path}\?"
+            sy.NotFoundError,
+            match=rf"{ch.handle} does not exist. Did you mean {path}\?",
         ):
-            client.channels.retrieve(ch.name)
+            client.channels.retrieve(ch.handle)
 
     def test_retrieve_keys_and_paths(self, client: sy.Synnax) -> None:
         """Should retrieve a list of keys and paths, leaving out a miss and a bare name
@@ -1052,7 +1044,7 @@ class TestChannelGroup:
         top = client.channels.create(
             name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
-        refs: list[sy.channel.Lookup] = [path, top.key, ch.name, channel_name()]
+        refs: list[sy.channel.Lookup] = [path, top.key, ch.handle, channel_name()]
         got = client.channels.retrieve(refs)
         assert sorted(c.key for c in got) == sorted([ch.key, top.key])
 
@@ -1079,7 +1071,7 @@ class TestChannelGroup:
         data = client.channels.create(
             name=channel_name(), data_type=sy.DataType.FLOAT64, group=g.key
         )
-        path = f"{g.name}.{data.name}"
+        path = f"{g.handle}.{data.handle}"
         start = sy.Timestamp.now()
         with client.open_writer(start=start, channels=path) as w:
             w.write({"time": [start], path: [1.5]})
@@ -1167,7 +1159,7 @@ class TestChannelUses:
             for _ in range(2)
         )
         client.calculations.create(
-            output=output.key, expression=f"return {source.name} * 2"
+            output=output.key, expression=f"return {source.handle} * 2"
         )
         keys = [source.key, output.key]
         assert {c.key for c in client.channels.retrieve(keys, used=True)} == set(keys)
@@ -1181,7 +1173,7 @@ class TestChannelUses:
         arc = client.arcs.create(
             name=channel_name(),
             mode="text",
-            text=sy.Text(raw=f"func f() f32 {{\n    return {ch.name}\n}}"),
+            text=sy.Text(raw=f"func f() f32 {{\n    return {ch.handle}\n}}"),
         )
 
         def compiled() -> None:

@@ -65,13 +65,13 @@ class Frame:
     can be keyed by channel name, channel key, or both. Frames read from the Core
     carry the time of the channels they read. Use time() to get it.
 
-    :ivar names: The names of channels in the frame, by channel key. Frames read from
-        the Core carry the names of the channels they read.
+    :ivar handles: The handles of channels in the frame, by channel key. Frames read
+        from the Core carry the handles of the channels they read.
     """
 
     channels: list[channel.Key | str]
     series: list[Series] = Field(default_factory=list)
-    names: dict[channel.Key, str]
+    handles: dict[channel.Key, str]
     # _times holds the time series of each clock, by clock key.
     _times: dict[int, list[Series]]
     # _paths holds the text that keys each channel of a read by name or path, by channel
@@ -87,7 +87,7 @@ class Frame:
         channels: list[channel.Key | str],
         series: Sequence[TypedCrudeSeries] | None = None,
     ) -> None:
-        """Builds a frame from a list that mixes channel keys and names."""
+        """Builds a frame from a list that mixes channel keys and paths."""
 
     @overload
     def __init__(
@@ -124,14 +124,14 @@ class Frame:
         ) = None,
         series: Sequence[TypedCrudeSeries] | None = None,
     ) -> None:
-        self.names = {}
+        self.handles = {}
         self._times = {}
         self._paths = {}
         self._extremes = False
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
-            self.names = channels.names
+            self.handles = channels.handles
             self._times = channels._times
             self._paths = channels._paths
             self._extremes = channels._extremes
@@ -193,7 +193,7 @@ class Frame:
         if isinstance(col_or_frame, Frame):
             self.series.extend(col_or_frame.series)
             self.channels.extend(col_or_frame.channels)
-            self.names.update(col_or_frame.names)
+            self.handles.update(col_or_frame.handles)
             self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
@@ -243,14 +243,14 @@ class Frame:
             cols: set[channel.Key | str] = {key}
             if key in self._paths:
                 cols.add(self._paths[key])
-            name = self.names.get(key)
-            if name is not None and list(self.names.values()).count(name) == 1:
-                cols.add(name)
+            handle = self.handles.get(key)
+            if handle is not None and list(self.handles.values()).count(handle) == 1:
+                cols.add(handle)
             return cols
         keys = self._keys(key)
         if len(keys) > 1:
             raise MultipleFoundError(
-                f"Channels {keys} in the frame share the name {key}. Use a key."
+                f"Channels {keys} in the frame share the handle {key}. Use a key."
             )
         return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
 
@@ -304,7 +304,7 @@ class Frame:
         if isinstance(target, Series):
             return self._time_of(target, "the series", {})
         name = (
-            self.names.get(target, str(target)) if isinstance(target, int) else target
+            self.handles.get(target, str(target)) if isinstance(target, int) else target
         )
         lookups: dict[int, _ClockTimes] = {}
         return MultiSeries(
@@ -337,7 +337,7 @@ class Frame:
         if not all(isinstance(k, channel.Key) for k in self.channels):
             diff = [k for k in self.channels if not isinstance(k, channel.Key)]
             raise ValidationError(f"""
-            Cannot convert a frame that contains channel names to a payload.
+            Cannot convert a frame that contains channel paths to a payload.
             The following channels are invalid: {diff}
             """)
         keys: list[channel.Key] = [k for k in self.channels if isinstance(k, int)]
@@ -397,7 +397,7 @@ class Frame:
     def _column_names(self) -> dict[channel.Key | str, channel.Key | str]:
         """Returns the DataFrame column of each channel, in order of appearance."""
         cols = {
-            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
+            k: self.handles.get(k, k) if isinstance(k, channel.Key) else k
             for k in self.channels
         }
         counts = Counter(cols.values())
@@ -425,7 +425,7 @@ class Frame:
         """Returns the keys of the channels that text names, by path or by name."""
         if text in self._paths.values():
             return [k for k, path in self._paths.items() if path == text]
-        return [k for k, name in self.names.items() if name == text]
+        return [k for k, name in self.handles.items() if name == text]
 
     def __contains__(self, key: channel.Key | str) -> bool:
         return not self._columns(key).isdisjoint(self.channels)

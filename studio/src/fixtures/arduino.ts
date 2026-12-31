@@ -40,14 +40,14 @@ export const arduino = async ({
   const client = connect(opts);
   const command = await client.channels.create(
     { name: "arduino_command", dataType: "uint8", virtual: true },
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
   const [state, value] = await client.channels.create(
     [
       { name: "arduino_state", dataType: "uint8" },
       { name: "arduino_value", dataType: "float32" },
     ],
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
 
   let current = 0;

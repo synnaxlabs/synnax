@@ -31,7 +31,7 @@ def in_folder(client: sy.Synnax) -> tuple[sy.Channel, str]:
     ch = client.channels.create(
         name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True, group=g.key
     )
-    return ch, f"{g.name}.{ch.name}"
+    return ch, f"{g.handle}.{ch.handle}"
 
 
 def create_at(
@@ -114,14 +114,16 @@ class TestChannelProject:
         """Should write and read a channel by its path in a project."""
         data = create_stored(client, "float64")
         start = sy.Timestamp.now()
-        client.write(start, data.name, 1.5, time=[start], project=project)
+        client.write(start, data.handle, 1.5, time=[start], project=project)
         tr = sy.TimeRange(start, start + sy.TimeSpan.SECOND)
-        assert client.read(tr, data.name, project=project).to_numpy().tolist() == [1.5]
-        usage = client.disk_usage(data.name, project=project)
+        assert client.read(tr, data.handle, project=project).to_numpy().tolist() == [
+            1.5
+        ]
+        usage = client.disk_usage(data.handle, project=project)
         assert [u.key for u in usage.channels] == [data.key]
-        assert client.preview_delete(data.name, tr, project=project).size > 0
-        client.delete(data.name, tr, project=project)
-        assert len(client.read(tr, data.name, project=project)) == 0
+        assert client.preview_delete(data.handle, tr, project=project).size > 0
+        client.delete(data.handle, tr, project=project)
+        assert len(client.read(tr, data.handle, project=project)) == 0
 
     def test_control(self, client: sy.Synnax, project: sy.project.Project) -> None:
         """Should take and read the control of a channel by its path in a project."""
@@ -269,12 +271,12 @@ class TestChannelsOfTwoProjects:
         other = client.projects.create(name=f"Stand {random_name()}")
         for ch in (fields, whole):
             assert ch.project == project.key
-            found = client.channels.retrieve(ch.name, project=project)
+            found = client.channels.retrieve(ch.handle, project=project)
             assert found.key == ch.key
             with pytest.raises(sy.NotFoundError):
-                client.channels.retrieve(ch.name, project=other)
+                client.channels.retrieve(ch.handle, project=other)
 
-    def test_retrieve_if_name_exists(
+    def test_retrieve_if_exists(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:
         """Should return the channel of the name in the project, not make another."""
@@ -285,7 +287,7 @@ class TestChannelsOfTwoProjects:
                 data_type="float32",
                 virtual=True,
                 project=project.key,
-                retrieve_if_name_exists=True,
+                retrieve_if_exists=True,
             )
             for _ in range(2)
         )

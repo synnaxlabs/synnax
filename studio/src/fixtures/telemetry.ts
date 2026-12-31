@@ -46,11 +46,11 @@ export const sineTelemetry = async ({
   const client = connect(opts);
   const pressure = await client.channels.create(
     { name: `${prefix}_pressure`, dataType: "float32" },
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
   const temperature = await client.channels.create(
     { name: `${prefix}_temperature`, dataType: "float32" },
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
 
   const writer = await client.openWriter({

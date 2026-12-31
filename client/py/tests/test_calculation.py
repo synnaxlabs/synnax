@@ -37,7 +37,7 @@ class TestCalculationClient:
         src, out = _virtual(client), _virtual(client)
         assert not _calculated(client, out.key)
         created = client.calculations.create(
-            output=out.key, expression=f"return {src.name} * 2"
+            output=out.key, expression=f"return {src.handle} * 2"
         )
         assert created.output == out.key
         assert client.calculations.retrieve(key=created.key) == created
@@ -73,14 +73,13 @@ class TestCalculationClient:
             name=f"calc_{uuid4().hex[:8]}",
             virtual=True,
             data_type=sy.DataType.FLOAT32,
-            description="Original",
         )
         named = calculation.CreateInput(
             key=uuid4(),
             name=f"calc_{uuid4().hex[:8]}",
             group=group.key,
-            description="Mean pressure",
-            expression=f"return {stored_channel.name}",
+            handle=f"calc_{uuid4().hex[:8]}",
+            expression=f"return {stored_channel.handle}",
             operations=[calculation.AvgOperation(duration=sy.TimeSpan.SECOND)],
             primary=stored_channel.key,
         )
@@ -95,10 +94,10 @@ class TestCalculationClient:
         assert created[1].operations == named.operations
         assert created[1].primary == stored_channel.key
         output = client.channels.retrieve(created[1].output)
-        assert output.name == named.name
+        assert output.handle == named.handle
         assert output.group == group.key
-        assert output.description == named.description
-        assert client.channels.retrieve(existing.key).description == "Original"
+        assert output.handle == named.handle
+        assert client.channels.retrieve(existing.key).handle == existing.handle
 
     def test_create_input(self, client: sy.Synnax) -> None:
         """Should return one calculation for one input and a list for a sequence."""
@@ -122,22 +121,20 @@ class TestCalculationClient:
         )
         existing = _virtual(client)
         second = calculation.CreateInput(
-            output=existing.key, expression="return 3", description="Invalid"
+            output=existing.key, expression="return 3", handle="invalid"
         )
-        with pytest.raises(sy.ValidationError, match=r"calculations\.1\.description"):
+        with pytest.raises(sy.ValidationError, match=r"calculations\.1\.handle"):
             client.calculations.create([first, second])
         assert client.calculations.retrieve(keys=[first.key, second.key]) == []
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(first.name)
-        assert (
-            client.channels.retrieve(existing.key).description == existing.description
-        )
+        assert client.channels.retrieve(existing.key).handle == existing.handle
 
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should include the status of a calculation only when the retrieve asks."""
         source = _virtual(client)
         created = client.calculations.create(
-            output=_virtual(client).key, expression=f"return {source.name} * 2"
+            output=_virtual(client).key, expression=f"return {source.handle} * 2"
         )
         # The Core writes an error status to the calculation once its input is gone.
         client.channels.delete(source.key)
@@ -161,7 +158,7 @@ class TestCalculationClient:
         name = f"calc_{uuid4().hex[:8]}"
         created = client.calculations.create(name=name, expression="return 2.5")
         output = client.channels.retrieve(created.output)
-        assert output.name == name
+        assert output.handle == name
         assert output.virtual
         assert output.data_type == sy.DataType.FLOAT64
 
@@ -169,8 +166,8 @@ class TestCalculationClient:
         """Should refuse a new output named like a channel, and leave the channel."""
         taken = _virtual(client)
         with pytest.raises(sy.ValidationError, match="already exists"):
-            client.calculations.create(name=taken.name, expression="return 2")
-        named = client.channels.retrieve(name=taken.name)
+            client.calculations.create(name=taken.handle, expression="return 2")
+        named = client.channels.retrieve(handle=taken.handle)
         assert named.key == taken.key
         assert named.virtual
         assert not named.calculated
@@ -184,21 +181,21 @@ class TestCalculationClient:
         )
         assert client.channels.retrieve(created.output).group == group.key
 
-    def test_create_with_name_and_description(self, client: sy.Synnax) -> None:
-        """Should give the output it makes the given description."""
+    def test_create_with_name_and_handle(self, client: sy.Synnax) -> None:
+        """Should give the output it makes the given name and handle."""
+        handle = f"calc_{uuid4().hex[:8]}"
         created = client.calculations.create(
-            name=f"calc_{uuid4().hex[:8]}",
-            expression="return 2",
-            description="Twice one",
+            name="Twice one", handle=handle, expression="return 2"
         )
-        assert client.channels.retrieve(created.output).description == "Twice one"
+        output = client.channels.retrieve(created.output)
+        assert (output.name, output.handle) == ("Twice one", handle)
 
-    def test_create_rejects_output_and_description(self, client: sy.Synnax) -> None:
-        """Should reject a keyword create that names an output and a description."""
+    def test_create_rejects_output_and_handle(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a handle."""
         out = _virtual(client)
-        with pytest.raises(sy.ValidationError, match="description"):
+        with pytest.raises(sy.ValidationError, match="handle"):
             untyped(client.calculations.create)(
-                output=out.key, expression="return 2", description="Twice one"
+                output=out.key, expression="return 2", handle="twice_one"
             )
 
     def test_create_rejects_output_and_project(self, client: sy.Synnax) -> None:

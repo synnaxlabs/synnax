@@ -88,7 +88,7 @@ class ToolbarSearch(ConsoleCase):
         channels.confirm_rename(key, new)
         channels.tree.wait_for_name("channel:", new)
         self.names[1] = new
-        assert self.client.channels.retrieve(f"{self.group_name}.{new}").name == new
+        assert self.client.channels.retrieve(f"{self.group_name}.{new}").handle == new
 
     def test_close_restores_tree(self) -> None:
         """Escape closes the search and brings the tree back."""

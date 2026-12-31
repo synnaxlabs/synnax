@@ -36,18 +36,18 @@ broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 temperature = client.channels.create(
     name="mqtt_temperature",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 pressure = client.channels.create(
     name="mqtt_pressure",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 # A field with words turns a word in the payload into the value of its entry.
 running = client.channels.create(
     name="mqtt_running",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # The enumeration names the states of the plant.

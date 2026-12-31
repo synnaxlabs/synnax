@@ -28,20 +28,20 @@ class PressSimDAQ(SimDAQ):
         client.channels.create(
             name="press_pt",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         self.test_flag_cmd = client.channels.create(
             name="test_flag_cmd",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
             virtual=True,
         )
 
         self.end_test_cmd = client.channels.create(
             name="end_test_cmd",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
             virtual=True,
         )
 
@@ -51,31 +51,31 @@ class PressSimDAQ(SimDAQ):
         client.channels.create(
             name="press_vlv_cmd",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="press_vlv_state",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="vent_vlv_cmd",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="vent_vlv_state",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         self.press_setpoint_cmd = client.channels.create(
             name="press_setpoint_cmd",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
             virtual=True,
         )
 

@@ -94,7 +94,7 @@ class TestHTTPServerClient:
             client.http.servers.dispatch(
                 created.key, server.set(server.SetPayload(path=["name"], value=""))
             )
-        assert client.http.servers.retrieve(created.key).name == created.name
+        assert client.http.servers.retrieve(created.key).name == created.handle
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a server."""

@@ -92,7 +92,7 @@ class ChannelsAndClipboard(ConsoleCase):
         schematic.disable_edit()
         count = len(schematic.stored().nodes)
         schematic.drag_channel_to_canvas(
-            self.state_ch.name, channels=self.console.channels
+            self.state_ch.handle, channels=self.console.channels
         )
         made = sy.poll(
             lambda: True if len(schematic.stored().nodes) != count else None,
@@ -110,13 +110,13 @@ class ChannelsAndClipboard(ConsoleCase):
         key = Schematic.node_key(valve)
         state, cmd = self.state_ch.key, self.cmd_ch.key
         schematic.drag_channel_to_canvas(
-            self.cmd_ch.name, channels=self.console.channels, onto=valve
+            self.cmd_ch.handle, channels=self.console.channels, onto=valve
         )
         schematic.wait_for_stored(
             lambda s: _channels(stored_node(s, key))[1] == cmd, what="the command bound"
         )
         schematic.drag_channel_to_canvas(
-            self.state_ch.name, channels=self.console.channels, onto=valve
+            self.state_ch.handle, channels=self.console.channels, onto=valve
         )
         stored = schematic.wait_for_stored(
             lambda s: _channels(stored_node(s, key)) == (state, cmd),
@@ -129,7 +129,7 @@ class ChannelsAndClipboard(ConsoleCase):
 
         before = {n.key for n in stored.nodes}
         schematic.drag_channel_to_canvas(
-            self.state_ch.name, channels=self.console.channels
+            self.state_ch.handle, channels=self.console.channels
         )
         stored = schematic.wait_for_stored(
             lambda s: len(_added(s, before)) == 1, what="the symbol the drop made"
@@ -299,7 +299,7 @@ class ChannelsAndClipboard(ConsoleCase):
                 return True if writes() == want else None
 
             assert sy.poll(written, timeout=5, interval=0.1), (
-                f"Expected a press of {key} to write {self.cmd_ch.name}, "
+                f"Expected a press of {key} to write {self.cmd_ch.handle}, "
                 f"got {writes()} writes for {count} presses"
             )
         schematic.release_control()

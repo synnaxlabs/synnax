@@ -27,7 +27,7 @@ client = sy.Synnax()
 data_channel = client.channels.create(
     name="create_range_data",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Define 10 seconds of data at 100 Hz. The end of the time range is exclusive, so it is
@@ -37,7 +37,7 @@ SAMPLE_COUNT = 1000
 # A second run reuses the same channel, so start one period after any data that an
 # earlier run wrote past now. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest([data_channel.name]).time(data_channel.name)
+latest = client.read_latest([data_channel.handle]).time(data_channel.handle)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 time_data = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
@@ -45,7 +45,7 @@ end = sy.Timestamp(int(time_data[-1]) + int(RATE.period))
 data = np.sin(sy.elapsed_seconds(time_data))
 
 # Write the data to the Synnax cluster. "time" gives the time of each sample.
-client.write(start, {"time": time_data, data_channel.name: data})
+client.write(start, {"time": time_data, data_channel.handle: data})
 
 # Create a range that spans the start and end of the data.
 example_range = client.ranges.create(

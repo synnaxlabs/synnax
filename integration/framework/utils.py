@@ -183,7 +183,7 @@ def _create(
 ) -> list[sy.Channel]:
     """Create (or retrieve) channels, in the folder group when it is given."""
     created: list[sy.Channel] = client.channels.create(
-        channels, retrieve_if_name_exists=True
+        channels, retrieve_if_exists=True
     )
     if group is None:
         return created

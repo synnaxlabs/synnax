@@ -40,19 +40,19 @@ srv = client.http.servers.retrieve(name="HTTP Server")
 temperature = client.channels.create(
     name="http_temperature",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 pressure = client.channels.create(
     name="http_pressure",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 humidity = client.channels.create(
     name="http_humidity",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # The ICD holds the request and its reply. The request is a GET with no body, and the

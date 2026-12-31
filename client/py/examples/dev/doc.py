@@ -35,5 +35,5 @@ data_channels = client.channels.create(
         sensor_two,
         sensor_three,
     ],
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )

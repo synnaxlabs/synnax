@@ -259,7 +259,7 @@ class LabJackDigitalRead(_LabJackRead):
         for ch in self.client.channels.retrieve(keys):
             values = np.unique(frame[ch.key].to_numpy()).tolist()
             if values != [1]:
-                self.fail(f"{ch.name} read {values}, not only 1")
+                self.fail(f"{ch.handle} read {values}, not only 1")
 
 
 class LabJackDigitalWrite(_LabJackWrite):

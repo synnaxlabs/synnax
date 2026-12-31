@@ -36,17 +36,17 @@ tc_dev = client.ni.devices.retrieve(name="Mod1_TC", one=True)
 voltage_chan = client.channels.create(
     name="voltage_chan",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 current_chan = client.channels.create(
     name="current_chan",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 temp_chan = client.channels.create(
     name="temp_chan",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create and configure the task. Each channel specifies its own device, allowing

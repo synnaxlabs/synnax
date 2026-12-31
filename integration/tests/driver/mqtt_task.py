@@ -140,7 +140,7 @@ def write_until(
                 if done:
                     return last
     raise AssertionError(
-        f"{watched.name} did not match within {WRITE_TIMEOUT}, last sample: {last}"
+        f"{watched.handle} did not match within {WRITE_TIMEOUT}, last sample: {last}"
     )
 
 

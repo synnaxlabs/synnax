@@ -42,17 +42,17 @@ server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 cmd_channel_0 = client.channels.create(
     name="opcua_cmd_0",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 cmd_channel_1 = client.channels.create(
     name="opcua_cmd_1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 cmd_channel_2 = client.channels.create(
     name="opcua_cmd_2",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Create and configure the OPC UA write task
@@ -89,9 +89,9 @@ with tsk.run():
     with client.open_writer(
         start=sy.Timestamp.now(),
         channels=[
-            cmd_channel_0.name,
-            cmd_channel_1.name,
-            cmd_channel_2.name,
+            cmd_channel_0.handle,
+            cmd_channel_1.handle,
+            cmd_channel_2.handle,
         ],
         enable_auto_commit=True,
     ) as writer:
@@ -107,9 +107,9 @@ with tsk.run():
             writer.write(
                 {
                     "time": sy.Timestamp.now(),
-                    cmd_channel_0.name: val0,
-                    cmd_channel_1.name: val1,
-                    cmd_channel_2.name: val2,
+                    cmd_channel_0.handle: val0,
+                    cmd_channel_1.handle: val1,
+                    cmd_channel_2.handle: val2,
                 }
             )
             writer.commit()

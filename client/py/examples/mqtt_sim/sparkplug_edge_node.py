@@ -37,18 +37,18 @@ broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 temperature = client.channels.create(
     name="edge_temperature",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 setpoint = client.channels.create(
     name="edge_setpoint",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 # A command for the setpoint tag is written to this channel.
 setpoint_cmd = client.channels.create(
     name="edge_setpoint_cmd",
     data_type=sy.DataType.FLOAT64,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 tsk = mqtt.EdgeTask(
@@ -75,7 +75,7 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[temperature.name, setpoint.name],
+            channels=[temperature.handle, setpoint.handle],
         ) as writer:
             with client.open_streamer([setpoint_cmd.key]) as streamer:
                 t = 0.0
@@ -87,8 +87,8 @@ try:
                     writer.write(
                         {
                             "time": sy.Timestamp.now(),
-                            temperature.name: 23.5 + 5 * math.sin(t),
-                            setpoint.name: current_setpoint,
+                            temperature.handle: 23.5 + 5 * math.sin(t),
+                            setpoint.handle: current_setpoint,
                         }
                     )
                     t += 0.5

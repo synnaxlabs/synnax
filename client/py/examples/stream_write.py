@@ -25,12 +25,12 @@ client = sy.Synnax()
 data_channel_1 = client.channels.create(
     name="stream_write_data_1",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 data_channel_2 = client.channels.create(
     name="stream_write_data_2",
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # We'll start our write at the current time. This timestamp should be the same as or
@@ -53,9 +53,11 @@ for name, expression in calculations.items():
 
 # Open the writer as a context manager. Using a context manager is recommended as the
 # context manager will automatically close the writer when we are done writing. To
-# choose the channels to write to, you can use either the keys or the names of the
-# channels (here, we're using the names).
-with client.open_writer(start, [data_channel_1.name, data_channel_2.name]) as writer:
+# choose the channels to write to, you can use either the keys or the handles of
+# the channels (here, we're using the handles).
+with client.open_writer(
+    start, [data_channel_1.handle, data_channel_2.handle]
+) as writer:
     i = 0
     while loop.wait():
         # Write the data to the Synnax cluster using the writer. "time" gives the time
@@ -63,8 +65,8 @@ with client.open_writer(start, [data_channel_1.name, data_channel_2.name]) as wr
         writer.write(
             {
                 "time": sy.Timestamp.now(),
-                data_channel_1.name: np.sin(i / 10) * 25 + 12.5,
-                data_channel_2.name: i % 2,
+                data_channel_1.handle: np.sin(i / 10) * 25 + 12.5,
+                data_channel_2.handle: i % 2,
             }
         )
         i += 1

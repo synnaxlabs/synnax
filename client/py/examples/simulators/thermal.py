@@ -33,39 +33,39 @@ class ThermalSimDAQ(SimDAQ):
         client.channels.create(
             name="temp_sensor",
             data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="heater_state",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         self.end_test_cmd = client.channels.create(
             name="end_thermal_test_cmd",
             data_type=sy.DataType.UINT8,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="heater_cmd",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="force_overheat_cmd",
             data_type=sy.DataType.UINT8,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.channels.create(
             name="alarm_active",
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         client.write(sy.Timestamp.now(), self.end_test_cmd.key, [0])

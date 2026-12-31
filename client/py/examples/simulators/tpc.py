@@ -96,21 +96,21 @@ class TPCSimDAQ(SimDAQ):
                     sy.Channel(name=cmd, data_type=sy.DataType.UINT8, virtual=True),
                     sy.Channel(name=state, data_type=sy.DataType.UINT8),
                 ],
-                retrieve_if_name_exists=True,
+                retrieve_if_exists=True,
             )
 
         for sensor in SENSORS:
             client.channels.create(
                 name=sensor,
                 data_type=sy.DataType.FLOAT32,
-                retrieve_if_name_exists=True,
+                retrieve_if_exists=True,
             )
 
         client.channels.create(
             name=END_CMD_CHANNEL,
             data_type=sy.DataType.UINT8,
             virtual=True,
-            retrieve_if_name_exists=True,
+            retrieve_if_exists=True,
         )
 
         now = sy.Timestamp.now()

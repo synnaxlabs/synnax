@@ -133,7 +133,7 @@ describe("Channel", () => {
       });
     });
 
-    describe("retrieveIfNameExists", () => {
+    describe("retrieveIfExists", () => {
       it("should retrieve the existing channel when it exists", async () => {
         const name = id.create();
         const channel = await client.channels.create({
@@ -144,7 +144,7 @@ describe("Channel", () => {
         });
         const channelTwo = await client.channels.create(
           { name, leaseholder: 1, virtual: true, dataType: DataType.FLOAT32 },
-          { retrieveIfNameExists: true },
+          { retrieveIfExists: true },
         );
         expect(channelTwo.key).toEqual(channel.key);
       });
@@ -162,7 +162,7 @@ describe("Channel", () => {
             virtual: true,
             dataType: DataType.FLOAT32,
           },
-          { retrieveIfNameExists: true },
+          { retrieveIfExists: true },
         );
         expect(channelTwo.key).not.toEqual(channel.key);
       });
@@ -184,7 +184,7 @@ describe("Channel", () => {
               dataType: DataType.FLOAT32,
             },
           ],
-          { retrieveIfNameExists: true },
+          { retrieveIfExists: true },
         );
         expect(channelTwo.length).toEqual(2);
         expect(channelTwo[0].key).toEqual(channel.key);
@@ -199,7 +199,7 @@ describe("Channel", () => {
           dataType: DataType.FLOAT32,
         };
         const channel = await client.channels.create(props);
-        await client.channels.create(props, { retrieveIfNameExists: true });
+        await client.channels.create(props, { retrieveIfExists: true });
         const retrieved = await client.channels.retrieve({
           where: { name: { eq: name } },
         });
@@ -215,7 +215,7 @@ describe("Channel", () => {
         };
         const created = await Promise.all(
           Array.from({ length: 10 }, () =>
-            client.channels.create(props, { retrieveIfNameExists: true }),
+            client.channels.create(props, { retrieveIfExists: true }),
           ),
         );
         const keys = new Set(created.map((c) => c.key));
@@ -244,7 +244,7 @@ describe("Channel", () => {
             },
             { name, leaseholder: 1, virtual: true, dataType: DataType.FLOAT32 },
           ],
-          { retrieveIfNameExists: true },
+          { retrieveIfExists: true },
         );
         expect(created.map((c) => c.name)).toEqual([newName, name]);
         expect(created[1].key).toEqual(channel.key);

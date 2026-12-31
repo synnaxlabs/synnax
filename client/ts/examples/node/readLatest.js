@@ -36,7 +36,7 @@ const dataChannel = await client.channels.create(
     name: "read_latest_data",
     dataType: DataType.FLOAT32,
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const SAMPLE_COUNT = 100;

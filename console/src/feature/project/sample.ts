@@ -58,7 +58,7 @@ type Channels = Record<
 >;
 
 const createChannels = async (client: Synnax): Promise<Channels> => {
-  const opts = { retrieveIfNameExists: true };
+  const opts = { retrieveIfExists: true };
   const created = await client.channels.create(
     [
       { name: TANK_PT, dataType: DataType.FLOAT64 },

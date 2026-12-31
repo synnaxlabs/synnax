@@ -49,34 +49,34 @@ class StaleIndicator(ConsoleCase):
         schematic = self.console.pages.create(Schematic, f"stale_indicator_{suffix}")
         self._cleanup_pages.append(schematic.page_name)
         light = schematic.create_symbol(
-            Light(label="Stale Light", channel_name=light_ch.name)
+            Light(label="Stale Light", channel_name=light_ch.handle)
         )
         light.move(delta_x=-250, delta_y=0)
         indicator = schematic.create_symbol(
             Readout(
                 label="Stale State",
-                channel_name=state_ch.name,
+                channel_name=state_ch.handle,
                 enumeration=states.name,
             )
         )
         select = schematic.create_symbol(
             Select(
                 label="Stale Select",
-                channel_name=command_ch.name,
-                state_channel_name=state_ch.name,
+                channel_name=command_ch.handle,
+                state_channel_name=state_ch.handle,
                 enumeration=states.name,
             )
         )
         select.move(delta_x=250, delta_y=0)
         value = schematic.create_symbol(
-            Readout(label="Stale Value", channel_name=value_ch.name)
+            Readout(label="Stale Value", channel_name=value_ch.handle)
         )
         value.move(delta_x=0, delta_y=200)
         setpoint = schematic.create_symbol(
             Setpoint(
                 label="Stale Setpoint",
-                channel_name=setpoint_ch.name,
-                state_channel_name=state_ch.name,
+                channel_name=setpoint_ch.handle,
+                state_channel_name=state_ch.handle,
             )
         )
         setpoint.move(delta_x=250, delta_y=200)

@@ -22,7 +22,7 @@ from x import patch
 
 class _CreateRequest(BaseModel):
     channels: list[New]
-    retrieve_if_name_exists: bool
+    retrieve_if_exists: bool
 
 
 class _Response(BaseModel):
@@ -55,11 +55,9 @@ class Writer:
     def create(
         self,
         channels: list[New],
-        retrieve_if_name_exists: bool,
+        retrieve_if_exists: bool,
     ) -> list[Payload]:
-        req = _CreateRequest(
-            channels=channels, retrieve_if_name_exists=retrieve_if_name_exists
-        )
+        req = _CreateRequest(channels=channels, retrieve_if_exists=retrieve_if_exists)
         return self._client.send("/channel/create", req, _Response).channels
 
     @trace("debug")

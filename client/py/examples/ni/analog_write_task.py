@@ -33,13 +33,13 @@ dev = client.ni.devices.retrieve(model="USB-6289", one=True)
 ao_0_cmd = client.channels.create(
     name="ao_0_cmd",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
     virtual=True,
 )
 ao_1_cmd = client.channels.create(
     name="ao_1_cmd",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
     virtual=True,
 )
 
@@ -48,12 +48,12 @@ ao_1_cmd = client.channels.create(
 ao_0_state = client.channels.create(
     name="ao_0_state",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 ao_1_state = client.channels.create(
     name="ao_1_state",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # Instantiate the task. A task is a background process that can be used to acquire data

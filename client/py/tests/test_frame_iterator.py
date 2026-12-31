@@ -245,10 +245,10 @@ class TestAsyncIterator:
         data_ch = stored_channel
         _write_ten(data_ch)
         async with await client.open_async_iterator(
-            sy.TimeRange.MAX, data_ch.name, chunk_size=4
+            sy.TimeRange.MAX, data_ch.handle, chunk_size=4
         ) as i:
             for _ in range(2):
-                chunks = [f[data_ch.name].to_numpy().tolist() async for f in i]
+                chunks = [f[data_ch.handle].to_numpy().tolist() async for f in i]
                 assert chunks == [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]]
 
     @pytest.mark.asyncio

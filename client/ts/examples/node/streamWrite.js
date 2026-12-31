@@ -29,7 +29,7 @@ const dataChannel1 = await client.channels.create(
     name: "stream_write_example_data_1",
     dataType: "float32",
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 const dataChannel2 = await client.channels.create(
@@ -37,7 +37,7 @@ const dataChannel2 = await client.channels.create(
     name: "stream_write_example_data_2",
     dataType: "int32",
   },
-  { retrieveIfNameExists: true },
+  { retrieveIfExists: true },
 );
 
 // We'll start our write at the current time. This timestamps should be the same as or

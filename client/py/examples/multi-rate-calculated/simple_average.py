@@ -28,7 +28,7 @@ client = sy.Synnax()
 data_channel = client.channels.create(
     name="simple_average_data",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 TO_READ = ["data_ch_1", "data_ch_2"]

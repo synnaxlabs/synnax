@@ -56,7 +56,7 @@ camera = client.rtsp.cameras.retrieve(name="Test stand camera")
 video = client.channels.create(
     name="test_stand_camera_video",
     data_type="video",
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 task = rtsp.ReadTask(
     name="Test stand camera",

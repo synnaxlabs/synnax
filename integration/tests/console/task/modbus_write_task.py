@@ -98,7 +98,7 @@ class ModbusWriteTask(ModbusCase):
         stored = (bit["type"], bit["address"], bit["bit"])
         expected = ("holding_register_bit", 140, 4)
         assert stored == expected, f"The bit should be {expected}, got {stored}"
-        name = self.client.channels.retrieve(self.channel_keys(task)[index]).name
+        name = self.client.channels.retrieve(self.channel_keys(task)[index]).handle
         assert name.endswith("_holding_register_bit_output_140_4_cmd"), name
         self.send_commands(page, task=task)
         # Register 140 holds 0b10001100.

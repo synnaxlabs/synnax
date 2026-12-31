@@ -65,7 +65,7 @@ def create_command_channel(client: Core, runner: str) -> str:
     name = channel_name("ec2_cmd", runner=runner)
     client.channels.create(
         [sy.Channel(name=name, data_type=sy.DataType.BOOLEAN, virtual=True)],
-        retrieve_if_name_exists=True,
+        retrieve_if_exists=True,
     )
     return name
 

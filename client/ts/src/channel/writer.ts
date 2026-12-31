@@ -17,7 +17,7 @@ import { project } from "@/project";
 
 const createReqZ = z.object({
   channels: newZ.array(),
-  retrieveIfNameExists: z.boolean(),
+  retrieveIfExists: z.boolean(),
 });
 const createResZ = z.object({ channels: payloadZ.array() });
 
@@ -37,7 +37,7 @@ export class Writer {
     this.client = client;
   }
 
-  async create(channels: New[], retrieveIfNameExists: boolean): Promise<Payload[]> {
+  async create(channels: New[], retrieveIfExists: boolean): Promise<Payload[]> {
     const { channels: created } = await this.client.send(
       "/channel/create",
       {
@@ -45,7 +45,7 @@ export class Writer {
           ...c,
           dataType: c.dataType as DataType,
         })),
-        retrieveIfNameExists,
+        retrieveIfExists,
       },
       createReqZ,
       createResZ,

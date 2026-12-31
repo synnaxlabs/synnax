@@ -436,7 +436,7 @@ const createArcs = async (client: Synnax): Promise<void> => {
       { name: "tank_pt_bar", dataType: DataType.FLOAT64, virtual: true, group: folder },
       { name: "tank_pt_high", dataType: DataType.UINT8, virtual: true, group: folder },
     ],
-    { retrieveIfNameExists: true },
+    { retrieveIfExists: true },
   );
   // Deleting an Arc deletes its task, which stops the old program.
   await client.arcs.delete([k.bar, k.alarm]);

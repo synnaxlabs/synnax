@@ -30,7 +30,7 @@ client = sy.Synnax()
 data_channel = client.channels.create(
     name="read_latest_data",
     data_type=sy.DataType.FLOAT32,
-    retrieve_if_name_exists=True,
+    retrieve_if_exists=True,
 )
 
 # We'll write 2 seconds of data at 50 Hz.
@@ -41,7 +41,7 @@ SAMPLE_COUNT = 100
 # if an earlier run wrote data that ends after now, start one period after that data
 # instead. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest([data_channel.name]).time(data_channel.name)
+latest = client.read_latest([data_channel.handle]).time(data_channel.handle)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 
@@ -52,7 +52,7 @@ stamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
 data = np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)
 
 # Write the data to the Synnax cluster. "time" gives the time of each sample.
-client.write(start, {"time": stamps, data_channel.name: data})
+client.write(start, {"time": stamps, data_channel.handle: data})
 
 # The frame prints with the time of the sample beside its value.
-print(client.read_latest([data_channel.name], n=1))
+print(client.read_latest([data_channel.handle], n=1))

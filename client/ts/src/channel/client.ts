@@ -84,7 +84,7 @@ export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
 
 interface CreateOptions {
-  retrieveIfNameExists?: boolean;
+  retrieveIfExists?: boolean;
 }
 
 /**
@@ -573,7 +573,7 @@ export class Client extends query.Retriever<
    * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
    * `project` is the key of the project to put the channel in, at its top. A channel in
    * a group is in the project of the group. With neither, the channel is global.
-   * @param options - Set `retrieveIfNameExists` to true to return the channel of the
+   * @param options - Set `retrieveIfExists` to true to return the channel of the
    * same name at the same place, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
@@ -594,7 +594,7 @@ export class Client extends query.Retriever<
    * Creates multiple channels with the given properties. The order of the channels
    * returned is guaranteed to match the order of the channels passed in.
    * @param channels - The properties of each channel, as for a single channel.
-   * @param options - Set `retrieveIfNameExists` to true to return each channel of the
+   * @param options - Set `retrieveIfExists` to true to return each channel of the
    * same name at the same place, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
@@ -603,10 +603,10 @@ export class Client extends query.Retriever<
     channels: New | New[],
     options: CreateOptions = {},
   ): Promise<Channel | Channel[]> {
-    const { retrieveIfNameExists = false } = options;
+    const { retrieveIfExists = false } = options;
     const single = !Array.isArray(channels);
     const created = this.sugar(
-      await this.writer.create(array.toArray(channels), retrieveIfNameExists),
+      await this.writer.create(array.toArray(channels), retrieveIfExists),
     );
     this.store.set(created.map((ch) => this.sugar(stripComposed(ch.payload))));
     return single ? created[0] : created;

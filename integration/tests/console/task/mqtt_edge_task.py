@@ -93,8 +93,8 @@ class MQTTEdgeTask(MQTTCase):
             f"Configure should create the command channel, got {tag.command}"
         )
         command = self.client.channels.retrieve(tag.command.channel)
-        assert command.name == COMMAND_CHANNEL, (
-            f"The command channel should be '{COMMAND_CHANNEL}', got '{command.name}'"
+        assert command.handle == COMMAND_CHANNEL, (
+            f"The command channel should be '{COMMAND_CHANNEL}', got '{command.handle}'"
         )
         assert command.data_type == sy.DataType.FLOAT64, (
             f"A double tag needs a float64 command channel, got {command.data_type}"

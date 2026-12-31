@@ -36,10 +36,10 @@ class RenameChangeDialog(ConsoleCase):
         )
         calculation = self.client.calculations.create(
             name=f"doubled_{suffix}",
-            expression=f"return {self.source.name} * 2",
+            expression=f"return {self.source.handle} * 2",
         )
         self.calc = self.client.channels.retrieve(calculation.output)
-        self.console.channels.wait_for_channels(self.source.name, timeout=5.0)
+        self.console.channels.wait_for_channels(self.source.handle, timeout=5.0)
 
     def teardown(self) -> None:
         with self._try_to("delete channels"):
@@ -49,13 +49,13 @@ class RenameChangeDialog(ConsoleCase):
     def run(self) -> None:
         console = self.console
         self.log("Renaming the channel that the calculation names")
-        key = console.channels.start_rename(self.source.name, self.new_name)
+        key = console.channels.start_rename(self.source.handle, self.new_name)
 
         self.log("Checking that the change dialog lists the calculation")
         dialog = console.layout.locator(console.layout.MODAL_SELECTOR)
         group = dialog.get_by_role("region", name=EDITED, exact=True)
         group.wait_for(state="visible", timeout=10000)
-        group.get_by_text(self.calc.name, exact=True).wait_for(
+        group.get_by_text(self.calc.handle, exact=True).wait_for(
             state="visible", timeout=5000
         )
 

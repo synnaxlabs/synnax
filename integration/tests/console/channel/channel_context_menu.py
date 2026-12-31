@@ -37,7 +37,9 @@ class ChannelContextMenu(SharedChannelsCase):
         console.channels.rename(names=data_name, new_names=new_name)
 
         ch = self.client.channels.retrieve(new_name)
-        assert ch.name == new_name, f"Expected channel name {new_name}, got {ch.name}"
+        assert ch.handle == new_name, (
+            f"Expected channel name {new_name}, got {ch.handle}"
+        )
 
         console.channels.delete([new_name])
 

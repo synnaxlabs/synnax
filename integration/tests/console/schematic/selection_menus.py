@@ -119,7 +119,7 @@ class SelectionMenus(ConsoleCase):
         self.log("Testing a channel drop on a symbol in the selection box")
         schematic.box_select(symbols)
         schematic.drag_channel_to_canvas(
-            self.state_ch.name, channels=self.console.channels, onto=onto
+            self.state_ch.handle, channels=self.console.channels, onto=onto
         )
         key = Schematic.node_key(onto)
 
@@ -130,6 +130,6 @@ class SelectionMenus(ConsoleCase):
             return any(getattr(s.source, "key", None) == channel for s in states)
 
         stored = schematic.wait_for_stored(
-            bound, what=f"{onto.label} bound to {self.state_ch.name}"
+            bound, what=f"{onto.label} bound to {self.state_ch.handle}"
         )
         assert len(stored.nodes) == 3, f"Expected no new symbol, got {stored.nodes}"
