@@ -27,6 +27,8 @@ const readOf = (channel: number, seconds = 30): State["reads"][number] => ({
   stalenessTimeout: TimeSpan.seconds(seconds).nanoseconds,
 });
 
+const NAMED = [{ value: 0 }, { value: 1 }];
+
 const setup = (
   state: State,
   values: Record<number, number> = {},
@@ -67,20 +69,30 @@ describe("table/aether/Watch", () => {
   });
 
   it("tells which values have no name", () => {
-    const { after, sources, h } = setup({ reads: [readOf(1)], named: [0, 1] });
+    const { after, sources, h } = setup({ reads: [readOf(1)], named: NAMED });
     sources.get(1)?.setValue(1);
     expect(after().unmatched).toEqual([]);
     sources.get(1)?.setValue(7);
     expect(after().unmatched).toEqual(["r1-30"]);
-    h.setState((s) => ({ ...s, named: [7] }));
+    h.setState((s) => ({ ...s, named: [{ value: 7 }] }));
     expect(after().unmatched).toEqual([]);
-    h.setState((s) => ({ ...s, named: undefined }));
+    h.setState((s) => ({ ...s, named: [] }));
     sources.get(1)?.setValue(8);
     expect(after().unmatched).toEqual([]);
   });
 
+  it("takes a value as a cell does", () => {
+    const { after, sources } = setup({ reads: [readOf(1)], named: [{ value: 4.2 }] });
+    for (const value of [Math.fround(4.2), NaN]) {
+      sources.get(1)?.setValue(value);
+      expect(after().unmatched).toEqual([]);
+    }
+    sources.get(1)?.setValue(4);
+    expect(after().unmatched).toEqual(["r1-30"]);
+  });
+
   it("sends nothing for a sample that changes no fact", () => {
-    const { after, sources, h } = setup({ reads: [readOf(1)], named: [0, 1] });
+    const { after, sources, h } = setup({ reads: [readOf(1)], named: NAMED });
     sources.get(1)?.setValue(1);
     after();
     const { received } = h.state;
