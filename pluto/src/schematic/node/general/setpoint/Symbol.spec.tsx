@@ -98,9 +98,8 @@ describe("Setpoint.Symbol", () => {
     );
     await act(async () => core.advance(TimeSpan.SECOND));
     const [sent] = core.readLatest([commandChannel], 1).get(commandChannel).series;
-    await vi.waitFor(() =>
-      expect(getByRole<HTMLInputElement>("textbox").value).toBe(sent.asString(-1)),
-    );
+    const field = getByRole("textbox");
+    await vi.waitFor(() => expect(field).toHaveProperty("value", sent.asString(-1)));
     expect(sent.asString(-1)).not.toBe(String(sent.at(-1)));
   });
 });

@@ -67,7 +67,7 @@ export interface UseSurfaceReturn {
   path: readonly string[];
   /** Goes on the element that scrolls the table. */
   scrollRef: RefCallback<HTMLElement>;
-  /** The size of the container without its scroll bars, or zero before it is measured. */
+  /** The size of the container without its scroll bars. Zero until it is measured. */
   view: dimensions.Dimensions;
   /** Where the table starts in its container. */
   offset: xy.XY;
