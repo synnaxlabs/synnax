@@ -11,6 +11,7 @@ package opcua
 
 import (
 	"context"
+	"encoding/pem"
 	"strings"
 	"uuid"
 
@@ -18,6 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding"
+	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -28,7 +31,9 @@ import (
 const pemHeader = "-----BEGIN CERTIFICATE-----"
 
 // migrateServerCertificate stores pem, the pinned server certificate of dev, and
-// returns its key. It returns an empty key when pem is not PEM or does not parse.
+// returns its key. It leaves out a broken block after the leaf, which is the only
+// certificate that the Driver compares. It returns an empty key when pem is not PEM or
+// does not parse, or when its leaf is broken.
 func migrateServerCertificate(
 	ctx context.Context,
 	w certificate.Writer,
@@ -41,7 +46,7 @@ func migrateServerCertificate(
 	}
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
-		Pem:  pem,
+		Pem:  dropBrokenBlocks(pem),
 	}}
 	err := w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
@@ -58,6 +63,23 @@ func migrateServerCertificate(
 		return "", errors.Wrapf(err, "server certificate of device %s", dev.Key)
 	}
 	return c.Base().Key.String(), nil
+}
+
+// dropBrokenBlocks returns the PEM blocks of text that can be read. It returns text as
+// it is when a broken block comes before the first of them, as the next certificate
+// must not take the place of a broken leaf.
+func dropBrokenBlocks(text string) string {
+	data := encoding.RemoveBOMs([]byte(text))
+	_, rest := pem.Decode(data)
+	if _, whole := xpem.DecodeAll(data[:len(data)-len(rest)]); !whole {
+		return text
+	}
+	blocks, _ := xpem.DecodeAll(data)
+	var out strings.Builder
+	for _, block := range blocks {
+		out.Write(pem.EncodeToMemory(block))
+	}
+	return out.String()
 }
 
 // migrateClientCertificate saves path, the client certificate of dev, as a file

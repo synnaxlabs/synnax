@@ -156,7 +156,7 @@ var _ = Describe("HandledTable", func() {
 			p.Handle = "com1"
 			Expect(create(ctx, p)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("handle: com1 is a reserved word")),
+				MatchError(ContainSubstring("handle: \"com1\" is a reserved word")),
 			))
 		})
 

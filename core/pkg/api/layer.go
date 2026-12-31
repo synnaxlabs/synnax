@@ -380,6 +380,11 @@ type Transport struct {
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
 	// TaskProvision creates or edits a task and makes the channels that it leaves out.
 	TaskProvision freighter.UnaryServer[task.ProvisionRequest, task.ProvisionResponse]
+	// TaskChangeSource changes the sources and outputs of channels.
+	TaskChangeSource freighter.UnaryServer[
+		task.ChangeSourceRequest,
+		task.ChangeSourceResponse,
+	]
 	// TaskTare stores and removes the tares of a task.
 	TaskTare freighter.UnaryServer[task.TareRequest, struct{}]
 	// NI DEVICE
@@ -701,8 +706,10 @@ type Layer struct {
 	ImEx            *imex.Service
 	Batch           *batch.Service
 	binder          *bind.Service
-	namer           *channel.Namer
-	config          config.LayerConfig
+	// large holds the routes that take larger requests, from each BindTo.
+	large  []bind.LargeRoute
+	namer  *channel.Namer
+	config config.LayerConfig
 
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
@@ -720,6 +727,15 @@ func (l *Layer) Errors() *errors.Codec { return l.config.Errors }
 
 // BindTo binds the API layer to the provided Transport implementation.
 func (l *Layer) BindTo(t Transport) {
+	l.large = append(l.large, bind.LargeRoutes(
+		t.ArcDispatch,
+		t.LinePlotDispatch,
+		t.LogDispatch,
+		t.PanelDispatch,
+		t.SchematicDispatch,
+		t.TableDispatch,
+		t.VideoDispatch,
+	)...)
 	var (
 		tk              = auth.Middleware(l.config.Service.Auth)
 		instrumentation = lo.Must(
@@ -988,6 +1004,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskDelete,
 		t.TaskDispatch,
 		t.TaskProvision,
+		t.TaskChangeSource,
 		t.TaskTare,
 
 		// NI DEVICE
@@ -1493,6 +1510,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 	t.TaskProvision.BindHandler(bind.Write(l.binder, l.Task.Provision))
+	t.TaskChangeSource.BindHandler(bind.WriteRetrievable(l.binder, l.Task.ChangeSource))
 	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
 	// NI DEVICE
@@ -1786,6 +1804,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	l := &Layer{config: cfg}
+	redirects, err := cfg.Service.SecretRedirects(cfg.Distribution.DB)
+	if err != nil {
+		return nil, err
+	}
 	if l.binder, err = bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: cfg.Service.IdempotencySecret,
 		DB:                cfg.Distribution.DB,
@@ -1800,10 +1822,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			git.MirrorTables(),
 			auth.MirrorTables(),
 		),
-		Compound: calculation.CompoundTables(),
-		Shipped:  text.ShippedRecords(),
-		Vouched:  secret.Vouched(cfg.Service.Certificate),
-		Holders:  cfg.Service.TaskHolders,
+		Compound:  calculation.CompoundTables(),
+		Shipped:   text.ShippedRecords(),
+		Vouched:   secret.Vouched(cfg.Service.Certificate),
+		Redirects: redirects,
+		Holders:   cfg.Service.TaskHolders,
 	}); err != nil {
 		return nil, err
 	}
@@ -1939,6 +1962,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Identity:   cfg.Distribution.Identity,
 		License:    cfg.Service.License,
 		Replayable: l.binder.Replayable,
+		Large:      func() []bind.LargeRoute { return l.large },
 	}); err != nil {
 		return nil, err
 	}
@@ -2072,6 +2096,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:      cfg.Service.RBAC,
 		Stopper:   cfg.Service.TaskStopper,
 		Provision: cfg.Service.TaskProvision,
+		Move:      cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}

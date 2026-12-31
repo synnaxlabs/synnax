@@ -118,7 +118,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
         dispatchResZ,
       ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));

@@ -580,7 +580,10 @@ The config file the Core writes for the embedded Driver changes the same way.
 - The audit log.
 - Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
-- Second factors.
+- Second factors. One-time codes can be phished, and passkeys do not work on a Core
+  reached by IP address or with an untrusted certificate. A site with strict rules
+  requires the factor at its OpenID Connect provider and leaves `password` out of
+  `auth-methods` (§4.6). API keys, those of users included, have no second factor.
 - A Console screen lock after a person is inactive.
 - FIPS mode beyond password hashing, which RFC 0133 covers.
 

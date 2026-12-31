@@ -55,7 +55,7 @@
         "fullscreen": false,
         "height": 810,
         "resizable": true,
-        "title": "Synnax",
+        "title": "Synnax Console",
         "width": 1080,
         "minWidth": 625,
         "minHeight": 425,

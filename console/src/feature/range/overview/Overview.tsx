@@ -14,6 +14,7 @@ import { Access, Panel as PlutoPanel, Ranger } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Children } from "@/feature/range/overview/Children";
+import { ContextMenu } from "@/feature/range/overview/ContextMenu";
 import { Header } from "@/feature/range/overview/Header";
 import { Metadata } from "@/feature/range/overview/Metadata";
 import { Sift } from "@/feature/sift";
@@ -37,7 +38,10 @@ const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
   const handleCreate = canCreate ? () => void openCreateChild(range) : undefined;
   const showMetadata = pairs.length > 0 || adding;
   return (
-    <RecordPage.Page>
+    <RecordPage.Page
+      itemKey={key}
+      menu={({ keys }) => <ContextMenu keys={keys} pageKey={key} />}
+    >
       <Header range={range} />
       {range.hasChildren ? (
         <Children range={range} onCreate={handleCreate} />

@@ -91,7 +91,7 @@ const Connect = ({
   const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
 
   return (
-    <PlatformDevice.ConnectFrame>
+    <PlatformDevice.ConnectFrame fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>

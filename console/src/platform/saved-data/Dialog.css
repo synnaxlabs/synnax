@@ -69,14 +69,18 @@
 }
 
 .console-saved-data-dialog__ranges {
-    scrollbar-gutter: stable;
     flex: 1 1 0;
     min-height: 0;
-    margin: 0 -1.5rem -2.5rem;
+    margin: 0 calc(-1.5rem - var(--pluto-scrollbar-width)) -2.5rem -1.5rem;
     padding-bottom: 2.5rem;
     mask-image: linear-gradient(to top, transparent, black 4rem);
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
+
+    /* Firefox shows a bar only while the list scrolls, so it keeps the room here. */
+    @supports not selector(::-webkit-scrollbar) {
+        scrollbar-gutter: stable;
+    }
 }
 
 .console-saved-data-dialog__range {

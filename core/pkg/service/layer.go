@@ -113,6 +113,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
@@ -442,6 +443,8 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// TaskProvision makes the channels that the configs of tasks leave out.
 	TaskProvision *provision.Service
+	// TaskMove puts the channels of tasks at other addresses.
+	TaskMove *move.Service
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
 	// Setup finds whether the first setup is left.
@@ -2021,6 +2024,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
 		},
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.TaskMove, err = move.NewService(move.ServiceConfig{
+		DB:      cfg.Distribution.DB,
+		Task:    l.Task,
+		Configs: taskConfigs,
+		Names:   l.Resource.Names,
+		Named:   l.Resource.Named,
+		Status:  l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}

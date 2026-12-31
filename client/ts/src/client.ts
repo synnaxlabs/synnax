@@ -574,6 +574,7 @@ export default class Synnax extends framer.Client {
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       replayable: (target, error, params) => this.conn.retries(target, error, params),
+      sizeLimit: (target) => this.conn.sizeLimit(target),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -779,6 +780,8 @@ export default class Synnax extends framer.Client {
       cache,
       channels: this.channels.store,
       statuses: this.statuses,
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
       closing: this.closing.signal,
       findMismatch: createMismatchFinder({
         connection: this.conn,
