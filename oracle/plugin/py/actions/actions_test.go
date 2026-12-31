@@ -36,19 +36,12 @@ var _ = Describe("Python Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("py/actions"))
-		})
-
-		It("Should filter on py domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"py"}))
-		})
-
-		It("Should require py/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"py/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"py/actions",
+		[]string{"py"},
+		[]string{"py/types"},
+	)
 
 	Describe("Generate", func() {
 		DescribeTable("Should not emit an actions_gen.py file",

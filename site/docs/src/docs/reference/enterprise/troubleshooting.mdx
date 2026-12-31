@@ -7,7 +7,7 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start with the log of the Core, then find the message or symptom below. For problems in
@@ -106,15 +106,16 @@ The installer shows the cause in a window, and writes it to `/var/log/install.lo
 
 - **This Mac has a newer Core** -> an older Core cannot read the data of a newer one.
 - **This Mac already has the program /usr/local/bin/synnax** -> you can have a Core that
-  you start by hand. The installed Core does not use its data, and both need port 9090.
+  you start in a terminal. Both need port 9090, and the installed Core uses its data
+  only when `/usr/local/synnax/config.yaml` names the folder.
 - **Failed to install** or **Failed to update** -> the text names the cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Download a newer installer, or [go back](/reference/enterprise/upgrade) to the earlier
-version. For a Core that you start by hand, stop it, then continue.
-[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-by-hand)
+version. For a Core that you start in a terminal, stop it, then continue.
+[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-in-a-terminal)
 if you need it. When another program must keep port 9090, continue, then click **Use
 another port** in Synnax Core Manager.
 

@@ -15,6 +15,7 @@ import "schemas/synnax/ranger"
 import "schemas/synnax/resource"
 import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -246,6 +247,14 @@ LinePlot struct {
         @doc value "is the unique identifier for this line plot."
         @key
     }
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @search
+    }
     name     resource.Name {
         @doc value     "is a human-readable name for the line plot."
         @index sibling group project
@@ -460,6 +469,16 @@ LinePlot struct {
         """
     }
 
+    action SetAxisUnits {
+        key   AxisKey
+        units string
+
+        @doc value """
+            sets the unit that the axis identified by key draws in. It changes no bound
+            and no rule, so send their values in the new unit in the same write.
+        """
+    }
+
     action SetAxisBounds {
         key           AxisKey
         bounds        spatial.ClosedBounds?
@@ -633,6 +652,7 @@ LinePlot struct {
 
 Where filter LinePlot {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the line plots in any of the given groups."
     }
@@ -749,6 +769,13 @@ XAxis struct {
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -791,6 +818,13 @@ YAxis struct {
     }
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."

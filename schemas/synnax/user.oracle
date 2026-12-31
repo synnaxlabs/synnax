@@ -44,6 +44,12 @@ User struct {
         @ref on_delete     restrict
         @validate required
     }
+    disabled  bool = false {
+        @doc value """
+            is true if the user cannot log in with any method. A root user is never
+            disabled.
+        """
+    }
 
     action Create {
         user User
