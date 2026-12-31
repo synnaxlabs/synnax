@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
-	directoryv0 "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v0"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
+	folderv0 "github.com/synnaxlabs/synnax/pkg/service/arc/folder/versions/v0"
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -160,18 +160,17 @@ var _ = Describe("Struct name upgrade", func() {
 		automation := storeArcV062(
 			ctx, n, "import struct.struct\nin -> struct.struct() -> out",
 		)
-		root := directoryv0.Directory{Key: uuid.New(), Name: "root"}
-		folder := directoryv0.Directory{
+		root := folderv0.Directory{Key: uuid.New(), Name: "root"}
+		folder := folderv0.Directory{
 			Key: uuid.New(), Name: "struct", Parent: &root.Key,
 		}
-		inner := directoryv0.Directory{
+		inner := folderv0.Directory{
 			Key: uuid.New(), Name: "inner", Parent: &folder.Key,
 		}
-		lone := directoryv0.Directory{
+		lone := folderv0.Directory{
 			Key: uuid.New(), Name: "struct", Parent: &inner.Key,
 		}
-		Expect(gorp.WrapWriter[directoryv0.Key, *directoryv0.Directory](n.DB).
-			Set(ctx, &root, &folder, &inner, &lone)).To(Succeed())
+		storeFoldersV062(ctx, n, root, folder, inner, lone)
 		module := uuid.New()
 		Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &arcv4.Arc{
 			Variant: arcv4.ModuleArc{Base: arcv4.Base{
@@ -192,10 +191,10 @@ var _ = Describe("Struct name upgrade", func() {
 		Expect(sourceOf(ctx, n, automation)).To(Equal(
 			"import struct_1.struct_1\nin -> struct_1.struct_1() -> out",
 		))
-		var after []directory.Directory
-		Expect(l.Arc.NewDirectoryRetrieve().Entries(&after).Exec(ctx, n.DB)).
+		var after []arcfolder.Folder
+		Expect(l.Arc.NewFolderRetrieve().Entries(&after).Exec(ctx, n.DB)).
 			To(Succeed())
-		names := make(map[directory.Key]string)
+		names := make(map[arcfolder.Key]string)
 		for _, d := range after {
 			names[d.Key] = d.Name
 		}

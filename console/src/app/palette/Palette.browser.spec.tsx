@@ -394,10 +394,11 @@ describe("Palette", () => {
     await findResult(name);
     const { height, width } = list().getBoundingClientRect();
     await setSize(800, 900);
-    await waitFor(() =>
-      expect(list().getBoundingClientRect().width).toBeGreaterThan(width),
-    );
-    expect(list().getBoundingClientRect().height).toBeCloseTo(height, 0);
+    await waitFor(() => {
+      const narrow = list().getBoundingClientRect();
+      expect(narrow.width).toBeGreaterThan(width);
+      expect(narrow.height).toBeCloseTo(height, 0);
+    });
   });
 
   it("should be as tall for every command as for results, and fit fewer", async () => {

@@ -33,7 +33,7 @@ export interface SingleProps<
     >,
     Omit<Dialog.FrameProps, "onChange" | "children" | "variant">,
     Pick<SingleTriggerProps, "disabled" | "icon" | "haulType">,
-    Pick<DialogProps, "menu" | "hasMenu">,
+    Pick<DialogProps, "menu" | "hasMenu" | "closeOnMenuItem">,
     Pick<List.ItemsProps<K>, "children"> {
   /** Singular name of the thing being selected. It builds the placeholder and the
    * empty and error content. */
@@ -78,6 +78,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
   triggerProps,
   menu,
   hasMenu,
+  closeOnMenuItem,
   virtual = true,
   closeDialogOnSelect = true,
   onReselect,
@@ -132,6 +133,7 @@ export const Single = <K extends record.Key, E extends record.Keyed<K> | undefin
           {...dialogProps}
           menu={menu}
           hasMenu={hasMenu}
+          closeOnMenuItem={closeOnMenuItem}
         >
           <Body<K>
             onSearch={onSearch}

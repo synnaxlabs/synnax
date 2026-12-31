@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
@@ -140,14 +140,14 @@ var structArcMigration = migrate.New(
 		if err != nil {
 			return err
 		}
-		var folders []directory.Directory
+		var folders []folder.Folder
 		if err = gorp.BindValues(
-			gorp.NewRetrieve[directory.Key, *directory.Directory](), &folders,
+			gorp.NewRetrieve[folder.Key, *folder.Folder](), &folders,
 		).Exec(ctx, tx); err != nil {
 			return err
 		}
-		taken := lo.Map(folders, func(d directory.Directory, _ int) string {
-			return d.Name
+		taken := lo.Map(folders, func(f folder.Folder, _ int) string {
+			return f.Name
 		})
 		for _, a := range arcs {
 			taken = append(taken, a.Base().Name)
@@ -171,7 +171,7 @@ var structArcMigration = migrate.New(
 		if err = channelv1.SetStructName(ctx, tx, w.ModuleName()); err != nil {
 			return err
 		}
-		return gorp.WrapWriter[directory.Key, *directory.Directory](tx).
+		return gorp.WrapWriter[folder.Key, *folder.Folder](tx).
 			Set(ctx, lo.ToSlicePtr(renamed)...)
 	},
 )
@@ -179,20 +179,20 @@ var structArcMigration = migrate.New(
 // structFolders returns each of folders named struct that holds a module of arcs, or a
 // folder that does.
 func structFolders(
-	folders []directory.Directory,
+	folders []folder.Folder,
 	arcs []arc.Arc,
-) []directory.Directory {
-	byKey := lo.KeyBy(folders, func(d directory.Directory) directory.Key {
-		return d.Key
+) []folder.Folder {
+	byKey := lo.KeyBy(folders, func(f folder.Folder) folder.Key {
+		return f.Key
 	})
-	found := make(map[directory.Key]directory.Directory)
+	found := make(map[folder.Key]folder.Folder)
 	for _, a := range arcs {
 		if a.Type() != arc.TypeModule {
 			continue
 		}
-		for at := a.Base().Directory; at != nil; at = byKey[*at].Parent {
-			if d := byKey[*at]; d.Name == channelv1.StructWord {
-				found[*at] = d
+		for at := a.Base().Folder; at != nil; at = byKey[*at].Parent {
+			if f := byKey[*at]; f.Name == channelv1.StructWord {
+				found[*at] = f
 			}
 		}
 	}

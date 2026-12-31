@@ -1075,7 +1075,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				access.ActionRetrieve: {
 					{Type: resource.TypeChannel}, {Type: resource.TypeGroup},
 				},
-				access.ActionUpdate: {{Type: resource.TypeArcDirectory}},
+				access.ActionUpdate: {{Type: resource.TypeArcFolder}},
 			}
 			for action, objects := range rights {
 				grants[action] = append(grants[action], objects...)

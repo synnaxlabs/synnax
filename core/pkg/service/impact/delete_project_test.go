@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
@@ -88,25 +88,25 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		})).To(Succeed())
 		return tsk.Key
 	}
-	rootDirectory := func(ctx SpecContext) directory.Key {
+	rootFolder := func(ctx SpecContext) folder.Key {
 		GinkgoHelper()
-		var root directory.Directory
-		Expect(layer.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		Expect(layer.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, db)).To(Succeed())
 		return root.Key
 	}
-	createDirectory := func(
+	createFolder := func(
 		ctx SpecContext,
-		parent directory.Key,
+		parent folder.Key,
 		p *project.Key,
 		name string,
-	) directory.Key {
+	) folder.Key {
 		GinkgoHelper()
-		d := directory.Directory{Name: name, Project: p}
+		d := folder.Folder{Name: name, Project: p}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Arc.NewWriter(tx).CreateDirectory(ctx, &d, parent)
+			return layer.Arc.NewWriter(tx).CreateFolder(ctx, &d, parent)
 		})).To(Succeed())
 		return d.Key
 	}
@@ -130,10 +130,10 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			Where(task.MatchKeys(key)).
 			Exists(ctx, db))
 	}
-	directoryExists := func(ctx SpecContext, key directory.Key) bool {
+	folderExists := func(ctx SpecContext, key folder.Key) bool {
 		GinkgoHelper()
-		return MustSucceed(layer.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchKeys(key)).
+		return MustSucceed(layer.Arc.NewFolderRetrieve().
+			Where(folder.MatchKeys(key)).
 			Exists(ctx, db))
 	}
 	projectExists := func(ctx SpecContext, key project.Key) bool {
@@ -166,7 +166,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		stand3, stand4 := createProject(ctx), createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		tsk := deploy(ctx, program)
-		dir := createDirectory(ctx, rootDirectory(ctx), stand3, "interlocks")
+		interlocks := createFolder(ctx, rootFolder(ctx), stand3, "interlocks")
 		events := createLog(ctx, stand3)
 		createProgram(ctx, stand4, "pressure_interlock")
 		plan := MustSucceed(layer.Impact.Plan(
@@ -178,7 +178,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		Expect(effects(plan)).To(SatisfyAll(
 			HaveKeyWithValue(arc.ResourceID(program), impact.EffectCascade),
 			HaveKeyWithValue(task.ResourceID(tsk), impact.EffectCascade),
-			HaveKeyWithValue(directory.ResourceID(dir), impact.EffectCascade),
+			HaveKeyWithValue(folder.ResourceID(interlocks), impact.EffectCascade),
 			HaveKeyWithValue(log.ResourceID(events), impact.EffectCascade),
 			Not(HaveKey(project.ResourceID(*stand4))),
 		))
@@ -231,13 +231,13 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		Expect(taskExists(ctx, otherTask)).To(BeTrue())
 	})
 
-	It("Should delete the directories of the project with what they hold", func(
+	It("Should delete the folders of the project with what they hold", func(
 		ctx SpecContext,
 	) {
 		stand3 := createProject(ctx)
-		root := rootDirectory(ctx)
-		outer := createDirectory(ctx, root, stand3, "interlocks")
-		inner := createDirectory(ctx, outer, stand3, "valves")
+		root := rootFolder(ctx)
+		outer := createFolder(ctx, root, stand3, "interlocks")
+		inner := createFolder(ctx, outer, stand3, "valves")
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Arc.NewWriter(tx).Move(
@@ -250,8 +250,8 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
 		))
 		Expect(effects(plan)).To(SatisfyAll(
-			HaveKeyWithValue(directory.ResourceID(outer), impact.EffectCascade),
-			HaveKeyWithValue(directory.ResourceID(inner), impact.EffectCascade),
+			HaveKeyWithValue(folder.ResourceID(outer), impact.EffectCascade),
+			HaveKeyWithValue(folder.ResourceID(inner), impact.EffectCascade),
 			HaveKeyWithValue(arc.ResourceID(program), impact.EffectCascade),
 			HaveKeyWithValue(task.ResourceID(tsk), impact.EffectCascade),
 			Not(ContainElement(impact.EffectRestrict)),
@@ -260,8 +260,8 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		Expect(projectExists(ctx, *stand3)).To(BeFalse())
 		Expect(programExists(ctx, program)).To(BeFalse())
 		Expect(taskExists(ctx, tsk)).To(BeFalse())
-		Expect(directoryExists(ctx, outer)).To(BeFalse())
-		Expect(directoryExists(ctx, inner)).To(BeFalse())
+		Expect(folderExists(ctx, outer)).To(BeFalse())
+		Expect(folderExists(ctx, inner)).To(BeFalse())
 	})
 
 	It("Should report the text of each program it deletes as changed", func(
