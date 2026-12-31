@@ -36,7 +36,7 @@ const (
 // when source does not parse.
 func Format(source string) (string, error) {
 	tree, diags := parser.Parse(source)
-	if diags != nil {
+	if diags != nil && !diags.Ok() {
 		return source, nil
 	}
 
