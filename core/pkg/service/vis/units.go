@@ -14,7 +14,6 @@ package vis
 import (
 	"context"
 	"maps"
-	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -119,8 +118,9 @@ func setTexts(texts []UnitText, change func(UnitText) (string, bool)) []patch.Se
 
 // ExportUnits returns the sets that name the unit of each number, limit, and command of
 // a document with texts, for a file. Each empty text becomes the unit of its channel,
-// so
-// the file means the same after the channel moves to another unit.
+// so the file means the same after the channel moves to another unit. So does a text
+// that names no unit once the channel has left its first one, because ImportUnits takes
+// the numbers beside such a text to be in the first unit.
 func ExportUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -135,14 +135,20 @@ func ExportUnits(
 	if err != nil {
 		return nil, err
 	}
+	moves, err := units.UnitMoves(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
 	return setTexts(texts, func(t UnitText) (string, bool) {
-		at := slices.IndexFunc(t.Channels, func(key channel.Key) bool {
-			return has[key] != ""
-		})
-		if t.Text != "" || at < 0 {
-			return "", false
+		for _, key := range t.Channels {
+			now := has[key]
+			if fits, _ := show(now, t.Text); now == "" || !fits {
+				continue
+			}
+			_, moved := moves[key]
+			return now, t.Text == "" || moved && !unit.Converts(now, t.Text)
 		}
-		return has[t.Channels[at]], true
+		return "", false
 	}), nil
 }
 

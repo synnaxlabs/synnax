@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -131,8 +132,7 @@ func (s *Service) adoptedUnits(
 }
 
 // keptUnits returns the edits that give each axis of p with a number, and no unit of
-// its
-// own, the unit that the channel with key leaves with move.
+// its own, the unit that the channel with key leaves with move.
 func (s *Service) keptUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -145,12 +145,15 @@ func (s *Service) keptUnits(
 		if a.units != "" || !hasNumber(p, a) || !slices.Contains(a.channels, key) {
 			continue
 		}
-		moved := func(c channel.Channel) bool { return c.Key() == key }
-		found, err := s.unitChannel(ctx, snap, a.channels, moved)
+		_, moved, err := s.unitChannel(ctx, snap, a.channels, func(
+			k channel.Key, _ channel.Channel,
+		) bool {
+			return k == key
+		})
 		if err != nil {
 			return nil, err
 		}
-		if moved(found) {
+		if moved {
 			acts = append(acts, NewSetAxisUnitsAction(
 				SetAxisUnitsPayload{Key: a.key, Units: move.Old},
 			))
@@ -175,12 +178,17 @@ func (s *Service) prepareExport(
 		if err != nil {
 			return err
 		}
-		at := slices.IndexFunc(a.channels, func(key channel.Key) bool {
+		found, ok, err := s.unitChannel(ctx, snap, a.channels, func(
+			key channel.Key, _ channel.Channel,
+		) bool {
 			return units[key] != ""
 		})
-		if at >= 0 {
+		if err != nil {
+			return err
+		}
+		if ok {
 			acts = append(acts, NewSetAxisUnitsAction(
-				SetAxisUnitsPayload{Key: a.key, Units: units[a.channels[at]]},
+				SetAxisUnitsPayload{Key: a.key, Units: units[found]},
 			))
 		}
 	}
@@ -266,39 +274,43 @@ func (s *Service) axisLabel(
 	}) {
 		return channel.UnitLabel{}, false, nil
 	}
-	labeled := func(c channel.Channel) bool {
-		label, ok := fixed[c.Key()]
+	found, ok, err := s.unitChannel(ctx, snap, keys, func(
+		key channel.Key, c channel.Channel,
+	) bool {
+		label, ok := fixed[key]
 		return ok && c.UnitText() == label.New
-	}
-	found, err := s.unitChannel(ctx, snap, keys, labeled)
-	return fixed[found.Key()], labeled(found), err
+	})
+	return fixed[found], ok, err
 }
 
-// unitChannel returns the channel that gives an axis with the channels of keys its
-// unit, which is the first one that has a unit or that changed accepts. It returns a
-// zero Channel for none. Pluto picks the unit of an axis by the same rule.
+// unitChannel returns the key of the channel that gives an axis with the channels of
+// keys its unit, which is the first one that has a unit or that changed accepts, and
+// whether changed accepts it. It returns 0 for none. changed gets a zero Channel for a
+// key that snap does not hold, as in a heal, which moves the numbers of a deleted
+// channel. Pluto picks the unit of an axis by the same rule.
 func (s *Service) unitChannel(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
-	changed func(channel.Channel) bool,
-) (channel.Channel, error) {
+	changed func(channel.Key, channel.Channel) bool,
+) (channel.Key, bool, error) {
 	var found []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return channel.Channel{}, err
+		return 0, false, err
 	}
+	byKey := lo.KeyBy(found, channel.Channel.Key)
 	for _, key := range keys {
-		i := slices.IndexFunc(found, func(c channel.Channel) bool {
-			return c.Key() == key
-		})
-		if i >= 0 && unit.Measures(found[i].DataType) &&
-			(found[i].UnitText() != "" || changed(found[i])) {
-			return found[i], nil
+		c, ok := byKey[key]
+		if ok && !unit.Measures(c.DataType) {
+			continue
+		}
+		if accepted := changed(key, c); accepted || c.UnitText() != "" {
+			return key, accepted, nil
 		}
 	}
-	return channel.Channel{}, nil
+	return 0, false, nil
 }

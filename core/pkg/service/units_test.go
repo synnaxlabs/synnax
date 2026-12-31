@@ -199,17 +199,21 @@ var _ = Describe("Units on screens", func() {
 		Expect(MustSucceed(json.Marshal(t.Rows))).
 			To(MatchJSON(MustSucceed(json.Marshal(cells(unit)))))
 	}
-	// expectAxis expects the plot to change only in the unit of its axis.
-	expectAxis := func(ctx context.Context, unit string) {
+	storedPlot := func(ctx context.Context) lineplot.LinePlot {
 		GinkgoHelper()
 		var p lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().
 			Where(lineplot.MatchKeys(plot.Key)).
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
+		return p
+	}
+	// expectAxis expects the plot to change only in the unit of its axis.
+	expectAxis := func(ctx context.Context, unit string) {
+		GinkgoHelper()
 		expected := plot
 		expected.Axes.Y1.Units = unit
-		Expect(p).To(Equal(expected))
+		Expect(storedPlot(ctx)).To(Equal(expected))
 	}
 	units := func(ctx context.Context) map[channel.Key]string {
 		GinkgoHelper()
@@ -492,7 +496,7 @@ var _ = Describe("Units on screens", func() {
 
 	DescribeTable("Should keep each number when a channel with a unit takes the path "+
 		"of a deleted one",
-		func(ctx SpecContext, before, expected string) {
+		func(ctx SpecContext, before, expected, axis string) {
 			if before != "" {
 				Expect(dispatch(ctx, label(before))).To(Succeed())
 			}
@@ -512,10 +516,13 @@ var _ = Describe("Units on screens", func() {
 			// No heal moves a command to a channel that no person picked.
 			key = ch.Key()
 			expectScreens(ctx, expected)
+			p := storedPlot(ctx)
+			Expect(p.Channels.Y1).To(Equal([]channel.Key{key}))
+			Expect(p.Axes.Y1.Units).To(Equal(axis))
 		},
-		Entry("that never had a unit", "", "psi"),
-		Entry("whose number a typed unit converted", "kPa", "bar"),
-		Entry("whose number showed in its own unit", "kPa", "kPa"),
+		Entry("that never had a unit", "", "psi", ""),
+		Entry("whose number a typed unit converted", "kPa", "bar", "kPa"),
+		Entry("whose number showed in its own unit", "kPa", "kPa", "kPa"),
 	)
 
 	It("Should keep the unit of each program when a channel in another unit takes the "+

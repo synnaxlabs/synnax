@@ -328,6 +328,28 @@ var _ = Describe("Units", func() {
 	)
 
 	DescribeTable(
+		"ExportUnits for a channel that moved from psi to bar",
+		func(ctx SpecContext, typed, expected string) {
+			sets := MustSucceed(vis.ExportUnits(ctx, nil, text(typed, state), held{
+				units: units{state: "bar"},
+				moves: moves{state: {Old: "psi", New: "bar"}},
+			}))
+			if expected == "" {
+				Expect(sets).To(BeEmpty())
+				return
+			}
+			Expect(sets).To(HaveExactElements(patch.Set{
+				Path: at.Path, Guards: at.Guards, Value: expected,
+			}))
+		},
+		Entry("names the unit of now in place of no text", "", "bar"),
+		Entry("names it in place of free text", "turns", "bar"),
+		Entry("leaves the unit of now", "bar", ""),
+		Entry("leaves a unit that converts", "kPa", ""),
+		Entry("leaves a unit of another quantity", "V", ""),
+	)
+
+	DescribeTable(
 		"ImportUnits for a channel that moved from psi to bar",
 		func(ctx SpecContext, typed string, converts bool, expected string) {
 			sets := MustSucceed(vis.ImportUnits(

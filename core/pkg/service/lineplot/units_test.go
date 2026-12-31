@@ -19,11 +19,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Units", func() {
@@ -194,6 +196,18 @@ var _ = Describe("Units", func() {
 			keep(ctx, moved)
 			Expect(stored(ctx, plot.Key)).To(Equal(plot))
 		})
+	})
+
+	It("Should name in a file the unit of the first channel with numbers", func(
+		ctx SpecContext,
+	) {
+		text := createIn(ctx, "psi", telem.StringT)
+		plot := create(ctx, "", text, createChannel(ctx, "bar"))
+		env := WireRoundTrip(
+			MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(plot.Key))),
+		)
+		file := MustSucceed(env.Decode[lineplot.LinePlot]())
+		Expect(file.Axes.Y1.Units).To(Equal("bar"))
 	})
 
 	It("Should follow the first channel with a unit", func(ctx SpecContext) {
