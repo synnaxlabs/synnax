@@ -433,8 +433,6 @@ class Pair {
         let minY = NaN;
         let maxX = NaN;
         let maxY = NaN;
-        // True until the first sample that is not NaN.
-        let empty = true;
         let k = 0;
         let base = 0;
         for (const { x, y, count } of chain) {
@@ -442,9 +440,8 @@ class Pair {
           const to = Math.min(hi - base, count);
           for (let i = Math.max(lo - base, 0); i < to; i++, k++) {
             const v = y.data[y.offset + i] + y.shift;
-            if (empty) {
+            if (Number.isNaN(minY)) {
               if (k > 0 && Number.isNaN(v)) continue;
-              empty = Number.isNaN(v);
               minK = maxK = k;
               minX = maxX = x.data[x.offset + i] + x.shift;
               minY = maxY = v;

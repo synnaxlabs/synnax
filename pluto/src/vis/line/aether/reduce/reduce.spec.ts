@@ -558,6 +558,21 @@ describe("reduce.Reducer", () => {
       },
     );
 
+    it("should keep the extremes of a group whose first op holds only NaN", () => {
+      const empty = op(ramp(2), new Series(new Float32Array([NaN, NaN])));
+      const samples = op(
+        new Series({ data: new Float32Array([2, 3]), alignment: 2n }),
+        new Series({ data: new Float32Array([5, 1]), alignment: 2n }),
+      );
+      const r = new reduce.Reducer(new render.GLData()).reduce(
+        [empty, samples],
+        "min_max",
+        4,
+      );
+      expect(values(r, "y")).toEqual([5, 1]);
+      expect(values(r, "x")).toEqual([2, 3]);
+    });
+
     it.each<Aggregation>(["min_max", "average", "decimate"])(
       "should reduce %s ops in two units apart, each with its conversion",
       (aggregation) => {

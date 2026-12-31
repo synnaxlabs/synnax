@@ -25,7 +25,6 @@ func reduce(s telem.Series, agg telem.Aggregation, groupSize uint32) telem.Serie
 }
 
 var _ = Describe("Reduce", func() {
-	nan := math.NaN()
 	Describe("PointsPerGroup", func() {
 		DescribeTable("returns the points each group emits",
 			func(agg telem.Aggregation, expected int64) {
@@ -169,6 +168,7 @@ var _ = Describe("Reduce", func() {
 			Expect(r.AlignmentMultiple).To(Equal(uint32(1)))
 		})
 
+		nan := math.NaN()
 		DescribeTable("Should keep the extremes of a min/max group with",
 			func(samples, extremes []float64) {
 				r := reduce(telem.NewSeries(samples), telem.AggregationMinMax, 4)
@@ -441,6 +441,12 @@ var _ = Describe("Reduce", func() {
 				telem.AggregationMinMax,
 				telem.NewSeriesV(math.NaN(), math.NaN()),
 				at(telem.NewSeriesV[float64](5, 1), 2),
+			),
+			Entry(
+				"min_max with only NaN in a later part",
+				telem.AggregationMinMax,
+				telem.NewSeriesV[float64](5, 1),
+				at(telem.NewSeriesV(math.NaN(), math.NaN()), 2),
 			),
 			Entry(
 				"average of three parts",
