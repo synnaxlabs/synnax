@@ -81,16 +81,9 @@ func (s *Service) Pass(
 			errors.Wrap(validate.ErrValidation, "must be websocket"), "Upgrade",
 		)
 	}
-	p, ok := s.peer(call.Link)
-	if !ok {
-		var l Link
-		if err := s.NewRetrieve().
-			Where(MatchKeys(call.Link)).
-			Entry(&l).
-			Exec(r.Context(), s.cfg.DB); err != nil {
-			return err
-		}
-		return errors.Wrap(ErrDown, l.Name)
+	p, err := s.passPeer(r.Context(), call.Link)
+	if err != nil {
+		return err
 	}
 	if err := p.refuse(target.EscapedPath()); err != nil {
 		return err
@@ -136,6 +129,22 @@ func (s *Service) Pass(
 	}
 	proxy.ServeHTTP(personWriter{w}, r)
 	return err
+}
+
+// passPeer returns the peer of the link with the given key. It returns an error that
+// wraps ErrDown and names the link when the link has none.
+func (s *Service) passPeer(ctx context.Context, key Key) (*peer, error) {
+	if p, ok := s.peer(key); ok {
+		return p, nil
+	}
+	var l Link
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&l).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return nil, err
+	}
+	return nil, errors.Wrap(ErrDown, l.Name)
 }
 
 // extendBodyRead gives the body of r more time than the read timeout of the server,
