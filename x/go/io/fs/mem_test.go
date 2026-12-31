@@ -196,8 +196,7 @@ var _ = Describe("Mem", func() {
 				files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
 			}
 			// Both writes grow the bytes of the file. The race detector adds the same
-			// number
-			// of allocations to each, so the spec compares them.
+			// number of allocations to each, so the spec compares them.
 			writeAllocs := func(offset int64) float64 {
 				next := 0
 				return testing.AllocsPerRun(runs, func() {
