@@ -78,8 +78,8 @@
       "default": "./dist/binary/external.js"
     },
     "./border": {
-      "types": "./dist/border/external.d.ts",
-      "default": "./dist/border/external.js"
+      "types": "./dist/border/border.d.ts",
+      "default": "./dist/border/border.js"
     },
     "./bounds": {
       "types": "./dist/spatial/bounds/bounds.d.ts",
@@ -154,8 +154,8 @@
       "default": "./dist/errors/errors.js"
     },
     "./filename": {
-      "types": "./dist/filename/external.d.ts",
-      "default": "./dist/filename/external.js"
+      "types": "./dist/filename/sanitize.d.ts",
+      "default": "./dist/filename/sanitize.js"
     },
     "./filter": {
       "types": "./dist/filter/external.d.ts",
@@ -170,12 +170,12 @@
       "default": "./dist/grid/grid.js"
     },
     "./handle": {
-      "types": "./dist/handle/external.d.ts",
-      "default": "./dist/handle/external.js"
+      "types": "./dist/handle/types.gen.d.ts",
+      "default": "./dist/handle/types.gen.js"
     },
     "./http": {
-      "types": "./dist/http/external.d.ts",
-      "default": "./dist/http/external.js"
+      "types": "./dist/http/types.gen.d.ts",
+      "default": "./dist/http/types.gen.js"
     },
     "./id": {
       "types": "./dist/id/id.d.ts",
@@ -206,8 +206,8 @@
       "default": "./dist/narrow/narrow.js"
     },
     "./net": {
-      "types": "./dist/net/external.d.ts",
-      "default": "./dist/net/external.js"
+      "types": "./dist/net/types.gen.d.ts",
+      "default": "./dist/net/types.gen.js"
     },
     "./notation": {
       "types": "./dist/notation/external.d.ts",
@@ -278,16 +278,16 @@
       "default": "./dist/spatial/types.gen.js"
     },
     "./state": {
-      "types": "./dist/state/external.d.ts",
-      "default": "./dist/state/external.js"
+      "types": "./dist/state/state.d.ts",
+      "default": "./dist/state/state.js"
     },
     "./sticky": {
       "types": "./dist/spatial/sticky/sticky.d.ts",
       "default": "./dist/spatial/sticky/sticky.js"
     },
     "./strings": {
-      "types": "./dist/strings/external.d.ts",
-      "default": "./dist/strings/external.js"
+      "types": "./dist/strings/strings.d.ts",
+      "default": "./dist/strings/strings.js"
     },
     "./sync": {
       "types": "./dist/sync/external.d.ts",
@@ -306,8 +306,8 @@
       "default": "./dist/text/external.js"
     },
     "./thermocouple": {
-      "types": "./dist/thermocouple/external.d.ts",
-      "default": "./dist/thermocouple/external.js"
+      "types": "./dist/thermocouple/types.gen.d.ts",
+      "default": "./dist/thermocouple/types.gen.js"
     },
     "./timer": {
       "types": "./dist/timer/timer.d.ts",
@@ -338,8 +338,8 @@
       "default": "./dist/spatial/xy/xy.js"
     },
     "./zip": {
-      "types": "./dist/zip/external.d.ts",
-      "default": "./dist/zip/external.js"
+      "types": "./dist/zip/zip.d.ts",
+      "default": "./dist/zip/zip.js"
     },
     "./zod": {
       "types": "./dist/zod/external.d.ts",
@@ -364,8 +364,8 @@
         "default": "./dist/binary/external.js"
       },
       "./border": {
-        "types": "./dist/border/external.d.ts",
-        "default": "./dist/border/external.js"
+        "types": "./dist/border/border.d.ts",
+        "default": "./dist/border/border.js"
       },
       "./bounds": {
         "types": "./dist/spatial/bounds/bounds.d.ts",
@@ -440,8 +440,8 @@
         "default": "./dist/errors/errors.js"
       },
       "./filename": {
-        "types": "./dist/filename/external.d.ts",
-        "default": "./dist/filename/external.js"
+        "types": "./dist/filename/sanitize.d.ts",
+        "default": "./dist/filename/sanitize.js"
       },
       "./filter": {
         "types": "./dist/filter/external.d.ts",
@@ -456,12 +456,12 @@
         "default": "./dist/grid/grid.js"
       },
       "./handle": {
-        "types": "./dist/handle/external.d.ts",
-        "default": "./dist/handle/external.js"
+        "types": "./dist/handle/types.gen.d.ts",
+        "default": "./dist/handle/types.gen.js"
       },
       "./http": {
-        "types": "./dist/http/external.d.ts",
-        "default": "./dist/http/external.js"
+        "types": "./dist/http/types.gen.d.ts",
+        "default": "./dist/http/types.gen.js"
       },
       "./id": {
         "types": "./dist/id/id.d.ts",
@@ -492,8 +492,8 @@
         "default": "./dist/narrow/narrow.js"
       },
       "./net": {
-        "types": "./dist/net/external.d.ts",
-        "default": "./dist/net/external.js"
+        "types": "./dist/net/types.gen.d.ts",
+        "default": "./dist/net/types.gen.js"
       },
       "./notation": {
         "types": "./dist/notation/external.d.ts",
@@ -564,16 +564,16 @@
         "default": "./dist/spatial/types.gen.js"
       },
       "./state": {
-        "types": "./dist/state/external.d.ts",
-        "default": "./dist/state/external.js"
+        "types": "./dist/state/state.d.ts",
+        "default": "./dist/state/state.js"
       },
       "./sticky": {
         "types": "./dist/spatial/sticky/sticky.d.ts",
         "default": "./dist/spatial/sticky/sticky.js"
       },
       "./strings": {
-        "types": "./dist/strings/external.d.ts",
-        "default": "./dist/strings/external.js"
+        "types": "./dist/strings/strings.d.ts",
+        "default": "./dist/strings/strings.js"
       },
       "./sync": {
         "types": "./dist/sync/external.d.ts",
@@ -588,8 +588,8 @@
         "default": "./dist/text/external.js"
       },
       "./thermocouple": {
-        "types": "./dist/thermocouple/external.d.ts",
-        "default": "./dist/thermocouple/external.js"
+        "types": "./dist/thermocouple/types.gen.d.ts",
+        "default": "./dist/thermocouple/types.gen.js"
       },
       "./timer": {
         "types": "./dist/timer/timer.d.ts",
@@ -620,8 +620,8 @@
         "default": "./dist/spatial/xy/xy.js"
       },
       "./zip": {
-        "types": "./dist/zip/external.d.ts",
-        "default": "./dist/zip/external.js"
+        "types": "./dist/zip/zip.d.ts",
+        "default": "./dist/zip/zip.js"
       },
       "./zod": {
         "types": "./dist/zod/external.d.ts",
