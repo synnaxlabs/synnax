@@ -596,12 +596,12 @@ func (r *Runtime) identify(ctx context.Context, key link.Key) (uuid.UUID, error)
 func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	defer r.look()
 	// The other Core can be slow to answer, and every link waits for workersMu.
+	r.workersMu.Lock()
+	defer r.workersMu.Unlock()
 	there, err := r.copiesTo(ctx, key)
 	if err != nil {
 		return err
 	}
-	r.workersMu.Lock()
-	defer r.workersMu.Unlock()
 	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
