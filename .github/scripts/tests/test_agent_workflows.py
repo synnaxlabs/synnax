@@ -426,9 +426,54 @@ class TestShepherdMergeAuto:
         """Should report the Review gate again, since the answer is a comment, which
         starts no workflow."""
         job = load("agent.shepherd.run.yaml")["jobs"]["merge"]
-        runs = [step["run"] for step in job["steps"]]
+        runs = [step["run"] for step in job["steps"] if "run" in step]
         assert "check.review.yaml" in runs[0]
-        assert job["permissions"] == {"actions": "write"}
+        assert job["permissions"] == {"actions": "write", "contents": "read"}
+
+
+class TestShepherdDispatches:
+    """Tests for the workflows that Agent - Shepherd run starts after the agent."""
+
+    @pytest.mark.parametrize(
+        ("job", "step", "workflow"),
+        [
+            ("rerun", "Start Agent - Rerun", "agent.rerun.yaml"),
+            ("requeue", "Start Merge - Auto", "merge.auto.yaml"),
+            ("merge", "Start Check - Review", "check.review.yaml"),
+            ("merge", "Start Merge - Auto", "merge.auto.yaml"),
+        ],
+    )
+    def test_should_dispatch_again_after_a_github_fault(
+        self, tmp_path: Path, job: str, step: str, workflow: str
+    ) -> None:
+        log = tmp_path / "calls"
+        gh = f"""#!/bin/sh
+echo "$*" >> "{log}"
+[ "$(wc -l < "{log}")" -gt 1 ] && exit 0
+echo "gh: Failed to run workflow dispatch (HTTP 500)" >&2
+exit 1
+"""
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
+        steps = load("agent.shepherd.run.yaml")["jobs"][job]["steps"]
+        [script] = [s["run"] for s in steps if s["name"] == step]
+        done = subprocess.run(
+            ["bash", "-e", "-c", script],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "GH_API_RETRY_DELAY": "0",
+                "GITHUB_REPOSITORY": "o/r",
+                "CI": "1 2",
+                "PR": "7",
+                "REF": "main",
+            },
+            cwd=WORKFLOWS.parents[1],
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stderr
+        first, second = log.read_text().splitlines()
+        assert first == second
+        assert f"repos/o/r/actions/workflows/{workflow}/dispatches" in first
 
 
 class TestShepherdRerun:
@@ -440,7 +485,8 @@ class TestShepherdRerun:
         log = tmp_path / "calls"
         gh = f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n'
         bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
-        [step] = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        steps = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        [step] = [s for s in steps if "run" in s]
         subprocess.run(
             ["bash", "-e", "-c", step["run"]],
             env={
@@ -450,6 +496,7 @@ class TestShepherdRerun:
                 "PR": "7",
                 "REF": "main",
             },
+            cwd=WORKFLOWS.parents[1],
             check=True,
         )
         args = log.read_text().splitlines()
