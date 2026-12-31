@@ -20,6 +20,12 @@
     padding: 0 1rem;
 }
 
+/* The trigger fills its frame. It still asks for the width of all its tags, so a frame
+   that fits its content keeps its size when the tags fold. */
+.lyra-dialog__frame > .lyra-tags {
+    min-width: 100%;
+}
+
 /* The frame gives way with its tags. Around a stepped group, it fills the container
    that sets the step. */
 .lyra-dialog__frame:has(> .lyra-tags) {

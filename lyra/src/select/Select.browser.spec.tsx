@@ -857,7 +857,41 @@ const openMenuSingle = async (props: MenuSingleProps = {}): Promise<void> => {
   await expect.element(page.getByRole("option", { name: "Second" })).toBeVisible();
 };
 
+const LONG_ENTRIES: MenuEntry[] = [
+  { key: "long", name: "A name wider than its field" },
+];
+
+const LongMultiple = (): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: LONG_ENTRIES,
+  });
+  return (
+    <div style={{ display: "flex", width: 160 }}>
+      <Select.Multiple<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value={["long"]}
+        onChange={() => {}}
+        resourceName="entry"
+      >
+        {renderMenuEntry}
+      </Select.Multiple>
+    </div>
+  );
+};
+
 describe("Select", () => {
+  it("should count a chosen item whose name does not fit, not go blank", async () => {
+    const { container } = await renderThemed(<LongMultiple />);
+    const more = container.querySelector<HTMLElement>(`.${CSS.BE("tags", "more")}`)!;
+    await expect.poll(() => more.dataset.count).toBe("1");
+    await scheduler.nextFrame();
+    await scheduler.nextFrame();
+    expect(getComputedStyle(more).visibility).toBe("visible");
+    const group = container.querySelector(`.${CSS.B("tags")}`)!;
+    expect(group.getBoundingClientRect().width).toBeCloseTo(160, 0);
+  });
+
   describe("described options", () => {
     it("should put the icon beside the name and the description under it", async () => {
       const [{ icon, name, description }] = await renderDescribedOptions();
