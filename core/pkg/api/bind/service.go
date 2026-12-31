@@ -81,13 +81,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Compound []string
-	// Shipped names the records that every Core holds at a fixed key and that new
-	// records use by default, such as the built-in text styles. Every subject can
-	// retrieve and use one, so a role from before a default still makes and shows the
-	// records that take it. A change to one needs its access as normal.
-	//
-	// [OPTIONAL]
-	Shipped []resource.ID
 	// Vouched reports whether only a user can make a record on a rack use target, such
 	// as a secret, because the user who saves a record vouches for what it uses. A
 	// rack's write cannot add a use of one, or move a record that uses one onto a rack.
@@ -137,7 +130,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Carriers = override.Nil(c.Carriers, other.Carriers)
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
 	c.Compound = override.Slice(c.Compound, other.Compound)
-	c.Shipped = override.Slice(c.Shipped, other.Shipped)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)
 	c.Redirects = override.Nil(c.Redirects, other.Redirects)
 	c.Holders = override.Nil(c.Holders, other.Holders)

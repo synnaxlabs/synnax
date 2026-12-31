@@ -91,7 +91,7 @@ func CheckFieldValue[T antlr.ParserRuleContext](
 		ctx.Diagnostics.Add(codes.StructValue.Atf(
 			field.Value, "field '%s' of struct '%s' must be a channel",
 			field.Param.Name, decl.Name,
-		))
+		).WithNote(codes.ChannelNameNote))
 		return false
 	case !isChan && tracks:
 		ctx.Diagnostics.Add(codes.StructValue.Atf(

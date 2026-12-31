@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { Diagram } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -28,11 +29,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useRef } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { Command } from "@/app/command";
+import { Palette } from "@/app/palette";
 import { Panel } from "@/app/panel";
 import { Settings } from "@/app/settings";
 import { ContextMenu } from "@/platform/context-menu";
@@ -57,6 +59,17 @@ const Canvas = (): ReactElement => (
     <Provide command={Diagram.ZOOM_COMMANDS.fit} />
   </Shortcut.Area>
 );
+
+// A canvas that takes keys only while it holds the focus, as a schematic does.
+const FocusedCanvas = (): ReactElement => {
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <Shortcut.Area active focus={ref}>
+      <div ref={ref} tabIndex={-1} aria-label="Canvas" />
+      <Provide command={Diagram.ZOOM_COMMANDS.fit} />
+    </Shortcut.Area>
+  );
+};
 
 // The commands of a schematic in edit mode, the view with the most keys.
 const Schematic = (): ReactElement => (
@@ -210,6 +223,25 @@ describe("Command.Sheet", () => {
     expect(screen.queryByText("Undo")).toBeNull();
   });
 
+  it("should list the same keys from the command palette as from its keys", async () => {
+    await renderSheet(
+      <>
+        <FocusedCanvas />
+        <Palette.Palette />
+      </>,
+    );
+    screen.getByLabelText("Canvas").focus();
+    toggleSheet();
+    await screen.findByText("Zoom to fit");
+    const listed = matched();
+    toggleSheet();
+    await waitFor(() => expect(headings()).toEqual([]));
+    press({ key: "P", code: "KeyP", ctrlKey: true, shiftKey: true });
+    fireEvent.click(await screen.findByText("Show keyboard shortcuts"));
+    await waitFor(() => expect(headings()).not.toEqual([]));
+    expect(matched()).toEqual(listed);
+  });
+
   describe("layout", () => {
     it.each([
       ["few keys in the smallest window", <Canvas key="canvas" />, 625, 425],
@@ -249,6 +281,11 @@ describe("Command.Sheet", () => {
         expect(field.top).toBeGreaterThanOrEqual(Math.max(title.bottom, close.bottom));
         expect(field.right).toBeLessThan(edit.left);
         expect(edit.height).toEqual(field.height);
+        const byKeys = boxOf(
+          screen.getByRole("button", { name: "Search by pressed keys" }),
+        );
+        expect(byKeys.right).toBeCloseTo(field.right, 1);
+        expect(byKeys.height).toEqual(field.height);
         const input = searchField();
         const context = document.createElement("canvas").getContext("2d");
         if (context == null) throw new Error("no canvas");
@@ -319,6 +356,17 @@ describe("Command.Sheet", () => {
       expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
       expect(body.scrollWidth).toEqual(body.clientWidth);
     });
+
+    it("should keep the place of its columns when it starts to scroll", async () => {
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      const { fits, scrolls } = scrollGaps(
+        get(".console-shortcut-sheet__columns"),
+        get(".console-shortcut-sheet__body"),
+      );
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
+    });
   });
 
   describe("search", () => {
@@ -347,6 +395,21 @@ describe("Command.Sheet", () => {
       expect(
         get(".console-shortcut-sheet__dialog").getBoundingClientRect().height,
       ).toEqual(height);
+    });
+
+    it("should find a command by a word that is not in its name", async () => {
+      await renderSheet(<Schematic />);
+      toggleSheet();
+      searchFor("mirror");
+      expect(matched()).toEqual(["Flip horizontal", "Flip vertical"]);
+    });
+
+    it("should find a command that has no keys here by another word", async () => {
+      await renderSheet(<Canvas />);
+      toggleSheet();
+      searchFor("mirror");
+      expect(screen.getByText("Flip horizontal")).toBeTruthy();
+      expect(screen.queryByText("No shortcuts match")).toBeNull();
     });
 
     it("should fade the heading of a group with no match", async () => {
@@ -523,10 +586,9 @@ describe("Command.Sheet", () => {
       await renderSheet(<Canvas />);
       toggleSheet();
       fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
-      press(
-        { key: "z", code: "KeyZ", ctrlKey: true },
-        screen.getByPlaceholderText("Press keys"),
-      );
+      const field = screen.getByPlaceholderText("Press keys");
+      expect(document.activeElement).toBe(field);
+      press({ key: "z", code: "KeyZ", ctrlKey: true }, field);
       expect(matched()).toEqual(["Undo"]);
     });
 

@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the error or the symptom that you see, then follow the fix.
@@ -533,14 +533,16 @@ session ended: invalid token: auth error
 <Problem.Body>
 <Problem.Cause>
 
-The session of an open streamer, writer, or iterator ended. Someone reset or deleted the
-API key, or the session timed out.
+The session of an open streamer, writer, or iterator ended. Someone ended the session,
+changed the password, or reset or deleted the API key, or the session timed out.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Open the streamer, writer, or iterator again. The client logs in again by itself. When
-someone reset the key, give the client the new key. For Synnax Desktop, see
+Open the streamer, writer, or iterator again. The client logs in again by itself after a
+timeout, and always when it uses a valid API key. After someone ended the session or
+changed the password, a TypeScript client waits for new credentials. When someone reset
+the key, give the client the new key. For Synnax Desktop, see
 [Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
 
 </Problem.Fix>
