@@ -172,7 +172,10 @@ rotation replaces both data keys.
   it, the command renames the new file over `secrets.key`, and syncs the folder. Before
   the transaction commits, only the old key opens the data, and after it, only the new
   one. When both files exist, the next start or the next rotation keeps the one that
-  opens the data and deletes the other. So no crash leaves a Core without its key.
+  opens the data and deletes the other. When only `secrets.key.new` exists and opens the
+  data, it renames that file. When no file opens the data, it fails and deletes nothing.
+  A start makes a random key only when neither file exists. So no crash leaves a Core
+  without its key.
 - **Rename that fails after the commit**: Another program can hold the key file open,
   such as a virus scanner on Windows. The command then fails with an error that says
   that the rotation committed, that only `secrets.key.new` opens the data, and that the
