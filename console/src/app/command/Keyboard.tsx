@@ -269,10 +269,9 @@ const Row = ({ item, items, singleKeysDisabled }: RowProps): ReactElement => {
           <Button.Button
             size="small"
             variant={recording ? "outlined" : "text"}
-            className={CSS.cls(
-              CSS.BE("keyboard", "keys"),
-              recording && CSS.BEM("keyboard", "keys", "recording"),
-            )}
+            // The keys are one element but not an icon, so they keep the padding.
+            square={false}
+            className={CSS.cls(recording && CSS.BEM("keyboard", "keys", "recording"))}
             aria-label={`Change the keys of ${name}`}
             onClick={() => setState(recording ? IDLE : RECORDING)}
             onBlur={() => {
@@ -327,7 +326,12 @@ const GroupView = ({
   const shown = open || searching;
   return (
     <Flex.Box y empty>
-      <Header.Group open={shown} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={shown}
+        onOpenChange={setOpen}
+        className={CSS.BE("keyboard", "heading")}
+      >
         {group.name}
         <Text.Text level="tiny" color={9}>
           {items.length}
