@@ -94,7 +94,7 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
 };
 
 describe("app/command full screen", () => {
-  const suiteMatchMedia = window.matchMedia;
+  const suiteMatchMedia = window.matchMedia.bind(window);
 
   beforeEach(() => {
     mocks.ref.engine = "web";
