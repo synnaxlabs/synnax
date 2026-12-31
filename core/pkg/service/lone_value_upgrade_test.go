@@ -54,18 +54,19 @@ var _ = Describe("Lone value upgrade", func() {
 			)),
 		)))
 	})
+
 	It("Should let a value of a stage flow to a function, and compile", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
 		const text = "func one() f64 {\n    return 1.0\n}\n" +
-			"stage s {\n    one() + 1.0\n    one() > f64(raw)\n    raw * 2\n}\n"
+			"s := stage {\n    one() + 1.0\n    one() > f64(raw)\n    raw * 2\n}\n"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
 			"func one() f64 {\n    return 1.0\n}\n" +
-				"stage s {\n    one() + 1.0 -> unused_value()\n" +
+				"s := stage {\n    one() + 1.0 -> unused_value()\n" +
 				"    one() > f64(raw) -> unused_value_2()\n    /* raw * 2 */\n}\n" +
 				"\nfunc unused_value() {v f64} {}\n" +
 				"\nfunc unused_value_2() {v bool} {}\n",
