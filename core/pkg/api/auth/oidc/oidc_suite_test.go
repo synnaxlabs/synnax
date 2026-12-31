@@ -104,13 +104,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:        userSvc,
 		NewUserRole: rbacSvc.Builtin.ViewerKey,
 		Providers: []oidc.Provider{
-			{Name: "idp", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
 			{
-				Name:                 "closed",
-				Issuer:               provider.Issuer(),
-				ClientID:             testutil.ClientID,
-				UserCreationDisabled: true,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			},
+			{Name: "closed", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
 		},
 		CopyPicture: func(l oidc.Link, _ oidc.Account) { pictures <- l },
 	}))

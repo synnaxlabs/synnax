@@ -13,11 +13,16 @@ import { describe, expect, it, vi } from "vitest";
 import { ControlHandoffGraphic } from "@/components/automate/ControlHandoffGraphic";
 import { recordCanvas } from "@/testutil";
 
-const LIT = "var(--pluto-gray-l9)";
+const LIT = "var(--pluto-gray-l11)";
+const UNLIT = "var(--pluto-gray-l9)";
 const PHASE = 4500;
 
+const labels = (container: HTMLElement): HTMLElement[] => [
+  ...container.querySelectorAll<HTMLElement>(".handoff-bar-label"),
+];
+
 const lit = (container: HTMLElement): string[] =>
-  [...container.querySelectorAll<HTMLElement>(".handoff-bar-label")]
+  labels(container)
     .filter((label) => label.style.color === LIT)
     .map((label) => label.textContent ?? "");
 
@@ -148,6 +153,20 @@ describe("ControlHandoffGraphic", () => {
       frame(0);
       expect(lit(container)).toEqual(["automated"]);
       expect(highlight(container)).toBeCloseTo(50, 0);
+    });
+
+    it("should keep the labels readable before the animation starts", () => {
+      const { container } = setup();
+      const colors = labels(container).map((label) => label.style.color);
+      expect(colors).toEqual([UNLIT, UNLIT, UNLIT]);
+    });
+
+    it("should keep the unlit labels readable", () => {
+      const { container, scroll, frame } = setup();
+      scroll(true);
+      frame(0);
+      const colors = labels(container).map((label) => label.style.color);
+      expect(colors.filter((color) => color !== LIT)).toEqual([UNLIT, UNLIT]);
     });
 
     it("should hand the light to abort halfway through the first phase", () => {
