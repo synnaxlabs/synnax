@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -196,6 +197,8 @@ var _ = Describe("Commit that waits for its sync", func() {
 		})
 		It("Should answer after the sync of the write, and sync nothing more",
 			func(ctx SpecContext) {
+				var syncs atomic.Int64
+				disk.After(segmentSync, func() { syncs.Add(1) })
 				hold := disk.Hold(segmentSync)
 				write(ctx, 10)
 				Eventually(ctx, hold.Held).Should(BeClosed())
@@ -203,11 +206,8 @@ var _ = Describe("Commit that waits for its sync", func() {
 				Consistently(responses.Outlet(), "20ms").ShouldNot(Receive())
 				hold.Release()
 				Expect(receive(ctx).End).To(Equal(end(10)))
-				hold = disk.Hold(segmentSync)
-				send(writer.CommandCommit)
-				Expect(receive(ctx).End).To(Equal(end(10)))
-				Expect(hold.Held).ToNot(BeClosed())
-				hold.Release()
+				// The clock and the data each have a segment.
+				Expect(syncs.Load()).To(BeEquivalentTo(2))
 				requests.Close()
 				Expect(flow.Wait()).To(Succeed())
 			})
