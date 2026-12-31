@@ -37,8 +37,8 @@ const std::string STATUS_SET_CHANNEL_NAME = "sy_status_set";
 struct SetByKeyOrNameResult {
     /// @brief The resulting status key.
     std::string key;
-    /// @brief True when the by-name path matched multiple rows; the first by key
-    /// order was updated.
+    /// @brief True when the name matched more than one status that the user can
+    /// retrieve or update. The first by key order was updated.
     bool multiple_matches = false;
 };
 
@@ -198,9 +198,11 @@ public:
     /// @returns An error where ok() is false if the statuses could not be deleted.
     [[nodiscard]] x::errors::Error del(const std::vector<std::string> &keys) const;
 
-    /// @brief Upserts a status by UUID key or by name. On by-name multi-match,
-    /// writes to the first by key order and reports multiple_matches=true so the
-    /// caller can surface the ambiguity.
+    /// @brief Upserts a status by UUID key or by name. A name matches only the
+    /// statuses that the user can retrieve or update. When it matches more than one,
+    /// the Core writes to the first by key order and reports multiple_matches=true so
+    /// the caller can surface the ambiguity. When only other statuses have the name,
+    /// the Core denies the set.
     /// @param key_or_name UUID-form key or name.
     /// @param message Message to set on the status, as valid UTF-8.
     /// @param variant Variant to set on the status.

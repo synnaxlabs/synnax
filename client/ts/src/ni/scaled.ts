@@ -23,7 +23,7 @@ export const scaledZ = z.object({
   customScale: createReplacedZ(
     "customScale",
     "scale: create a scale with client.scales.create, and set scale to its key. The " +
-      "range is now in the unit of the port",
+      "range is now in the unit of the port.",
   ),
 });
 export interface Scaled extends z.infer<typeof scaledZ> {}

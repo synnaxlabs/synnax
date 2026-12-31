@@ -33,7 +33,7 @@ export interface ContextMenuProps<K extends string, R extends Visualization<K>> 
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;

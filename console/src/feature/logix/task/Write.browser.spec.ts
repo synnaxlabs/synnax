@@ -25,6 +25,7 @@ import {
   awaitEditableForm,
   clickFailedDeploy,
   deployAndAwaitTask,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   reportTaskStopped,
@@ -79,14 +80,8 @@ const deploy = async (taskKey: string) => {
   return deployed;
 };
 
-const retrieveWrites = async (key: logix.controller.Key) =>
-  (await client.logix.controllers.retrieve({ key })).writes.map(({ tag, channel }) => ({
-    tag,
-    channel,
-  }));
-
 describe("Logix write task form", () => {
-  it("should create a command channel for each tag and bind it", async () => {
+  it("should create a command channel for each tag", async () => {
     const controller = await createController(client);
     const tag = uniqueName("Setpoint");
     const draft = await createDraft(client, controller.key, [
@@ -103,26 +98,29 @@ describe("Logix write task form", () => {
       [`${tag}_cmd`, "float32"],
       [`${tag}_Open_cmd`, "boolean"],
     ]);
-    expect(await retrieveWrites(controller.key)).toEqual([
-      { tag, channel: keys[0] },
-      { tag: `${tag}.Open`, channel: keys[1] },
-    ]);
   });
 
-  it("should write a tag of another task from the same channel, whatever its case", async () => {
+  it("should command from the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("logix_pick"),
+      dataType: "float32",
+    });
     const controller = await createController(client);
-    const tag = uniqueName("Setpoint");
-    const first = await deploy(
-      (await createDraft(client, controller.key, [createChannel(tag)])).key,
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Setpoint")),
+    ]);
+    const { container } = await renderWrite(draft.key);
+    await pickChannel(
+      await screen.findByRole("button", { name: "Command channel" }),
+      picked.name,
     );
-    const second = await deploy(
-      (await createDraft(client, controller.key, [createChannel(tag.toUpperCase())]))
-        .key,
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.WRITE_SCHEMAS,
     );
-    expect(second.config.channels[0].cmdChannel).toBe(
-      first.config.channels[0].cmdChannel,
-    );
-    expect(await retrieveWrites(controller.key)).toHaveLength(1);
+    expect(config.channels[0].cmdChannel).toBe(picked.key);
   });
 
   it("should change the data type of the command channel for a new data type", async () => {
@@ -144,9 +142,6 @@ describe("Logix write task form", () => {
       Logix.Task.WRITE_SCHEMAS,
     );
     expect(config.channels[0].cmdChannel).toBe(before.cmdChannel);
-    expect(await retrieveWrites(controller.key)).toEqual([
-      { tag, channel: before.cmdChannel },
-    ]);
   });
 
   it("should add a command channel for a dropped tag", async () => {
@@ -181,6 +176,5 @@ describe("Logix write task form", () => {
     const [first, second] = screen.getAllByLabelText<HTMLInputElement>("Tag");
     await expectTagError(second, "Another channel writes the same tag");
     expect(first.getAttribute("aria-invalid")).not.toBe("true");
-    expect(await retrieveWrites(controller.key)).toEqual([]);
   });
 });

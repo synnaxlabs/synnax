@@ -1319,6 +1319,23 @@ var _ = Describe("Writers timed by a source", func() {
 		))
 	})
 
+	It("Should refuse a frame with only the times of one of two groups", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		cfg := timeOf(10, a)
+		cfg.Groups = append(cfg.Groups, cesium.Group{Keys: []cesium.ChannelKey{b}})
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(w.Write(ctx, telem.UnaryFrame(
+			w.Clocks()[0],
+			telem.NewSeriesSecondsTSV(10),
+		), nil)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("%d", a)),
+		))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+	})
+
 	It("Should refuse a writer with a source and no start", func(ctx SpecContext) {
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:  testutil.Types(chs...),

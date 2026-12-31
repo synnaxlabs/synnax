@@ -17,6 +17,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import {
   createTestRange,
@@ -184,7 +185,8 @@ describe("range/overview", () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       fireEvent.click(await screen.findByRole("button", { name: "Download data" }));
-      await screen.findByText(`Download data for ${rng.name}`);
+      const dialog = await findDownloadDialog();
+      await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
     });
 
     it("should offer the exports in the more menu and close it on a pick", async () => {
@@ -200,7 +202,8 @@ describe("range/overview", () => {
         );
       const pick = async (name: string): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        fireEvent.click(await screen.findByRole("menuitem", { name }));
+        const menu = await screen.findByRole("dialog", { name: "Range actions" });
+        fireEvent.click(await within(menu).findByRole("menuitem", { name }));
         await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
       };
       await pick("Copy Python code");
@@ -224,7 +227,8 @@ describe("range/overview", () => {
         ),
       );
       await pick("Download data");
-      await screen.findByText(`Download data for ${rng.name}`);
+      const dialog = await findDownloadDialog();
+      await within(dialog).findByRole("button", { name: `Range ${rng.name}` });
     });
 
     it("should set the color of the range from its swatch", async () => {

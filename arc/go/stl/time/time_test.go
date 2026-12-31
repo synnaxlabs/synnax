@@ -176,10 +176,10 @@ var _ = Describe("Time", func() {
 		It(
 			"Should warn and return an empty string for an invalid zone",
 			func(ctx SpecContext) {
-				Expect(format(ctx, 0, "", "America/Denvr")).To(BeEmpty())
+				Expect(format(ctx, 0, "", "America/Nowhere")).To(BeEmpty())
 				Expect(reports).To(Equal([][2]string{{
 					"Failed to format timestamp",
-					`The time zone "America/Denvr" is invalid.`,
+					`The time zone "America/Nowhere" is invalid.`,
 				}}))
 			},
 		)

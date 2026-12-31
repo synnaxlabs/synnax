@@ -280,6 +280,7 @@ describe("Readout connection points", () => {
 const BORDER_VARIABLE = CSS.variable("border-width");
 const PROBE_POSITION = { x: 50, y: 50 };
 const PROBE_WIDTH = 80;
+const PROBE_LOOK = { size: 14, weight: 400 };
 
 type ProbeNode = Node<{ onBox: (measured: box.Box) => void }, "probe">;
 
@@ -292,7 +293,7 @@ const Probe = ({
   const { ref, box: measured } = BasePrimitive.useCanvasBox<HTMLDivElement>({ x, y });
   useEffect(() => onBox(measured), [onBox, measured]);
   return (
-    <Primitive.Readout level="p" width={PROBE_WIDTH} units={UNITS}>
+    <Primitive.Readout look={PROBE_LOOK} width={PROBE_WIDTH} units={UNITS}>
       <div ref={ref} className={CSS.BE("readout", "number")} />
     </Primitive.Readout>
   );

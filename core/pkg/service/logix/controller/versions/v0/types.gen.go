@@ -16,10 +16,8 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -35,46 +33,6 @@ var validatePattern1 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[
 
 // Key uniquely identifies a Logix controller.
 type Key = uuid.UUID
-
-// Read binds a tag to the channel that holds its samples.
-type Read struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Tag is the name of the tag as Studio 5000 shows it, such as
-	// Program:Main.Pump.Speed or Temps[3].
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel that holds the samples of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("tag", r.Tag)
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
-// Write binds a tag to the channel that commands it.
-type Write struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Tag is the name of the tag as Studio 5000 shows it, such as
-	// Program:Main.Pump.Speed or Temps[3].
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel that commands the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w Write) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("tag", w.Tag)
-	v.NonZero("channel", w.Channel)
-	return v.Error()
-}
 
 // StatusDetails identifies the controller and rack that a status pertains to.
 type StatusDetails struct {
@@ -104,10 +62,6 @@ type Controller struct {
 	// Path is the CIP path from the address to the controller, as pairs of a port and
 	// an address. 1,0 is the backplane and slot 0.
 	Path string `json:"path" msgpack:"path"`
-	// Reads bind the tags that read tasks sample to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the tags that write tasks command to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the controller.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the controller sits in, if any.
@@ -151,14 +105,6 @@ func (c Controller) Validate() error {
 		v.Ternary("name", !validatePattern0.MatchString(string(c.Name)), "Name must contain a character that is not a space")
 	}
 	v.Ternary("path", !validatePattern1.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
-	v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })
-	v.Unique("writes", "channel", len(c.Writes), func(i int) any { return c.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(c.Address.Validate(), "address") })
-	for i := range c.Reads {
-		v.Exec(func() error { return validate.PathedError(c.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range c.Writes {
-		v.Exec(func() error { return validate.PathedError(c.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

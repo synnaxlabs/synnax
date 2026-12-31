@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -63,6 +64,7 @@ func openSynced(
 	changed ...channel.Key,
 ) {
 	GinkgoHelper()
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -142,6 +144,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Expect(gorp.NewCreate[string, *ontology.Relationship]().
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 			MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 				DB:      db,
 				ImEx:    imex.NewService(),
@@ -188,7 +191,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				{YAxis: lineplot.YAxisKeyY1, YChannel: 8, StrokeWidth: 4},
 			},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
@@ -230,7 +233,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -268,7 +271,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				Name:     "plot",
 				Channels: lineplot.Channels{X1: &x},
 			}
-			p.Axes.SetDefaults()
+			p.SetDefaults()
 			p.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 			p.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 			Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -311,7 +314,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x, Y1: []channel.Key{y}},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
@@ -352,6 +355,7 @@ var _ = Describe("Stored v10 line plots", func() {
 		old.Axes.Y1.TickSpacing = 1
 		Expect(gorp.NewCreate[v10.Key, *v10.LinePlot]().
 			Entry(&old).Exec(ctx, db)).To(Succeed())
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 		svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 			DB:      db,
 			ImEx:    imex.NewService(),

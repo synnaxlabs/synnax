@@ -495,40 +495,6 @@ public:
         const char nameToAssignToLines[],
         int32 lineGrouping
     );
-    x::errors::Error CreateLinScale(
-        const char name[],
-        float64 slope,
-        float64 yIntercept,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    );
-    x::errors::Error CreateMapScale(
-        const char name[],
-        float64 prescaledMin,
-        float64 prescaledMax,
-        float64 scaledMin,
-        float64 scaledMax,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    );
-    x::errors::Error CreatePolynomialScale(
-        const char name[],
-        const float64 forwardCoeffs[],
-        uInt32 numForwardCoeffsIn,
-        const float64 reverseCoeffs[],
-        uInt32 numReverseCoeffsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    );
-    x::errors::Error CreateTableScale(
-        const char name[],
-        const float64 prescaledVals[],
-        uInt32 numPrescaledValsIn,
-        const float64 scaledVals[],
-        uInt32 numScaledValsIn,
-        int32 preScaledUnits,
-        const char scaledUnits[]
-    );
     x::errors::Error CreateTask(const char sessionName[], TaskHandle *task);
     x::errors::Error GetChanAttributeInt32(
         TaskHandle task,

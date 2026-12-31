@@ -25,7 +25,12 @@ func (bc BaseChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(bc.Name)
 	w.Bool(bc.Disabled)
 	w.String(bc.Tag)
-	w.String(string(bc.DataType))
+	if bc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*bc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -45,11 +50,21 @@ func (bc *BaseChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		bc.DataType = DataType(rawV)
+		if present {
+			var hv DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = DataType(rawV)
+			}
+			bc.DataType = &hv
+		}
 	}
 	return nil
 }
@@ -60,7 +75,12 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(rc.Name)
 	w.Bool(rc.Disabled)
 	w.String(rc.Tag)
-	w.String(string(rc.DataType))
+	if rc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*rc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	w.Uint32(uint32(rc.Channel))
 	if rc.Scale != nil {
 		w.Bool(true)
@@ -95,11 +115,21 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		rc.DataType = DataType(rawV)
+		if present {
+			var hv DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = DataType(rawV)
+			}
+			rc.DataType = &hv
+		}
 	}
 	{
 		rawV, err := r.Uint32()
@@ -259,7 +289,12 @@ func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(wc.Name)
 	w.Bool(wc.Disabled)
 	w.String(wc.Tag)
-	w.String(string(wc.DataType))
+	if wc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*wc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	w.Uint32(uint32(wc.CmdChannel))
 	return nil
 }
@@ -280,11 +315,21 @@ func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		wc.DataType = DataType(rawV)
+		if present {
+			var hv DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = DataType(rawV)
+			}
+			wc.DataType = &hv
+		}
 	}
 	{
 		rawV, err := r.Uint32()

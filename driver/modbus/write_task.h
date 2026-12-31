@@ -64,7 +64,7 @@ struct BaseWriter : Writer {
     /// @brief the channels of the writer, sorted by address.
     std::vector<Channel> channels;
 
-    explicit BaseWriter(const std::vector<Channel> &channels): channels(channels) {
+    explicit BaseWriter(std::vector<Channel> channels): channels(std::move(channels)) {
         channel::sort_by_address(this->channels);
     }
 
@@ -72,7 +72,9 @@ struct BaseWriter : Writer {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &ch: this->channels)
-            outs.push_back({ch.channel, std::nullopt, ch.command_type(), ch.name});
+            outs.push_back(
+                {ch.channel, std::nullopt, ch.command_type(), ch.name, ch.unit}
+            );
         return outs;
     }
 
@@ -125,10 +127,10 @@ class CoilWriter final : public BaseWriter<channel::OutputCoil> {
 
 public:
     explicit CoilWriter(
-        const std::vector<channel::OutputCoil> &chs,
+        std::vector<channel::OutputCoil> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_bits) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_bits) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -160,10 +162,10 @@ class RegisterWriter final : public BaseWriter<channel::OutputHoldingRegister> {
 
 public:
     explicit RegisterWriter(
-        const std::vector<channel::OutputHoldingRegister> &chs,
+        std::vector<channel::OutputHoldingRegister> chs,
         const device::RequestConfig &requests = {}
     ):
-        BaseWriter(chs), limit(requests.max_write_registers) {}
+        BaseWriter(std::move(chs)), limit(requests.max_write_registers) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -200,8 +202,8 @@ public:
 /// go in one mask write.
 class RegisterBitWriter final : public BaseWriter<channel::OutputRegisterBit> {
 public:
-    explicit RegisterBitWriter(const std::vector<channel::OutputRegisterBit> &chs):
-        BaseWriter(chs) {}
+    explicit RegisterBitWriter(std::vector<channel::OutputRegisterBit> chs):
+        BaseWriter(std::move(chs)) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
@@ -360,15 +362,19 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
             cfg.field_err("channels", chs_err);
             return;
         }
-        std::unordered_map<synnax::channel::Key, std::string> names;
+        std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
         for (const auto &ch: chs)
-            names.emplace(ch.key, ch.name);
-        for (auto &ch: coils)
-            ch.name = names.at(ch.channel);
-        for (auto &ch: registers)
-            ch.name = names.at(ch.channel);
-        for (auto &ch: bits)
-            ch.name = names.at(ch.channel);
+            by_key.emplace(ch.key, ch);
+        const auto bind = [&by_key](auto &outputs) {
+            for (auto &out: outputs) {
+                const auto &ch = by_key.at(out.channel);
+                out.name = ch.name;
+                out.unit = common::unit_of(ch);
+            }
+        };
+        bind(coils);
+        bind(registers);
+        bind(bits);
         if (!coils.empty())
             writers.push_back(
                 std::make_unique<CoilWriter>(std::move(coils), this->props.requests)

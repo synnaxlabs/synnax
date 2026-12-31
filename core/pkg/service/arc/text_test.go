@@ -278,9 +278,7 @@ var _ = Describe("Text holder", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &ch)
 			src := "func f( {"
 			t := createText(ctx, src)
 			lookups := &resolver.Lookups{}
@@ -307,9 +305,7 @@ var _ = Describe("Text holder", func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				channeltestutil.Create(ctx, db, channelSvc, &ch)
 				t := createText(ctx, "func f() f32 {\n    return "+ch.Name+"\n}")
 				folder := group.Group{
 					Name:  "rig " + channeltestutil.UniqueChannelName(),

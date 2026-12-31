@@ -145,7 +145,7 @@ ButtonMode enum {
 }
 
 StalenessConfig struct {
-    staleness_timeout telem.TimeSpan = 5s {
+    staleness_timeout telem.TimeSpan = 30s {
         @doc value "is the span after which the value is considered stale."
         @ts type   telem.NumericTimeSpan
     }

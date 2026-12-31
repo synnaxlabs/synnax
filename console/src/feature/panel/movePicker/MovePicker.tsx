@@ -11,6 +11,7 @@ import "@/feature/panel/movePicker/MovePicker.css";
 
 import type { panel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -83,23 +84,27 @@ const Content = ({
       <Modal.Header closeHidden icon={<Icon.Panel />}>
         Move to panel
       </Modal.Header>
-      <Modal.Body>
+      <Modal.Body empty>
         <Select.Frame<panel.Key> data={data} allowNone onChange={handleChange}>
           <Select.List
+            aria-label="Panels"
             className={CSS.BE("panel-move-picker", "list")}
             animateHeight={false}
           >
             <Select.Items<panel.Key>>{listItem}</Select.Items>
-            <Select.Item
-              itemKey={NEW_PANEL_KEY}
-              align="center"
-              gap="medium"
-              className={ROW_CLASS}
-            >
-              <Icon.Add />
-              <Text.Text>New panel</Text.Text>
-            </Select.Item>
           </Select.List>
+          {data.length > 0 && (
+            <Divider.Divider x className={CSS.BE("panel-move-picker", "divider")} />
+          )}
+          <Select.Item
+            itemKey={NEW_PANEL_KEY}
+            align="center"
+            gap="medium"
+            className={CSS.cls(ROW_CLASS, CSS.BE("panel-move-picker", "new"))}
+          >
+            <Icon.Add />
+            <Text.Text>Create panel</Text.Text>
+          </Select.Item>
         </Select.Frame>
       </Modal.Body>
     </Modal.Frame>

@@ -14,7 +14,6 @@ import {
   deep,
   direction,
   type scale,
-  text,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -23,7 +22,9 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { collapse } from "@/lineplot/aether/coordinates";
 import { type Axis, labelSize, type Tracks } from "@/lineplot/aether/frame";
+import type { HeldView, HeldY } from "@/lineplot/aether/persistedView";
 import type { View } from "@/lineplot/aether/view";
+import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { grid } from "@/vis/grid";
@@ -42,7 +43,8 @@ export const baseAxisStateZ = axis.axisStateZ
       .prefault({}),
     autoBoundPadding: z.number().optional(),
     label: z.string().default(""),
-    labelLevel: text.levelZ.default("small"),
+    /** How the label draws beside the plot, to measure it. */
+    labelLook: text.lookZ.default(text.UNLOADED),
     /** The direction the label text runs in. It runs along the axis when unset. */
     labelDirection: direction.directionZ.optional(),
   })
@@ -70,6 +72,10 @@ export interface AxisProps {
   viewport: box.Box;
   /** Counts the resets of the viewport to a box across the current home view. */
   resets: number;
+  /** The held view that the plot opens on at the last reset, or null. */
+  open: HeldView | null;
+  /** Names the bounds of the y axes that the viewport counts from in a held view. */
+  yFrame: number;
   container: box.Box;
   hold: boolean;
   /** Set when a time axis shows its gaps at their true width, with no breaks. */
@@ -133,6 +139,17 @@ export interface SegmentSnapshot {
   collapsed: boolean;
 }
 
+/** The bounds that a y axis keeps between frames, since the reset they count from. */
+export interface KeptY {
+  resets: number;
+  /** The bounds of the last frame, or null when a held view set them. */
+  drawn: HeldY | null;
+  /** The bounds of each y frame of a held view. */
+  frames: ReadonlyMap<number, HeldY>;
+  /** Set when the axis fits its data in a held view that has no bounds for it. */
+  fits: boolean;
+}
+
 interface InternalState {
   render: render.Context;
   theme: baseTheme.Theme;
@@ -142,6 +159,8 @@ interface InternalState {
   segmentSnapshot?: SegmentSnapshot;
   // The view of an x axis with live data in the last frame.
   view?: View;
+  // The bounds of a y axis, for the views that hold them.
+  kept?: KeptY;
   // The size of the label across the axis, kept with the label, theme, font, and
   // direction that it was measured for. A font load sets a new theme with the same font
   // string, so the theme keys the size too.
@@ -237,10 +256,11 @@ export abstract class BaseAxis<
   // draws the label in.
   private measureLabel(): number {
     const { internal: i } = this;
-    const { label, labelLevel, location } = this.state;
+    const { label, labelLook, location } = this.state;
     const dir = direction.swap(location);
     const labelDirection = this.state.labelDirection ?? dir;
-    const font = baseTheme.fontString(i.theme, { level: labelLevel });
+    const { size: fontSize, weight } = labelLook;
+    const font = baseTheme.fontString(i.theme, { size: fontSize, weight });
     const prev = i.label;
     if (
       prev?.label === label &&

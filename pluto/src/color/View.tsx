@@ -7,66 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/color/View.css";
-
 import { Color } from "@synnaxlabs/lyra/color";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { color } from "@synnaxlabs/x";
-import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { formPath } from "@/color/queries";
-import { CSS } from "@/css";
-
-interface RowProps {
-  label: string;
-  labelID?: string;
-  required?: boolean;
-  children: ReactNode;
-}
-
-const labelClass = CSS.BE("color-view", "label");
-
-const Row = ({ label, labelID, required, children }: RowProps): ReactElement => (
-  <Flex.Box x gap="small" align="start">
-    <Input.Label id={labelID} className={labelClass} required={required}>
-      {label}
-    </Input.Label>
-    {children}
-  </Flex.Box>
-);
-
-const NameField = ({ onEnter }: { onEnter?: () => void }): ReactElement => {
-  const id = useId();
-  const required = Form.useFieldState<string>(formPath.name)?.required ?? false;
-  return (
-    <Row label="Name" labelID={id} required={required}>
-      <Form.Field<string>
-        path={formPath.name}
-        showLabel={false}
-        padHelpText={false}
-        grow
-      >
-        {(p) => (
-          <Input.Text
-            {...p}
-            aria-labelledby={id}
-            size="small"
-            autoFocus
-            onKeyDown={(e: KeyboardEvent) => {
-              if (e.key !== "Enter" || onEnter == null) return;
-              e.preventDefault();
-              onEnter();
-            }}
-          />
-        )}
-      </Form.Field>
-    </Row>
-  );
-};
+import { Item } from "@/item";
 
 const ValuesField = (): ReactElement => {
   const light = Form.useField<color.Crude, color.Color>(formPath.light);
@@ -75,7 +23,7 @@ const ValuesField = (): ReactElement => {
   );
   return (
     <Color.PairEditor
-      label={<Input.Label className={labelClass}>Color</Input.Label>}
+      label={<Item.Label>Color</Item.Label>}
       value={{ light: light.value, dark: dark.value }}
       onChange={(next: theme.Pair) => {
         if (next.light !== light.value) light.onChange(color.construct(next.light));
@@ -86,40 +34,22 @@ const ValuesField = (): ReactElement => {
   );
 };
 
-export interface FieldsProps {
-  /** Called on Enter in the name. */
-  onEnter?: () => void;
-  /** Shown above the fields. */
-  note?: string;
+export interface FieldsProps
+  extends
+    Pick<Item.ViewProps, "note" | "footer">,
+    Pick<Item.NameFieldProps, "onEnter"> {
   /** The control of a Palette field, between the name and the color. */
   palette?: ReactNode;
-  /** Shown at the trailing edge, under a hairline across the view. */
-  footer?: ReactNode;
 }
 
 /**
  * The fields of the named color of the enclosing form, as a picker view: the name, an
- * optional palette, and the color, with their labels in one column.
+ * optional palette, and the color.
  */
-export const Fields = ({
-  onEnter,
-  note,
-  palette,
-  footer,
-}: FieldsProps): ReactElement => (
-  <Flex.Box y gap="medium" className={CSS.B("color-view")}>
-    {note != null && (
-      <Text.Text level="small" color={9}>
-        {note}
-      </Text.Text>
-    )}
-    <NameField onEnter={onEnter} />
-    {palette != null && <Row label="Palette">{palette}</Row>}
+export const Fields = ({ onEnter, palette, ...rest }: FieldsProps): ReactElement => (
+  <Item.View {...rest}>
+    <Item.NameField path={formPath.name} onEnter={onEnter} />
+    {palette != null && <Item.Field label="Palette">{palette}</Item.Field>}
     <ValuesField />
-    {footer != null && (
-      <Flex.Box x justify="end" className={CSS.BE("color-view", "footer")}>
-        {footer}
-      </Flex.Box>
-    )}
-  </Flex.Box>
+  </Item.View>
 );

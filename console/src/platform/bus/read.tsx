@@ -54,10 +54,7 @@ export interface CreateReadParams<
   identifier?: icd.IdentifierType;
 }
 
-/**
- * Returns the form of a read task. A deploy gives each field that an enabled entry
- * reads a channel.
- */
+/** Returns the form of a read task. */
 export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
@@ -65,16 +62,13 @@ export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConf
 }: CreateReadParams<D, Config>) => {
   const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
     <ICD.RequireIdentifier type={identifier}>
-      <ICD.Entries device={{ name: dev.name, read: device.channels.of(dev).read }} />
+      <ICD.Entries device={dev} />
     </ICD.RequireIdentifier>
   );
   return createForm({
     device,
     schemas,
     Content,
-    configure: async (client, { entries }, dev) =>
-      await ICD.configureEntries(client, entries, dev, dev.read),
-    inputs: ({ entries }) => ICD.readInputs(entries),
     useRedeployTooltip,
   });
 };

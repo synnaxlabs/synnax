@@ -24,10 +24,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// detach returns msgs, which read messages of ic, without each binding or time field of
-// a field that its message lacks. It leaves a read of a message that ic lacks, and a
-// binding or time field that names no field, for the checks to report. detach reports
-// whether it changed msgs.
+// detach returns msgs, which read messages of ic, without each binding, enabled or
+// disabled, or time field of a field that its message lacks. It leaves a read of a
+// message that ic lacks, and a binding or time field that names no field, for the
+// checks to report. detach reports whether it changed msgs.
 func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 	changed := false
 	out := slices.Clone(msgs)
@@ -47,6 +47,13 @@ func detach(ic icd.ICD, msgs []icd.ReadMessage) ([]icd.ReadMessage, bool) {
 		if len(bound) < len(rm.Bindings) {
 			changed = true
 			out[j].Bindings = bound
+		}
+		disabled := lo.Filter(rm.DisabledBindings, func(b icd.ReadBinding, _ int) bool {
+			return held(b.Field)
+		})
+		if len(disabled) < len(rm.DisabledBindings) {
+			changed = true
+			out[j].DisabledBindings = disabled
 		}
 		if rm.Time != nil && !held(*rm.Time) {
 			changed = true
@@ -102,22 +109,63 @@ func DetachEach[T any](
 	return changed, nil
 }
 
-// CheckStart returns a validation error when a task cannot start with reads: at the
-// path of the first message that reads no fields, or, naming the field, when a field
-// has another unit than the scale of its binding takes. It reads each ICD and scale
-// through snap, and skips a read of an ICD or a message that does not exist, which the
-// check of the read reports.
+// CheckStart returns a validation error, at its path, when a task cannot start with
+// reads because one of their messages reads no fields. It reads each ICD through snap,
+// and skips a read of an ICD or a message that does not exist, which the check of the
+// read reports.
 func (r Resolver) CheckStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 ) error {
-	keys := lo.FilterMap(reads, func(rd Read, _ int) (icd.Key, bool) {
-		return rd.ICD, slices.ContainsFunc(rd.Messages, func(rm icd.ReadMessage) bool {
-			return len(rm.Bindings) == 0 || slices.ContainsFunc(
-				rm.Bindings, func(b icd.ReadBinding) bool { return b.Scale != nil },
+	return r.eachMessage(ctx, snap, reads,
+		func(rm icd.ReadMessage) bool { return len(rm.Bindings) == 0 },
+		func(rd Read, i int, msg icd.Message) error {
+			return validate.PathedError(
+				unbound(msg),
+				slices.Concat(rd.Path, []string{"messages", strconv.Itoa(i)})...,
 			)
-		})
+		},
+	)
+}
+
+// CheckUnits returns a validation error that names the field when a field of reads has
+// another unit than the scale of its binding takes. It reads each ICD and scale through
+// snap, and skips what CheckStart skips.
+func (r Resolver) CheckUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	reads []Read,
+) error {
+	var scaled []scale.Use
+	if err := r.eachMessage(ctx, snap, reads,
+		func(rm icd.ReadMessage) bool {
+			return slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
+				return b.Scale != nil
+			})
+		},
+		func(rd Read, i int, msg icd.Message) error {
+			scaled = append(scaled, scaledInputs(msg, rd.Messages[i].Bindings)...)
+			return nil
+		},
+	); err != nil {
+		return err
+	}
+	return r.icds.Scales().CheckUnits(ctx, snap, scaled)
+}
+
+// eachMessage calls visit with each message of reads that matches, at its position in
+// its read, until visit returns an error. It reads the ICDs through snap, and skips a
+// message that does not exist.
+func (r Resolver) eachMessage(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	reads []Read,
+	matches func(icd.ReadMessage) bool,
+	visit func(rd Read, i int, msg icd.Message) error,
+) error {
+	keys := lo.FilterMap(reads, func(rd Read, _ int) (icd.Key, bool) {
+		return rd.ICD, slices.ContainsFunc(rd.Messages, matches)
 	})
 	if len(keys) == 0 {
 		return nil
@@ -129,27 +177,22 @@ func (r Resolver) CheckStart(
 	if err != nil {
 		return err
 	}
-	var scaled []scale.Use
 	for _, rd := range reads {
 		ic, ok := icds[rd.ICD]
 		if !ok {
 			continue
 		}
-		for j, rm := range rd.Messages {
+		for i, rm := range rd.Messages {
 			msg, ok := ic.Message(rm.Message)
-			if !ok {
+			if !ok || !matches(rm) {
 				continue
 			}
-			if len(rm.Bindings) == 0 {
-				return validate.PathedError(
-					unbound(msg),
-					slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
-				)
+			if err = visit(rd, i, msg); err != nil {
+				return err
 			}
-			scaled = append(scaled, scaledInputs(msg, rm.Bindings)...)
 		}
 	}
-	return r.icds.Scales().CheckUnits(ctx, snap, scaled)
+	return nil
 }
 
 // scaledInputs returns the fields of msg that bindings bind with a scale.

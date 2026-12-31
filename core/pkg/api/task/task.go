@@ -339,7 +339,10 @@ func (s *Service) Retrieve(
 			if errors.Skip(err, validate.ErrValidation) != nil {
 				return RetrieveResponse{}, err
 			}
-			res.Tasks[i].ChannelSlots = slots
+			res.Tasks[i].ChannelSlots = lo.Map(
+				slots,
+				func(p provision.PlannedSlot, _ int) task.ChannelSlot { return p.Slot },
+			)
 		}
 	}
 	return res, nil

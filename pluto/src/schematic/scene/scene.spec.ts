@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
@@ -71,7 +70,7 @@ const create = (overrides: Partial<Scene.CreateParams> = {}): Scene.Scene =>
     keepouts: new Map(),
     traces: new Map(),
     starts: new Map(),
-    theme: Theming.themeZ.parse(Theming.SYNNAX_LIGHT),
+    resolveText: () => ({ size: 12, weight: 400 }),
     lines: HANDS,
     ...overrides,
   });

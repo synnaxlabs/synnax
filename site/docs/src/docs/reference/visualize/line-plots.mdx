@@ -30,7 +30,7 @@ compare ranges, and to measure and export data.
 
 1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
 2. Select **Line plot**.
-3. Press **V** to open the component toolbar.
+3. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar.
 4. On the **Data** tab, select one or more channels in **Y1**.
 
 The plot shows the last 30 seconds of data and adds each new sample when it arrives. If
@@ -275,8 +275,9 @@ On macOS, use **Cmd** for **Ctrl** and **Option** for **Alt**. Press **Esc** to 
 drag. To reset the zoom, you can also click <Icon.Expand />.
 
 When you zoom or pan a live plot, it follows the newest data only while the newest data
-is in view. If it is not in view, the plot stays on the times that you chose, and new
-data keeps recording. To follow the newest data again, reset the zoom or pan back to it.
+is in view. If it is not in view, the plot stays on the times and the Y values that you
+chose, and new data keeps recording. To follow the newest data again, reset the zoom or
+pan back to it.
 
 To stop a live plot from moving, click <Icon.Pause /> or press **H**. Click <Icon.Play
 /> or press **H** again to resume. When you resume, the plot resets its zoom.
@@ -396,9 +397,9 @@ sample with a break on both sides draws no line, but the tooltip still finds it.
 
 ## Toolbar reference
 
-Open the component toolbar with **V**, or double-click the plot. The header has buttons
-to download the data as CSV or TDMS, export the plot, and copy a link to it. Synnax
-Desktop does not show **Copy link**.
+Open the component toolbar with **Alt+B** (**Option+B** on macOS), or double-click the
+plot. The header has buttons to download the data as CSV or TDMS, export the plot, and
+copy a link to it. Synnax Desktop does not show **Copy link**.
 
 <Video id="console/line-plots/toolbar" label="The tabs of the line plot toolbar" />
 
@@ -436,15 +437,18 @@ channel draws the first sample of each group.
 | Tick spacing          | 75        | The space between ticks in pixels, up to 200. The least is 50 on X1 and 15 on a Y-axis. |
 | Label                 | None      | The title of the axis.                                                                  |
 | Label direction       | Vertical  | The direction of the title. Y-axes only.                                                |
-| Label size            | Small     | The size of the title.                                                                  |
+| Label style           | Note      | The size and weight of the title: a text style, or your own.                            |
+| Label color           | Automatic | The color of the title.                                                                 |
 
 ### Properties
 
-| Field       | Default   | Description                                      |
-| ----------- | --------- | ------------------------------------------------ |
-| Title       | Line plot | The title of the plot. It also renames the plot. |
-| Show title  | Off       | Shows the title above the plot.                  |
-| Show legend | On        | Shows the legend.                                |
+| Field       | Default   | Description                                                  |
+| ----------- | --------- | ------------------------------------------------------------ |
+| Title       | Line plot | The title of the plot. It also renames the plot.             |
+| Title style | Heading   | The size and weight of the title: a text style, or your own. |
+| Title color | Automatic | The color of the title.                                      |
+| Show title  | Off       | Shows the title above the plot.                              |
+| Show legend | On        | Shows the legend.                                            |
 
 ### Rules
 

@@ -89,8 +89,8 @@ ProdAPI::load(const std::string &library) {
     require(f.WaitForNextSampleClock, "DAQmxWaitForNextSampleClock");
     require(f.WriteAnalogF64, "DAQmxWriteAnalogF64");
     require(f.WriteDigitalLines, "DAQmxWriteDigitalLines");
-    // Only some channel types, scales, and hardware reads call these, so a library that
-    // lacks one still loads.
+    // Only some channel types and hardware reads call these, so a library that lacks
+    // one still loads.
     used(f.CreateAIAccel4WireDCVoltageChan, "DAQmxCreateAIAccel4WireDCVoltageChan");
     used(f.CreateAIAccelChan, "DAQmxCreateAIAccelChan");
     used(f.CreateAIAccelChargeChan, "DAQmxCreateAIAccelChargeChan");
@@ -128,10 +128,6 @@ ProdAPI::load(const std::string &library) {
     used(f.CreateCITwoEdgeSepChan, "DAQmxCreateCITwoEdgeSepChan");
     used(f.CreateDIChan, "DAQmxCreateDIChan");
     used(f.CreateDOChan, "DAQmxCreateDOChan");
-    used(f.CreateLinScale, "DAQmxCreateLinScale");
-    used(f.CreateMapScale, "DAQmxCreateMapScale");
-    used(f.CreatePolynomialScale, "DAQmxCreatePolynomialScale");
-    used(f.CreateTableScale, "DAQmxCreateTableScale");
     used(f.GetChanAttributeInt32, "DAQmxGetChanAttribute");
     used(f.GetDeviceAttributeDouble, "DAQmxGetDeviceAttribute");
     used(f.GetDeviceAttributeDoubleArray, "DAQmxGetDeviceAttribute");
@@ -1084,77 +1080,6 @@ int32 ProdAPI::CreateDOChan(
 ) {
     return function_pointers
         .CreateDOChan(task, lines, nameToAssignToLines, lineGrouping);
-}
-
-int32 ProdAPI::CreateLinScale(
-    const char name[],
-    float64 slope,
-    float64 yIntercept,
-    int32 preScaledUnits,
-    const char scaledUnits[]
-) {
-    return function_pointers
-        .CreateLinScale(name, slope, yIntercept, preScaledUnits, scaledUnits);
-}
-
-int32 ProdAPI::CreateMapScale(
-    const char name[],
-    float64 prescaledMin,
-    float64 prescaledMax,
-    float64 scaledMin,
-    float64 scaledMax,
-    int32 preScaledUnits,
-    const char scaledUnits[]
-) {
-    return function_pointers.CreateMapScale(
-        name,
-        prescaledMin,
-        prescaledMax,
-        scaledMin,
-        scaledMax,
-        preScaledUnits,
-        scaledUnits
-    );
-}
-
-int32 ProdAPI::CreatePolynomialScale(
-    const char name[],
-    const float64 forwardCoeffs[],
-    uInt32 numForwardCoeffsIn,
-    const float64 reverseCoeffs[],
-    uInt32 numReverseCoeffsIn,
-    int32 preScaledUnits,
-    const char scaledUnits[]
-) {
-    return function_pointers.CreatePolynomialScale(
-        name,
-        forwardCoeffs,
-        numForwardCoeffsIn,
-        reverseCoeffs,
-        numReverseCoeffsIn,
-        preScaledUnits,
-        scaledUnits
-    );
-}
-
-int32 ProdAPI::CreateTableScale(
-    const char name[],
-    const float64 prescaledVals[],
-    uInt32 numPrescaledValsIn,
-    const float64 scaledVals[],
-    uInt32 numScaledValsIn,
-    int32 preScaledUnits,
-    const char scaledUnits[]
-) {
-    return function_pointers.CreateTableScale(
-        name,
-        prescaledVals,
-        numPrescaledValsIn,
-        scaledVals,
-        numScaledValsIn,
-        preScaledUnits,
-        scaledUnits
-    );
 }
 
 int32 ProdAPI::CreateTask(const char sessionName[], TaskHandle *task) {

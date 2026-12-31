@@ -18,9 +18,11 @@
 package imex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -90,6 +92,9 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
+	// Omit holds the path of each field that stays in the Core, in the form that Encode
+	// takes.
+	Omit []string
 	// Decode decodes data with opts as the type's shape at version and migrates it to
 	// the current shape. It returns a path-scoped validation error for a version the
 	// type never exported.
@@ -127,7 +132,10 @@ type Envelope struct {
 
 	codec encoding.Codec
 	raw   []byte
-	body  map[string]any
+	// body is the decoded body of an envelope that was unmarshaled, or nil.
+	body map[string]any
+	// members are the fields of the body that Encode built, in the order of the file.
+	members []member
 	// encoded is the body as Freeze wrote it, or nil.
 	encoded jsontext.Value
 	// decodeOptions are the options that WithDecodeOptions added.
@@ -138,33 +146,35 @@ type Envelope struct {
 // returns an error when the envelope has no body, so a service that returns an empty
 // Envelope from Export fails loudly instead of sending null. Indentation and escaping
 // come from the encoder: the codec an export writes through owns them, not this method.
-// Member order comes from Freeze when it wrote the body, and from the encoder if not.
+//
+// The order of the fields is fixed, so one record always gives the same bytes: the
+// version, type, and name, then each field in the order its struct declares it. The
+// entries of a map sort by name.
 func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if e.encoded != nil {
 		return enc.WriteValue(e.encoded)
 	}
-	if e.body == nil {
+	if e.members == nil {
 		return errors.New(
 			"envelope has no body; build one with Encode before marshaling",
 		)
 	}
-	return json.MarshalEncode(enc, e.body)
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	for _, m := range e.members {
+		if err := m.marshalTo(enc); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
 }
 
-// Freeze returns e with its body written now with opts, in a deterministic order, so
-// that a later marshal reads nothing that opts read. An export passes the options that
-// write its channel links, which read the Core. It returns an error when e has no body
-// or opts fail to write it.
+// Freeze returns e with its body written now with opts, so that a later marshal reads
+// nothing that opts read. An export passes the options that write its channel links,
+// which read the Core. It returns an error when e has no body or opts fail to write it.
 func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
-	if e.body == nil {
-		return Envelope{}, errors.New(
-			"envelope has no body; build one with Encode before freezing",
-		)
-	}
-	encoded, err := json.Marshal(
-		e.body,
-		append([]json.Options{json.Deterministic(true)}, opts...)...,
-	)
+	encoded, err := json.Marshal(*e, opts...)
 	if err != nil {
 		return Envelope{}, errors.Wrap(err, "encode envelope body")
 	}
@@ -280,65 +290,70 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
-// Version, Type, and Name headers. data wins for `type` and `name`; both must end up
-// non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error e is left untouched.
+// Encode reduces data to its top-level fields and stamps them onto e as the body, after
+// the Version, Type, and Name headers. data wins for `type` and `name`; both must end
+// up non-empty. A top-level `key` is always dropped, since importers mint a fresh one.
+// On any error e is left untouched.
 //
-// data may be a map[string]any, which is merged flat; any other value must be a struct.
-// A BodyExporter is reduced through ExportBody instead of directly. references names
-// the top-level fields that hold where the record sits, such as its group. Encode
-// leaves them out, since an import places the record anew.
-func (e *Envelope) Encode[T any](data T, references ...string) error {
+// data may be a map[string]any, whose fields sort by name; any other value must be a
+// struct. A BodyExporter is reduced through ExportBody instead of directly.
+//
+// omit holds the path of each field to leave out: where the record sits, such as its
+// group, which an import sets anew, and each field that stays in the Core. A path joins
+// the names of its fields with dots, and "*" stands for each item of a list and each
+// entry of a map, as in "alerts.*.status".
+func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
 	}
-	// The map branch exists only for the task exporter, whose config is an opaque
-	// object it merges flat rather than a Go struct. Once task configs are strongly
-	// typed, this assertion (and its test) can go: every caller passes a struct.
-	body, ok := value.(map[string]any)
-	if !ok {
-		var err error
-		if body, err = structToMap(value); err != nil {
-			return errors.Wrap(err, "encode envelope")
-		}
+	fields, err := topLevel(value)
+	if err != nil {
+		return errors.Wrap(err, "encode envelope")
 	}
-	for _, ref := range references {
-		delete(body, ref)
-	}
-	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
-	// hazard at worst.
-	delete(body, "key")
-	typ := e.Type
-	if v, ok := body["type"]; ok {
-		s, ok := v.(string)
-		if !ok {
-			return newFieldError("type", "type must be a string, got %T", v)
+	typ, name := e.Type, e.Name
+	// The headers come first, and an importer mints a fresh key.
+	members := make([]member, 3, len(fields)+3)
+	for _, f := range fields {
+		switch f.name {
+		case "key", "version":
+			continue
+		case "type":
+			if typ, err = headerFrom(f); err != nil {
+				return err
+			}
+			continue
+		case "name":
+			if name, err = headerFrom(f); err != nil {
+				return err
+			}
+			continue
 		}
-		typ = s
+		var omitted bool
+		if f.omit, omitted = below(omit, f.name); !omitted {
+			members = append(members, f)
+		}
 	}
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := e.Name
-	if v, ok := body["name"]; ok {
-		s, ok := v.(string)
-		if !ok {
-			return newFieldError("name", "name must be a string, got %T", v)
-		}
-		name = s
-	}
 	if name == "" {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = e.Version
-	body["type"] = typ
-	body["name"] = name
-	e.Type = typ
-	e.Name = name
-	e.body = body
+	members[0] = member{name: "version", value: e.Version}
+	members[1] = member{name: "type", value: typ}
+	members[2] = member{name: "name", value: name}
+	e.Type, e.Name, e.members = typ, name, members
 	return nil
+}
+
+// headerFrom returns the value of f, a type or name field of a body.
+func headerFrom(f member) (string, error) {
+	s, ok := f.value.(string)
+	if !ok {
+		return "", newFieldError(f.name, "%s must be a string, got %T", f.name, f.value)
+	}
+	return s, nil
 }
 
 // versionFromAny converts a generic Go value (as produced by a decode into
@@ -382,21 +397,118 @@ func legacyToNumeric(s string) (Version, error) {
 	return Version(major), nil
 }
 
-// structToMap reduces a struct to a flat map keyed by each field's json tag name.
-// Untagged fields and `json:"-"` are skipped; embedded untagged structs are flattened,
-// shallower fields winning, with same-depth collisions resolved last-wins rather than
-// dropped as encoding/json would.
-func structToMap(v any) (map[string]any, error) {
+// member is one top-level field of a body.
+type member struct {
+	name  string
+	value any
+	// omit holds the path of each field below value to leave out.
+	omit []string
+}
+
+func (m member) marshalTo(enc *jsontext.Encoder) error {
+	if err := enc.WriteToken(jsontext.String(m.name)); err != nil {
+		return err
+	}
+	if len(m.omit) == 0 {
+		return json.MarshalEncode(enc, m.value, json.Deterministic(true))
+	}
+	b, err := json.Marshal(m.value, enc.Options(), json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	return copyWithout(enc, jsontext.NewDecoder(bytes.NewReader(b)), m.omit)
+}
+
+// copyWithout copies the next value of dec to enc without the fields at omit.
+func copyWithout(enc *jsontext.Encoder, dec *jsontext.Decoder, omit []string) error {
+	kind := dec.PeekKind()
+	if len(omit) == 0 || kind != '{' && kind != '[' {
+		v, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		return enc.WriteValue(v)
+	}
+	if err := copyToken(enc, dec); err != nil {
+		return err
+	}
+	for next := dec.PeekKind(); next != '}' && next != ']'; next = dec.PeekKind() {
+		step := anyStep
+		if kind == '{' {
+			name, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			step = name.String()
+		}
+		rest, omitted := below(omit, step)
+		if omitted {
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+			continue
+		}
+		if kind == '{' {
+			if err := enc.WriteToken(jsontext.String(step)); err != nil {
+				return err
+			}
+		}
+		if err := copyWithout(enc, dec, rest); err != nil {
+			return err
+		}
+	}
+	return copyToken(enc, dec)
+}
+
+func copyToken(enc *jsontext.Encoder, dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	return enc.WriteToken(tok)
+}
+
+// anyStep is the step of a path that matches each item of a list and each entry of a
+// map.
+const anyStep = "*"
+
+// below returns the rest of each path that starts with step. omitted reports whether a
+// path ends there.
+func below(paths []string, step string) (rest []string, omitted bool) {
+	for _, path := range paths {
+		first, after, more := strings.Cut(path, ".")
+		if first != step && first != anyStep {
+			continue
+		}
+		if !more {
+			return nil, true
+		}
+		rest = append(rest, after)
+	}
+	return rest, false
+}
+
+// topLevel returns the top-level fields of v, a struct or a map[string]any. The fields
+// of a map sort by name. A struct gives each field with a json tag name, in the order
+// it declares them. The fields of an embedded untagged struct come before its own, and
+// a later field takes the place of one with the same name. An omitzero field that is
+// zero is left out.
+func topLevel(v any) ([]member, error) {
+	if m, ok := v.(map[string]any); ok {
+		fields := make([]member, 0, len(m))
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			fields = append(fields, member{name: name, value: m[name]})
+		}
+		return fields, nil
+	}
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Struct {
 		return nil, errors.Newf("expected struct, got %s", rv.Kind())
 	}
-	m := make(map[string]any)
-	flattenStruct(rv, m)
-	return m, nil
+	return appendFields(nil, rv), nil
 }
 
-func flattenStruct(rv reflect.Value, m map[string]any) {
+func appendFields(fields []member, rv reflect.Value) []member {
 	t := rv.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -414,7 +526,7 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 			fv = fv.Elem()
 		}
 		if fv.Kind() == reflect.Struct {
-			flattenStruct(fv, m)
+			fields = appendFields(fields, fv)
 		}
 	}
 	for i := range t.NumField() {
@@ -422,16 +534,20 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 		if !f.IsExported() {
 			continue
 		}
-		tag, ok := f.Tag.Lookup("json")
-		if !ok {
-			continue
-		}
-		name, _, _ := strings.Cut(tag, ",")
+		name, options, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "" || name == "-" {
 			continue
 		}
-		m[name] = rv.Field(i).Interface()
+		fields = slices.DeleteFunc(fields, func(m member) bool {
+			return m.name == name
+		})
+		if rv.Field(i).IsZero() &&
+			slices.Contains(strings.Split(options, ","), "omitzero") {
+			continue
+		}
+		fields = append(fields, member{name: name, value: rv.Field(i).Interface()})
 	}
+	return fields
 }
 
 // ImportOptions carries the per-request settings for an import that arrive out-of-band

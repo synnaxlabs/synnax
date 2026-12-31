@@ -391,10 +391,10 @@ describe("staleness", () => {
 
   describe("timeoutOf", () => {
     it.each([
-      ["a channel with no gap", TimeSpan.ZERO, TimeSpan.seconds(5)],
-      ["a fast channel", TimeSpan.milliseconds(20), TimeSpan.seconds(5)],
-      ["a gap that is just short", TimeSpan.milliseconds(1666), TimeSpan.seconds(5)],
-      ["a gap that is just long", TimeSpan.milliseconds(1700), TimeSpan.seconds(5.1)],
+      ["a channel with no gap", TimeSpan.ZERO, TimeSpan.seconds(30)],
+      ["a fast channel", TimeSpan.milliseconds(20), TimeSpan.seconds(30)],
+      ["a gap that is just short", TimeSpan.seconds(9.9), TimeSpan.seconds(30)],
+      ["a gap that is just long", TimeSpan.seconds(10.5), TimeSpan.seconds(31.5)],
       ["an hourly channel", TimeSpan.hours(1), TimeSpan.hours(3)],
     ])("should give %s its limit", (_, spacing, expected) => {
       expect(staleness.timeoutOf(spacing.nanoseconds)).toBe(expected.nanoseconds);

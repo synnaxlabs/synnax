@@ -140,6 +140,7 @@ export const DragButton = ({
   return (
     <Button.Button
       ref={elRef}
+      aria-label="Drag to adjust"
       variant="outlined"
       className={CSS.cls(
         CSS.BE("input", "drag-btn"),

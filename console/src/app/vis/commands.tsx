@@ -17,6 +17,7 @@ import { Selector } from "@/platform/selector";
 const CreateCommand = Command.create({
   key: Panel.CREATE_TAB_COMMAND,
   name: "Create component",
+  aliases: ["new", "add", "open tab"],
   icon: <Icon.Add />,
   useOnSelect: Selector.useOpenTab,
   useVisible: useSelectorVisible,

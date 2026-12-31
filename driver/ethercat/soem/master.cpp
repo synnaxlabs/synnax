@@ -217,22 +217,30 @@ Master::~Master() {
     if (this->session || this->initialized) this->deactivate();
 }
 
+x::errors::Error Master::open() {
+    const char *ifname = this->iface_name.c_str();
+    auto err = this->api->check_socket(ifname);
+    if (!err) {
+        if (this->api->init(ifname) > 0) return x::errors::NIL;
+        this->api->close();
+        err = x::errors::Error(
+            errors::MASTER_INIT_ERROR,
+            "Cannot open " + this->name() +
+                " for raw Ethernet access. Run the Driver as root (or with "
+                "CAP_NET_RAW on Linux), and install Npcap on Windows."
+        );
+    }
+    if (this->api->interface_exists(ifname)) return err;
+    return x::errors::Error(
+        errors::MASTER_INIT_ERROR,
+        "The computer that runs the Driver has no network interface " + this->name() +
+            ". Check the name, or connect the adapter."
+    );
+}
+
 std::pair<std::vector<slave::DiscoveryResult>, x::errors::Error> Master::scan() {
     if (!this->initialized) {
-        if (auto err = this->api->check_socket(this->iface_name.c_str()))
-            return {{}, err};
-        if (this->api->init(this->iface_name.c_str()) <= 0) {
-            this->api->close();
-            return {
-                {},
-                x::errors::Error(
-                    errors::MASTER_INIT_ERROR,
-                    "Cannot open " + this->name() +
-                        " for raw Ethernet access. Run the Driver as root (or with "
-                        "CAP_NET_RAW on Linux), and install Npcap on Windows."
-                )
-            };
-        }
+        if (auto err = this->open()) return {{}, err};
         if (this->api->config_init() <= 0) {
             this->api->close();
             return {{}, no_slaves_error(*this->api, this->iface_name, this->name())};
@@ -337,7 +345,7 @@ master::Activation Master::activate(
             errors::CYCLIC_ERROR,
             std::string(NO_FRAME) + ". " + this->name() +
                 " is a USB adapter, which can hold frames back. Use a PCIe or onboard "
-                "Ethernet adapter, or lower the rate of the fastest task on the network"
+                "Ethernet adapter, or lower the rate of the fastest task on the network."
         );
     return this->start(start_cycle);
 }
@@ -1073,7 +1081,7 @@ void Master::discover_slave_pdos(
             slave.status.pdo_discovery_error = std::format(
                 "SOEM cannot map this module because sync manager {} has fixed PDOs "
                 "and the other sync managers have assigned PDOs. Use IgH for this "
-                "module",
+                "module.",
                 fixed->index
             );
             // No esi::fill: SOEM would still leave the fixed sync manager unmapped.
