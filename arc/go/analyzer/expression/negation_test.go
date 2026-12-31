@@ -97,6 +97,7 @@ var _ = Describe("Negation of an unsigned series", func() {
 				position + " error [E2004]: invalid operand: " +
 					"operator - not supported for type chan series u8",
 			))
+			Expect(diags.String()).To(ContainSubstring("such as -i16(x[i])"))
 		},
 		Entry("in a function", "func f() i64 {\nreturn len(-samples)\n}", "2:11"),
 		Entry("in a flow", "len(-samples) -> out", "1:4"),

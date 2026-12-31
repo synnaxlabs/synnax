@@ -31,7 +31,8 @@ func CheckSeriesNegations[T antlr.ParserRuleContext](ctx context.Context[T]) {
 		if !ok || negation.MINUS() == nil {
 			continue
 		}
-		if typ.Kind != types.KindSeries || !typ.Unwrap().IsUnsignedInteger() {
+		value := typ.UnwrapChan()
+		if value.Kind != types.KindSeries || !value.Unwrap().IsUnsignedInteger() {
 			continue
 		}
 		// The inner '-' of '--x' has the error.
@@ -43,7 +44,7 @@ func CheckSeriesNegations[T antlr.ParserRuleContext](ctx context.Context[T]) {
 			negation, "operator - not supported for type %s", typ,
 		).WithNote(
 			"a series has no cast: negate each element as a signed type, such as -"+
-				widerSigned(typ.Unwrap()).String()+"(x[i])",
+				widerSigned(value.Unwrap()).String()+"(x[i])",
 		))
 	}
 	slices.SortFunc(found, func(a, b diagnostics.Diagnostic) int {
