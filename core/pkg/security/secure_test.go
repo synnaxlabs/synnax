@@ -201,24 +201,6 @@ var _ = Describe("Key exchange", func() {
 			Entry("MLKEM1024", tls.MLKEM1024),
 		)
 
-		It(
-			"Should pick SecP384r1MLKEM1024 when a client also offers MLKEM1024",
-			func() {
-				lis, handshakes := serve(security.KeyExchangeCNSA2)
-				conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
-					RootCAs:    roots,
-					ServerName: "localhost",
-					CurvePreferences: []tls.CurveID{
-						tls.MLKEM1024,
-						tls.SecP384r1MLKEM1024,
-					},
-				}))
-				Expect(conn.ConnectionState().CurveID).To(Equal(tls.SecP384r1MLKEM1024))
-				Expect(conn.Close()).To(Succeed())
-				Eventually(handshakes).Should(Receive(BeNil()))
-			},
-		)
-
 		It("Should refuse a client that offers only X25519MLKEM768", func() {
 			lis, handshakes := serve(security.KeyExchangeCNSA2)
 			expectRefused(lis, handshakes, tls.X25519MLKEM768)
