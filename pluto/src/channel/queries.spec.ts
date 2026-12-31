@@ -748,7 +748,9 @@ describe("queries", () => {
       if (!PathError.matchExact(error)) throw error;
       expect(error.path).toEqual(["calculations", "0", "primary"]);
       // The status shows the refusal once.
-      expect(description).toEqual(error.message);
+      expect(description).toEqual(
+        `Field "calculations.0.primary": ${error.error.message}`,
+      );
     });
 
     it("should report a refused create with no field path as the refusal", async () => {
@@ -761,7 +763,7 @@ describe("queries", () => {
       );
       const result = openNew({ expression: "return 2" }, localWrapper);
       expect(await save(result)).toBe(false);
-      expect(errorOf(result).description).toEqual(refusal.message);
+      expect(errorOf(result).description).toEqual("The calculation reads itself");
     });
 
     it("should refuse a primary input that the expression does not read", async () => {
