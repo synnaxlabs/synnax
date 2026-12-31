@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -39,6 +40,9 @@ var (
 	passwordSvc *password.Service
 	rackSvc     *rack.Service
 )
+
+// shipped is the one record that every subject of rbacSvc can retrieve.
+var shipped = resource.ID{Type: resource.TypeTextStyle, Key: "shipped"}
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
@@ -67,10 +71,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DriverRole: roles.Builtin.DriverKey,
 	}))
 	rbacSvc = MustSucceed(rbac.NewService(ctx, rbac.ServiceConfig{
-		DB:    db,
-		Roles: roles,
-		User:  userSvc,
-		Rack:  rackSvc,
+		DB:      db,
+		Roles:   roles,
+		User:    userSvc,
+		Rack:    rackSvc,
+		Shipped: []resource.ID{shipped},
 	}))
 	MustSucceed2(
 		user.ProvisionRoot(

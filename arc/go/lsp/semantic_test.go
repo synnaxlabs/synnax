@@ -776,6 +776,31 @@ var _ = Describe("Semantic Tokens", func() {
 		})
 
 		It(
+			"emits no token for an unknown member of an imported module",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri,
+					"import time\n\nfunc cat() i64 { return time.nope() }\n")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 2, StartChar: 24, Length: 4, TokenType: tokenTypeNamespace,
+				}))
+				Expect(tokens).ToNot(ContainElement(SatisfyAll(
+					HaveField("Line", uint32(2)),
+					HaveField("StartChar", uint32(29)),
+				)))
+			},
+		)
+
+		It("routes the for of stable.for to function", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri,
+				"import stable\n\nsensor -> stable.for(duration=5s) -> output")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line: 2, StartChar: 17, Length: 3, TokenType: tokenTypeFunction,
+			}))
+		})
+
+		It(
 			"routes sequence and stage names to their own token types",
 			func(ctx SpecContext) {
 				OpenArcDocument(

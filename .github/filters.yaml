@@ -322,6 +322,8 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
+  # The link check reads the links of the posts.
+  - site/www/src/blog/**
 
 www:
   - *arc_ts
@@ -658,6 +660,17 @@ windows_installer:
   - core/pkg/storage/copy.go
   - manager/src-tauri/**
   - x/go/io/fs/claim*.go
+
+# What the Windows installers of the Console are made of. The program inside is the last
+# stable one, so its source is not here.
+console_installer:
+  - .github/scripts/test_console_installer.ps1
+  - .github/workflows/test.console-installer.yaml
+  - console/src-tauri/icons/**
+  - console/src-tauri/tauri*.json
+  - console/src-tauri/windows/**
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

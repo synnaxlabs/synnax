@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"os"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,14 +50,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 	// one segment for each call.
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		fr := telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		})
+		fr := secondsFrame(keys, seconds...)
 		Expect(commitOn(ctx, db, idx, seconds[0]*telem.SecondTS, types, fr)).
 			To(Succeed())
 	}
@@ -109,17 +100,10 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			// unlink still closes.
 			for _, k := range dropped {
 				dir := strconv.Itoa(int(k))
-				Eventually(func() ([]string, error) {
-					infos, err := fs.List(dir)
-					if errors.Is(err, os.ErrNotExist) {
-						return nil, nil
-					}
-					names := make([]string, 0, len(infos))
-					for _, info := range infos {
-						names = append(names, info.Name())
-					}
-					return names, err
-				}).Should(BeEmpty(), "key %d", k)
+				Eventually(
+					dirNames,
+				).WithArguments(fs, dir).
+					Should(BeEmpty(), "key %d", k)
 			}
 			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		},

@@ -12,6 +12,7 @@ package secret
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -56,18 +57,19 @@ func (p MovePayload) Handle(s Secret) (Secret, error) {
 // document is the part of a secret that path actions edit. The value changes through a
 // value replace, and the filename only through a create.
 type document struct {
-	Name string `json:"name"`
+	Handle handle.Handle `json:"handle"`
+	Name   string        `json:"name"`
 }
 
 // edit applies a path action to a copy of the secret's document. An action outside the
 // document, such as a path to the secret's value, is rejected.
 func edit(s Secret, a patch.Action) (Secret, error) {
 	base := s.Base()
-	d, err := patch.Edit(document{Name: base.Name}, a)
+	d, err := patch.Edit(document{Handle: base.Handle, Name: base.Name}, a)
 	if err != nil {
 		return Secret{}, err
 	}
-	base.Name = d.Name
+	base.Handle, base.Name = d.Handle, d.Name
 	s.SetBase(base)
 	return s, nil
 }

@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v2"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v5"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
 
 Key = uuid {
     @doc value "is a unique identifier for a video view, represented as a UUID."
@@ -22,6 +23,11 @@ Video struct {
         @doc value "is the unique identifier for this video view."
         @key
     }
+    handle  handle.Handle = "" {
+        @doc value """
+            names the video in files, links, and scripts. It is unique in its folder.
+        """
+    }
     name    resource.Name {
         @doc value           "is a human-readable name for the video view."
         @validate min_length 1
@@ -31,6 +37,7 @@ Video struct {
     }
     range   ranger.Key?   {
         @doc value "is the range that the view opens at. Absent opens at live video."
+        @go imex   omit
     }
     group   group.Key?    {
         @doc value "is the group the video view sits in, if any."

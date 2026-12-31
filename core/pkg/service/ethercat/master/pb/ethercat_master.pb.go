@@ -94,21 +94,24 @@ type Master struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the master.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the master in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack the master runs on.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the master.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// interface is the network interface the master drives, such as eth0 or igh:0.
-	Interface string `protobuf:"bytes,4,opt,name=interface,proto3" json:"interface,omitempty"`
+	Interface string `protobuf:"bytes,5,opt,name=interface,proto3" json:"interface,omitempty"`
 	// network_name is the name of the network that the user knows, such as Ethernet 2.
-	NetworkName string `protobuf:"bytes,5,opt,name=network_name,json=networkName,proto3" json:"network_name,omitempty"`
+	NetworkName string `protobuf:"bytes,6,opt,name=network_name,json=networkName,proto3" json:"network_name,omitempty"`
 	// slaves are the keys of the slaves on the bus, in bus order. A slave's position is
 	// its index.
-	Slaves []string `protobuf:"bytes,6,rep,name=slaves,proto3" json:"slaves,omitempty"`
+	Slaves []string `protobuf:"bytes,7,rep,name=slaves,proto3" json:"slaves,omitempty"`
 	// status is the current operational status of the master.
-	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the master sits in, if any.
-	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -146,6 +149,13 @@ func (*Master) Descriptor() ([]byte, []int) {
 func (x *Master) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Master) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -498,16 +508,18 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// interface selects by interface.
-	Interface *pb1.String `protobuf:"bytes,6,opt,name=interface,proto3,oneof" json:"interface,omitempty"`
+	Interface *pb1.String `protobuf:"bytes,7,opt,name=interface,proto3,oneof" json:"interface,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,8,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the masters in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,9,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the masters in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,10,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -566,6 +578,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -686,19 +705,20 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"9core/pkg/service/ethercat/master/pb/ethercat_master.proto\x12\x1aservice.ethercat_master.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06master\x18\x02 \x01(\tR\x06master\"\x89\x02\n" +
+	"\x06master\x18\x02 \x01(\tR\x06master\"\xa1\x02\n" +
 	"\x06Master\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1c\n" +
-	"\tinterface\x18\x04 \x01(\tR\tinterface\x12!\n" +
-	"\fnetwork_name\x18\x05 \x01(\tR\vnetworkName\x12\x16\n" +
-	"\x06slaves\x18\x06 \x03(\tR\x06slaves\x126\n" +
-	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1c\n" +
+	"\tinterface\x18\x05 \x01(\tR\tinterface\x12!\n" +
+	"\fnetwork_name\x18\x06 \x01(\tR\vnetworkName\x12\x16\n" +
+	"\x06slaves\x18\a \x03(\tR\x06slaves\x126\n" +
+	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\t\x10\n" +
-	"\"F\n" +
+	"\x06_groupJ\x04\b\n" +
+	"\x10\v\"F\n" +
 	"\tWhereList\x129\n" +
 	"\x06values\x18\x01 \x03(\v2!.service.ethercat_master.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -715,26 +735,28 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\x02in\x18\x02 \x01(\v2'.service.ethercat_master.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xb7\x04\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xf4\x04\n" +
 	"\x05Where\x127\n" +
 	"\x03and\x18\x01 \x01(\v2%.service.ethercat_master.pb.WhereListR\x03and\x125\n" +
 	"\x02or\x18\x02 \x01(\v2%.service.ethercat_master.pb.WhereListR\x02or\x128\n" +
 	"\x03not\x18\x03 \x01(\v2!.service.ethercat_master.pb.WhereH\x00R\x03not\x88\x01\x01\x12:\n" +
-	"\x03key\x18\x04 \x01(\v2#.service.ethercat_master.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x126\n" +
-	"\tinterface\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\tinterface\x88\x01\x01\x12?\n" +
-	"\x04rack\x18\a \x01(\v2&.service.ethercat_master.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12@\n" +
-	"\x06groups\x18\b \x01(\v2(.service.ethercat_master.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2#.service.ethercat_master.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x126\n" +
+	"\tinterface\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\tinterface\x88\x01\x01\x12?\n" +
+	"\x04rack\x18\b \x01(\v2&.service.ethercat_master.pb.RackKeySetH\x05R\x04rack\x88\x01\x01\x12@\n" +
+	"\x06groups\x18\t \x01(\v2(.service.ethercat_master.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\n" +
+	" \x01(\bH\x06R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\f\n" +
 	"\n" +
 	"_interfaceB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\n" +
-	"\x10\v\"w\n" +
+	"\b_groupedJ\x04\b\v\x10\f\"w\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1c\n" +
 	"\tinterface\x18\x02 \x01(\tR\tinterface\x12!\n" +
@@ -778,15 +800,16 @@ var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_depIdxs = []i
 	2,  // 5: service.ethercat_master.pb.Where.or:type_name -> service.ethercat_master.pb.WhereList
 	8,  // 6: service.ethercat_master.pb.Where.not:type_name -> service.ethercat_master.pb.Where
 	4,  // 7: service.ethercat_master.pb.Where.key:type_name -> service.ethercat_master.pb.UuidSet
-	11, // 8: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
-	11, // 9: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
-	6,  // 10: service.ethercat_master.pb.Where.rack:type_name -> service.ethercat_master.pb.RackKeySet
-	7,  // 11: service.ethercat_master.pb.Where.groups:type_name -> service.ethercat_master.pb.GroupKeyList
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	11, // 8: service.ethercat_master.pb.Where.handle:type_name -> x.filter.pb.String
+	11, // 9: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
+	11, // 10: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
+	6,  // 11: service.ethercat_master.pb.Where.rack:type_name -> service.ethercat_master.pb.RackKeySet
+	7,  // 12: service.ethercat_master.pb.Where.groups:type_name -> service.ethercat_master.pb.GroupKeyList
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_init() }

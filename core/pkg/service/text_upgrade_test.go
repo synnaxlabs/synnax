@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -37,17 +37,17 @@ func storeGraph(ctx context.Context, n testutil.Node, fns ir.Functions) svcarc.K
 		DB: n.DB, Status: statuses,
 	})).Close()).To(Succeed())
 	Expect(statuses.Close()).To(Succeed())
-	isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+	isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 		return d.Parent == nil, nil
 	}
-	var root directory.Directory
-	Expect(gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+	var root arcfolder.Folder
+	Expect(gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 		Where(gorp.Match(isRoot)), &root).
 		Exec(ctx, n.DB)).To(Succeed())
 	a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-		Key:       uuid.New(),
-		Name:      "graph",
-		Directory: &root.Key,
+		Key:    uuid.New(),
+		Name:   "graph",
+		Folder: &root.Key,
 		Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: graph.Graph{
 			Functions: fns,
 		}}},

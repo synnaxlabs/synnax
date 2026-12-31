@@ -12,6 +12,7 @@ import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v2.Key
@@ -108,6 +109,11 @@ Task struct<
     key           Key = create {
         @doc value "is the unique identifier for this task."
         @key
+    }
+    handle        handle.Handle = "" {
+        @doc value """
+            names the task in files, links, and scripts. It is unique in its project.
+        """
     }
     rack          rack.Key?           {
         @doc value    """

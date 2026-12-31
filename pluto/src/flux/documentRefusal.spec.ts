@@ -72,6 +72,7 @@ describe("a document field that lost its parent", () => {
       channels: cache.createTable({ name: "channels" }),
       statuses,
       framer: client,
+      lookUpChannels: async (lookups) => await client.channels.lookUp(lookups),
     });
     await cache.ensureStreaming();
     const initial = new task.Task(

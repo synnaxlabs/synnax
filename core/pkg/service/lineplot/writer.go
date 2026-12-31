@@ -31,6 +31,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *LinePlot]
 	named      group.NamedTable[Key, *LinePlot]
+	handled    group.HandledTable[Key, *LinePlot]
 	dispatcher actions.Dispatcher[Key, Action]
 	color      *color.Service
 	ranger     *ranger.Service
@@ -61,6 +62,36 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
 	}
+	return w.write(ctx, lp, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, lp, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, lp)
+	})
+}
+
+// replace gives lp the key and the handle of the stored line plot id and writes lp in
+// its place, by the rules of Create. It returns an error wrapping query.ErrNotFound
+// when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, lp *LinePlot) (err error) {
+	if lp.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, lp, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *LinePlot](lp.Key)).
+		Change(func(_ gorp.Context, stored *LinePlot) *LinePlot {
+			lp.Handle = stored.Handle
+			return lp
+		}).
+		Exec))
+}
+
+// write fills in and checks lp, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	lp *LinePlot,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if lp.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, lp.Group, resource.TypeLineplot)
 		if err != nil {
@@ -88,7 +119,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if err := project.CheckMember(lp.Project); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, lp); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -158,6 +189,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)

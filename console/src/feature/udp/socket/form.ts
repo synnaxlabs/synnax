@@ -34,7 +34,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localAddress"],
-        message: "Local address must be an IP address",
+        message: "Listen address must be an IP address",
       });
     if (remote != null) {
       const parsed = net.hostZ.safeParse(remote.host.trim());
@@ -49,7 +49,7 @@ export const formSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["localPort"],
-        message: "Local port is required when the device has no remote",
+        message: Address.PORT_REQUIRED_MESSAGE,
       });
   });
 
