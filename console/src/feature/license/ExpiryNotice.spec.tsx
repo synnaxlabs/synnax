@@ -107,7 +107,8 @@ const setup = async ({
   await client.access.granted.retrieve(user, QUERIES.update);
   await client.license.retrieve();
   let time = EXPIRY.sub(before);
-  const clock = (): TimeStamp => time;
+  // A new value on each read, as React skips a state change to the same object.
+  const clock = (): TimeStamp => new TimeStamp(time);
   const onLoad = vi.fn<(loaded: boolean) => void>();
   const onAdd = vi.fn<(status: Status.Status) => void>();
   const harness = await renderWithStatus(
