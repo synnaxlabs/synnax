@@ -55,6 +55,7 @@ const ITEMS: Tree.Items = {
     useRetrieve: useTestDeviceResult,
     useDelete,
     useRename,
+    useConnectModal: () => async () => null,
     location: { value: () => "" },
   }),
 };
@@ -143,7 +144,7 @@ describe("Device.Select menu", () => {
     const dev = await createTestDevice(client);
     await renderSelect(dev.key);
     const menu = await openMenu(await findDialogTriggerByText(dev.name));
-    await within(menu).findByText("Change handle");
+    await within(menu).findByText("Edit connection");
     within(menu).getByText("Copy");
     within(menu).getByText("Delete");
     within(menu).getByText("Reload Console");
@@ -180,7 +181,7 @@ describe("Device.Select menu", () => {
     await renderSelect(dev.key, viewer);
     const menu = await openMenu(await findDialogTriggerByText(dev.name));
     await within(menu).findByText("Copy");
-    expect(within(menu).queryByText("Change handle")).toBeNull();
+    expect(within(menu).queryByText("Edit connection")).toBeNull();
     expect(within(menu).queryByText("Delete")).toBeNull();
   });
 
