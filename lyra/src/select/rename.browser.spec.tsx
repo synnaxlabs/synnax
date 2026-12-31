@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -128,6 +128,17 @@ const rename = async (target: Element): Promise<HTMLElement> => {
   });
 };
 
+// Selects text in the name with a drag that ends past the end of its box, in what holds
+// the name.
+const dragPast = async (name: HTMLElement, holder: HTMLElement): Promise<void> => {
+  const box = name.getBoundingClientRect();
+  const outer = holder.getBoundingClientRect();
+  await userEvent.dragAndDrop(name, holder, {
+    sourcePosition: { x: 5, y: box.height / 2 },
+    targetPosition: { x: box.right - outer.left + 20, y: outer.height / 2 },
+  });
+};
+
 const selected = (): string => window.getSelection()?.toString() ?? "";
 
 const countEditors = (): number =>
@@ -187,6 +198,13 @@ describe("Select rename", () => {
       expect(document.activeElement).toBe(name);
       expect(selected()).toEqual("");
       await userEvent.keyboard("{Escape}");
+    });
+
+    it("should keep the edit when a drag that selects text ends in the field", async () => {
+      const name = await rename(trigger());
+      await dragPast(name, trigger());
+      expect(document.activeElement).toBe(name);
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("should close an open list and edit the name", async () => {
@@ -316,6 +334,40 @@ describe("Select rename", () => {
       expect(selected()).toEqual("");
       expect(onChange).not.toHaveBeenCalled();
       expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    it("should keep the edit when a drag that selects text ends in the option", async () => {
+      const el = option("Second Item");
+      const name = await rename(el);
+      await dragPast(name, el);
+      expect(document.activeElement).toBe(name);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    it("should end the edit when its option leaves the list", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other");
+      fireEvent.change(search(), { target: { value: "Third" } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      expect(document.activeElement).toBe(search());
+      fireEvent.change(search(), { target: { value: "" } });
+      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
+      expect(countEditors()).toBe(0);
+      expect(onRename).not.toHaveBeenCalled();
+      await userEvent.keyboard("{ArrowDown}{Enter}");
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+    });
+
+    it("should save on the menu of another option and give the search the focus back", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other");
+      await userEvent.click(option("Third Item"), { button: "right" });
+      await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
+      await screen.findByRole("menu");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      expect(document.activeElement).toBe(search());
     });
 
     it("should save on a click elsewhere in the list", async () => {
