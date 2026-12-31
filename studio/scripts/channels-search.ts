@@ -18,8 +18,8 @@ const channelItem = (page: Page, name: string): Locator =>
     .filter({ has: page.getByText(name, { exact: true }) })
     .first();
 
-/** createGroup groups two channels under `name`, off camera. */
-const createGroup = async (
+/** createFolder puts two channels in a folder named `name`, off camera. */
+const createFolder = async (
   session: capture.CaptureSession,
   [first, second]: [string, string],
   name: string,
@@ -33,7 +33,7 @@ const createGroup = async (
   await session.rightClick(channelItem(page, second), { text: true, zoom: false });
   const menu = page.locator(".lyra-menu-context").first();
   await session.waitFor(menu);
-  await session.click(menu.getByText("Group selection", { exact: true }).first(), {
+  await session.click(menu.getByText("Move to new folder", { exact: true }).first(), {
     text: true,
     zoom: false,
   });
@@ -47,7 +47,7 @@ const createGroup = async (
 
 /**
  * Docs `reference/channels/find` (Search the channels toolbar): click search in the
- * toolbar header, type part of a name, and show the matches in their groups.
+ * toolbar header, type part of a name, and show the matches in their folders.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const tank = await fixtures.sineTelemetry({ prefix: "tank" });
@@ -58,8 +58,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.clearPanel(session);
     await capture.openToolbar(session, "channel");
     await capture.resizeToolbar(session, 400);
-    await createGroup(session, ["tank_pressure", "tank_temperature"], "Tank");
-    await createGroup(session, ["ox_tank_pressure", "ox_tank_temperature"], "OX tank");
+    await createFolder(session, ["tank_pressure", "tank_temperature"], "Tank");
+    await createFolder(session, ["ox_tank_pressure", "ox_tank_temperature"], "OX tank");
     await capture.closeToolbar(session);
     await session.moveTo({ x: 900, y: 450 });
 

@@ -9,13 +9,14 @@
 
 import { group, resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Group } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
 
-import { placement } from "@/platform/group/placement";
+import { parentFor, placement, retrieveTier } from "@/platform/group/placement";
 import { Impact } from "@/platform/impact";
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 
 interface CreateParams extends Tree.ContextMenuProps {
   group: Pick<group.Group, "key" | "name">;
@@ -33,19 +34,23 @@ const base = Flux.createUpdate<CreateParams>({
   verbs: verbs.CREATE,
   update: async ({ client, data }) => {
     const {
-      selection: { parentID, rootID, top },
+      selection: { ancestorID, rootID, top, topAncestors },
       state: { getResource },
       group: { name, key },
       move,
       ancestors,
     } = data;
-    if (parentID == null)
-      throw new Error("Cannot group items that sit under more than one parent");
     const id = group.resourceID(key);
+    // Search results show the records of two tiers in one tree, so the tier comes from
+    // the first item, or from the top folder above it.
+    const tier =
+      rootID.type === "channel" && parentFor(ancestorID) == null
+        ? await retrieveTier(client, topAncestors[0].at(-2) ?? top[0])
+        : undefined;
     const create = client.groups.createRequest({
       key,
       name,
-      ...placement(parentID, rootID),
+      ...placement(ancestorID, rootID, tier),
     });
     if (rootID.type !== "channel") {
       await client.batch.send([create, ...client.groups.moveRequests(top, id)]);
@@ -76,6 +81,7 @@ const beforeUpdate = async ({ data }: Flux.BeforeUpdateParams<CreateParams>) => 
  * the selection shows, and creates the group once the user names it.
  */
 export const useCreateFromSelection = () => {
+  const handleError = Status.useErrorHandler();
   const { updateAsync } = base.useUpdate({ beforeUpdate });
   const move = Impact.useMove();
   return (props: Tree.ContextMenuProps) => {
@@ -89,12 +95,17 @@ export const useCreateFromSelection = () => {
     const children = resource.idToString(top);
     // In flat search results the selection shows at the top of the tree, while its real
     // parent is a group.
-    const parent = getParent(children[0]);
+    const parent = Tree.getCommonParent({ getParent }, children);
     if (parent == null) throw new Error(`${children[0]} does not show in the tree`);
-    const ancestors = getAncestors(children[0]);
+    const ancestorKeys = children.map(
+      (child) => new Set(getAncestors(child).map((a) => a.key)),
+    );
+    const ancestors = getAncestors(children[0]).filter(({ key }) =>
+      ancestorKeys.every((keys) => keys.has(key)),
+    );
     const done = addDraft({ resource: { key, id, name: "" }, parent, children });
     setSelection([key]);
-    void (async () => {
+    handleError(async () => {
       await updateAsync({
         ...props,
         group: { key: groupKey, name: "" },
@@ -102,6 +113,6 @@ export const useCreateFromSelection = () => {
         ancestors,
       });
       done();
-    })();
+    }, "Failed to create folder");
   };
 };

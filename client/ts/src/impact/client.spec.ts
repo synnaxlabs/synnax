@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -16,18 +17,21 @@ import { group } from "@/group";
 import { impact } from "@/impact";
 import {
   AccessDeniedError,
+  GlobalLinkError,
   NotFoundError,
   PlanChangedError,
   TooLargeError,
   ValidationError,
 } from "@/index";
-import { lineplot } from "@/lineplot";
 import { project } from "@/project";
+import type { query } from "@/query";
+import { status } from "@/status";
 import { task } from "@/task";
 import {
   createTestClient,
   createTestClientWithPolicy,
   holdChanges,
+  newStoredChannel,
   waitForCacheCurrent,
 } from "@/testutil";
 
@@ -41,20 +45,22 @@ const createChannel = async (): Promise<channel.Channel> =>
     dataType: DataType.FLOAT32,
   });
 
-const createPlot = async (ch: channel.Key): Promise<lineplot.LinePlot> => {
-  const proj = await client.projects.create({ name: id.create() });
-  return await client.lineplots.create({
-    project: proj.key,
-    name: id.create(),
-    channels: { y1: [ch] },
+/** Creates a status that ch owns, which goes with ch. */
+const createStatus = async (ch: channel.Key): Promise<status.Status> =>
+  await client.statuses.set({
+    key: id.create(),
+    name: uniqueName("alarm"),
+    variant: "warning",
+    message: "Near its limit",
+    time: TimeStamp.now(),
+    owner: channel.resourceID(ch),
   });
-};
 
 const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
   const device = await client.modbus.servers.create({
     rack: rack.key,
-    name: "plc",
+    name: uniqueName("plc"),
     connection: { transport: "tcp", address: { host: "127.0.0.1" } },
   });
   return await rack.createTask({
@@ -72,12 +78,12 @@ const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannel
 describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
-    const plot = await createPlot(ch.key);
+    const owned = await createStatus(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
-        effect: "detach",
+        record: status.resourceID(owned.key),
+        effect: "cascade",
         choices: [],
         notes: [],
       },
@@ -91,7 +97,7 @@ describe("impact", () => {
 
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
-    await createPlot(ch.key);
+    await createStatus(ch.key);
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
@@ -101,7 +107,7 @@ describe("impact", () => {
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
     const stale = await client.impact.plan(deleteOf(ch.key));
-    const plot = await createPlot(ch.key);
+    const owned = await createStatus(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
       .catch((e: unknown) => e);
@@ -109,8 +115,8 @@ describe("impact", () => {
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
       {
-        record: lineplot.resourceID(plot.key),
-        effect: "detach",
+        record: status.resourceID(owned.key),
+        effect: "cascade",
         choices: [],
         notes: [],
       },
@@ -205,7 +211,6 @@ describe("impact", () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
-        isIndex: true,
         group: g.key,
       });
       const change = impact.ungroupGroups([g.key]);
@@ -222,11 +227,7 @@ describe("impact", () => {
 
     it("should move a channel into a channel folder", async () => {
       const g = await createFolder();
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const change = impact.moveChannels([ch.key], g.key);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([
@@ -242,11 +243,7 @@ describe("impact", () => {
     });
 
     it("should rename a channel", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const name = id.create();
       const change = impact.renameChannel(ch.key, name);
       const planned = await client.impact.plan(change);
@@ -260,11 +257,7 @@ describe("impact", () => {
     });
 
     it("should refuse the token of a channel rename to another name", async () => {
-      const ch = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const ch = await newStoredChannel(client);
       const planned = await client.impact.plan(
         impact.renameChannel(ch.key, id.create()),
       );
@@ -332,6 +325,49 @@ describe("impact", () => {
         .toEqual(group.resourceID(parent.key));
     });
 
+    it("should move a channel and a folder to a project and back to Global", async () => {
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const g = await createFolder();
+      const top = await createChannel();
+      for (const to of [proj, undefined]) {
+        const change = impact.moveToTier({
+          channels: [top.key],
+          groups: [g.key],
+          project: to,
+        });
+        const planned = await client.impact.plan(change);
+        expect(planned.records).toEqual([
+          channel.resourceID(top.key),
+          group.resourceID(g.key),
+        ]);
+        expect(planned.entries).toEqual([]);
+        await expect(
+          client.impact.apply(change, { token: planned.token }),
+        ).resolves.toEqual(planned);
+        const read = createTestClient();
+        expect((await read.channels.retrieve(top.key)).project).toEqual(to);
+        expect((await read.groups.retrieve({ key: g.key })).parent).toEqual(
+          to == null ? undefined : project.resourceID(to),
+        );
+      }
+    });
+
+    it("should refuse a move that takes a channel away from its calculation", async () => {
+      const source = await createChannel();
+      await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name} * 2`,
+      });
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const err = await client.impact
+        .apply(impact.moveToTier({ channels: [source.key], project: proj }))
+        .catch((e: unknown) => e);
+      expect(GlobalLinkError.matches(err)).toBe(true);
+      expect((err as Error).message).toContain(source.name);
+      const read = await createTestClient().channels.retrieve(source.key);
+      expect(read.project).toBeUndefined();
+    });
+
     it("should refuse the token of a folder rename to another name", async () => {
       const g = await createFolder();
       const planned = await client.impact.plan(impact.renameGroup(g.key, id.create()));
@@ -394,6 +430,29 @@ describe("impact", () => {
       expect(applied.records).toHaveLength(1);
       const imported = await client.logs.retrieve({ key: applied.records[0].key });
       expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it.each([
+      ["refuse a taken name", {}],
+      ["number a taken name with renameIfTaken", { renameIfTaken: true }],
+    ])("should %s", async (_, opts: query.NameOptions) => {
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(logFile(), {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+        ...opts,
+      });
+      const [first] = (await client.impact.apply(change)).records;
+      const { name } = await client.logs.retrieve({ key: first.key });
+      const again = client.impact.apply(change);
+      if (opts.renameIfTaken !== true) {
+        await expect(again).rejects.toThrow(`a log named ${name} already exists`);
+        return;
+      }
+      const [second] = (await again).records;
+      expect((await client.logs.retrieve({ key: second.key })).name).toBe(
+        `${name} (1)`,
+      );
     });
 
     it("should send a Blob file again for each request", async () => {

@@ -35,19 +35,12 @@ var _ = Describe("Go Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/actions"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"go/actions",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("structs without actions", func() {

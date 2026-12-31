@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (b *Bus) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&b.Handle, c.Next())
 	case "rack":
 		return patch.Value(&b.Rack, c.Next())
 	case "name":
@@ -41,20 +43,8 @@ func (b *Bus) Patch(c patch.Cursor) error {
 		return nil
 	case "listen_only":
 		return patch.Value(&b.ListenOnly, c.Next())
-	case "reads":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&b.Reads, c, func(def *Bus) {
-				b.Reads = def.Reads
-			})
-		}
-		return patch.Map(&b.Reads, c)
-	case "writes":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&b.Writes, c, func(def *Bus) {
-				b.Writes = def.Writes
-			})
-		}
-		return patch.Map(&b.Writes, c)
+	case "project":
+		return patch.OptionalValue(&b.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -88,6 +78,32 @@ func (a *Adapter) Patch(c patch.Cursor) error {
 		}
 		a.Variant = v
 		return nil
+	case KvaserAdapter:
+		c, ok := c.Guard("backend", "kvaser")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "backend" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
+	case GsUSBAdapter:
+		c, ok := c.Guard("backend", "gs_usb")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "backend" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
 	default:
 		return patch.Absent(a, c, "backend")
 	}
@@ -98,6 +114,32 @@ func (sa *SocketcanAdapter) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "interface":
 		return patch.Value(&sa.Interface, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ka *KvaserAdapter) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "ean":
+		return patch.Value(&ka.Ean, c.Next())
+	case "serial":
+		return patch.Value(&ka.Serial, c.Next())
+	case "interface":
+		return patch.Value(&ka.Interface, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (gusba *GsUSBAdapter) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "serial":
+		return patch.Value(&gusba.Serial, c.Next())
+	case "interface":
+		return patch.Value(&gusba.Interface, c.Next())
 	default:
 		return c.UnknownField()
 	}

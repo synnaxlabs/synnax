@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  NotFoundError,
   panel,
   type project,
   query,
@@ -29,7 +30,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import {
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 
 import { Errors } from "@/errors";
 import { Panel } from "@/panel";
@@ -88,6 +97,14 @@ describe("Panel queries", () => {
       name: `panel-${uuid.create()}`,
       project: defaultProject,
     });
+
+  const createPlot = async (): Promise<string> =>
+    (
+      await client.linePlots.create({
+        name: `plot-${uuid.create()}`,
+        project: defaultProject,
+      })
+    ).key;
 
   const asSplit = (node?: panel.Node): panel.SplitNode | undefined =>
     node?.variant === "split" ? node : undefined;
@@ -240,6 +257,18 @@ describe("Panel queries", () => {
       await waitFor(() => expect(retrieved.current).not.toBeNull());
       expect(retrieved.current?.name).toEqual("created-panel");
       expect(retrieved.current?.root).toEqual({ variant: "leaf", tabs: [] });
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { name } = await createPanel();
+      const { result } = renderHook(() => Panel.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name, project: defaultProject });
+      });
+      const cached = client.panels.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual(`${name} (1)`);
     });
 
     it("should cache the created panel", async () => {
@@ -472,7 +501,7 @@ describe("Panel queries", () => {
       });
       await waitFor(() => expect(result.current.variant).toEqual("success"));
 
-      await expect(client.panels.retrieve(target.key)).rejects.toThrow();
+      await expect(client.panels.retrieve(target.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple panels at once", async () => {
@@ -485,8 +514,8 @@ describe("Panel queries", () => {
       });
       await waitFor(() => expect(result.current.variant).toEqual("success"));
 
-      await expect(client.panels.retrieve(a.key)).rejects.toThrow();
-      await expect(client.panels.retrieve(b.key)).rejects.toThrow();
+      await expect(client.panels.retrieve(a.key)).rejects.toThrow(NotFoundError);
+      await expect(client.panels.retrieve(b.key)).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -638,8 +667,7 @@ describe("Panel queries", () => {
       const tab = newTab();
       const resource = {
         type: "lineplot",
-        key: (await client.lineplots.create({ name: "plot", project: defaultProject }))
-          .key,
+        key: await createPlot(),
       } as const;
       const { result } = await loadAndUse(created.key, () => ({
         retrieve: Panel.use({ key: created.key }),
@@ -924,59 +952,6 @@ describe("Panel queries", () => {
     });
   });
 
-  describe("useResultAppearance", () => {
-    it("should follow a change to the icon or the color of a panel", async () => {
-      const created = await createPanel();
-      const ops = await loadAndUse(created.key, () => Panel.useDispatch());
-      const { result } = renderHook(
-        () => Panel.useResultAppearance({ key: created.key }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current.data).toEqual({ icon: undefined, color: undefined }),
-      );
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [panel.setIcon({ icon: "valve" }), panel.setColor({ color: PINK })],
-        });
-      });
-      await waitFor(() =>
-        expect(result.current.data).toEqual({
-          icon: "valve",
-          color: PINK_REF,
-        }),
-      );
-    });
-
-    it("should keep the appearance when only the layout or an equal color changes", async () => {
-      const created = await createPanel();
-      const ops = await loadAndUse(created.key, () => Panel.useDispatch());
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [panel.setColor({ color: PINK })],
-        });
-      });
-      const { result } = renderHook(
-        () => Panel.useResultAppearance({ key: created.key }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.data?.color).toEqual(PINK_REF));
-      const before = result.current.data;
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [newTab()], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.setColor({ color: PINK }),
-          ],
-        });
-      });
-      expect(result.current.data).toBe(before);
-    });
-  });
-
   describe("structural and granular selectors", () => {
     const createTab = async (tab: panel.Tab) => {
       const created = await createPanel();
@@ -1053,8 +1028,7 @@ describe("Panel queries", () => {
       const { created } = await createTab(tab);
       const resource = {
         type: "lineplot",
-        key: (await client.lineplots.create({ name: "plot", project: defaultProject }))
-          .key,
+        key: await createPlot(),
       } as const;
 
       const composed = ({ children }: PropsWithChildren): ReactElement => {

@@ -91,26 +91,30 @@ export interface ComponentConstructor {
   new (props: ComponentConstructorProps): Component;
 }
 
+declare const contextValue: unique symbol;
+
+/** A key in the Aether context, typed by the value stored at it. Create one with
+ * {@link createContextKey}. */
+export type ContextKey<P> = string & { readonly [contextValue]: (value: P) => P };
+
+/** Creates a {@link ContextKey} for values of type `P`. The provider and its readers
+ * must use the same key. */
+export const createContextKey = <P>(key: string): ContextKey<P> => key as ContextKey<P>;
+
 /** Passed to {@link Leaf.afterUpdate} / {@link Leaf.afterDelete}: read inherited
  * parent-context values and publish new ones to descendants. */
 export interface Context {
-  /** Returns the parent-context value at `key`, typed as `P`. The cast is unchecked.
-   * Throws {@link NotFoundError} if the key is absent. */
-  get<P>(key: string): P;
-  /** Returns the parent-context value at `key`, typed as `P`, or `null` if absent. The
-   * cast is unchecked. */
-  getOptional<P>(key: string): P | null;
-  /** Reports whether a parent-context value exists at `key`. Does not see values set on
-   * this component via {@link Context.set}; use {@link Context.wasSetPreviously} for
-   * that. */
-  has(key: string): boolean;
+  /** Returns the parent-context value at `key`. Throws {@link NotFoundError} if the key
+   * is absent. */
+  get<P>(key: ContextKey<P>): P;
+  /** Returns the parent-context value at `key`, or `null` if absent. */
+  getOptional<P>(key: ContextKey<P>): P | null;
   /** Publishes `value` at `key` to this component's descendants. The publishing
    * component itself does not see the value via {@link Context.get} — overriding a
    * parent's key keeps the parent's value visible locally. If `trigger` (default
    * `true`), descendants are notified of the change. */
-  set(key: string, value: unknown, trigger?: boolean): void;
-  /** Reports whether this component has previously published a value at `key`.
-   * Counterpart to {@link Context.has}, which sees only parent values. */
+  set<P>(key: ContextKey<P>, value: P, trigger?: boolean): void;
+  /** Reports whether this component has previously published a value at `key`. */
   wasSetPreviously(key: string): boolean;
 }
 
@@ -249,7 +253,7 @@ export abstract class Node implements Component {
 
   private get ctx(): Context {
     return (this.cachedCtx ??= {
-      get: <P>(key: string): P => {
+      get: <P>(key: ContextKey<P>): P => {
         const provider = this.readCtx(key);
         if (provider == null)
           throw new NotFoundError(
@@ -257,13 +261,12 @@ export abstract class Node implements Component {
           );
         return provider.childCtxValues.get(key) as P;
       },
-      getOptional: <P>(key: string): P | null => {
+      getOptional: <P>(key: ContextKey<P>): P | null => {
         const provider = this.readCtx(key);
         return provider == null ? null : (provider.childCtxValues.get(key) as P);
       },
-      has: (key: string) => this.readCtx(key) != null,
       wasSetPreviously: (key: string) => this.childCtxValues.has(key),
-      set: (key: string, value: unknown, trigger: boolean = true) => {
+      set: <P>(key: ContextKey<P>, value: P, trigger: boolean = true) => {
         this.childCtxValues.set(key, value);
         if (trigger) this.childCtxChangedKeys.add(key);
       },

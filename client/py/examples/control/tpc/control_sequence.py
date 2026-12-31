@@ -69,17 +69,9 @@ PRESS_TANK_PT = PRESS_PT_1
 FUEL_TANK_PT = OX_PT_1
 START_SIM_CMD = "start_sim_cmd"
 
-sim_cmd_time = client.channels.create(
-    name=f"{START_SIM_CMD}_time",
-    data_type=sy.DataType.TIMESTAMP,
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
 sim_cmd = client.channels.create(
     name=START_SIM_CMD,
     data_type=sy.DataType.UINT8,
-    index=sim_cmd_time.key,
     retrieve_if_name_exists=True,
 )
 
@@ -220,8 +212,8 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             log(ctrl, "Opening MPV")
             ctrl[PRESS_ISO_CMD] = True
             ctrl[MPV_CMD] = True
-            ctrl.wait_until(lambda c: run_tpc(c))
-            log(ctrl, "Test complete. Safeing System")
+            ctrl.wait_until(run_tpc)
+            log(ctrl, "Test complete. Safing System")
 
             rng = parent_rng.create_child_range(
                 name="Test",
@@ -253,7 +245,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             return rng
 
         except KeyboardInterrupt:
-            log(ctrl, "Test interrupted. Safeing System")
+            log(ctrl, "Test interrupted. Safing System")
             ctrl.set(
                 {
                     TPC_CMD: 1,
@@ -272,15 +264,8 @@ def perform_analysis(params: TPCParameters, rng: sy.Range) -> TPCParameters:
     peaks, _ = find_peaks(fuel_pt, height=params.tpc_upper_bound)
     avg_diff = np.mean(fuel_pt[peaks] - params.tpc_upper_bound)
     rng.metadata.create("overshoot_avg", f"{avg_diff} PSI")
-    tpc_upper_bound = params.tpc_upper_bound - avg_diff
-    return TPCParameters(
-        l_stand_press_target=params.l_stand_press_target,
-        scuba_press_target=params.scuba_press_target,
-        press_1_step=params.press_1_step,
-        press_2_step=params.press_2_step,
-        press_step_delay=params.press_step_delay,
-        tpc_upper_bound=tpc_upper_bound,
-        tpc_lower_bound=params.tpc_lower_bound,
+    return dataclasses.replace(
+        params, tpc_upper_bound=params.tpc_upper_bound - avg_diff
     )
 
 

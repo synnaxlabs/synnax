@@ -72,6 +72,30 @@ var _ = Describe("C++ Types Plugin", func() {
 		)
 	})
 
+	It(
+		"Should declare the save check of an lte rule on the struct that holds it",
+		func() {
+			resp := MustGenerate(`
+			@cpp output "client/cpp/x"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 {
+					@validate lte sample_rate
+				}
+			}
+
+			Child struct extends Base {
+				name string
+			}
+		`, "x", loader, cppPlugin)
+			Expect(strings.Count(
+				string(resp.Files[0].Content),
+				"void validate_save(x::json::Parser &parser) const;",
+			)).To(Equal(1))
+		},
+	)
+
 	Describe("Plugin Interface", func() {
 		It("Should have correct name", func() {
 			Expect(cppPlugin.Name()).To(Equal("cpp/types"))
@@ -3156,7 +3180,9 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Transition struct { target Target }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "types.gen.h").
+			content := ExpectContent(resp, "types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.
 				ToContain(
 					"using proto_type = ::arc::ir::pb::TargetExitPayload;",
 					"static std::pair<StepTarget, x::errors::Error> "+
@@ -3165,7 +3191,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 						"to_proto(const Target& value);",
 					"std::pair<Target, x::errors::Error> "+
 						"target_from_proto(const ::arc::ir::pb::Target& pb);",
-					`#include "arc/go/ir/pb/ir.pb.h"`,
+					"namespace arc::ir::pb {\n"+
+						"class Target;\n"+
+						"class TargetExitPayload;\n"+
+						"class TargetStepPayload;\n"+
+						"class Transition;\n"+
+						"}\n\nnamespace arc::ir {",
 				)
 		},
 	)
@@ -3193,9 +3224,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Graph struct { node Node }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "ir/types.gen.h").ToContain(
+			content := ExpectContent(resp, "ir/types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.ToContain(
 				"using proto_type = ::service::hw::pb::Valve;",
-				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
+				"namespace service::hw::pb {\nclass Valve;\n}",
+				"namespace arc::ir::pb {\nclass Graph;\nclass Node;\n}",
 			)
 		},
 	)

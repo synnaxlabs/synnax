@@ -71,7 +71,6 @@ const (
 	TypeNIChassis      Type = v0.TypeNIChassis
 	TypeNIDevice       Type = v0.TypeNIDevice
 	TypeOPCUAServer    Type = v0.TypeOPCUAServer
-	TypeArcDirectory   Type = v0.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = v0.TypeSecret
 	// TypeCertificate identifies a certificate.
@@ -100,6 +99,24 @@ const (
 	TypeCalculation Type = v0.TypeCalculation
 	// TypeWebsocketServer identifies a WebSocket server.
 	TypeWebsocketServer Type = v0.TypeWebsocketServer
+	// TypeRTSPCamera identifies an RTSP camera.
+	TypeRTSPCamera Type = v0.TypeRTSPCamera
+	// TypeVideo identifies a video view.
+	TypeVideo Type = v0.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = v0.TypeLogixController
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = v0.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = v0.TypeScale
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = v0.TypeGitRemote
+	// TypeRetentionRule identifies a retention rule.
+	TypeRetentionRule Type = v0.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = v0.TypeTextStyle
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = v0.TypeArcFolder
 )
 
 // ID is a unique identifier for a Resource. An example:

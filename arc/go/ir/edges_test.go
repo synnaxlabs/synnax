@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Edges", func() {
@@ -42,8 +43,7 @@ var _ = Describe("Edges", func() {
 
 	Describe("FindByTarget", func() {
 		It("Should find the edge with the given target handle", func() {
-			edge, found := edges.FindByTarget(bToAdd.Target)
-			Expect(found).To(BeTrue())
+			edge := MustBeOK(edges.FindByTarget(bToAdd.Target))
 			Expect(edge).To(Equal(bToAdd))
 		})
 

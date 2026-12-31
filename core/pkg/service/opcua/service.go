@@ -15,20 +15,26 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -63,10 +69,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index of each read binding that open moves from Legacy.
+	// Channel reads the channels of configs and of the read bindings that open moves
+	// from Legacy, to find the data types of the slots and which entry gives the time
+	// of a task.
 	//
-	// [REQUIRED] when Legacy is set.
+	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -81,6 +96,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -92,9 +108,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
-	if c.Legacy != nil {
-		v.NotNil("channel", c.Channel)
-	}
+	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -133,7 +148,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
-		Secret:          cfg.Secret,
 		Certificate:     cfg.Certificate,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
@@ -146,45 +160,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	if s.Read, err = config.OpenService(
-		ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-			DB:              cfg.DB,
-			References:      readConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_read",
-			Rates:           readRates,
-			Migrations: slices.Concat(readMigrations, []gorp.Migration{
-				v3.ReadMigration,
-				gorp.DanglingMigration(danglingServers),
-				readSamplesMigration,
-			}),
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.ReadConfigLadder,
-			Legacy:        &legacy.Read,
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
-			UpgradeEntry:  fitRead,
-			ValidateEntry: validateReadConfig,
-		},
+		ctx, readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-			DB:              cfg.DB,
-			References:      writeConfigReferences(),
-			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_write",
-			Migrations: []gorp.Migration{
-				v3.WriteMigration,
-				gorp.DanglingMigration(danglingServers),
-			},
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.WriteConfigLadder,
-			SetEntryKey:   (*WriteConfig).SetKey,
-			PatchEntry:    (*WriteConfig).Patch,
-			HashEntry:     (*WriteConfig).HashContent,
-		},
+		ctx, writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
@@ -208,6 +189,125 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
+// writeServiceConfig returns the config of the store of write tasks.
+func writeServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: config.NewTextPlacement(
+			"node_id",
+			func(c *WriteConfig) []WriteChannel { return c.Channels },
+			func(ch WriteChannel) (string, string) { return ch.Key, ch.NodeID },
+			config.NotShared,
+		),
+		Slots:           writeSlots(cfg.Channel),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "opc_write",
+		Migrations: []gorp.Migration{
+			v3.WriteMigration,
+			gorp.DanglingMigration(danglingServers),
+		},
+		LegacyVersion: legacy.LastVersion,
+		Ladder:        versions.WriteConfigLadder,
+		SetEntryKey:   (*WriteConfig).SetKey,
+		PatchEntry:    (*WriteConfig).Patch,
+		HashEntry:     (*WriteConfig).HashContent,
+		ImportEntry: taskversions.ImportReplaced(
+			cfg.Status, cfg.Instrumentation,
+			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },
+			func(c *WriteConfig, i int) { c.Channels[i].Disabled = true },
+		),
+	}
+}
+
+// readServiceConfig returns the config of the store of read tasks.
+func readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: config.NewTextPlacement(
+			"node_id",
+			func(c *ReadConfig) []ReadChannel { return c.Channels },
+			func(ch ReadChannel) (string, string) { return ch.Key, ch.NodeID },
+			config.Shared,
+		),
+		Slots:           readSlots(cfg.Channel),
+		Instrumentation: cfg.Instrumentation,
+		Type:            "opc_read",
+		Rates:           readRates,
+		Migrations: slices.Concat(readMigrations(), []gorp.Migration{
+			v3.ReadMigration,
+			gorp.DanglingMigration(danglingServers),
+			readSamplesMigration,
+		}),
+		LegacyVersion: legacy.LastVersion,
+		Ladder:        versions.ReadConfigLadder,
+		Legacy:        &legacy.Read,
+		SetEntryKey:   (*ReadConfig).SetKey,
+		PatchEntry:    (*ReadConfig).Patch,
+		HashEntry:     (*ReadConfig).HashContent,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *ReadConfig,
+			h *content.Hash,
+		) error {
+			return cfg.Scale.Hash(ctx, snap, h, scalesOf(c)...)
+		},
+		HashedTables: scale.HashedTables(),
+		UpgradeEntry: fitRead,
+		MigrateEntry: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			old msgpack.EncodedJSON,
+			c *ReadConfig,
+		) error {
+			if err := restoreTimeEntry(ctx, tx, old, c); err != nil {
+				return err
+			}
+			return reconcileTime(ctx, tx, c)
+		},
+		ImportEntry: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			name string,
+			opts imex.ImportOptions,
+			older bool,
+			c *ReadConfig,
+		) error {
+			if !older {
+				return nil
+			}
+			warning, ok, err := importTimes(ctx, tx, name, c)
+			if err != nil {
+				return err
+			}
+			held, err := heldTypes(ctx, tx, cfg.Channel, c)
+			if err != nil {
+				return err
+			}
+			f := nodeFiller{held: held}
+			for i, ch := range c.Channels {
+				if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
+					c.Channels[i].DataType = nil
+				}
+			}
+			if !ok {
+				return nil
+			}
+			return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
+		},
+		ValidateEntry: validateReadConfig,
+		ValidateSave:  validateSavedRead,
+	}
+}
+
 // Close closes the service and releases the resources it holds. Close is not safe
 // to call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
@@ -226,6 +326,25 @@ func validateReadConfig(c *ReadConfig) error {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	}
 	return v.Error()
+}
+
+// validateSavedRead checks no rate pair under array sampling, where the stream rate has
+// no use and the Console hides it.
+func validateSavedRead(c *ReadConfig) error {
+	if _, array := c.Sampling.Variant.(ArraySampling); array {
+		return nil
+	}
+	return c.ValidateSave()
+}
+
+// scalesOf returns the scale of each enabled channel of c that uses one.
+func scalesOf(c *ReadConfig) []scale.Key {
+	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (scale.Key, bool) {
+		if ch.Disabled || ch.Scale == nil {
+			return scale.Key{}, false
+		}
+		return *ch.Scale, true
+	})
 }
 
 func readRates(c *ReadConfig) []*telem.Rate {

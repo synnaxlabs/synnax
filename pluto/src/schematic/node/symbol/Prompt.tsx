@@ -15,13 +15,15 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { type ReactElement, useState } from "react";
 
 import { Enumeration } from "@/enumeration";
-import type { bind } from "@/schematic/node/symbol/bind";
+import type { Bind } from "@/schematic/node/symbol/bind";
+import { Command } from "@/vis/command";
+import { Readout } from "@/vis/readout";
 
 /** Sendable is a command with the value that it writes and where it writes it. */
 export interface Sendable {
   command: schematic.symbol.Command;
   value: number;
-  target: bind.Target;
+  target: Bind.Target;
 }
 
 /** Ask is a command that asks for its value, with where it writes and its state. */
@@ -44,9 +46,9 @@ export interface PromptProps {
 export const Prompt = ({ request, onSend }: PromptProps): ReactElement => {
   if (request.type === "choose")
     return (
-      <Options
+      <Command.ChoiceMenu
         aria-label="Commands"
-        options={request.options.map((o) => ({
+        choices={request.options.map((o) => ({
           key: o.command.key,
           name: o.command.name,
           onSelect: () => onSend(o),
@@ -63,32 +65,13 @@ export const Prompt = ({ request, onSend }: PromptProps): ReactElement => {
       />
     );
   return (
-    <Field command={command} onSend={(value) => onSend({ command, target, value })} />
+    <Field
+      command={command}
+      target={target}
+      onSend={(value) => onSend({ command, target, value })}
+    />
   );
 };
-
-interface Option {
-  key: string;
-  name: string;
-  onSelect: () => void;
-}
-
-interface OptionsProps {
-  "aria-label": string;
-  options: Option[];
-}
-
-const Options = ({ options, ...rest }: OptionsProps): ReactElement => (
-  <Menu.Dialog {...rest}>
-    <Menu.Menu onChange={Object.fromEntries(options.map((o) => [o.key, o.onSelect]))}>
-      {options.map(({ key, name }) => (
-        <Menu.Item key={key} itemKey={key}>
-          {name}
-        </Menu.Item>
-      ))}
-    </Menu.Menu>
-  </Menu.Dialog>
-);
 
 interface AskProps {
   command: schematic.symbol.Command;
@@ -108,9 +91,9 @@ const Entries = ({
       </Menu.Dialog>
     );
   return (
-    <Options
+    <Command.ChoiceMenu
       aria-label={command.name}
-      options={res.data.entries.map(({ key, name, value }) => ({
+      choices={res.data.entries.map(({ key, name, value }) => ({
         key,
         name,
         onSelect: () => onSend(value),
@@ -123,7 +106,15 @@ const Entries = ({
 // that is not a number, or NaN for none.
 const parse = (text: string): number => (text.trim() === "" ? NaN : Number(text));
 
-const Field = ({ command, onSend }: AskProps): ReactElement => {
+const Field = ({
+  command,
+  target,
+  onSend,
+}: AskProps & { target: Bind.Target }): ReactElement => {
+  const { channel = 0, units } = target.type === "channel" ? target : {};
+  const { unit, mismatched } = Readout.useUnit(channel, units);
+  // The command goes out in its own unit, and is refused in one that does not convert.
+  const sent = mismatched ? units : unit;
   const [text, setText] = useState("");
   const value = parse(text);
   const send = (): void => {
@@ -139,6 +130,7 @@ const Field = ({ command, onSend }: AskProps): ReactElement => {
           if (e.key === "Enter") send();
         }}
         autoFocus
+        endContent={sent === "" ? undefined : sent}
       >
         <Button.Button variant="filled" disabled={Number.isNaN(value)} onClick={send}>
           {command.name}

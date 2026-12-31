@@ -17,7 +17,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Access, Synnax, User } from "@synnaxlabs/pluto";
-import { useEffect, useRef } from "react";
+import { type SubmitEvent, useEffect, useId, useRef } from "react";
 
 import { Core } from "@/platform/core";
 import { Credential } from "@/platform/credential";
@@ -35,12 +35,17 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
+  name: "username",
+  autoComplete: "username",
   full: "x",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
   type: "password",
+  name: "password",
+  // never the viewer's own saved password
+  autoComplete: "new-password",
   full: "x",
 };
 
@@ -66,7 +71,9 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
     },
   });
   Modals.useBusy(variant === "loading");
-  const handleSave = () => {
+  const formID = useId();
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
     // Hidden fields must not fail validation.
     if (!passwordAccepted) {
       form.set(path.username, "");
@@ -86,19 +93,23 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
               label="Name"
               inputProps={NAME_INPUT_PROPS}
             />
-            <Form.TextField
-              path={path.username}
-              label="Username"
-              visible={passwordAccepted}
-              inputProps={USERNAME_INPUT_PROPS}
-            />
-            <Form.TextField
-              path={path.password}
-              label="Password"
-              visible={passwordAccepted}
-              inputProps={PASSWORD_INPUT_PROPS}
-            />
-            <Form.Field path={path.role} label="Role">
+            {/* the role stays out, because its select button would submit the form */}
+            <form id={formID} onSubmit={handleSubmit} style={{ display: "contents" }}>
+              <Form.TextField
+                path={path.username}
+                label="Username"
+                visible={passwordAccepted}
+                inputProps={USERNAME_INPUT_PROPS}
+              />
+              <Form.TextField
+                path={path.password}
+                label="Password"
+                helpText={Credential.Password.RULE}
+                visible={passwordAccepted}
+                inputProps={PASSWORD_INPUT_PROPS}
+              />
+            </form>
+            <Form.Field path={path.role} label="Role" emptiable>
               {({ value, onChange }) => (
                 <Access.Role.Select value={value} onChange={onChange} />
               )}
@@ -109,7 +120,8 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
       <Modal.Footer>
         <Nav.Bar.End>
           <Button.Button
-            onClick={handleSave}
+            type="submit"
+            form={formID}
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             command={Shortcut.SUBMIT_COMMAND}

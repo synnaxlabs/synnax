@@ -99,13 +99,33 @@ describe("ChangeIdentifierMenuItem", () => {
     });
   });
 
+  it("should show why an identifier is invalid and save a corrected one", async () => {
+    const dev = await createTestDevice(client, { identifier: "old_id" });
+    await renderItem([dev], client);
+    fireEvent.click(await screen.findByText("Change identifier"));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "1 bad id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^Identifier must start with a letter/);
+    const unchanged = await client.ni.devices.retrieve(dev.key);
+    expect(unchanged.identifier).toEqual("old_id");
+    fireEvent.change(input, { target: { value: "good_id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () => {
+      const updated = await client.ni.devices.retrieve(dev.key);
+      expect(updated.identifier).toEqual("good_id");
+    });
+  });
+
   it("should leave the identifier unchanged when the rename prompt is dismissed", async () => {
     const dev = await createTestDevice(client, { identifier: "old_id" });
     const { modals } = await renderItem([dev], client);
     await waitFor(() => expect(screen.getByText("Change identifier")).toBeTruthy());
     fireEvent.click(screen.getByText("Change identifier"));
     await screen.findByRole("textbox");
-    act(() => modals.getState()[0].dismiss());
+    await act(async () => {
+      await modals.getState()[0].dismiss();
+    });
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     const unchanged = await client.ni.devices.retrieve(dev.key);
     expect(unchanged.identifier).toEqual("old_id");

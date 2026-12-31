@@ -36,6 +36,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     line_plots: list[LinePlot]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -55,13 +56,29 @@ class Client:
         self._channels = channels
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> LinePlot: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: LinePlot) -> LinePlot: ...
+    def create(
+        self,
+        line_plots: LinePlot,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: list[LinePlot]) -> list[LinePlot]: ...
+    def create(
+        self,
+        line_plots: list[LinePlot],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[LinePlot]: ...
 
     def create(
         self,
@@ -69,6 +86,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> LinePlot | list[LinePlot]:
         """Create one or more line plots.
 
@@ -78,6 +96,9 @@ class Client:
         :param name: The name of the line plot to create when ``line_plots`` is omitted.
         :param project: The key of the project that holds the line plot when
             ``line_plots`` is omitted.
+        :param rename_if_taken: Whether a line plot whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created line plot, or a list of created line plots when
             ``line_plots`` is a list.
         :raises ValidationError: If a line plot does not belong to a project.
@@ -85,7 +106,9 @@ class Client:
         is_single = not isinstance(line_plots, list)
         if line_plots is None:
             line_plots = LinePlot(name=name, project=project)
-        req = _CreateRequest(line_plots=normalize(line_plots))
+        req = _CreateRequest(
+            line_plots=normalize(line_plots), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/lineplot/create", req, _CreateResponse)
         return res.line_plots[0] if is_single else res.line_plots
 
@@ -94,6 +117,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -109,6 +133,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> LinePlot: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -125,6 +166,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -147,9 +189,11 @@ class Client:
         """Retrieves line plots. With no arguments, retrieves every line plot.
 
         Each filter field takes a value, a list of values, or an operator, and a line
-        plot must match every field. A plain ``key`` returns one line plot.
+        plot must match every field. A plain ``key`` or ``handle`` returns one line
+        plot.
 
         :param key: Keeps line plots with this key.
+        :param handle: Keeps line plots with this handle.
         :param and_: Keeps line plots that match every filter in the list.
         :param or_: Keeps line plots that match any filter in the list.
         :param not_: Keeps line plots that do not match the filter.
@@ -160,8 +204,9 @@ class Client:
         :param grouped: Keeps only line plots in a group when True, and only line plots
             in no group when False.
         :param one: Returns one line plot for any filter.
-        :returns: One line plot for a plain ``key`` or when ``one`` is set, otherwise a
-            list of line plots. The list leaves out keys that do not exist.
+        :returns: One line plot for a plain ``key`` or ``handle`` or when ``one`` is
+            set, otherwise a list of line plots. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one line plot is wanted and none matches.
         :raises MultipleFoundError: If one line plot is wanted and more than one
             matches.
@@ -229,10 +274,7 @@ class Client:
         action = actions_gen.set_x_channel(
             actions_gen.SetXChannelPayload(channel=channel, kind=kind)
         )
-        req = DispatchRequest[Key, actions_gen.SetXChannelAction](
-            key=key, actions=[action]
-        )
-        self._client.send("/lineplot/dispatch", req, Empty)
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete one or more line plots by key.

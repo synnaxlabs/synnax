@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, strings, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -20,6 +20,7 @@ import {
   type Status,
   type StatusDetails,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import {
   AuthError,
   BusyError,
@@ -119,7 +120,7 @@ const enterError = (
   ...prev,
   variant: "error",
   message,
-  description,
+  description: strings.startSentence(description),
   details: { ...prev.details, ...details },
 });
 
@@ -136,14 +137,6 @@ const enterUnreachable = (
 };
 
 export const isSelfHealing = (reason: Reason): boolean => reason !== "auth";
-
-// A 0.0 major.minor marks a development build, which pairs with anything.
-const isDev = (version: string): boolean => version.startsWith("0.0.");
-
-const isCompatible = (nodeVersion: string, clientVersion: string): boolean =>
-  isDev(nodeVersion) ||
-  isDev(clientVersion) ||
-  semver.equal(clientVersion, nodeVersion, { patchIgnored: true });
 
 // Exceeded skew clears only below this fraction of the threshold, so skew that hovers
 // at the threshold does not flip the flag on every check.
@@ -183,7 +176,7 @@ const checkFacts = (
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
   ...skewFacts(prev, info, config),
-  clientServerCompatible: isCompatible(info.nodeVersion, config.clientVersion),
+  clientServerCompatible: version.isCompatible(info.nodeVersion, config.clientVersion),
   license: info.license,
 });
 
@@ -277,7 +270,7 @@ const reduceCheckFailure = (
   config: Config,
   info?: Info,
 ): Status => {
-  if (info != null && !isCompatible(info.nodeVersion, config.clientVersion))
+  if (info != null && !version.isCompatible(info.nodeVersion, config.clientVersion))
     return enterError(
       prev,
       INCOMPATIBLE,
@@ -322,6 +315,14 @@ const reduceStreamLive = (prev: Status): Status => {
   });
 };
 
+const reduceStreamDenied = (prev: Status): Status => {
+  // The denial can come before the first check answers. The connection settles when a
+  // check tells which cluster this is.
+  if (prev.details.clusterKey === "")
+    return update(prev, { streamDenied: true, streamLive: false });
+  return enterStreamDenied(prev);
+};
+
 const reduceStreamDrop = (prev: Status, error?: Error): Status => {
   if (prev.variant !== "success") return update(prev, { streamLive: false });
   return enter(prev, "loading", RECONNECTING, { streamLive: false, error });
@@ -355,7 +356,7 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
     case "stream.drop":
       return reduceStreamDrop(prev, event.error);
     case "stream.denied":
-      return enterStreamDenied(prev);
+      return reduceStreamDenied(prev);
     case "auth.success":
       // a login after a rejected one brings the connection back up
       if (prev.variant === "error" && prev.details.reason === "auth")

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -27,7 +28,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -164,9 +164,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
 	createLabel := func(ctx SpecContext) uuid.UUID {
@@ -294,39 +292,79 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	})
 })
 
-var _ = Describe("PublishReferenceChanges with an unknown target table", func() {
-	It("Should fail when a referenced table names no resource type", func(
-		ctx SpecContext,
-	) {
-		other := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(orc.Codec)))
-		StartRun(other.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{
-			DB:   other,
-			Name: "signals_test_target",
-		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
-			DB:   other,
+var _ = Describe("PublishReferenceChanges with a table of no resource type", func() {
+	var (
+		holders *gorp.Table[string, *refHolder]
+		sigs    *signals.Provider
+	)
+	BeforeEach(func(ctx SpecContext) {
+		// Holders of other specs stay in the table, and can have fewer labels.
+		labelAt := func(i int) func(*refHolder) []uuid.UUID {
+			return func(h *refHolder) []uuid.UUID {
+				if i >= len(h.Labels) {
+					return nil
+				}
+				return h.Labels[i : i+1]
+			}
+		}
+		// The holder points at a label, which is a resource, and at an entry of the
+		// UUID table, which is not.
+		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
+			DB:   db,
 			Name: "signals_test_holder",
 			References: []gorp.Reference[string, *refHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, *refHolder, channel.Key]{
-						Name:     "channels",
-						Table:    "signals_test_target",
+					gorp.KeyReferenceConfig[string, *refHolder, uuid.UUID]{
+						Name:     "label",
+						Table:    "label",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Targets:  func(h *refHolder) []channel.Key { return h.Channels },
+						Targets:  labelAt(0),
+					},
+				),
+				gorp.NewKeyReference(
+					gorp.KeyReferenceConfig[string, *refHolder, uuid.UUID]{
+						Name:     "entry",
+						Table:    uuidTableName,
+						OnDelete: gorp.Restrict,
+						Kind:     gorp.Use,
+						Targets:  labelAt(1),
 					},
 				),
 			},
 		}))
-		sigs := MustSucceed(signals.New(signals.Config{
-			DB:      other,
+		sigs = MustSucceed(signals.New(signals.Config{
+			DB:      db,
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx)).To(MatchError(
-			`[signals] - referenced table "signals_test_target" names no resource type`,
+	})
+
+	It("Should fail for a table that the caller does not name", func(ctx SpecContext) {
+		Expect(sigs.PublishReferenceChanges(ctx, "other")).To(MatchError(
+			`[signals] - referenced table "signals_test_uuid" names no resource type`,
 		))
+	})
+
+	It("Should announce only the resources that a record points at", func(
+		ctx SpecContext,
+	) {
+		Expect(sigs.PublishReferenceChanges(ctx, uuidTableName)).To(Succeed())
+		StartRun(sigs.Run)
+		responses := openStreamer(
+			ctx,
+			retrieveChannel(ctx, "sy_reference_change").Key(),
+		)
+		l := label.Label{Key: uuid.New(), Name: nextName(), Color: labelColor}
+		Expect(gorp.NewCreate[uuid.UUID, *label.Label]().Entry(&l).Exec(ctx, db)).
+			To(Succeed())
+		entry := testUUIDEntry{Key: uuid.New()}
+		Expect(uuidTable.NewCreate().Entry(&entry).Exec(ctx, db)).To(Succeed())
+		h := refHolder{Key: nextName(), Labels: []uuid.UUID{l.Key, entry.GorpKey()}}
+		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+		Expect(receiveSamples(responses)).To(HaveExactElements(BeEquivalentTo(
+			resource.ID{Type: resource.TypeLabel, Key: gorp.FormatKey(l.Key)}.String(),
+		)))
 	})
 })
 
@@ -358,9 +396,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 		ref := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, set.Key(), ref.Key())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		h := refHolder{Key: nextName(), Channels: []channel.Key{c.Key()}}
 		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
 		var res framer.StreamerResponse
@@ -435,9 +471,7 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 		bulk := refHolder{Key: nextName(), Labels: keys}
 		Expect(holders.NewCreate().Entry(&bulk).Exec(ctx, db)).To(Succeed())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,
 			Channel: channelSvc,

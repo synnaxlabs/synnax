@@ -16,14 +16,18 @@ import {
   resource,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastEnabledButton, pressEscape } from "@/platform/modals/testutil";
+import {
+  findLastEnabledButton,
+  findModalWithText,
+  pressEscape,
+} from "@/platform/modals/testutil";
 import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -45,7 +49,7 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 
 /** Opens the menu of folder, open and empty under parent, and presses Delete. */
 const pressDelete = async (folder: group.Group, parent: group.Group): Promise<void> => {
-  const nodes: PTree.Node<string>[] = [
+  const nodes: Tree.Node<string>[] = [
     { key: nodeKey(parent), children: [{ key: nodeKey(folder), children: [] }] },
   ];
   assertDefined(ChannelFolder.ContextMenu);
@@ -110,7 +114,7 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
     rows: [
       {
         key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+        cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
       },
     ],
   });
@@ -282,8 +286,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     });
     expect(document.querySelector("dialog")).not.toBeNull();
     release();
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to delete group");
+    await findModalWithText("Failed to delete folder");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);

@@ -24,16 +24,26 @@ const client = createTestClient();
 describe("Log", () => {
   describe("create", () => {
     test("create one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       expect(log.name).toEqual("Log");
       expect(log.key).not.toEqual(uuid.ZERO);
       expect(log.channels).toEqual([]);
+      expect(log.timestampPrecision).toEqual(3);
+    });
+    test("keep an explicit timestamp precision of 0", async () => {
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const { key } = await client.logs.create({
+        project: proj.key,
+        name: "Log",
+        timestampPrecision: 0,
+      });
+      expect((await client.logs.retrieve(key)).timestampPrecision).toEqual(0);
     });
   });
   describe("rename", () => {
     test("rename one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       await client.logs.rename(log.key, "Log2");
       const res = await client.logs.retrieve(log.key);
@@ -42,8 +52,8 @@ describe("Log", () => {
   });
   describe("project", () => {
     test("retrieve the logs of a project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
-      const other = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const other = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       expect(v.project).toEqual(proj.key);
       const owned = await client.logs.retrieve({ projects: [proj.key] });
@@ -53,8 +63,8 @@ describe("Log", () => {
     });
 
     test("move to another project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
-      const dest = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const dest = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.batch.send(client.logs.setProjectRequest(v.key, dest.key));
       const res = await client.logs.retrieve([v.key]);
@@ -62,7 +72,7 @@ describe("Log", () => {
     });
 
     test("delete with its project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.projects.delete(proj.key);
       await expect
@@ -73,7 +83,7 @@ describe("Log", () => {
 
   describe("delete", () => {
     test("delete one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       await client.logs.delete(log.key);
       await expect(client.logs.retrieve(log.key)).rejects.toThrow(NotFoundError);
@@ -98,36 +108,47 @@ describe("store", () => {
     expect(cached.corpse.name).toEqual(log.name);
   });
 
-  it("drops a deleted channel from the cached document", async () => {
+  it("keeps a deleted channel and moves to one made again with its name", async () => {
     await client.connect();
-    const [kept, deleted] = await client.channels.create([
-      { name: `log_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
-      { name: `log_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
+    const virtual = (name: string) => ({
+      name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    const [kept, dead] = await client.channels.create([
+      virtual(`log_${id.create()}`),
+      virtual(`log_${id.create()}`),
     ]);
     const project = await client.projects.create({ name: `log-${id.create()}` });
     const log = await client.logs.create({
       project: project.key,
       name: `log-${id.create()}`,
       channels: [
-        { channel: kept.key, color: { type: "fixed", value: "#000000" } },
-        { channel: deleted.key, color: { type: "fixed", value: "#000000" } },
+        { channel: kept.key, alias: "kept" },
+        { channel: dead.key, alias: "dead" },
       ],
     });
     await waitForStreamLive(client.connection);
-    await client.channels.delete(deleted.key);
+    await client.channels.delete(dead.key);
+    const stored = await client.logs.retrieve({ key: log.key });
+    expect(stored.channels).toEqual(log.channels);
+    const live = await client.channels.create(virtual(dead.name));
     await expect
       .poll(() =>
         expectLive(client.logs.watch(log.key).getCached()).channels.map(
-          ({ channel }) => channel,
+          ({ channel, alias }) => ({ channel, alias }),
         ),
       )
-      .toEqual([kept.key]);
+      .toEqual([
+        { channel: kept.key, alias: "kept" },
+        { channel: live.key, alias: "dead" },
+      ]);
   });
 
   describe("cache", () => {
     it("should report a log that another client deletes", async () => {
       const created = await client.logs.create({
-        project: (await client.projects.create({ name: "Log" })).key,
+        project: (await client.projects.create({ name: `Log ${id.create()}` })).key,
         name: "Log",
       });
       const other = createTestClient();

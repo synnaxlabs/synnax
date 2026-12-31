@@ -246,7 +246,7 @@ class RemoteDriverCase[DriverT: RemoteDriver](HardwareCase):
                 f"Rack {self.rack.name} reports {self.rack.integrations}, not "
                 f"{integration}"
             )
-        embedded = self.client.racks.retrieve_embedded_rack()
+        embedded = self.client.racks.retrieve_embedded()
         if self.rack.version != embedded.version:
             raise AssertionError(
                 f"Driver on {self.rack.name} is {self.rack.version}, but the embedded "

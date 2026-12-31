@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log } from "@synnaxlabs/client";
+import { DataType, log } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
@@ -18,6 +18,7 @@ import { Base, type BaseProps } from "@/log/Base";
 import { filterNewChannels } from "@/log/channels";
 import { use, useRedo, useSingleDispatch, useUndo } from "@/log/queries";
 import { useKey } from "@/log/Suspended";
+import { Text } from "@/text";
 
 const useUndoRedo = (key: log.Key): Menu.UndoRedoItemsProps => {
   const { undo, canUndo } = useUndo({ key });
@@ -33,10 +34,14 @@ export interface LogProps extends Omit<
   | "timestampsHidden"
   | "timestampPrecision"
   | "timeZone"
+  | "look"
 > {
   /** Whether dropped channels join the log. */
   editable?: boolean;
 }
+
+/** The data types of the channels that a log cannot show. */
+export const UNLOGGABLE_DATA_TYPES = [DataType.VIDEO];
 
 // Log is the connected log visualization. It reads the full log document from the
 // Pluto flux store keyed by the surrounding Log scope, builds the streaming telemetry
@@ -51,12 +56,16 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
     timestampsHidden,
     timestampPrecision,
     timeZone,
+    textStyle,
+    textColor,
   } = use({ key });
+  const look = Text.useLook(textStyle, textColor);
   const undoRedo = useUndoRedo(key);
   const telem = streamMultiChannelLog({ channels: [] });
   const dispatch = useSingleDispatch();
+  const filterLoggable = Channel.useHaulFilter(UNLOGGABLE_DATA_TYPES);
   const additionsOf = (items: Haul.Item[]): Channel.HaulItem[] => {
-    const dropped = Channel.filterHaulItems(items);
+    const dropped = filterLoggable(items);
     const added = filterNewChannels(
       channels.map((e) => e.channel),
       dropped.map(({ key }) => key),
@@ -82,6 +91,7 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
       timestampsHidden={timestampsHidden}
       timestampPrecision={timestampPrecision}
       timeZone={timeZone}
+      look={look}
       undoRedo={undoRedo}
       {...props}
     />

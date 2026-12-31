@@ -15,10 +15,17 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import { WSStreamerCodec } from "@/framer/codec";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  type ReadUnitOptions,
+  unitParamsZ,
+} from "@/framer/adapter";
+import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
+import { unitSelectionZ } from "@/framer/types.gen";
 
 const reqZ = z.object({
   keys: z.number().array(),
@@ -28,6 +35,7 @@ const reqZ = z.object({
   excludeGroups: z.uint32().array().optional(),
   ackRequested: z.boolean().optional(),
   missedRequested: z.boolean().optional(),
+  units: unitSelectionZ.optional(),
 });
 
 /** A request that opens or updates a streamer on the Core. */
@@ -57,13 +65,14 @@ const resZ = z.object({
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
-const intermediateStreamerConfigZ = z.object({
+const intermediateStreamerConfigZ = channel.projectOptionsZ.extend({
   /** The channels to stream data from. Can be channel keys, names, or payloads. */
   channels: channel.paramsZ,
   /** Optional factor to downsample the data by. Defaults to 1 (no downsampling). */
   downsampleFactor: z.uint32().default(1),
   /**
-   * Optional throttle rate in Hz to limit the rate of frames sent to the client.
+   * The highest rate, in Hz, at which the Core sends data to the client. Each send
+   * holds at most one frame of written samples and one frame of calculated samples.
    * Defaults to 0 (no throttling).
    */
   throttleRate: Rate.z.default(new Rate(0)),
@@ -75,6 +84,11 @@ const intermediateStreamerConfigZ = z.object({
    * other channel's samples come with the time series of their clock.
    */
   untimedKeys: channel.keyZ.array().default([]),
+  /**
+   * The unit to get the samples in. See {@link ReadUnitOptions}. A channel keeps its
+   * unit for as long as the stream has it.
+   */
+  unit: unitParamsZ.optional(),
 });
 
 /** Zod schema for {@link StreamerConfig}. A bare channel list parses as a config. */
@@ -104,7 +118,7 @@ export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
 /** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
-  | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
+  | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks & ReadUnitOptions)
   | z.input<typeof channel.paramsZ>;
 
 /** Options for {@link Streamer.update}. */
@@ -121,6 +135,11 @@ export interface StreamerUpdateOptions {
    * to none.
    */
   untimedKeys?: channel.Key[];
+  /**
+   * The keys among the channels that take the unit that they have now. Any other
+   * channel that the stream had keeps the unit that it came in.
+   */
+  renewedUnits?: channel.Key[];
 }
 
 /**
@@ -168,8 +187,12 @@ export const createStreamOpener =
   (retrieveChannels: ChannelRetriever, client: WebSocketClient): StreamOpener =>
   async (config) => {
     const cfg = zod.parse(streamerConfigZ, config, { label: "streamer config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, cfg.channels);
-    client = client.withCodec(new WSStreamerCodec(adapter.codec));
+    const adapter = await ReadAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      cfg.channels,
+      cfg.unit,
+    );
+    client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
     const onMissed =
       typeof config === "object" && "onMissed" in config ? config.onMissed : undefined;
@@ -189,6 +212,7 @@ export const createStreamOpener =
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
       missedRequested: onMissed != null,
+      units: adapter.takeUnits(),
     });
     try {
       await stream.receive();
@@ -284,15 +308,21 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
+      const frame = new Frame(keys, series.map(seriesFromPayload));
+      await this.adapter.learnUnits(frame);
+      return this.adapter.adapt(frame);
     }
   }
 
   async update(
     channels: channel.Params,
-    { waitForAck = false, untimedKeys = [] }: StreamerUpdateOptions = {},
+    {
+      waitForAck = false,
+      untimedKeys = [],
+      renewedUnits = [],
+    }: StreamerUpdateOptions = {},
   ): Promise<void> {
-    const hasChanged = await this.adapter.update(channels);
+    const hasChanged = await this.adapter.update(channels, renewedUnits);
     // A read that failed while the channels resolved left no reader for the ack.
     if (this.failure != null) throw this.failure;
     const untimedChanged = !array.equalAsSets(untimedKeys, this.untimedKeys);
@@ -306,6 +336,7 @@ class BaseStreamer implements Streamer {
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,
       ackRequested: waitForAck,
+      units: this.adapter.takeUnits(),
     });
     if (!waitForAck) return await sent;
     // Queued before send can wait, so a read that fails meanwhile rejects it.

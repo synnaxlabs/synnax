@@ -31,11 +31,12 @@ var spellings = map[string]string{
 	"iepe": "IEPE", "iex": "IEx", "io": "IO", "ip": "IP", "iso": "ISO", "json": "JSON",
 	"lhs": "LHS", "nan": "NaN", "ni": "NI", "oidc": "OIDC", "opcua": "OPCUA",
 	"pdo": "PDO", "qps": "QPS", "ram": "RAM", "rhs": "RHS", "rms": "RMS", "rpc": "RPC",
-	"rpm": "RPM", "rtd": "RTD", "sla": "SLA", "smtp": "SMTP", "sql": "SQL",
-	"ssh": "SSH", "svg": "SVG", "tcp": "TCP", "tls": "TLS", "ttl": "TTL", "udp": "UDP",
-	"ui": "UI", "uid": "UID", "uri": "URI", "url": "URL", "usb": "USB", "utc": "UTC",
-	"utf": "UTF", "uuid": "UUID", "vex": "VEx", "vm": "VM", "xlsx": "XLSX",
-	"xml": "XML", "xmpp": "XMPP", "xss": "XSS", "xtce": "XTCE", "xy": "XY",
+	"rpm": "RPM", "rtd": "RTD", "rtsp": "RTSP", "sla": "SLA", "smtp": "SMTP",
+	"sql": "SQL", "ssh": "SSH", "svg": "SVG", "tcp": "TCP", "tls": "TLS", "ttl": "TTL",
+	"udp": "UDP", "ui": "UI", "uid": "UID", "uri": "URI", "url": "URL", "usb": "USB",
+	"utc": "UTC", "utf": "UTF", "uuid": "UUID", "vex": "VEx", "vm": "VM",
+	"xlsx": "XLSX", "xml": "XML", "xmpp": "XMPP", "xss": "XSS", "xtce": "XTCE",
+	"xy": "XY",
 }
 
 // spelling returns the listed PascalCase spelling of one word, matched

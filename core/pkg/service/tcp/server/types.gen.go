@@ -13,6 +13,7 @@ package server
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions"
 	"github.com/synnaxlabs/x/filter"
@@ -20,12 +21,6 @@ import (
 
 // Key uniquely identifies a TCP server.
 type Key = versions.Key
-
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels = versions.ReadChannels
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel = versions.WriteChannel
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
@@ -46,6 +41,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.
@@ -54,4 +51,6 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the servers in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the servers in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

@@ -25,8 +25,8 @@ import (
 )
 
 // entry is the size of a block in the cache: the stream bytes and room for a trailer of
-// 16 bytes.
-const entry = segment.BlockSize + 16
+// 20 bytes.
+const entry = segment.BlockSize + 20
 
 // nestedReader runs during before its first read.
 type nestedReader struct {

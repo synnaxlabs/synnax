@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import create_channel, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 
 EXIT_DESCRIPTION = "The program stopped the task."
@@ -71,7 +71,7 @@ class ProgramExit(ArcCase):
                 ("exit_seq_step", sy.DataType.UINT8),
             ],
         )
-        create_indexed_pair(self.client, "exit_flow_out", data_type=sy.DataType.INT32)
+        create_channel(self.client, "exit_flow_out", data_type=sy.DataType.INT32)
         super().setup()
 
     def verify_sequence_execution(self) -> None:

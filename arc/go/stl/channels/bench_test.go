@@ -47,9 +47,10 @@ const writesPerCycle = 8
 func benchmarkFlush(b *testing.B, bodyWrites bool, stamp func(cycle, j int) int64) {
 	b.Helper()
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{
-		{Key: 1, Index: 2, DataType: telem.Float32T},
-	})
+	s := newState(
+		[]channels.Digest{{Key: 1, DataType: telem.Float32T}},
+		channels.Group{Channels: []uint32{1}, Clock: 2},
+	)
 	rt := benchmarkHost(b, s)
 	write, err := newWriteNode(ctx, s, 1, telem.Float32T)
 	if err != nil {
@@ -89,10 +90,13 @@ func BenchmarkFlushUnorderedFlowWrites(b *testing.B) {
 	benchmarkFlush(b, false, func(_, j int) int64 { return int64(writesPerCycle - j) })
 }
 
-func benchmarkWriteU8(b *testing.B, digest channels.Digest) {
+func benchmarkWriteU8(b *testing.B, clock uint32) {
 	b.Helper()
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{digest})
+	s := newState(
+		[]channels.Digest{{Key: 1, DataType: telem.Uint8T}},
+		channels.Group{Channels: []uint32{1}, Clock: clock},
+	)
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
@@ -106,20 +110,16 @@ func benchmarkWriteU8(b *testing.B, digest channels.Digest) {
 	}
 }
 
-func BenchmarkWriteU8Indexed(b *testing.B) {
-	benchmarkWriteU8(b, channels.Digest{Key: 1, Index: 2, DataType: telem.Uint8T})
-}
+func BenchmarkWriteU8Clock(b *testing.B) { benchmarkWriteU8(b, 2) }
 
-func BenchmarkWriteU8NoIndex(b *testing.B) {
-	benchmarkWriteU8(b, channels.Digest{Key: 1, DataType: telem.Uint8T})
-}
+func BenchmarkWriteU8NoClock(b *testing.B) { benchmarkWriteU8(b, 0) }
 
 func BenchmarkWriteU8SameKeyFlush(b *testing.B) {
 	const writesPerFlush = 128
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{
-		{Key: 1, Index: 2, DataType: telem.Uint8T},
-	})
+	s := newState([]channels.Digest{{Key: 1, DataType: telem.Uint8T}},
+		channels.Group{Channels: []uint32{1}, Clock: 2},
+	)
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for b.Loop() {
@@ -143,7 +143,7 @@ func BenchmarkFlushManyKeysSingleWrite(b *testing.B) {
 	for i := range keys {
 		digests[i] = channels.Digest{Key: uint32(i + 1), DataType: telem.Uint8T}
 	}
-	s := channels.NewProgramState(digests)
+	s := newState(digests)
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for b.Loop() {

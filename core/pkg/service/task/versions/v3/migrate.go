@@ -125,7 +125,7 @@ func migrateConfigsToRecords(
 			)
 			continue
 		}
-		if err = rows.Set(ctx, &migrated); err != nil {
+		if err := rows.Set(ctx, &migrated); err != nil {
 			return err
 		}
 	}
@@ -167,7 +167,7 @@ func migrateTask(
 			ctx, tx, ins, cfg.Status, t, unconvertibleReason(err),
 		)
 	}
-	rec, err := store.Prepare(ctx, tx, t.Key, t.Name, converted)
+	rec, err := store.Convert(ctx, tx, t.Key, t.Name, converted)
 	if err == nil {
 		err = rec.Write(ctx, tx)
 	}

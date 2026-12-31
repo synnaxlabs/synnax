@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -27,7 +26,6 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -35,52 +33,18 @@ import (
 // openBenchSizes are the numbers of data channels that the open benchmarks open.
 var openBenchSizes = []int{10, 1000, 10000}
 
-// openAPI opens the framer API on layer.
-func openAPI(b *testing.B, layer *service.Layer, db *gorp.DB) *apiframer.Service {
-	b.Helper()
-	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-		DB:      db,
-		Channel: layer.Channel,
-		RBAC:    layer.RBAC,
-	}))
-	return xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:       namer,
-		DB:          db,
-		Framer:      layer.Framer,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		RBAC:        layer.RBAC,
-		Errors:      errors.NewCodec(),
-		User:        layer.User,
-		APIKey:      layer.APIKey,
-		Password:    layer.Password,
-		Rack:        layer.Rack,
-		Task:        layer.Task,
-	}))
-}
-
-// createIndexedChannels creates an index and n data channels of it, and returns the
-// keys of the data channels.
-func createIndexedChannels(
+// createDataChannels creates n stored channels and returns their keys.
+func createDataChannels(
 	ctx context.Context,
 	layer *service.Layer,
 	db *gorp.DB,
 	n int,
 ) channel.Keys {
-	index := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return layer.Channel.NewWriter(tx).Create(ctx, &index)
-	})).To(gomega.Succeed())
 	data := make([]channel.Channel, n)
 	for i := range data {
 		data[i] = channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float32T,
 		}
 	}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -106,15 +70,15 @@ func rootContext(
 	return fCtx
 }
 
-// BenchmarkReadUntimed measures a read that opens an iterator over data channels of
-// one index, with each data channel marked untimed.
+// BenchmarkReadUntimed measures a read that opens an iterator over stored channels,
+// each marked untimed.
 func BenchmarkReadUntimed(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	api := openAPI(b, layer, db)
+	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {
 			ctx := b.Context()
-			keys := createIndexedChannels(ctx, layer, db, n)
+			keys := createDataChannels(ctx, layer, db, n)
 			fCtx := rootContext(ctx, layer, db)
 			req := apiframer.ReadRequest{
 				Keys:        keys,
@@ -127,7 +91,7 @@ func BenchmarkReadUntimed(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				iter, err := res.OpenIterator(fCtx, keys, res.TimeRanges[0], nil)
+				iter, err := res.OpenIterator(fCtx, keys, res.TimeRanges[0], false)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -139,15 +103,15 @@ func BenchmarkReadUntimed(b *testing.B) {
 	}
 }
 
-// BenchmarkStreamUntimedKeyChange measures a streamer request that resends data
-// channels of one index, each marked untimed, and waits for its ack.
+// BenchmarkStreamUntimedKeyChange measures a streamer request that resends stored
+// channels, each marked untimed, and waits for its ack.
 func BenchmarkStreamUntimedKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	api := openAPI(b, layer, db)
+	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {
 			ctx := b.Context()
-			keys := createIndexedChannels(ctx, layer, db, n)
+			keys := createDataChannels(ctx, layer, db, n)
 			fCtx := rootContext(ctx, layer, db)
 			client, server := freightertestutil.NewStreams[
 				apiframer.StreamerRequest,
@@ -186,22 +150,22 @@ func BenchmarkStreamUntimedKeyChange(b *testing.B) {
 	}
 }
 
-// BenchmarkWriterOpen measures the open and close of a writer that auto indexes data
-// channels of one index.
+// BenchmarkWriterOpen measures the open and close of a writer that stamps its channels
+// on arrival.
 func BenchmarkWriterOpen(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	api := openAPI(b, layer, db)
+	api := openService(layer, db)
 	for _, n := range openBenchSizes {
 		b.Run(fmt.Sprintf("channels=%d", n), func(b *testing.B) {
 			ctx := b.Context()
-			keys := createIndexedChannels(ctx, layer, db, n)
+			keys := createDataChannels(ctx, layer, db, n)
 			fCtx := rootContext(ctx, layer, db)
 			req := apiframer.WriterRequest{
 				Config: apiframer.WriterConfig{
-					ControlSubject: control.Subject{Name: "bench"},
+					ControlSubject: control.WriterSubject{Name: "bench"},
 					Keys:           keys,
 					Start:          telem.SecondTS,
-					AutoIndex:      true,
+					ArrivalTimed:   true,
 				},
 			}
 			b.ReportAllocs()

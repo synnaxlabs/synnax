@@ -24,10 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -52,20 +50,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Where(channel.MatchNames(name)).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
-		streamer := MustSucceed(layer.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys:        channel.Keys{ch.Key()},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		defer func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		}()
-		Eventually(responses.Outlet()).Should(Receive())
+		responses := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
 		var res framer.StreamerResponse
 		for _, write := range writes {
 			write()

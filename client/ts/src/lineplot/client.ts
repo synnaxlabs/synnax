@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   linePlots: linePlotZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ linePlots: linePlotZ.array() });
 
@@ -86,7 +87,6 @@ export class Client extends actions.Retriever<
    * project also moves the line plot into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move line plots out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
@@ -131,36 +131,36 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(linePlot: New, opts?: query.WriteOptions<LinePlot[]>): Promise<LinePlot>;
+  async create(
+    linePlot: New,
+    opts?: query.CreateOptions<LinePlot[]>,
+  ): Promise<LinePlot>;
   async create(
     linePlots: New[],
-    opts?: query.WriteOptions<LinePlot[]>,
+    opts?: query.CreateOptions<LinePlot[]>,
   ): Promise<LinePlot[]>;
   async create(
     linePlots: New | New[],
-    opts: query.WriteOptions<LinePlot[]> = {},
+    opts: query.CreateOptions<LinePlot[]> = {},
   ): Promise<LinePlot | LinePlot[]> {
     const isMany = Array.isArray(linePlots);
     const optimistic = array
       .toArray(linePlots)
       .map((p) => zod.parse(linePlotZ, p, { label: "line plot" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/lineplot/create",
-              { dispatchKey, linePlots: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.linePlots);
-    return isMany ? res.linePlots : res.linePlots[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/lineplot/create",
+            { dispatchKey, linePlots: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).linePlots,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

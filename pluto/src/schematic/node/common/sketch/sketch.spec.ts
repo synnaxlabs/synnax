@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -32,6 +33,83 @@ describe("Sketch", () => {
 
     it("should round each corner at a radius above zero", () => {
       expect(Sketch.rounded(0, 0, 4, 2, 0.5).match(/A0.5 0.5/g)).toHaveLength(4);
+    });
+  });
+
+  describe("rect", () => {
+    it("should draw a rectangle from its top left", () => {
+      expect(Sketch.rect(1, 2, 4, 2)).toBe("M1 2H5V4H1Z");
+    });
+
+    it("should keep its corners within half of its shorter side", () => {
+      expect(Sketch.rect(1, 2, 4, 2, 7)).toBe(Sketch.rounded(3, 3, 4, 2, 1));
+    });
+  });
+
+  describe("rad", () => {
+    it("should convert degrees to radians", () => {
+      expect(Sketch.rad(180)).toBe(Math.PI);
+      expect(Sketch.rad(-90)).toBe(-Math.PI / 2);
+    });
+  });
+
+  describe("union", () => {
+    it("should hold both boxes", () => {
+      const a = { x0: 0, x1: 4, y0: -2, y1: 2 };
+      const b = { x0: -1, x1: 3, y0: 0, y1: 5 };
+      expect(Sketch.union(a, b)).toEqual({ x0: -1, x1: 4, y0: -2, y1: 5 });
+    });
+  });
+
+  describe("marked", () => {
+    it("should wrap a body in a group of the class", () => {
+      expect(Sketch.marked("on", "<path />")).toBe('<g class="on"><path /></g>');
+    });
+  });
+
+  describe("tint", () => {
+    it("should tint as a pipe at rest does by default", () => {
+      const d = "M0 0H1V1Z";
+      expect(Sketch.tint(d)).toBe(Sketch.tint(d, Flow.TINT.rest, Custom.SOLID));
+    });
+
+    it("should fill at the opacity and mark the medium with the class", () => {
+      const tinted = Sketch.tint("M0 0H1V1Z", Sketch.LIQUID, "medium");
+      expect(tinted).toContain('class="medium"');
+      expect(tinted).toContain('fill-opacity="0.3"');
+    });
+  });
+
+  describe("inside", () => {
+    it("should clear the ground under the medium", () => {
+      const d = "M0 0H1V1Z";
+      expect(Sketch.inside(d, Sketch.GAS, "medium")).toBe(
+        Sketch.fill(d, Sketch.GROUND) + Sketch.tint(d, Sketch.GAS, "medium"),
+      );
+    });
+  });
+
+  describe("bore", () => {
+    it("should clear the ground under the medium, both as wide as the bore", () => {
+      const [ground, medium] = Sketch.bore("M0 0H9", 6, "wall").split(/(?<=\/>)/);
+      expect(ground).toBe(Sketch.stroke("M0 0H9", Sketch.GROUND, 6, { cap: "butt" }));
+      expect(medium).toContain('class="wall"');
+      expect(medium).toContain('stroke-width="6"');
+      expect(medium).toContain(`stroke-opacity="${Flow.TINT.rest}"`);
+    });
+
+    it("should take an opacity and a cap", () => {
+      const drawn = Sketch.bore("M0 0H9", 6, "wall", Sketch.GAS, "round");
+      expect(drawn).toContain('stroke-opacity="0.1"');
+      expect(drawn.match(/stroke-linecap="round"/g)).toHaveLength(2);
+    });
+  });
+
+  describe("surfaceOf", () => {
+    it("should fill the share of the body from its floor", () => {
+      expect(Sketch.surfaceOf(-10, 30, 0)).toBe(30);
+      expect(Sketch.surfaceOf(-10, 30, 0.25)).toBe(20);
+      expect(Sketch.surfaceOf(-10, 30, 1)).toBe(-10);
     });
   });
 
@@ -70,12 +148,41 @@ describe("Sketch", () => {
     });
   });
 
+  describe("svgOf", () => {
+    const box = { x0: -10, x1: 20, y0: -5, y1: 7.00004 };
+
+    it("should put the top left of the box at the origin of the view", () => {
+      expect(Sketch.svgOf(box, "<path />")).toBe(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 12">' +
+          '<g transform="translate(10 5)"><path /></g></svg>',
+      );
+    });
+
+    it("should scale the shapes, and not the box", () => {
+      expect(Sketch.svgOf(box, "<path />", 1.375)).toBe(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 12">' +
+          '<g transform="translate(10 5) scale(1.375)"><path /></g></svg>',
+      );
+    });
+  });
+
+  describe("shareOf", () => {
+    it("should measure a point from the top left of the box", () => {
+      const box = { x0: -10, x1: 20, y0: -5, y1: 7 };
+      expect(Sketch.shareOf(box, [-10, -5])).toEqual({ x: 0, y: 0 });
+      expect(Sketch.shareOf(box, [20, 7])).toEqual({ x: 1, y: 1 });
+      const { x, y } = Sketch.shareOf(box, [0, 1]);
+      expect(x).toBeCloseTo(1 / 3, 6);
+      expect(y).toBe(0.5);
+    });
+  });
+
   describe("layout", () => {
     it("should size the drawing to the box of its sketch", () => {
-      const { svg, width } = Sketch.layout(SQUARE);
+      const { svg, width, height } = Sketch.layout(SQUARE);
       expect(svg).toContain('viewBox="0 0 20 10"');
       expect(svg).toContain('transform="translate(4 5)"');
-      expect(width).toBe(20);
+      expect({ width, height }).toEqual({ width: 20, height: 10 });
     });
 
     it("should place each handle as a share of the box", () => {
@@ -86,12 +193,24 @@ describe("Sketch", () => {
     });
   });
 
+  describe("snap", () => {
+    it("should keep a handle on the edge of a box that rounds", () => {
+      const { x1, handles } = Sketch.snap({
+        ...SQUARE,
+        x1: 10.004,
+        handles: [["1", "right", [10.004, 0.336]]],
+      });
+      expect(x1).toBe(10);
+      expect(handles).toEqual([["1", "right", [10, 0.34]]]);
+    });
+  });
+
   describe("layoutOnLine", () => {
     it("should center the drawing on the point where its pipe meets it", () => {
-      const { svg, width } = Sketch.layoutOnLine(SQUARE, [], 1);
+      const { svg, width, height } = Sketch.layoutOnLine(SQUARE, [], 1);
       expect(svg).toContain('viewBox="0 0 34 12"');
       expect(svg).toContain('transform="translate(17 6)"');
-      expect(width).toBe(34);
+      expect({ width, height }).toEqual({ width: 34, height: 12 });
     });
 
     it.each([

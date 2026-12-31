@@ -7,10 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
-import { deep } from "@synnaxlabs/x";
-import { useEffect } from "react";
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
@@ -29,30 +25,14 @@ export interface UseReturn extends Pick<z.infer<typeof symbolNode.stateZ>, "read
 }
 
 /** @returns the reading of each source of a symbol node, and a write to its sinks. */
-export const use = ({
-  aetherKey,
-  sources,
-  sinks,
-  stalenessTimeout,
-}: UseProps): UseReturn => {
-  const memoProps = useMemoDeepEqual({ sources, sinks, stalenessTimeout });
-  const { setState, methods, subscribe, getSnapshot } = Aether.useLifecycle({
+export const use = ({ aetherKey, ...props }: UseProps): UseReturn => {
+  const { methods, reported } = Aether.useControlled({
     aetherKey,
     type: symbolNode.SymbolNode.TYPE,
     schema: symbolNode.stateZ,
-    initialState: memoProps,
+    props,
     methods: symbolNode.methodsZ,
+    select: ({ readings }) => readings,
   });
-  // Each state update parses readings into a new object, so equal readings must not
-  // render again.
-  const readings = useSyncExternalStoreWithSelector(
-    subscribe,
-    getSnapshot,
-    (s) => s.readings,
-    deep.equal,
-  );
-  useEffect(() => {
-    setState((state) => ({ ...state, ...memoProps }));
-  }, [memoProps, setState]);
-  return { set: methods.set, readings };
+  return { set: methods.set, readings: reported };
 };

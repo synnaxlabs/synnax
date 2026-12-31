@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { render } from "@testing-library/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,11 +39,13 @@ vi.mock("@xyflow/react", async (importOriginal) => {
 });
 
 const boundary = (props: Partial<Handle.BoundaryProps> = {}): ReactElement => (
-  <Handle.Boundary orientation="left" {...props}>
-    <span className="react-flow__node" data-id={mocks.nodeID} data-testid="child">
-      child
-    </span>
-  </Handle.Boundary>
+  <ReactFlowProvider>
+    <Handle.Boundary orientation="left" {...props}>
+      <span className="react-flow__node" data-id={mocks.nodeID} data-testid="child">
+        child
+      </span>
+    </Handle.Boundary>
+  </ReactFlowProvider>
 );
 
 describe("Handle.Boundary", () => {

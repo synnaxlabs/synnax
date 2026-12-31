@@ -10,9 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { type border, type dimensions, type location, xy } from "@synnaxlabs/x";
 
-import { JACKET_GAP } from "@/schematic/assembly/geometry";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
+import { JACKET_GAP } from "@/schematic/node/vessels/tank/jacket";
 
 /**
  * Corner is a corner of a vessel's outline, in pixels: x is how far it runs along the
@@ -291,7 +291,8 @@ export const level = (
 ): string => edge(c, dims, strokeWidth / 2, strokeWidth / 2);
 
 /** isFlat returns true for the top and the bottom, which run across the vessel. */
-const isFlat = (side: location.Outer): boolean => side === "top" || side === "bottom";
+export const isFlat = (side: location.Outer): boolean =>
+  side === "top" || side === "bottom";
 
 /**
  * ends returns the two corners at the ends of side, each with its run along the side

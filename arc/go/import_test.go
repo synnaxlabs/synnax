@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
@@ -93,7 +94,7 @@ func get_now() {t u8} i64 ns {
     return time.now()
 }
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept time.now as a flow node with import time", func() {
@@ -102,7 +103,7 @@ import time
 
 trig -> time.now() -> now_out
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept multiple modules in one block", func() {
@@ -112,7 +113,7 @@ import ( time control )
 trig -> control.set_authority(value=200, channel=valve_cmd)
 func get_now() i64 ns { return time.now() }
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept control.set_authority with import control", func() {
@@ -121,7 +122,7 @@ import control
 
 trig -> control.set_authority(value=200, channel=valve_cmd)
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 	})
 
@@ -132,7 +133,7 @@ import time as t
 
 trig -> t.now() -> now_out
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject the original name when aliased", func() {
@@ -152,7 +153,7 @@ import time as t
 trig -> t.now() -> now_out
 `})
 			if parseDiag != nil {
-				Expect(parseDiag.Ok()).To(BeTrue())
+				Expect(parseDiag).To(HaveNoDiagnostics())
 			}
 			root := symbol.NewRoot(nil, stl.NewSymbols())
 			for i := range chans {
@@ -160,7 +161,7 @@ trig -> t.now() -> now_out
 				root.Parent.AddChild(&s)
 			}
 			i, d := text.Analyze(context.Background(), t, root)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 			var found bool
 			for _, n := range i.Nodes {
 				if n.Type == "time.now" {
@@ -198,7 +199,6 @@ import time
 func double() {v f64} f64 { return v * 2 }
 sensor -> double() -> output
 `, chans)
-			Expect(d.Ok()).To(BeTrue())
 			Expect(*d).To(HaveLen(1))
 			Expect((*d)[0].Severity).To(Equal(protocol.DiagnosticSeverityWarning))
 			Expect(messages(d)).To(ContainSubstring(`unused import: "time"`))
@@ -314,7 +314,7 @@ import control
 trig -> control.set_authority(value=200, channel=valve_cmd)
 func get_now() i64 ns { return time.now() }
 `, chans)
-			Expect(d.Ok()).To(BeTrue(), messages(d))
+			Expect(d).To(HaveNoDiagnostics())
 		})
 	})
 

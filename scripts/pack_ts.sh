@@ -26,11 +26,28 @@ pnpm build:"$package"
 deps=$(pnpm --filter "@synnaxlabs/$package" exec node -p \
     'Object.keys(require("./package.json").dependencies ?? {}).join("\n")' \
     | sed -n 's|^@synnaxlabs/||p')
+filters=()
 for name in "$package" $deps; do
     pnpm --filter "@synnaxlabs/$name" pack --out "$work/$name.tgz" > /dev/null
+    filters+=(--filter "@synnaxlabs/$name")
 done
+# Without a lockfile, a package manager installs the newest release of each other
+# dependency, so a release on the registry can change the result of the checks on an
+# unchanged commit. pins.json holds the versions in the workspace lockfile, for the
+# projects that install the tarballs.
+pins=$(pnpm "${filters[@]}" list --prod --depth 0 --json | node -e '
+    const fs = require("fs");
+    const pins = {};
+    for (const p of JSON.parse(fs.readFileSync(0, "utf8")))
+        for (const [name, d] of Object.entries(p.dependencies ?? {}))
+            if (!name.startsWith("@synnaxlabs/")) pins[name] = d.version;
+    fs.writeFileSync(process.argv[1], JSON.stringify(pins));
+    for (const [name, version] of Object.entries(pins))
+        console.log(`  "${name}": ${version}`);
+' "$work/pins.json")
 
-# The overrides keep pnpm from fetching the Synnax dependencies from the registry.
+# The overrides keep pnpm from fetching the Synnax dependencies from the registry, and
+# pin the other dependencies to the versions in the workspace lockfile.
 cd "$work"
 cat > package.json << EOF
 { "type": "module", "dependencies": { "@synnaxlabs/$package": "file:$package.tgz" } }
@@ -39,9 +56,8 @@ EOF
     echo "nodeLinker: hoisted"
     echo "trustPolicy: no-downgrade"
     echo "fetchRetries: 5"
-    if [ -n "$deps" ]; then
-        echo "overrides:"
-        for name in $deps; do echo "  \"@synnaxlabs/$name\": file:./$name.tgz"; done
-    fi
+    if [ -n "$deps$pins" ]; then echo "overrides:"; fi
+    for name in $deps; do echo "  \"@synnaxlabs/$name\": file:./$name.tgz"; done
+    if [ -n "$pins" ]; then echo "$pins"; fi
 } > pnpm-workspace.yaml
 pnpm install --reporter=silent

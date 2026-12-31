@@ -25,3 +25,18 @@ export const waitForStreamLive = async (
     ({ variant, details }) => variant === "success" && details.streamLive,
     timeout,
   );
+
+/**
+ * Resolves once the handle knows the Core is unreachable, so every later unary request
+ * rejects with a DisconnectedError before it reaches the wire.
+ */
+export const waitForUnreachable = async (
+  handle: connection.Handle,
+  timeout?: TimeSpan,
+): Promise<connection.Status> =>
+  await observe.until(
+    handle,
+    () => handle.status,
+    ({ variant, details }) => variant === "error" && details.reason === "unreachable",
+    timeout,
+  );

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -47,15 +48,9 @@ type (
 )
 
 var (
-	_ grpc.BackwardTranslator[session.CreateRequest, *grpcauth.SessionCreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.ForwardTranslator[session.CreateResponse, *grpcauth.SessionCreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.BackwardTranslator[session.DeleteRequest, *grpcauth.SessionDeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[session.CreateRequest, *grpcauth.SessionCreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[session.CreateResponse, *grpcauth.SessionCreateResponse] = createResponseTranslator{}
+	_ grpc.BackwardTranslator[session.DeleteRequest, *grpcauth.SessionDeleteRequest]  = deleteRequestTranslator{}
 )
 
 func proofBackward(p *grpcauth.Proof) (auth.Proof, error) {
@@ -138,7 +133,7 @@ func (deleteRequestTranslator) Backward(
 	for _, k := range r.Keys {
 		key, err := uuid.Parse(k)
 		if err != nil {
-			return session.DeleteRequest{}, err
+			return session.DeleteRequest{}, common.Invalid(err, "keys")
 		}
 		keys = append(keys, key)
 	}

@@ -14,7 +14,6 @@ import {
   createElementError,
   installDragEvent,
   installInnerText,
-  preloadTimeLanguage,
 } from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
@@ -38,8 +37,6 @@ class MockIntersectionObserver {
 // collection time, before any beforeAll runs.
 installTestWebSocket();
 
-preloadTimeLanguage();
-
 installDragEvent();
 
 // install puts a global that jsdom lacks on the window, as a property and not a stub,
@@ -55,22 +52,13 @@ const install = (name: string, value: unknown): void => {
 install("ResizeObserver", ResizeObserver);
 install("OffscreenCanvas", {});
 install("IntersectionObserver", MockIntersectionObserver);
-// jsdom does not implement matchMedia. Every query reports no match and never changes.
-install("matchMedia", (media: string): MediaQueryList =>
-  Object.assign(new EventTarget(), {
-    media,
-    matches: false,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-  }),
-);
 
 beforeAll(() => {
   Element.prototype.setPointerCapture = () => {};
   Element.prototype.releasePointerCapture = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollBy = () => {};
   installInnerText();
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {

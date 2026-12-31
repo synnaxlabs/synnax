@@ -28,7 +28,7 @@ from pathlib import Path
 import synnax as sy
 from framework.target_filter import TargetFilter, split_csv
 from tests.driver.ni_task import retrieve_present_device
-from tests.hitl import ethercat, modbus_relay, ni_cdaq, ni_usb6000
+from tests.hitl import can, ethercat, modbus_relay, ni_cdaq, ni_usb6000
 from tests.hitl.crio_case import CRIO
 from tests.hitl.cx_case import CX
 from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
@@ -87,7 +87,7 @@ def _address(ssh_host: str) -> str:
 def _ethercat_bus(client: sy.Synnax, timeout: sy.TimeSpan) -> object:
     return ethercat.wait_for_slaves(
         client,
-        client.racks.retrieve_embedded_rack().key,
+        client.racks.retrieve_embedded().key,
         dict(enumerate(ethercat.SLAVES, 1)),
         timeout=timeout,
     )
@@ -142,6 +142,12 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
                 "hitl/ethercat_perf",
             ),
             find=lambda t: _ethercat_bus(client, t),
+        ),
+        Hardware(
+            name="the embedded rack",
+            kind="CAN bus",
+            cases=("hitl/can", "hitl/can_perf"),
+            find=lambda t: can.find_adapters(client, timeout=t),
         ),
         Hardware(
             name=f"{modbus_relay.HOST}:{modbus_relay.PORT}",
@@ -263,7 +269,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--server", default="localhost")
     parser.add_argument("--port", type=int, default=9090)
     parser.add_argument("--username", default="synnax")
-    parser.add_argument("--password", default="seldon")
+    parser.add_argument("--password", default="synnax-test-password")
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     args = parser.parse_args(argv)

@@ -1,0 +1,96 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
+
+Key = uuid {
+    @doc value "is the key of a text style."
+}
+
+Style struct {
+    key     Key = create {
+        @doc value "is the key of the text style."
+        @key
+    }
+    handle  handle.Handle = "" {
+        @doc value """
+            names the text style in files, links, and scripts. It is unique in its
+            project.
+        """
+    }
+    name    string         {
+        @doc value           "is the name of the text style."
+        @validate min_length 1
+    }
+    size    uint8          {
+        @doc value    "is the font size in pixels."
+        @validate max 120
+        @validate min 8
+    }
+    weight  uint16         {
+        @doc value    "is the font weight, as in CSS."
+        @validate max 1000
+        @validate min 1
+    }
+    color   color.Ref?     {
+        @doc value """
+            is the color of the text, a named color or a fixed color. When absent, the
+            theme picks the color.
+        """
+    }
+    uses    resource.ID[]? {
+        @doc value     """
+            are the resources that use the text style and that the caller can read,
+            filled only when a retrieve request asks for them.
+        """
+        @go marshal    omit
+        @validate skip
+    }
+    project project.Key?   {
+        @doc value "is the project that holds the text style. Absent when global."
+    }
+
+    @doc value     "is a size, a weight, and an optional color for text, with a name."
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "text_style"
+}
+
+Ref union on type {
+    named {
+        key Key {
+            @doc value "is the key of the text style."
+        }
+
+        @doc value "is a reference to a text style."
+    }
+    fixed {
+        size   uint8  {
+            @doc value    "is the font size in pixels."
+            @validate max 120
+            @validate min 8
+        }
+        weight uint16 {
+            @doc value    "is the font weight, as in CSS."
+            @validate max 1000
+            @validate min 1
+        }
+
+        @doc value "is a size and a weight with no name."
+    }
+
+    @doc value  """
+        is the size and weight of an item's text: a text style or fixed values.
+    """
+    @go marshal
+}

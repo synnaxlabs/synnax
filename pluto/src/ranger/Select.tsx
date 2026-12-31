@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/ranger/Select.css";
+
 import type { ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as Base } from "@synnaxlabs/lyra/select";
+import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
+import { primitive, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
@@ -23,7 +26,7 @@ import { Flux } from "@/flux";
 import { Label } from "@/label";
 import { Breadcrumb } from "@/ranger/Breadcrumb";
 import { HaulPreview } from "@/ranger/HaulPreview";
-import { useResult } from "@/ranger/queries";
+import { missingText, useResult } from "@/ranger/queries";
 import { HAUL_TYPE } from "@/ranger/types";
 
 export interface SelectProps
@@ -50,6 +53,10 @@ export const Select = ({
   triggerProps,
   ...rest
 }: SelectProps): ReactElement => {
+  const { value } = rest;
+  const missing = missingText(
+    useResult(primitive.isZero(value) ? null : { key: value }),
+  );
   const { data, subscribe, getItem, status, more, search } = Flux.useList(
     (client) => client.ranges,
     { name: "ranges", filter, query },
@@ -57,7 +64,9 @@ export const Select = ({
   const resolve = Color.useResolve();
   const renderHaulPreview = (entry: unknown): ReactNode => {
     const range = entry as ranger.Payload;
-    return <HaulPreview range={range} color={resolve(range.color)} />;
+    return (
+      <HaulPreview range={range} now={TimeStamp.now()} color={resolve(range.color)} />
+    );
   };
   return (
     <Base.Single<ranger.Key, ranger.Payload | undefined>
@@ -66,7 +75,11 @@ export const Select = ({
       icon={<Icon.Range />}
       itemHeight={45}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderHaulPreview, ...triggerProps }}
+      triggerProps={{
+        renderHaulPreview,
+        ...triggerProps,
+        ...(missing != null && { placeholder: missing }),
+      }}
       {...rest}
       resourceName="range"
       data={data}
@@ -82,6 +95,8 @@ export const Select = ({
 };
 
 const DIALOG_PROPS: Dialog.DialogProps = { style: { width: 800 } };
+
+const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
 
 interface ListItemProps extends List.ItemProps<ranger.Key> {
   showParent?: boolean;
@@ -112,11 +127,21 @@ const ListItem = ({
         parent={parent}
         showParent={showParent}
         timeRange={timeRange}
+        overflow="clip"
       />
-      <Flex.Box x>
-        {showLabels && <Label.Tags keys={item.labels} />}
-        <Telem.Text.TimeRange level="tiny">{timeRange}</Telem.Text.TimeRange>
-      </Flex.Box>
+      {showLabels && item.labels.length > 0 && (
+        <Tag.Tags
+          variant="text"
+          noun={LABELS}
+          propagateClick
+          className={CSS.BE("range", "labels")}
+        >
+          <Label.Tags keys={item.labels} />
+        </Tag.Tags>
+      )}
+      <Telem.Text.TimeRange level="tiny" shrink={0}>
+        {timeRange}
+      </Telem.Text.TimeRange>
     </Base.Item>
   );
 };

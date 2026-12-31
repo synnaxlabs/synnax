@@ -15,13 +15,12 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 )
 
 // TouchParens removes the space between each name and its paren, except after an arrow.
-func TouchParens(src string, cfgs ...parser.Config) string {
-	lexer := parser.NewLexer(src, parser.ConfigOf(cfgs...))
+func TouchParens(src string) string {
+	lexer := parser.NewLexer(src, StoredConfig(src))
 	lexer.RemoveErrorListeners()
 	var tokens []antlr.Token
 	for _, t := range lexer.GetAllTokens() {
@@ -92,13 +91,11 @@ func gapBeforeParen(runes []rune, tokens []antlr.Token, i int) bool {
 	return true
 }
 
-// NewParenMigration returns the migration that runs TouchParens on each calculation.
-func NewParenMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewEntry(
-		"v63_touch_calculation_parens",
-		func(_ context.Context, c Channel) (Channel, error) {
-			c.Expression = TouchParens(c.Expression, cfg)
-			return c, nil
-		},
-	)
-}
+// ParenMigration runs TouchParens on each calculation.
+var ParenMigration = migrate.NewEntry(
+	"v63_touch_calculation_parens",
+	func(_ context.Context, c Channel) (Channel, error) {
+		c.Expression = TouchParens(c.Expression)
+		return c, nil
+	},
+)

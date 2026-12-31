@@ -52,7 +52,7 @@ var Migration = migrate.New(
 				deleted = append(deleted, old.Key)
 				continue
 			}
-			if err = writer.Set(ctx, &v); err != nil {
+			if err := writer.Set(ctx, &v); err != nil {
 				return err
 			}
 		}

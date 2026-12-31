@@ -15,19 +15,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -45,16 +46,9 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc = env.Rack
 		svc, secrets, certs = openService(ctx, db, stat, rackSvc, nil)
 		tx = DeferClose(db.OpenTx())
 		Expect(rackSvc.NewWriter(tx).Apply(
@@ -76,7 +70,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
@@ -88,7 +82,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Sift CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -115,7 +109,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,
-			Name:      "Sift Production",
+			Name:      "Sift Production " + uuid.New().String(),
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: tlsTransport(nil, nil),
 			APIKey:    new(createSecret(ctx)),
@@ -149,6 +143,48 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)
 		return s, err
 	}
+
+	svctestutil.DescribeHandles(func(
+		ctx SpecContext,
+	) svctestutil.Handles[environment.Key, *environment.Environment] {
+		return svctestutil.Handles[environment.Key, *environment.Environment]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *environment.Environment {
+				r := newEnvironment(ctx)
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *environment.Environment) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *environment.Environment, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *environment.Environment) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key environment.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, environment.NewSetAction(
+					environment.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*environment.Environment, error) {
+				match, err := environment.MatchWhere(environment.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []environment.Environment
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {
@@ -360,7 +396,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an API key file of another rack", func(ctx SpecContext) {
 			other := createRack(ctx, environment.Integration)
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     other,
 			}}
@@ -386,7 +422,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
 			st := MustSucceed(retrieveStatus(ctx, e.Key))
 			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Name).To(Equal("Sift Production"))
+			Expect(st.Name).To(Equal(e.Name))
 			Expect(st.Message).To(Equal("API key not set"))
 			Expect(st.Description).
 				To(Equal("Set an API key on this environment to connect to Sift."))
@@ -470,7 +506,7 @@ var _ = Describe("Service", func() {
 		createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 			GinkgoHelper()
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     r,
 			}}

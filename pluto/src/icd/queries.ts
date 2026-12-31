@@ -52,6 +52,8 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 
 export const useName = createSelector(({ name }) => name);
 
+export const useProject = createSelector(({ project }) => project);
+
 export type ListQuery = icd.RetrieveMultipleParams;
 
 /** Every ICD that the query matches, kept live. */
@@ -72,6 +74,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, icd.ICD>
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.icds.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });
@@ -123,7 +126,7 @@ export const { useUpdate: useImportNew } = Flux.createUpdate<ImportNewParams, ic
   name: RESOURCE_NAME,
   verbs: IMPORT_VERBS,
   update: async ({ client, data: { name, format, data } }) =>
-    await client.icds.import({ name }, data, format),
+    await client.icds.import({ name }, data, format, { renameIfTaken: true }),
 });
 
 export const formSchema = icd.icdZ.pick({ name: true, messages: true, framing: true });

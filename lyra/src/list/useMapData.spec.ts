@@ -179,14 +179,17 @@ describe("useMapData", () => {
   });
 
   describe("subscribe functionality", () => {
-    it("should notify listener when subscribed item changes", async () => {
+    const subscribeTo = async (key: string) => {
       const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
       const listener = vi.fn();
-
       const unsubscribe = await act(async () =>
-        result.current.subscribe(listener, "1"),
+        result.current.subscribe(listener, key),
       );
+      return { result, listener, unsubscribe };
+    };
+
+    it("should notify listener when subscribed item changes", async () => {
+      const { result, listener, unsubscribe } = await subscribeTo("1");
 
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
 
@@ -248,13 +251,7 @@ describe("useMapData", () => {
     });
 
     it("should not notify listener for different key", async () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
-      const listener = vi.fn();
-
-      const unsubscribe = await act(async () =>
-        result.current.subscribe(listener, "1"),
-      );
+      const { result, listener, unsubscribe } = await subscribeTo("1");
 
       const item: TestItem = { key: "2", name: "Banana", value: 5 };
 
@@ -268,13 +265,7 @@ describe("useMapData", () => {
     });
 
     it("should handle unsubscription", async () => {
-      const { result } = renderHook(() => List.useMapData<string, TestItem>());
-
-      const listener = vi.fn();
-
-      const unsubscribe = await act(async () =>
-        result.current.subscribe(listener, "1"),
-      );
+      const { result, listener, unsubscribe } = await subscribeTo("1");
 
       const item: TestItem = { key: "1", name: "Apple", value: 10 };
 

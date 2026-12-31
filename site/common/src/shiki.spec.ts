@@ -67,6 +67,51 @@ describe("shiki", () => {
       expect(html).toContain(`color:${color(tokens.function)}">wait</span>`);
     });
 
+    it("should color for as a function after a module name", async () => {
+      const render = await highlighter([grammar]);
+      const html = render("x -> stable.for(duration=1s)\nstage hold {}", "arc");
+      expect(html).toContain(`color:${color(tokens.function)}">for</span>`);
+      expect(html).toContain(`color:${color(tokens.keyword)}">stage</span>`);
+    });
+
+    it("should color for as a keyword at the start of a loop", async () => {
+      const html = (await highlighter([grammar]))("for i in range(3) {}", "arc");
+      expect(html).toContain(`color:${color(tokens.keyword)}">for</span>`);
+    });
+
+    it.each([
+      ["a flow", "'stand_a.Stand A.pt-01' -> out", "'stand_a.Stand A.pt-01'"],
+      ["an expression", "x = 2 * 'Stand A.pt'", "'Stand A.pt'"],
+      ["a for statement", "for i in range('Stand A.pt') {}", "'Stand A.pt'"],
+      ["a placeholder", `x = f"{'Stand A.pt'} psi"`, "'Stand A.pt'"],
+    ])("should color a channel path in quotes in %s", async (_, code, path) => {
+      const html = (await highlighter([grammar]))(code, "arc");
+      const span = `color:${color(tokens.channel)}">`;
+      const at = html.indexOf(span);
+      expect(at).toBeGreaterThan(-1);
+      expect(html.slice(at + span.length).replaceAll("&#39;", "'")).toMatch(
+        new RegExp(`^ ?${path}</span>`),
+      );
+    });
+
+    it("should end an unclosed channel path at the end of its line", async () => {
+      const html = (await highlighter([grammar]))("x = 'Stand A\nreturn 1.0", "arc");
+      expect(html).toContain(`color:${color(tokens.keyword)}">return</span>`);
+    });
+
+    it.each(["// Note", "/* Note */"])(
+      "should color the Arc comment %s with the Console palette",
+      async (code) => {
+        const html = (await highlighter([grammar]))(code, "arc");
+        expect(html).toContain(`color:${color(tokens.comment)}">${code}</span>`);
+      },
+    );
+
+    it("should leave the comments of other languages to CSS", async () => {
+      const html = (await highlighter(["python"]))("# Note", "python");
+      expect(html).toContain('color:var(--astro-code-token-comment)"># Note</span>');
+    });
+
     it("should leave other languages on the CSS variable theme", async () => {
       const render = await highlighter(["python"]);
       const html = render("def f():\n    return 1", "python");

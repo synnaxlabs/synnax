@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -92,7 +93,7 @@ func queueUpload(
 	if err != nil {
 		return "", err
 	}
-	if err = ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
+	if err := ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
 		return "", err
 	}
 	name, tr, err := uploadSpan(ctx, cfg, args)
@@ -113,7 +114,7 @@ func queueUpload(
 			Asset:     args.Asset,
 		},
 	}
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return cfg.Status.NewWriter(tx).Set(ctx, &s)
 	}); err != nil {
 		return "", err
@@ -239,6 +240,16 @@ func (up *upload) attach(e *ingest.Engine) {
 	if up.stopped {
 		e.Stop()
 	}
+}
+
+// dropped returns the errors of the channels that the engine of up left out.
+func (up *upload) dropped() []error {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if up.engine == nil {
+		return nil
+	}
+	return up.engine.Dropped()
 }
 
 // openUploader opens the uploader of rk. Its run starts the uploads. The caller must
@@ -392,6 +403,9 @@ func (u *uploader) schedule(ctx context.Context) error {
 		return cmp.Compare(a.Key, b.Key)
 	})
 	for _, s := range pending {
+		if s.Details.Ended {
+			continue
+		}
 		env := s.Details.Device
 		if _, busy := u.running[env]; busy {
 			continue
@@ -423,7 +437,7 @@ func (u *uploader) runUpload(ctx context.Context, up *upload, s UploadStatus) {
 	err := u.sendRecovered(ctx, up, &s)
 	ctx, cancel := up.bound(ctx)
 	defer cancel()
-	u.finish(ctx, &s, err)
+	u.finish(ctx, up, &s, err)
 }
 
 // sendRecovered connects to the environment of s, sends its data, and makes the run of
@@ -464,7 +478,7 @@ func (u *uploader) sendRecovered(
 		}
 	}()
 	up.attach(e)
-	if err = e.Upload(
+	if err := e.Upload(
 		ctx,
 		s.Details.TimeRange,
 		fromPositions(s.Details.Positions),
@@ -480,18 +494,30 @@ func (u *uploader) sendRecovered(
 
 // finish writes the final status of the upload. A stopped upload keeps its pending
 // status so that it resumes.
-func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
-	switch {
-	case ctx.Err() != nil:
+func (u *uploader) finish(
+	ctx context.Context,
+	up *upload,
+	s *UploadStatus,
+	err error,
+) {
+	if ctx.Err() != nil {
 		return
+	}
+	s.Details.Ended = true
+	switch {
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"
-		s.Description = err.Error()
+		s.Description = task.ErrorText(err)
 	default:
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"
 		s.Description = uploadProgress(s.Details)
+		if dropped := up.dropped(); len(dropped) > 0 {
+			s.Variant = status.VariantWarning
+			s.Message = "Uploaded to Sift without some channels"
+			s.Description += " " + leftOut(dropped)
+		}
 	}
 	u.write(ctx, s)
 }
@@ -503,6 +529,11 @@ func (u *uploader) open(
 	s *UploadStatus,
 ) (*grpc.ClientConn, *ingest.Engine, error) {
 	d := &s.Details
+	if len(d.Channels) == 0 {
+		return nil, nil, validate.Errorf(
+			"The upload has no channels left to send. Start a new upload.",
+		)
+	}
 	conn, err := u.connect(ctx, d.Device)
 	if err != nil {
 		return nil, nil, err
@@ -528,6 +559,7 @@ func (u *uploader) open(
 		Conn:               conn,
 		Asset:              d.Asset,
 		Keys:               d.Channels,
+		TimeRange:          d.TimeRange,
 		CheckpointInterval: u.cfg.CheckpointInterval,
 		Retry:              u.cfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
@@ -638,11 +670,11 @@ func sampleCount(n uint64) string {
 
 func toPositions(p ingest.Positions) []Position {
 	positions := make([]Position, 0, len(p))
-	for index, t := range p {
-		positions = append(positions, Position{Index: index, Time: t})
+	for key, t := range p {
+		positions = append(positions, Position{Channel: key, Time: t})
 	}
 	slices.SortFunc(positions, func(a, b Position) int {
-		return cmp.Compare(a.Index, b.Index)
+		return cmp.Compare(a.Channel, b.Channel)
 	})
 	return positions
 }
@@ -650,7 +682,7 @@ func toPositions(p ingest.Positions) []Position {
 func fromPositions(positions []Position) ingest.Positions {
 	p := make(ingest.Positions, len(positions))
 	for _, pos := range positions {
-		p[pos.Index] = pos.Time
+		p[pos.Channel] = pos.Time
 	}
 	return p
 }

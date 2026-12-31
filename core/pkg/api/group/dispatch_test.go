@@ -10,6 +10,7 @@
 package group_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,6 +27,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -113,7 +115,7 @@ var _ = Describe("Dispatch", func() {
 		}))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
-		Expect(src).To(Equal(fn(name)))
+		Expect(src.Source).To(Equal(fn(name)))
 	})
 
 	DescribeTable(
@@ -146,7 +148,7 @@ var _ = Describe("Dispatch", func() {
 			})).Error().To(match)
 			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(g.Name)))
+			Expect(src.Source).To(Equal(fn(g.Name)))
 		},
 		Entry("a subject that cannot retrieve the Arc", false),
 		Entry("a subject that can retrieve the Arc", true),
@@ -186,4 +188,57 @@ var _ = Describe("Dispatch", func() {
 			return []group.Action{setParent(group.Group{Key: uuid.New()})}
 		}),
 	)
+
+	Describe("in an open transaction", func() {
+		// timeout makes a spec fail when the dispatch waits for the lock that its own
+		// transaction holds.
+		const timeout = SpecTimeout(30 * time.Second)
+		// dispatchIn renames the group with key as u in tx, as a batch does.
+		dispatchIn := func(
+			ctx SpecContext,
+			tx gorp.Tx,
+			u user.User,
+			key group.Key,
+			name string,
+		) error {
+			_, err := apiSvc.Dispatch(AuthedCtx(ctx, u), tx, apigroup.DispatchRequest{
+				Key:     key,
+				Actions: []group.Action{setName(name)},
+			})
+			return err
+		}
+
+		It("Should rename a group", timeout, func(ctx SpecContext) {
+			g := newGroup(ctx, resource.TypeRange, nil)
+			u := newUser(ctx, grant(update, g.ResourceID()))
+			name := "renamed-" + uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return dispatchIn(ctx, tx, u, g.Key, name)
+			})).To(Succeed())
+			Expect(retrieve(ctx, g.Key).Name).To(Equal(name))
+		})
+
+		It("Should check access before it reads the group", timeout, func(
+			ctx SpecContext,
+		) {
+			u, missing := newUser(ctx), uuid.New()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return dispatchIn(ctx, tx, u, missing, "missing")
+			})).To(Denied(u, access.ActionUpdate, group.ResourceID(missing)))
+		})
+
+		It("Should leave the check of a group that the transaction creates to the "+
+			"end of the transaction", timeout, func(ctx SpecContext) {
+			u := newUser(ctx)
+			g := group.Group{Name: "first", Scope: resource.TypeRange}
+			name := "renamed-" + uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				return dispatchIn(ctx, tx, u, g.Key, name)
+			})).To(Succeed())
+			Expect(retrieve(ctx, g.Key).Name).To(Equal(name))
+		})
+	})
 })

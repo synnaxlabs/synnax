@@ -23,6 +23,6 @@ export type EnvironmentFilter = (env: Environment) => boolean;
  * or equal to the given threshold.
  */
 export const envThresholdFilter =
-  (treshold: Environment): EnvironmentFilter =>
+  (threshold: Environment): EnvironmentFilter =>
   (env: Environment) =>
-    ENVIRONMENTS.indexOf(env) >= ENVIRONMENTS.indexOf(treshold);
+    ENVIRONMENTS.indexOf(env) >= ENVIRONMENTS.indexOf(threshold);

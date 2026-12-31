@@ -10,33 +10,18 @@
 package checkpoint_test
 
 import (
-	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// headSyncFailFS fails the second sync of the head file name, the sync of its header
-// sector, and keeps every other call.
-type headSyncFailFS struct {
-	xfs.FS
-	name string
-}
-
-func (f headSyncFailFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != f.name {
-		return file, err
-	}
-	return &headFailFile{File: file}, nil
-}
 
 // partNames returns the names of the part files in the root of fs, in order.
 func partNames(fs xfs.FS) []string {
@@ -52,11 +37,15 @@ func partNames(fs xfs.FS) []string {
 }
 
 // partOwner returns an owner of fs that moves every sealed segment to a part, and the
-// calls of its OnFailed hook. The owner runs until stop.
-func partOwner(fs xfs.FS) (c *checkpoint.Owner, failed *calls, stop func() error) {
+// calls of its OnFailed hook. Each of opts changes its config. The owner runs until
+// stop.
+func partOwner(
+	fs xfs.FS,
+	opts ...func(*checkpoint.Config),
+) (c *checkpoint.Owner, failed *calls, stop func() error) {
 	GinkgoHelper()
 	failed = &calls{}
-	c = MustSucceed(checkpoint.New(checkpoint.Config{
+	cfg := checkpoint.Config{
 		FS:         fs,
 		DB:         db,
 		LogSize:    logSize,
@@ -64,7 +53,11 @@ func partOwner(fs xfs.FS) (c *checkpoint.Owner, failed *calls, stop func() error
 		OnFailed:   failed.on,
 		Executor:   goExec,
 		PartSize:   1,
-	}))
+	}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	c = MustSucceed(checkpoint.New(cfg))
 	return c, failed, running(c, failed)
 }
 
@@ -72,7 +65,7 @@ func partOwner(fs xfs.FS) (c *checkpoint.Owner, failed *calls, stop func() error
 func keys(fs xfs.FS, generation uint64) []uint32 {
 	GinkgoHelper()
 	h, s := MustSucceed2(checkpoint.Read(fs, generation))
-	MustSucceed(checkpoint.LoadParts(fs, h, s))
+	MustSucceed(scanParts(fs, h, s))
 	out := make([]uint32, 0, len(s.Channels))
 	for _, ch := range s.Channels {
 		out = append(out, ch.Key)
@@ -81,25 +74,6 @@ func keys(fs xfs.FS, generation uint64) []uint32 {
 }
 
 var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func() {
-	It("Should keep each part that the older head names, so that a recovery that "+
-		"falls back to the older head still loads it", func() {
-		fs := xfs.NewMem()
-		// The logs of generations 2 and 3 exist, so head 2 is the older head that the
-		// clean of switch 3 keeps.
-		for _, g := range []uint64{2, 3} {
-			f := MustSucceed(fs.Open(log.Name(g), os.O_CREATE|os.O_RDWR))
-			Expect(f.Close()).To(Succeed())
-		}
-		c, _, stop := partOwner(fs)
-		c.Head(2, withSealed(sealed(1, 10)))
-		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
-		// Segment 1 is gone at switch 3, so no record of the part of head 2 lives.
-		c.Head(3, withSealed(sealed(2, 20)))
-		Expect(stop()).To(Succeed())
-		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
-		Expect(loadIDs(fs, 2)).To(Equal([]uint64{1, 100}))
-	})
-
 	It("Should drop the records of a key that the state no longer holds from a part "+
 		"that the switch keeps", func() {
 		fs := xfs.NewMem()
@@ -111,9 +85,14 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 		c.Head(2, s)
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(keys(fs, 2)).To(Equal([]uint32{5, 6}))
-		// Key 6 is gone at switch 3. Three of the four records of the part live, so
-		// the switch keeps the part.
-		c.Head(3, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+		// A Drop of key 6 kills all its records at switch 3. Three of the four records
+		// of the part live, so the switch keeps the part.
+		dropped := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		dropped.Kills = append(
+			dropped.Kills,
+			state.Kill{Key: 6, All: true, Generation: 3},
+		)
+		c.Head(3, dropped)
 		Expect(stop()).To(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
 		Expect(keys(fs, 3)).To(Equal([]uint32{5}))
@@ -121,21 +100,51 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 	})
 
 	It("Should write a part again under a new identity when exactly half of its "+
-		"records are dead", func() {
+		"records are dead, and hand the old part to OnParted once neither of the "+
+		"last two heads names it", func() {
 		fs := xfs.NewMem()
-		c, _, stop := partOwner(fs)
+		var (
+			mu sync.Mutex
+			// dropped holds the parts that each switch dropped, in switch order.
+			dropped [][]uint64
+		)
+		c, _, stop := partOwner(fs, func(cfg *checkpoint.Config) {
+			cfg.OnParted = func(
+				_ uint64,
+				_ []state.Tag,
+				_ []state.PartRange,
+				_ []state.Part,
+				_ []state.Kill,
+				ids []uint64,
+			) {
+				mu.Lock()
+				defer mu.Unlock()
+				dropped = append(dropped, ids)
+			}
+		})
 		c.Head(2, withSealed(sealed(1, 10), sealed(2, 20)))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
 		Expect(partNames(fs)).To(Equal([]string{partFile}))
-		c.Head(3, withSealed(sealed(2, 20)))
-		Expect(stop()).To(Succeed())
-		Expect(partNames(fs)).To(Equal([]string{"0000000000000002.part"}))
+		// Head 2 still names part 1, so a read may still use it after switch 3.
+		c.Head(3, withKills(withSealed(sealed(2, 20)), 3, 1))
+		Eventually(func() error { return readErr(fs, 3) }).Should(Succeed())
 		Expect(loadIDs(fs, 3)).To(Equal([]uint64{2, 100}))
+		c.Head(4, withSealed(sealed(2, 20)))
+		Expect(stop()).To(Succeed())
+		Expect(partNames(fs)).To(Equal([]string{partFile, "0000000000000002.part"}))
+		Expect(loadIDs(fs, 4)).To(Equal([]uint64{2, 100}))
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(dropped).To(HaveLen(3))
+		Expect(dropped[0]).To(BeEmpty())
+		Expect(dropped[1]).To(BeEmpty())
+		Expect(dropped[2]).To(Equal([]uint64{1}))
 	})
 
 	It("Should remove the parts of a head that it could not write, and name only "+
 		"parts on disk in the next head", func() {
-		fs := headSyncFailFS{FS: xfs.NewMem(), name: checkpoint.Name(2)}
+		fs := Intercept(xfs.NewMem())
+		failSync(fs, isFile(checkpoint.Name(2)), 2)
 		c, failed, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		Eventually(func() int {

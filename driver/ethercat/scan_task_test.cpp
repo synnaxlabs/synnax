@@ -41,6 +41,14 @@ const engine::SlaveConfigs NO_SLAVE_CONFIGS = [](const std::string &,
     return std::pair{std::vector<engine::SavedSlave>{}, x::errors::NIL};
 };
 
+/// @brief returns a pool with one network, iface, on master.
+std::shared_ptr<engine::Pool>
+pool_of(const std::string &iface, const std::shared_ptr<testutil::Master> &master) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure(iface, master);
+    return std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+}
+
 /// @brief a filter switch that the tests do not use.
 const DisableFilter NO_FILTER = [](const std::vector<std::string> &) {
     ADD_FAILURE() << "the test turned off the filter";
@@ -121,7 +129,7 @@ protected:
         if (!masters.empty()) return masters.at(0);
         MasterResource m{
             .rack = this->rack.key,
-            .name = interface,
+            .name = make_unique_name(interface),
             .interface = interface,
         };
         EXPECT_NIL(this->client->ethercat.masters.create(m));
@@ -135,6 +143,7 @@ protected:
         auto s = ASSERT_NIL_P(from_properties(props));
         s.rack = this->rack.key;
         s.master = m.key;
+        s.name = make_unique_name(s.name);
         EXPECT_NIL(this->client->ethercat.slaves.create(s));
         auto order = m.slaves;
         while (order.size() < props.position)
@@ -175,7 +184,7 @@ protected:
                 .vendor_id = 0x1,
                 .product_code = 0x2,
                 .serial = 12345,
-                .name = "Test Module",
+                .name = " Test Module ",
                 .input_pdos = {
                     {.pdo_index = 0x1A00,
                      .index = 0x6000,
@@ -186,12 +195,7 @@ protected:
                 },
             }
         );
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
-        this->pool = std::make_shared<engine::Pool>(
-            std::move(manager),
-            NO_SLAVE_CONFIGS
-        );
+        this->pool = pool_of("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
             this->scan_task(),
@@ -208,16 +212,22 @@ protected:
         EXPECT_EQ(got.size(), 1);
         return got.at(0).status.value();
     }
+
+    /// @brief opens a reader of entry at 100 Hz that starts engine.
+    std::pair<std::unique_ptr<engine::Engine::Reader>, x::errors::Error>
+    open_reader(engine::Engine &engine) {
+        return engine.open_reader(
+            {this->entry},
+            x::telem::Rate(100),
+            1,
+            engine.begin_start(this->cancel)
+        );
+    }
 };
 
 /// @brief it should report a test command that has no interface.
 TEST_F(EtherCATScanTest, TestInterfaceCommandWithInvalidArgs) {
-    synnax::task::Task task{
-        .rack = rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(ctx, task, cfg, nullptr, NO_FILTER);
 
@@ -235,12 +245,7 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithInvalidArgs) {
 
 /// @brief it should leave a command it does not know to another handler.
 TEST_F(EtherCATScanTest, UnknownCommandNotHandled) {
-    synnax::task::Task task{
-        .rack = rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(ctx, task, cfg, nullptr, NO_FILTER);
 
@@ -285,16 +290,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithMultipleSlaves) {
         }
     );
 
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("enp3s0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+    auto pool = pool_of("enp3s0", mock_master);
 
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(this->ctx, task, cfg, pool, NO_FILTER);
 
@@ -317,15 +315,8 @@ TEST_F(EtherCATScanTest, ScanReturnsPermissionDenied) {
     mock_master->inject_scan_error(
         x::errors::Error(errors::PERMISSION_DENIED, "permission denied opening eth0")
     );
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("eth0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    auto pool = pool_of("eth0", mock_master);
+    const auto task = this->scan_task();
     Scanner scanner(this->ctx, task, ScanTaskConfig{}, pool, NO_FILTER);
     ASSERT_OCCURRED_AS(scanner.scan({}), errors::PERMISSION_DENIED);
 }
@@ -337,16 +328,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandInitError) {
         x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
     );
 
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("eth0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+    auto pool = pool_of("eth0", mock_master);
 
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(this->ctx, task, cfg, pool, NO_FILTER);
 
@@ -373,18 +357,11 @@ protected:
     void SetUp() override {
         EtherCATScanTest::SetUp();
         this->master = std::make_shared<testutil::Master>();
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
-            synnax::task::Task{
-                .rack = this->rack.key,
-                .name = "EtherCAT Scanner",
-                .type = SCAN_TASK_TYPE,
-                .internal = true,
-            },
+            this->scan_task(),
             ScanTaskConfig{},
-            std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS),
+            pool_of("eth0", this->master),
             NO_FILTER
         );
     }
@@ -711,12 +688,7 @@ TEST_F(EtherCATScanProbeTest, ReturnsAnInterfaceItCannotScanAsAPartialScan) {
 /// packet capture library is missing.
 TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
     Factory factory(std::unique_ptr<master::Manager>{}, this->client, this->rack.key);
-    const synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     const auto [configured, handled] = factory.configure_task(
         this->ctx,
         task,
@@ -738,11 +710,12 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// @brief it should save the master of each bus with the name of its network that the
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
-    this->master->set_name("Ethernet 2");
+    const auto network = make_unique_name("Ethernet");
+    this->master->set_name(network + " ");
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
-    EXPECT_EQ(m.name, "Ethernet 2");
-    EXPECT_EQ(m.network_name, "Ethernet 2");
+    EXPECT_EQ(m.name, network);
+    EXPECT_EQ(m.network_name, network + " ");
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
@@ -758,7 +731,8 @@ TEST_F(EtherCATScanStatusTest, SlaveOnStoppedBusShowsDiscovery) {
 TEST_F(EtherCATScanStatusTest, SavesTheIdentityOfANewSlave) {
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto s = this->slave_at(1);
-    EXPECT_EQ(s.name, "Test Module");
+    // The Core numbers the name when another slave has it.
+    EXPECT_TRUE(s.name.starts_with("Test Module"));
     EXPECT_EQ(s.serial, 12345U);
     EXPECT_EQ(s.vendor_id, 0x1U);
     EXPECT_EQ(s.product_code, 0x2U);
@@ -869,6 +843,29 @@ TEST_F(EtherCATScanStatusTest, GivesANewSlaveToASlaveWithNoSerialOnAnotherNetwor
     EXPECT_NE(this->slave_at(1).key, stored.key);
 }
 
+/// @brief it should move a slave from the master with no network, which the Core makes
+/// for an old device with none, to the network that has its serial number.
+TEST_F(EtherCATScanStatusTest, MovesASlaveWithNoNetworkToItsNetwork) {
+    const auto stored = this->store(identity(1, 0x2, 12345, "none"));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto moved = this->slave_at(1);
+    EXPECT_EQ(moved.key, stored.key);
+    EXPECT_EQ(moved.master, this->master_on().key);
+    EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should leave the master with no network and its slave in place, with no
+/// error in any scan.
+TEST_F(EtherCATScanStatusTest, LeavesTheMasterWithNoNetwork) {
+    const auto stored = this->store(identity(1, 0x2, 0, "none"));
+    for (size_t i = 0; i < 13; ++i)
+        ASSERT_NIL(this->scanner->scan({.count = i}));
+    const auto left = this->slave_at(1, "none");
+    EXPECT_EQ(left.key, stored.key);
+    EXPECT_EQ(left.master, stored.master);
+    EXPECT_EQ(this->slaves().size(), 2);
+}
+
 /// @brief it should give the slave of a serial number to one slave when slaves on two
 /// networks have the serial number.
 TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
@@ -887,6 +884,54 @@ TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
     ASSERT_NIL(scanner.scan({.count = 1}));
     EXPECT_EQ(this->slave_at(1, "eth0").key, stored.key);
     EXPECT_NE(this->slave_at(1, "eth1").key, stored.key);
+    EXPECT_EQ(this->slaves().size(), 2);
+}
+
+/// @brief it should save the slaves of the other masters when the Core refuses a
+/// master, and report the refusal.
+TEST_F(EtherCATScanTest, SavesTheSlavesBesideARefusedMaster) {
+    auto manager = std::make_unique<testutil::Manager>();
+    for (const auto *network: {"eth0", "bad interface"}) {
+        auto master = std::make_shared<testutil::Master>();
+        master->add_slave(identity(1, 0x2, 777, network));
+        manager->configure(network, master);
+    }
+    const auto pool = std::make_shared<engine::Pool>(
+        std::move(manager),
+        NO_SLAVE_CONFIGS
+    );
+    Scanner scanner(this->ctx, this->scan_task(), ScanTaskConfig{}, pool, NO_FILTER);
+    const auto err = scanner.scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("(" + std::to_string(this->rack.key) + ":bad interface)"),
+        std::string::npos
+    ) << err.data();
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should save the other slaves of a bus when the Core refuses a slave, and
+/// report the refusal.
+TEST_F(EtherCATScanStatusTest, SavesTheSlavesBesideARefusedSlave) {
+    auto refused = identity(2, 0x2, 777);
+    // The Core takes input PDOs from 0x1A00 to 0x1BFF only.
+    refused.input_pdos = {
+        {.pdo_index = 0x1000,
+         .index = 0x6000,
+         .sub_index = 1,
+         .bit_length = 16,
+         .is_input = true,
+         .data_type = x::telem::INT16_T}
+    };
+    this->master->add_slave(refused);
+    this->master->add_slave(identity(3, 0x2, 6789));
+    const auto err = this->scanner->scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("The Core refused to create Slave (1:2:777): "),
+        std::string::npos
+    ) << err.data();
     EXPECT_EQ(this->slaves().size(), 2);
 }
 
@@ -923,6 +968,65 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     EXPECT_EQ(s.key, stored.key);
     EXPECT_EQ(s.serial, 777U);
     EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should give the stored slave only to the slave that reads its serial
+/// number, when a slave of its model with an unread serial number takes its position.
+TEST_F(EtherCATScanStatusTest, GivesTheStoredSlaveToTheSlaveThatReadsItsSerial) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_NE(order.at(0), stored.key);
+    EXPECT_EQ(order.at(1), stored.key);
+    EXPECT_EQ(this->slave_at(2).serial, 777U);
+}
+
+/// @brief it should keep the stored slaves at their positions when a slave with an
+/// unread serial number and a slave that reads the serial number share a fixed serial
+/// number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAFixedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+}
+
+/// @brief it should keep the stored slaves at their positions when the master cleared
+/// the repeated serial number of the second slave, and the first slave has an unread
+/// serial number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAClearedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 0));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
+    this->master->replace_slave(1, identity(1, 0x2, 777));
+    this->master->replace_slave(2, identity(2, 0x2, 0));
+    this->master->set_starting(1, false);
+    this->master->deactivate();
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
+    const auto read = this->master_on().slaves;
+    ASSERT_EQ(read.size(), 2);
+    EXPECT_EQ(read.at(0), first.key);
+    EXPECT_EQ(read.at(1), second.key);
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
 }
 
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
@@ -1188,7 +1292,7 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
     );
     ASSERT_NIL(this->scanner->scan({.count = 18}));
     EXPECT_EQ(this->slaves().size(), 2);
-    EXPECT_EQ(this->slave_at(2).name, "Restarted Module");
+    EXPECT_TRUE(this->slave_at(2).name.starts_with("Restarted Module"));
 }
 
 /// @brief it should show a failed settings read as a warning that says the Driver tries
@@ -1205,6 +1309,20 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
         status.description,
         "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
         "in the object dictionary. The Driver tries again while no task uses the port."
+    );
+}
+
+/// @brief it should not add a second period to a failed settings read whose error ends
+/// with one.
+TEST_F(EtherCATScanStatusTest, FailedSettingsReadKeepsOnePeriod) {
+    this->master->fail_settings_read(
+        1,
+        "0x8050:00 counts 0 options. The count must be from 1 to 255."
+    );
+    EXPECT_EQ(
+        this->scan_status().description,
+        "Failed to read the settings: 0x8050:00 counts 0 options. The count must be "
+        "from 1 to 255. The Driver tries again while no task uses the port."
     );
 }
 
@@ -1396,12 +1514,7 @@ TEST_F(EtherCATScanStatusTest, DiscoveredSlavesAreNotRediscovered) {
 /// @brief it should show a slave in OP on a running bus as operational.
 TEST_F(EtherCATScanStatusTest, SlaveInOpShowsOperational) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 1);
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
@@ -1412,12 +1525,7 @@ TEST_F(EtherCATScanStatusTest, SlaveInOpShowsOperational) {
 /// description.
 TEST_F(EtherCATScanStatusTest, FaultedSlaveShowsItsALStatus) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->fault_slave(1, slave::State::SAFE_OP, "Sync manager watchdog");
     ASSERT_EVENTUALLY_TRUE(!engine->health().empty() && engine->health()[0].faulted);
@@ -1436,12 +1544,7 @@ TEST_F(EtherCATScanStatusTest, FaultedSlaveShowsItsALStatus) {
 /// the master reads no AL status code.
 TEST_F(EtherCATScanStatusTest, FaultedSlaveWithoutALStatusPointsToTheKernelLog) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->fault_slave(1, slave::State::SAFE_OP, "");
     ASSERT_EVENTUALLY_TRUE(!engine->health().empty() && engine->health()[0].faulted);
@@ -1458,12 +1561,7 @@ TEST_F(EtherCATScanStatusTest, FaultedSlaveWithoutALStatusPointsToTheKernelLog) 
 /// @brief it should show the startup parameter that a slave rejected as a sentence.
 TEST_F(EtherCATScanStatusTest, SlaveThatRejectsAStartupParameterShowsItAsASentence) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_state(1, slave::State::PRE_OP);
     this->master->fail_startup(
         1,
@@ -1487,12 +1585,7 @@ TEST_F(EtherCATScanStatusTest, SlaveThatRejectsAStartupParameterShowsItAsASenten
 /// as an error that tells why.
 TEST_F(EtherCATScanStatusTest, SlaveWithAFailedClockRestoreShowsWhy) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_state(1, slave::State::PRE_OP);
     this->master->fail_dc_restore(1, "no module latched its receive time");
     ASSERT_EVENTUALLY_TRUE(
@@ -1512,12 +1605,7 @@ TEST_F(EtherCATScanStatusTest, SlaveWithAFailedClockRestoreShowsWhy) {
 /// @brief it should show a lost slave as not responding.
 TEST_F(EtherCATScanStatusTest, LostSlaveShowsNotResponding) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_lost(1, true);
     ASSERT_EVENTUALLY_TRUE(!engine->health().empty() && engine->health()[0].lost);
     const auto status = this->scan_status();
@@ -1540,16 +1628,11 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsFailedToStart) {
     );
     this->master->refuse(2, {.reason = "refused SAFE-OP: Inconsistent settings"});
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
     ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
-    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    const auto s = std::ranges::find(got, 54321U, &SlaveResource::serial);
     ASSERT_NE(s, got.end());
     const auto status = s->status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1580,16 +1663,11 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsTheDCSyncAdvice) {
          .advice = slave::DC_SYNC_ADVICE}
     );
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
     ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
-    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    const auto s = std::ranges::find(got, 54321U, &SlaveResource::serial);
     ASSERT_NE(s, got.end());
     const auto status = s->status.value();
     EXPECT_EQ(
@@ -1605,12 +1683,7 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsTheDCSyncAdvice) {
 /// to OP.
 TEST_F(EtherCATScanStatusTest, SlaveLeavingOpShowsAWarning) {
     const auto engine = ASSERT_NIL_P(this->pool->acquire("eth0"));
-    const auto reader = ASSERT_NIL_P(engine->open_reader(
-        {this->entry},
-        x::telem::Rate(100),
-        1,
-        engine->begin_start(this->cancel)
-    ));
+    const auto reader = ASSERT_NIL_P(this->open_reader(*engine));
     this->master->set_slave_transition_failure(1, slave::State::OP);
     this->master->set_slave_state(1, slave::State::PRE_OP);
     ASSERT_EVENTUALLY_TRUE(
@@ -1835,12 +1908,7 @@ protected:
     void serve() {
         this->master = std::make_shared<testutil::Master>();
         this->master->add_slave(this->props);
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
-        this->pool = std::make_shared<engine::Pool>(
-            std::move(manager),
-            NO_SLAVE_CONFIGS
-        );
+        this->pool = pool_of("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
             this->scan_task(),
@@ -2068,7 +2136,7 @@ TEST_F(EtherCATScanModeTest, SetStandaloneWritesTheSwitchToTheSlave) {
     this->start(true);
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax only");
+    EXPECT_EQ(status.message, "Switched " + this->stored().name + " to Synnax only");
     EXPECT_EQ(
         status.description,
         "Restart the power of the device in slot 1 to finish."
@@ -2230,7 +2298,7 @@ TEST_F(EtherCATScanModeTest, SetStandaloneAsksForNoRestartWhenTheEntriesChange) 
     this->master->replace_after_write(1, switched);
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax only");
+    EXPECT_EQ(status.message, "Switched " + this->stored().name + " to Synnax only");
     EXPECT_EQ(status.description, "The device in slot 1 runs Synnax only now.");
 }
 
@@ -2244,7 +2312,10 @@ TEST_F(EtherCATScanModeTest, SetStandaloneReportsASwitchThatTheSlaveDidNotSave) 
     );
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax until a power restart");
+    EXPECT_EQ(
+        status.message,
+        "Switched " + this->stored().name + " to Synnax until a power restart"
+    );
     EXPECT_EQ(
         status.description,
         "The device in slot 1 did not save the switch, so it goes back to its saved "
@@ -2266,7 +2337,10 @@ TEST_F(EtherCATScanModeTest, SetStandaloneReportsASaveWithNoResponseAsNotConfirm
     );
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax with no confirmed save");
+    EXPECT_EQ(
+        status.message,
+        "Switched " + this->stored().name + " to Synnax with no confirmed save"
+    );
     EXPECT_EQ(
         status.description,
         "The device in slot 1 did not confirm the save of the switch, so it can go "
@@ -2434,7 +2508,8 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        "Test Module is not on Ethernet 2. Check its power and cabling."
+        "Module " + this->stored().name +
+            " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

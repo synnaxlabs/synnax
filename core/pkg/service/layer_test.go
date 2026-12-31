@@ -13,6 +13,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +31,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -41,7 +45,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -71,6 +77,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -81,13 +88,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	pagerdutyv2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	panelv0 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	projectv0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicv0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -105,11 +112,13 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/lifetime"
@@ -122,6 +131,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -152,6 +164,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// forgetApplied records in db that the migration of the layer with key has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration.Composition")
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
 }
 
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
@@ -231,17 +256,39 @@ func storeReadConfigV4(
 		types.Name[httpv4.ReadConfig](),
 		httpv3.Migration.Key(),
 		httpv4.Migration.Key(),
+		"v61_dangling_references",
 	)
 	b, err := json.Marshal(config)
 	if err != nil {
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key
 	return gorp.WrapWriter[uuid.UUID, *httpv4.ReadConfig](db).Set(ctx, &cfg)
+}
+
+// createLegacyUser stores a user and its bcrypt password as a Core before 0.59 did.
+func createLegacyUser(
+	ctx context.Context,
+	node testutil.Node,
+	username, pwd string,
+) userv0.User {
+	GinkgoHelper()
+	u := userv0.User{Key: uuid.New(), Username: username}
+	hash := MustSucceed(bcrypt.GenerateFromPassword([]byte(pwd), bcrypt.MinCost))
+	Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+		Set(ctx, &ontology.Resource{ID: u.ResourceID()})).To(Succeed())
+	legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+	Expect(gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &u)).
+		To(Succeed())
+	Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
+		ctx,
+		&authv0.SecureCredentials{Username: username, Password: hash},
+	)).To(Succeed())
+	return u
 }
 
 var _ = Describe("Layer", func() {
@@ -299,10 +346,8 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 		}
@@ -331,10 +376,8 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -376,7 +419,7 @@ var _ = Describe("Layer", func() {
 				HaveField("Message", "Channels exceed the license limit"),
 				HaveField(
 					"Description",
-					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+					ContainSubstring(fmt.Sprintf("Limit is %d channels", limit)),
 				),
 			)))
 		})
@@ -412,10 +455,8 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -424,10 +465,8 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -562,7 +601,6 @@ var _ = Describe("Layer", func() {
 					Serial:     470010001,
 					Connection: labjackdevice.ConnectionUSB,
 					Model:      labjackdevice.ModelT7,
-					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 				}
 				Expect(gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
 					Entry(&d).
@@ -654,8 +692,7 @@ var _ = Describe("Layer", func() {
 			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			lifetimes := lifetime.NewStack()
 			serviceLife := layer.Start(ctx, lifetimes)
-			Expect(lifetimes.Await(ctx, layer.Driver.Ready(), layer.Signals.Ready())).
-				To(BeTrue())
+			Expect(layer.AwaitReady(ctx, lifetimes)).To(BeTrue())
 			Expect(serviceLife.Err()).To(Succeed())
 			Expect(lifetimes.Stop(ctx)).To(Succeed())
 			Expect(lifetimes.Closed("driver")).To(BeTrue())
@@ -672,6 +709,17 @@ var _ = Describe("Layer", func() {
 			Eventually(lifetimes.Failed()).Should(BeClosed())
 			Expect(lifetimes.Stop(ctx)).
 				To(MatchError(ContainSubstring("driver: run called twice")))
+		})
+	})
+
+	Describe("AwaitReady", func() {
+		It("Should not report a Layer that never starts as ready", func(
+			ctx SpecContext,
+		) {
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(layer.AwaitReady(ended, lifetime.NewStack())).To(BeFalse())
 		})
 	})
 
@@ -704,21 +752,32 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			key := uint32(ch.Key())
+			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
+				Clock:    key,
+				Start:    telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+				key,
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			live := SatisfyAll(HaveField("Key", key), HaveField("Deleted", BeFalse()))
+			Expect(node.Storage.TS.Keys()).To(ContainElement(live))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
 			})).To(Succeed())
 			Eventually(func(g Gomega) {
-				g.Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
+				g.Expect(node.Storage.TS.Keys()).ToNot(ContainElement(live))
 				var pending []channel.PendingDrop
 				g.Expect(gorp.BindValues(
 					gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
@@ -730,23 +789,27 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
-	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		var ch channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchNames("sy_range_set")).
-			Entry(&ch).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:           channel.Keys{ch.Key()},
-			Start:          telem.SecondTS,
-			ControlSubject: testSubject,
-		})).Error().To(MatchError(fmt.Sprintf(
-			"channel %d holds changes that only the Core writes: validation error",
-			ch.Key(),
-		)))
-	})
+	DescribeTable("Should refuse a framer writer on a channel that the Core publishes",
+		func(ctx SpecContext, name string) {
+			node := testutil.NewNode(ctx)
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(fmt.Sprintf(
+				"channel %d holds changes that only the Core writes: validation error",
+				ch.Key(),
+			)))
+		},
+		Entry("of a table", "sy_range_set"),
+		Entry("of an observable", "sy_control"),
+	)
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -1012,6 +1075,7 @@ var _ = Describe("Layer", func() {
 				Expect(cfg.Endpoints).To(HaveLen(1))
 				ep := cfg.Endpoints[0]
 				Expect(ep.Messages).To(HaveLen(1))
+				Expect(ep.Request).ToNot(BeNil())
 				return ep
 			}
 			ep := read(key)
@@ -1021,9 +1085,17 @@ var _ = Describe("Layer", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Tank farm"))
-			Expect(ic.Messages).To(HaveLen(1))
-			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
-			Expect(ep.Messages[0].Message).To(Equal(ic.Messages[0].Key))
+			Expect(ic.Messages).To(HaveLen(2))
+			request, reply := ic.Messages[0], ic.Messages[1]
+			Expect(request.Name).To(Equal("GET /level"))
+			Expect(request.HTTP).ToNot(BeNil())
+			Expect(string(request.HTTP.Method)).To(Equal("GET"))
+			Expect(request.HTTP.Path).To(Equal("/level"))
+			Expect(request.Replies).To(Equal([]icd.MessageKey{reply.Key}))
+			Expect(reply.Name).To(Equal("GET /level response"))
+			Expect(reply.HTTP).To(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
 			var upgraded task.Task
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(key)).
@@ -1043,7 +1115,9 @@ var _ = Describe("Layer", func() {
 			))), &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = layer.ImEx.Import(
+					ctx, tx, env, imex.ImportOptions{RenameIfTaken: true},
+				)
 				return err
 			})).To(Succeed())
 			read(uuid.MustParse(id.Key))
@@ -1380,6 +1454,324 @@ var _ = Describe("Layer", func() {
 		),
 	)
 
+	It("Should refuse the login of a disabled user", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		l := MustOpenContext(svclayer.Open(ctx, node))
+		creds := auth.Credentials{Username: "alice", Password: "synnax-password"}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			u, err := l.User.NewWriter(tx).Create(ctx, user.User{
+				Name:     "alice",
+				Role:     l.RBAC.Builtin.ViewerKey,
+				Disabled: true,
+			})
+			if err != nil {
+				return err
+			}
+			hash, err := l.Password.Hash(ctx, creds.Password)
+			if err != nil {
+				return err
+			}
+			return l.Password.NewWriter(tx).
+				Set(ctx, u.ResourceID(), creds.Username, hash)
+		})).To(Succeed())
+		Expect(l.Auth.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		})).Error().To(HaveWireType("sy.auth.user_disabled"))
+	})
+	Describe("Generated root password", func() {
+		var (
+			node testutil.Node
+			file string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			file = filepath.Join(GinkgoT().TempDir(), "data", "root-password")
+		})
+		open := func(ctx SpecContext) *service.Layer {
+			GinkgoHelper()
+			return MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "root"},
+				RootPasswordFile: file,
+			}))
+		}
+		logIn := func(ctx SpecContext, l *service.Layer, pwd string) error {
+			GinkgoHelper()
+			_, _, err := l.Auth.LogIn(ctx, auth.Proof{
+				Variant: auth.PasswordProof{
+					Credentials: auth.Credentials{Username: "root", Password: pwd},
+				},
+			})
+			return err
+		}
+		It("Should write a new password that logs in", func(ctx SpecContext) {
+			l := open(ctx)
+			pwd := string(MustSucceed(os.ReadFile(filepath.Clean(file))))
+			Expect(len(pwd)).To(BeNumerically(">=", 26))
+			Expect(logIn(ctx, l, pwd)).To(Succeed())
+			Expect(l.RootPasswordGenerated).To(BeTrue())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should keep the password on a later start and not rewrite the file", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := open(ctx)
+			Expect(l.RootPasswordGenerated).To(BeFalse())
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should keep the password when the username changes case", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "ROOT"},
+				RootPasswordFile: file,
+			}))
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should generate a password for a new root username", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			first := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "admin"},
+				RootPasswordFile: file,
+			}))
+			second := string(MustSucceed(os.ReadFile(filepath.Clean(file))))
+			Expect(second).ToNot(Equal(string(first)))
+			MustSucceed2(l.Auth.LogIn(ctx, auth.Proof{
+				Variant: auth.PasswordProof{
+					Credentials: auth.Credentials{Username: "admin", Password: second},
+				},
+			}))
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should report the password when there is no file", func(
+			ctx SpecContext,
+		) {
+			var reported []string
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root"},
+				ReportRootPassword: func(pwd string) error {
+					reported = append(reported, pwd)
+					return nil
+				},
+			}))
+			Expect(reported).To(HaveLen(1))
+			Expect(reported[0]).To(MatchRegexp(`^[A-Z2-7]{26}$`))
+			Expect(logIn(ctx, l, reported[0])).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should fail to open when the report fails", func(ctx SpecContext) {
+			errReport := errors.New("stderr closed")
+			Expect(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:    auth.Credentials{Username: "root"},
+				ReportRootPassword: func(string) error { return errReport },
+			})).Error().To(MatchError(errReport))
+		})
+		It("Should require the file when no password is given", func(
+			ctx SpecContext,
+		) {
+			Expect(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root"},
+			})).Error().To(MatchError(ContainSubstring("root_password_file")))
+		})
+	})
+
+	Describe("First setup", func() {
+		var (
+			node testutil.Node
+			cfg  service.LayerConfig
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			cfg = service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "root"},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}
+		})
+		// report opens a layer, and returns the first report of its setup, or nil when
+		// nothing is left.
+		report := func(ctx SpecContext) *installation.Setup {
+			GinkgoHelper()
+			l := MustOpenContext(svclayer.Open(ctx, node, cfg))
+			watched, stop := context.WithCancel(ctx)
+			defer stop()
+			var left *installation.Setup
+			Expect(l.Setup.Watch(watched, func(s *installation.Setup) {
+				left = s
+				stop()
+			})).To(Succeed())
+			return left
+		}
+		It("Should be left while the generated password logs in", func(
+			ctx SpecContext,
+		) {
+			Expect(report(ctx)).To(Equal(&installation.Setup{Username: "root"}))
+		})
+		It("Should not be left with a password in the start settings", func(
+			ctx SpecContext,
+		) {
+			const plaintext = "synnax-password"
+			cfg.RootCredentials.Password = plaintext
+			Expect(os.WriteFile(cfg.RootPasswordFile, []byte(plaintext), 0o600)).
+				To(Succeed())
+			Expect(report(ctx)).To(BeNil())
+		})
+		It("Should not be left when no person can log in with a password", func(
+			ctx SpecContext,
+		) {
+			cfg.AuthMethods = []auth.Method{auth.MethodAPIKey}
+			Expect(report(ctx)).To(BeNil())
+			Expect(cfg.RootPasswordFile).To(BeAnExistingFile())
+		})
+	})
+
+	Describe("Root password rotation log", func() {
+		var (
+			node testutil.Node
+			ins  alamos.Instrumentation
+			logs *observer.ObservedLogs
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			var core zapcore.Core
+			core, logs = observer.New(zapcore.InfoLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			ins = alamos.New("service", alamos.WithLogger(logger))
+		})
+		open := func(ctx SpecContext, pwd string) {
+			GinkgoHelper()
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				Instrumentation:  ins,
+				RootCredentials:  auth.Credentials{Username: "root", Password: pwd},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}))
+			Expect(l.Close(ctx)).To(Succeed())
+		}
+		rotations := func() int {
+			return logs.FilterMessageSnippet("rotated root user password").Len()
+		}
+		It("Should not log a rotation for a generated password", func(ctx SpecContext) {
+			open(ctx, "")
+			Expect(rotations()).To(BeZero())
+		})
+		It("Should not log a rotation for the first configured password", func(
+			ctx SpecContext,
+		) {
+			open(ctx, "first-password-1")
+			Expect(rotations()).To(BeZero())
+		})
+		It("Should log a rotation when the configured password changes", func(
+			ctx SpecContext,
+		) {
+			open(ctx, "first-password-1")
+			open(ctx, "second-password-2")
+			Expect(rotations()).To(Equal(1))
+		})
+	})
+
+	Describe("Root password limits", func() {
+		open := func(ctx context.Context, node testutil.Node, pwd string) error {
+			l, err := svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root", Password: pwd},
+			})
+			if err != nil {
+				return err
+			}
+			return l.Close(ctx)
+		}
+		It("Should not open a new Core with a short password", func(ctx SpecContext) {
+			Expect(open(ctx, testutil.NewNode(ctx), "short")).To(MatchError(
+				ContainSubstring("set the password of the root user: " +
+					"password: must be at least 15 characters"),
+			))
+		})
+		It("Should open with a short password that is already stored", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "short")
+			// the first open stores the password again with the current hash
+			Expect(open(ctx, node, "short")).To(Succeed())
+			Expect(open(ctx, node, "short")).To(Succeed())
+		})
+		It("Should open with a common password that is already stored", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "manchesterunited")
+			Expect(open(ctx, node, "manchesterunited")).To(Succeed())
+			Expect(open(ctx, node, "passwordpassword")).
+				To(MatchError(ContainSubstring("password: is too common")))
+		})
+		It("Should not open when a short password replaces the stored one", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "short")
+			Expect(open(ctx, node, "brief")).
+				To(MatchError(ContainSubstring("must be at least 15 characters")))
+			Expect(open(ctx, node, "short")).To(Succeed())
+		})
+	})
+
+	Describe("Shared root password warning", func() {
+		var (
+			node testutil.Node
+			logs *observer.ObservedLogs
+		)
+		BeforeEach(func(ctx SpecContext) { node = testutil.NewNode(ctx) })
+		open := func(ctx SpecContext, pwd string) {
+			GinkgoHelper()
+			var core zapcore.Core
+			core, logs = observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				Instrumentation:  alamos.New("service", alamos.WithLogger(logger)),
+				RootCredentials:  auth.Credentials{Username: "root", Password: pwd},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}))
+			Expect(l.Close(ctx)).To(Succeed())
+		}
+		warned := func(msg string) bool {
+			return logs.FilterMessageSnippet(msg).Len() == 1
+		}
+		It("Should warn when the start settings give seldon", func(ctx SpecContext) {
+			createLegacyUser(ctx, node, "root", "seldon")
+			open(ctx, "seldon")
+			Expect(warned("in the start settings is the old shared default")).
+				To(BeTrue())
+		})
+		It("Should warn when the stored password is seldon", func(ctx SpecContext) {
+			createLegacyUser(ctx, node, "root", "seldon")
+			open(ctx, "")
+			Expect(warned("root password is the old shared default")).To(BeTrue())
+		})
+		It("Should not warn for another password", func(ctx SpecContext) {
+			open(ctx, "first-password-1")
+			open(ctx, "")
+			Expect(logs.FilterMessageSnippet("shared default").Len()).To(BeZero())
+		})
+		It("Should not warn for a generated password", func(ctx SpecContext) {
+			open(ctx, "")
+			Expect(logs.FilterMessageSnippet("shared default").Len()).To(BeZero())
+		})
+	})
+
 	It(
 		"Should end root sessions only when the root password changes",
 		func(ctx SpecContext) {
@@ -1390,19 +1782,22 @@ var _ = Describe("Layer", func() {
 					RootCredentials: auth.Credentials{Username: "root", Password: pwd},
 				}))
 			}
-			first := open("p1")
+			first := open("first-password-1")
 			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
-					Credentials: auth.Credentials{Username: "root", Password: "p1"},
+					Credentials: auth.Credentials{
+						Username: "root",
+						Password: "first-password-1",
+					},
 				},
 			}))
 			Expect(first.Close(ctx)).To(Succeed())
-			second := open("p1")
+			second := open("first-password-1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
 			Expect(second.Close(ctx)).To(Succeed())
-			third := open("p2")
+			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
@@ -1411,21 +1806,7 @@ var _ = Describe("Layer", func() {
 		"Should log in a user whose password a Core before 0.59 stored",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			alice := userv0.User{Key: uuid.New(), Username: "alice"}
-			hash := MustSucceed(
-				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
-			)
-			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
-				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			Expect(
-				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
-			).
-				To(Succeed())
-			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
-				ctx,
-				&authv0.SecureCredentials{Username: "alice", Password: hash},
-			)).To(Succeed())
+			alice := createLegacyUser(ctx, node, "alice", "p")
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
@@ -1440,21 +1821,7 @@ var _ = Describe("Layer", func() {
 		"Should store nothing under a wrong secrets key on the first start after upgrade",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			alice := userv0.User{Key: uuid.New(), Username: "alice"}
-			hash := MustSucceed(
-				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
-			)
-			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
-				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			Expect(
-				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
-			).
-				To(Succeed())
-			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
-				ctx,
-				&authv0.SecureCredentials{Username: "alice", Password: hash},
-			)).To(Succeed())
+			alice := createLegacyUser(ctx, node, "alice", "p")
 			// the secrets of the Core before the upgrade, under the right key
 			Expect(secret.CheckEncryptionKey(ctx, node.DB, secret.EncryptionKey{1})).
 				To(Succeed())
@@ -1732,10 +2099,13 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Arc", resource.TypeArc),
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
+		Entry("RetentionRule", resource.TypeRetentionRule),
 		Entry("Color", resource.TypeColor),
+		Entry("Commit", resource.TypeCommit),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
+		Entry("GitRemote", resource.TypeGitRemote),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("KafkaCluster", resource.TypeKafkaCluster),
@@ -1743,6 +2113,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("LogixController", resource.TypeLogixController),
 		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("ModbusServer", resource.TypeModbusServer),
 		Entry("NiChassis", resource.TypeNIChassis),
@@ -1755,6 +2126,9 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Rack", resource.TypeRack),
 		Entry("Range", resource.TypeRange),
 		Entry("Role", resource.TypeRole),
+		Entry("RTSPCamera", resource.TypeRTSPCamera),
+		Entry("Scale", resource.TypeScale),
+		Entry("TextStyle", resource.TypeTextStyle),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -1767,6 +2141,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("TCPServer", resource.TypeTCPServer),
 		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
+		Entry("Video", resource.TypeVideo),
 		Entry("View", resource.TypeView),
 	)
 
@@ -1831,7 +2206,6 @@ var _ = Describe("Resource search", Ordered, func() {
 			Serial:     440010001,
 			Connection: labjackdevice.ConnectionEthernet,
 			Model:      labjackdevice.ModelT4,
-			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[labjackdevice.Key, *labjackdevice.Device]().
@@ -1898,6 +2272,27 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(ConsistOf(b.ResourceID()))
 	})
 
+	It("Should find RTSP cameras by name", func(ctx SpecContext) {
+		var c camera.Camera
+		c.SetDefaults()
+		c.Key = uuid.New()
+		c.Rack = layer.Rack.EmbeddedKey
+		c.Name = "Flame Trench Camera"
+		c.Address.Host = "camera.example.com"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[camera.Key, *camera.Camera]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "flame trench",
+			Types: []resource.Type{resource.TypeRTSPCamera},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
 	It("Should find Sift environments by name", func(ctx SpecContext) {
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
@@ -1948,6 +2343,28 @@ var _ = Describe("Resource search", Ordered, func() {
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump cluster",
 			Types: []resource.Type{resource.TypeKafkaCluster},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
+	It("Should find Logix controllers by name", func(ctx SpecContext) {
+		c := logixcontroller.Controller{
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Turbine PLC",
+			Address: net.Address{Host: "turbine"},
+			Path:    "1,0",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[logixcontroller.Key, *logixcontroller.Controller]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "turbine",
+			Types: []resource.Type{resource.TypeLogixController},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
@@ -2017,13 +2434,9 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Log.NewWriter(tx).Create(ctx, &lg)
 		})).To(Succeed())
-		tb := table.Table{Name: "Table", Group: &g.Key}
+		tb := defaults.Fill(table.Table{Name: "Table", Group: &g.Key})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
-		})).To(Succeed())
-		pn := panel.Panel{Name: "Panel", Group: &g.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Panel.NewWriter(tx).Create(ctx, &pn)
 		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
@@ -2039,16 +2452,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			Expect(l.Panel.NewRetrieve().
-				Where(panel.MatchKeys(pn.Key)).Entry(&pn).Exec(ctx, db)).
-				To(Succeed())
-			return []*project.Key{
-				sch.Project,
-				lp.Project,
-				lg.Project,
-				tb.Project,
-				pn.Project,
-			}
+			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
 		}
 	})
 
@@ -2074,7 +2478,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
 			})).To(MatchError(
-				"group: a schematic sits only in a group under a project: validation error",
+				"parent: a project group sits only under a project: validation error",
 			))
 			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
 		},
@@ -2145,6 +2549,18 @@ var _ = Describe("LayerConfig", func() {
 			MatchError(ContainSubstring(dir)),
 		))
 	})
+
+	It(
+		"Should keep SecretsKeyResetAllowed when a later config leaves it unset",
+		func() {
+			cfg := service.LayerConfig{SecretsKeyResetAllowed: true}.
+				Override(service.LayerConfig{})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+			cfg = service.LayerConfig{}.
+				Override(service.LayerConfig{SecretsKeyResetAllowed: true})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+		},
+	)
 
 	Describe("Wrong secrets key", func() {
 		storedKeys := func(node testutil.Node) []string {
@@ -2303,6 +2719,89 @@ var _ = Describe("Auth methods", func() {
 			auth.MethodPassword,
 		}))
 	})
+	It("Should copy the picture of an OIDC login", func(ctx SpecContext) {
+		const redirect = "http://127.0.0.1:4242/callback"
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{OIDCProviders: []oidc.Provider{{
+				Name:                "idp",
+				Issuer:              idp.Issuer(),
+				ClientID:            oidctestutil.ClientID,
+				UserCreationEnabled: true,
+			}}},
+		))
+		StartRun(layer.Run)
+		picture := idp.Serve("/ada.png", func(
+			w nethttp.ResponseWriter,
+			_ *nethttp.Request,
+		) {
+			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
+		})
+		idp.Grant("code", oidctestutil.Grant{
+			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+		})
+		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
+			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
+				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+			}},
+		}))
+		Eventually(func(g Gomega) {
+			var a avatar.Avatar
+			g.Expect(layer.Avatar.NewRetrieve().
+				Where(avatar.MatchSubjects(identity.Subject)).
+				Entry(&a).
+				Exec(ctx, node.DB)).To(Succeed())
+			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
+		}).Should(Succeed())
+	})
+	DescribeTable(
+		"Should warn at start only when no person can log in without an API key",
+		func(ctx SpecContext, listed []auth.Method, providers, warnings int) {
+			idp := oidctestutil.NewProvider()
+			DeferCleanup(idp.Close)
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			node := testutil.NewNode(ctx)
+			MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
+				Instrumentation: alamos.New("service", alamos.WithLogger(logger)),
+				AuthMethods:     listed,
+				OIDCProviders: []oidc.Provider{{
+					Name:     "idp",
+					Issuer:   idp.Issuer(),
+					ClientID: oidctestutil.ClientID,
+				}}[:providers],
+			}))
+			Expect(logs.FilterMessageSnippet("add password to auth-methods").Len()).
+				To(Equal(warnings))
+		},
+		Entry("API key only", []auth.Method{auth.MethodAPIKey}, 0, 1),
+		Entry(
+			"OIDC without a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			0,
+			1,
+		),
+		Entry(
+			"a provider with OIDC off",
+			[]auth.Method{auth.MethodAPIKey},
+			1,
+			1,
+		),
+		Entry(
+			"OIDC with a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			1,
+			0,
+		),
+		Entry("password only", []auth.Method{auth.MethodPassword}, 0, 0),
+		Entry("every method", []auth.Method{}, 0, 0),
+	)
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,
 	) {

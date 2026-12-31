@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -116,20 +116,14 @@ var _ = Describe("Clash upgrade", func() {
 				n.DB,
 				channel.Keys{byKey[stored[3].Key()].Key()},
 			)).To(ConsistOf(stored[2].Key()))
-			// A local in scope holds the new name, so the text keeps the old name and
-			// the report names the place.
+			// A local in scope holds the new name, so only quotes name the channel.
 			Expect(expressionOf(ctx, n, byKey[stored[1].Key()].Key())).
-				To(Equal("Metrics_2 f32 := 2.0\nreturn Metrics * Metrics_2"))
-			Expect(renameStatuses(ctx, n)["scaled"].Description).To(Equal(
-				`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of ` +
-					`calculated channel "scaled" still reads the old name at line 2, ` +
-					`column 8, because a symbol that the text declares holds one of ` +
-					`these names there. Edit the text so that it reads the channel.`,
-			))
+				To(Equal("Metrics_2 f32 := 2.0\nreturn 'Metrics_2' * Metrics_2"))
+			Expect(keptStatuses(ctx, n)).To(BeEmpty())
 		})
 
-	It("Should write the new name of a renamed channel in a folder that Arc cannot "+
-		"read bare yet", func(ctx SpecContext) {
+	It("Should write in quotes the path and the new name of a renamed channel in a "+
+		"folder with a space", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
 		// "pt" reads the user's channel, the higher key, and the built-in of the name
@@ -147,7 +141,8 @@ var _ = Describe("Clash upgrade", func() {
 		)
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
-		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
+		Expect(expressionOf(ctx, n, stored[2].Key())).
+			To(Equal("return 'Stand A.pt_2' * 2"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
@@ -162,12 +157,12 @@ var _ = Describe("Clash upgrade", func() {
 				folder(channelv1.MetricsFolder),
 			)
 			storeArcs(ctx, n, nil, nil)
-			isRoot := func(_ gorp.Context, d *directory.Directory) (bool, error) {
+			isRoot := func(_ gorp.Context, d *arcfolder.Folder) (bool, error) {
 				return d.Parent == nil, nil
 			}
-			var root directory.Directory
+			var root arcfolder.Folder
 			Expect(
-				gorp.BindValue(gorp.NewRetrieve[directory.Key, *directory.Directory]().
+				gorp.BindValue(gorp.NewRetrieve[arcfolder.Key, *arcfolder.Folder]().
 					Where(gorp.Match(isRoot)), &root).
 					Exec(ctx, n.DB),
 			).To(Succeed())
@@ -175,9 +170,9 @@ var _ = Describe("Clash upgrade", func() {
 			// the input and not the channel Metrics.
 			const body = "{ return Metrics * 2 }"
 			a := svcarc.Arc{Variant: svcarc.AutomationArc{Base: svcarc.Base{
-				Key:       uuid.New(),
-				Name:      "graph",
-				Directory: &root.Key,
+				Key:    uuid.New(),
+				Name:   "graph",
+				Folder: &root.Key,
 				Source: svcarc.Source{Variant: svcarc.GraphSource{Graph: graph.Graph{
 					Functions: ir.Functions{{
 						Key: "scale",

@@ -10,7 +10,7 @@
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -67,7 +67,7 @@ class StaleBatchAbort(ArcCase):
     subscribe_channels = ["sba_log", "sba_ready"]
 
     def setup(self) -> None:
-        # Fresh indexed channels per run: the batch is written into the past, and
+        # Fresh stored channels per run: the batch is written into the past, and
         # a repeat run within seconds would overlap the previous domain.
         suffix = random_name()
         self._sensor = f"sba_sensor_{suffix}"
@@ -75,8 +75,8 @@ class StaleBatchAbort(ArcCase):
         self.arc_source = ARC_STALE_BATCH_ABORT.format(
             sensor=self._sensor, hold=self._hold
         )
-        create_indexed_pair(self.client, self._sensor, data_type=sy.DataType.FLOAT64)
-        create_indexed_pair(self.client, self._hold, data_type=sy.DataType.BOOLEAN)
+        create_channel(self.client, self._sensor, data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, self._hold, data_type=sy.DataType.BOOLEAN)
         create_virtual_channel(
             self.client, "sba_sensor_seen", data_type=sy.DataType.FLOAT64
         )
@@ -109,19 +109,18 @@ class StaleBatchAbort(ArcCase):
             f"straddling batch: {STALE_SAMPLES} stale, {IN_STAGE_SAMPLES} in stage, "
             "then probe"
         )
-        hold_time = f"{self._hold}_time"
         seen: list[float] = []
         hold_stamps: list[sy.Timestamp] = []
         with (
-            self.client.open_streamer(["sba_sensor_seen", hold_time]) as stream,
+            self.client.open_streamer(["sba_sensor_seen", self._hold]) as stream,
             self.client.open_writer(
                 first,
-                [f"{self._sensor}_time", self._sensor],
+                self._sensor,
                 enable_auto_commit=True,
             ) as w,
         ):
-            w.write({f"{self._sensor}_time": stamps, self._sensor: values})
-            w.write({f"{self._sensor}_time": probe, self._sensor: PROBE_VALUE})
+            w.write({"time": stamps, self._sensor: values})
+            w.write({"time": probe, self._sensor: PROBE_VALUE})
             timer = sy.Timer()
             while timer.elapsed() < COLLECT_TIMEOUT and PROBE_VALUE not in seen:
                 frame = stream.read(timeout=0.5)
@@ -131,10 +130,10 @@ class StaleBatchAbort(ArcCase):
                     seen.extend(
                         frame["sba_sensor_seen"].to_numpy().astype(np.float64).tolist()
                     )
-                if hold_time in frame:
+                if self._hold in frame:
                     hold_stamps.extend(
                         sy.Timestamp(int(v))
-                        for v in frame[hold_time].to_numpy().astype(np.int64)
+                        for v in frame.time(self._hold).to_numpy().astype(np.int64)
                     )
 
         if PROBE_VALUE in seen:

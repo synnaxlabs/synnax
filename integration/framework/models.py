@@ -58,7 +58,7 @@ class SynnaxConnection:
     server_address: str = "localhost"
     port: int = 9090
     username: str = "synnax"
-    password: str = "seldon"
+    password: str = "synnax-test-password"
     secure: bool = False
     ca_cert: str | None = None
 
@@ -116,6 +116,8 @@ class Test:
     # Address of the Core the test ran on.
     core: str | None = None
     metrics: dict[str, float] = field(default_factory=dict)
+    failed_metrics: dict[str, float] = field(default_factory=dict)
+    """The metrics of the failed first attempt of a test that ran again."""
 
     def __str__(self) -> str:
         """Return display name for test result."""

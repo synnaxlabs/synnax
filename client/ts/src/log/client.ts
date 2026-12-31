@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   logs: logZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ logs: logZ.array() });
 
@@ -86,7 +87,6 @@ export class Client extends actions.Retriever<
    * project also moves the log into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move logs out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
@@ -131,33 +131,30 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(log: New, opts?: query.WriteOptions<Log[]>): Promise<Log>;
-  async create(logs: New[], opts?: query.WriteOptions<Log[]>): Promise<Log[]>;
+  async create(log: New, opts?: query.CreateOptions<Log[]>): Promise<Log>;
+  async create(logs: New[], opts?: query.CreateOptions<Log[]>): Promise<Log[]>;
   async create(
     logs: New | New[],
-    opts: query.WriteOptions<Log[]> = {},
+    opts: query.CreateOptions<Log[]> = {},
   ): Promise<Log | Log[]> {
     const isMany = Array.isArray(logs);
     const optimistic = array
       .toArray(logs)
       .map((l) => zod.parse(logZ, l, { label: "log" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/log/create",
-              { dispatchKey, logs: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.logs);
-    return isMany ? res.logs : res.logs[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/log/create",
+            { dispatchKey, logs: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).logs,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

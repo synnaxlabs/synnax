@@ -17,12 +17,72 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// ReferenceToPB converts Reference to Reference.
+func ReferenceToPB(r control.Reference) (*Reference, error) {
+	pb := &Reference{
+		Type: r.Type,
+		Key:  r.Key,
+	}
+	return pb, nil
+}
+
+// ReferenceFromPB converts Reference to Reference.
+func ReferenceFromPB(pb *Reference) (control.Reference, error) {
+	var r control.Reference
+	if pb == nil {
+		return r, nil
+	}
+	r.Type = pb.Type
+	r.Key = pb.Key
+	return r, nil
+}
+
+// ReferencesToPB converts a slice of Reference to Reference.
+func ReferencesToPB(rs []control.Reference) ([]*Reference, error) {
+	result := make([]*Reference, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ReferenceToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ReferencesFromPB converts a slice of Reference to Reference.
+func ReferencesFromPB(pbs []*Reference) ([]control.Reference, error) {
+	result := make([]control.Reference, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ReferenceFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // SubjectToPB converts Subject to Subject.
 func SubjectToPB(r control.Subject) (*Subject, error) {
 	pb := &Subject{
 		Key:   r.Key,
 		Name:  r.Name,
 		Group: r.Group,
+	}
+	if r.Source != nil {
+		var err error
+		pb.Source, err = ReferenceToPB(*r.Source)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Owner != nil {
+		var err error
+		pb.Owner, err = ReferenceToPB(*r.Owner)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -40,6 +100,20 @@ func SubjectFromPB(pb *Subject) (control.Subject, error) {
 	r.Key = pb.Key
 	r.Name = pb.Name
 	r.Group = pb.Group
+	if pb.Source != nil {
+		val, err := ReferenceFromPB(pb.Source)
+		if err != nil {
+			return control.Subject{}, err
+		}
+		r.Source = &val
+	}
+	if pb.Owner != nil {
+		val, err := ReferenceFromPB(pb.Owner)
+		if err != nil {
+			return control.Subject{}, err
+		}
+		r.Owner = &val
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -63,6 +137,71 @@ func SubjectsFromPB(pbs []*Subject) ([]control.Subject, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = SubjectFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WriterSubjectToPB converts WriterSubject to WriterSubject.
+func WriterSubjectToPB(r control.WriterSubject) (*WriterSubject, error) {
+	pb := &WriterSubject{
+		Name:  r.Name,
+		Group: r.Group,
+	}
+	if r.Source != nil {
+		var err error
+		pb.Source, err = ReferenceToPB(*r.Source)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return pb, nil
+}
+
+// WriterSubjectFromPB converts WriterSubject to WriterSubject.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func WriterSubjectFromPB(pb *WriterSubject) (control.WriterSubject, error) {
+	var r control.WriterSubject
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	r.Name = pb.Name
+	r.Group = pb.Group
+	if pb.Source != nil {
+		val, err := ReferenceFromPB(pb.Source)
+		if err != nil {
+			return control.WriterSubject{}, err
+		}
+		r.Source = &val
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// WriterSubjectsToPB converts a slice of WriterSubject to WriterSubject.
+func WriterSubjectsToPB(rs []control.WriterSubject) ([]*WriterSubject, error) {
+	result := make([]*WriterSubject, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = WriterSubjectToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// WriterSubjectsFromPB converts a slice of WriterSubject to WriterSubject.
+func WriterSubjectsFromPB(pbs []*WriterSubject) ([]control.WriterSubject, error) {
+	result := make([]control.WriterSubject, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = WriterSubjectFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

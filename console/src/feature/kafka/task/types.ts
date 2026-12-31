@@ -20,7 +20,7 @@ const READ_TOPIC =
 
 const readTopicZ = z
   .string()
-  .min(1, { message: "Topic is required", abort: true })
+  .min(1, { error: "Topic is required", abort: true })
   .regex(
     READ_TOPIC,
     "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'",
@@ -106,8 +106,6 @@ export type ReadSchemas = typeof READ_SCHEMAS;
 
 export const WRITE_TYPE = `${PREFIX}_write`;
 
-const writeConfigZ = kafka.writeConfigZ;
-
 export interface WriteTarget extends kafka.WriteTarget {}
 
 // The Core skips disabled targets, so only the enabled ones need a topic.
@@ -139,7 +137,7 @@ export const deployWriteConfigZ = kafka.writeConfigZ.extend({
 
 export const WRITE_SCHEMAS = {
   type: z.literal(WRITE_TYPE),
-  config: writeConfigZ,
+  config: kafka.writeConfigZ,
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 

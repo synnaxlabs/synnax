@@ -36,15 +36,10 @@ import synnax as sy
 
 
 def read_write(client: sy.Synnax) -> float:
-    index = client.channels.create(
-        name="time", is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    data = client.channels.create(
-        name="data", index=index.key, data_type=sy.DataType.FLOAT32
-    )
+    data = client.channels.create(name="data", data_type=sy.DataType.FLOAT32)
     start = sy.Timestamp.now()
-    with client.open_writer(start, [index.key, data.key]) as writer:
-        writer.write({index.key: [start], data.key: np.array([1.0], np.float32)})
+    with client.open_writer(start, data.key) as writer:
+        writer.write({"time": [start], data.key: np.array([1.0], np.float32)})
     with client.open_streamer(data.key) as streamer:
         frame = streamer.read(timeout=sy.TimeSpan.SECOND)
         if frame is None:

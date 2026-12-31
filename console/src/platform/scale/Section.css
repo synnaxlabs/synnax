@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The picker folds its text before it widens the form. */
+.console-scale-section__picker {
+    contain: inline-size;
+}
+
+/* What stands beside the control shows and hides with no change of height. */
+.console-scale-section__raw,
+.console-scale-section__tare {
+    min-height: var(--pluto-height-medium);
+}
+
+/* The inset of help text, which can follow the facts. */
+.console-scale-section__facts {
+    margin-left: 1rem;
+    column-gap: 2rem;
+    contain: inline-size;
+}

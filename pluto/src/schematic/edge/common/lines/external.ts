@@ -31,11 +31,14 @@ export {
   cornerRadius,
   type End,
   jacketWidth,
+  type Layout,
   layout,
   type LayoutParams,
   type Line,
   type Pipe,
+  solid,
   tubeWidth,
+  widthOf,
 } from "@/schematic/edge/common/lines/layout";
 export {
   createStore,
@@ -48,4 +51,4 @@ export type Bridge = Crossings.Bridge;
 export type Wall = walls.Wall;
 export type WallCrossing = walls.Crossing;
 export type Label = Labels.Label;
-export const { alongOf, belowOf, spanOf } = Labels;
+export const { alongOf, areaOf, belowOf, spanOf } = Labels;

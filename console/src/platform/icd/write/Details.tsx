@@ -7,25 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd } from "@synnaxlabs/client";
+import type { icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import {
-  bounds,
-  DataType,
-  deep,
-  type payload,
-  primitive,
-  TimeSpan,
-  TimeStamp,
-  uuid,
-} from "@synnaxlabs/x";
+import { ICD } from "@synnaxlabs/pluto";
+import { DataType, deep, type payload } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -39,7 +30,6 @@ import {
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
-import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
@@ -47,53 +37,18 @@ import { hasWords } from "@/platform/icd/words";
 import {
   channeled,
   channelField,
+  initialValue,
   select,
   unselected,
+  withBinding,
+  withChannel,
+  withDefault,
+  withoutField,
 } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
 type Mode = icd.WriteBindingType | "default";
-
-/** @returns the number in b nearest zero, or zero when b holds none. */
-const nearZero = (b: bounds.Bounds): number =>
-  b.lower > b.upper ? 0 : bounds.clamp(b, 0);
-
-/** @returns the whole numbers of b, at or above floor. */
-const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bounds => ({
-  lower: Math.max(Math.ceil(lower), floor),
-  upper: Math.floor(upper),
-});
-
-/**
- * The fixed value that a field starts with: start, the value of the first entry of a
- * field with words, or else one the Core accepts when one fits.
- */
-const INITIAL_VALUES: {
-  [K in payload.Kind]: (
-    field: Field,
-    start?: number,
-  ) => Extract<icd.WriteValue, { type: K }>;
-} = {
-  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
-  integer: (f, start) => ({
-    type: "integer",
-    value: String(start ?? nearZero(whole(rawBounds(f)))),
-  }),
-  unsigned: (f, start) => ({
-    type: "unsigned",
-    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
-  }),
-  string: () => ({ type: "string", value: "" }),
-  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
-  timestamp: () => ({
-    type: "timestamp",
-    value: TimeStamp.now().truncate(TimeSpan.SECOND),
-  }),
-  json: () => ({ type: "json", value: "null" }),
-  uuid: () => ({ type: "uuid", value: uuid.create() }),
-  bytes: () => ({ type: "bytes", value: "" }),
-};
 
 const hiddenDataTypes = (field: Field): DataType[] =>
   DataType.ALL.filter((dt) => !encodes(field, dt.toString()));
@@ -137,21 +92,21 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
-const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
+const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel";
 
 const UNSENT_HELP =
-  "A fixed multiplexor does not select this field, so the task does not send it.";
+  "A fixed multiplexor does not select this field, so the task does not send it";
 
 const UNSELECTED_CHANNEL_HELP =
-  "A fixed multiplexor does not select this field, so it cannot take a channel.";
+  "A fixed multiplexor does not select this field, so it cannot take a channel";
 
-const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits.";
+const STALE_VALUE_HELP = "The type of this field changed, so its value no longer fits";
 
-const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
+const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}.`;
 
-const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value.";
+const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value";
 
 interface MultiplexorValueProps {
   value: string;
@@ -188,16 +143,12 @@ interface Refused {
 }
 
 export interface FieldDetailsProps {
-  /** The bindings of the message that the target sends. */
-  path: deep.Path<icd.WriteBinding[]>;
+  /** The message that the target sends. */
+  path: deep.Path<icd.WriteMessage>;
   /** The ICD of the message, which an enclosing WithFormats opens. */
   icdKey: icd.Key;
   message: icd.MessageKey;
   field: icd.FieldKey;
-  /** The name of the command channel that deploying creates for the field. */
-  channelName: string;
-  /** The stored channel that deploying keeps when the field has none, or 0. */
-  stored?: channel.Key;
   /** Deploying creates no channel, because the target is disabled. */
   skipped?: boolean;
   /** The name of the field takes the focus on mount. */
@@ -218,34 +169,29 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   icdKey,
   message,
   field: key,
-  channelName,
-  stored = 0,
   skipped = false,
   autoFocus = false,
   created = false,
 }) => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
   const format = formatOf(formats, icdKey);
-  const payloadPath = PICD.formPath.messages[message].payload;
-  const field = PForm.useFieldValue(fieldsPath(message)[key], { ctx: format });
+  const payloadPath = ICD.formPath.messages[message].payload;
+  const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
   const json = "pointer" in field ? field : null;
   const start = useStartValue(json);
-  const bindings = PForm.useFieldValue(path);
+  const write = Form.useFieldValue(path);
+  const { bindings } = write;
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
-  const bound = binding != null;
-  const valuePath = deep.variant(path[i], "type", "value").value;
-  const shown =
-    binding?.type === "channel" && primitive.isNonZero(binding.channel)
-      ? binding.channel
-      : stored;
+  const bindingPath = path.bindings[i];
+  const valuePath = deep.variant(bindingPath, "type", "value").value;
   // The Core refuses a message that puts no field on a channel.
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;
-  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const payload = Form.useFieldValue(payloadPath, { ctx: format });
   const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const multiplexes =
     payload.format === "binary" && payload.fields.some((f) => f.multiplexor === key);
@@ -263,37 +209,35 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       ? current.value
       : null;
   // An edit of a multiplexor also moves the channels to the fields that it selects.
-  const setBindings = (next: icd.WriteBinding[]) => {
+  const setWrite = (next: icd.WriteMessage) => {
     const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
     if (multiplexes && held == null)
       throw new Error(`ICD ${icdKey} has no message ${message}`);
     const selected = held == null ? next : select(held, next);
     // The Core refuses a write with no channel on a field that it sends.
-    if (held != null && channeled(held, bindings) && !channeled(held, selected)) {
-      const own = next.find((b) => b.field === key);
+    if (
+      held != null &&
+      channeled(held, bindings) &&
+      !channeled(held, selected.bindings)
+    ) {
+      const own = next.bindings.find((b) => b.field === key);
       setRefused({ binding: own?.type === "value" ? own : undefined });
       return;
     }
     setRefused(null);
     set(path, selected);
   };
-  const put = (next: icd.WriteBinding) =>
-    setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
+  const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
-    const others = bindings.filter((b) => b.field !== key);
-    if (mode === "default") {
-      setBindings(others);
-      return;
+    if (mode === "default") setWrite(withDefault(write, key));
+    else if (mode === "channel") setWrite(withChannel(write, key));
+    else {
+      const kept = write.disabledBindings.find(
+        (b) =>
+          b.field === key && b.type === "value" && b.value.type === valueKind(field),
+      );
+      put(kept ?? { type: "value", field: key, value: initialValue(field, start) });
     }
-    put(
-      mode === "channel"
-        ? { type: "channel", field: key, channel: 0 }
-        : {
-            type: "value",
-            field: key,
-            value: INITIAL_VALUES[valueKind(field)](field, start),
-          },
-    );
   };
   const rename = (renamed: icd.JSONField, name: string) => {
     const pointer = renamedPointer(
@@ -327,8 +271,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Form<typeof PICD.formSchema> {...format}>
+      <Form.Sections>
+        <Form.Form<typeof ICD.formSchema> {...format}>
           {FIELD_SECTIONS[payload.format]({
             payload: payloadPath,
             field: key,
@@ -340,8 +284,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
             ),
           })}
-        </PForm.Form>
-        <PForm.Section
+        </Form.Form>
+        <Form.Section
           title="Source"
           actions={
             unsent
@@ -350,7 +294,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                   <Button.Button
                     variant="text"
                     size="small"
-                    onClick={() => set(path, bindings.toSpliced(i, 1))}
+                    onClick={() => setWrite(withoutField(write, field.key))}
                     disabled={only}
                   >
                     Remove channel
@@ -374,14 +318,14 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent && current?.type === "channel" && (
             <>
-              <Task.ChannelNameField
-                channel={shown}
-                defaultName={channelName}
+              <Task.ChannelField
+                path={deep.variant(bindingPath, "type", "channel").channel}
                 skipped={skipped}
+                shared
               />
               <Task.Payload.DataTypeField
-                path={deep.variant(path[i], "type", "channel").dataType}
-                channel={shown}
+                path={deep.variant(bindingPath, "type", "channel").dataType}
+                channel={current.channel}
                 defaultDataType={defaultDataType(field)}
                 hideDataTypes={hiddenDataTypes(field)}
               />
@@ -441,18 +385,17 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 ) : (
                   String(field.default)
                 )}
-                .
               </Text.Text>
             ))}
-        </PForm.Section>
-      </PForm.Sections>
+        </Form.Section>
+      </Form.Sections>
     </Flex.Box>
   );
 };
 
 export interface ChannelErrorProps {
-  /** The bindings of the message that the target sends. */
-  path: deep.Path<icd.WriteBinding[]>;
+  /** The message that the target sends. */
+  path: deep.Path<icd.WriteMessage>;
   /** The message in the ICD, or null when the ICD has no message with its key. */
   message: icd.Message | null;
 }
@@ -466,26 +409,19 @@ export const ChannelError = ({
   path,
   message,
 }: ChannelErrorProps): ReactElement | null => {
-  const { set } = PForm.useContext();
+  const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const bindings = PForm.useFieldValue(path);
-  if (message == null || channeled(message, bindings)) return null;
-  const first = channelField(message, bindings);
+  const write = Form.useFieldValue(path);
+  if (message == null || channeled(message, write.bindings)) return null;
+  const first = channelField(message, write.bindings);
   if (first == null) return null;
-  const handleClick = () =>
-    set(
-      path,
-      select(message, [
-        { type: "channel", field: first.key, channel: 0 },
-        ...bindings.filter(({ field }) => field !== first.key),
-      ]),
-    );
+  const handleClick = () => set(path, select(message, withChannel(write, first.key)));
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary
         variant="error"
         message="This message sends no field on a channel"
-        description={`${ONLY_CHANNEL_HELP} The task cannot start until one is.`}
+        description={`${ONLY_CHANNEL_HELP}. The task cannot start until one is.`}
         center={false}
       />
       {!isPreview && (

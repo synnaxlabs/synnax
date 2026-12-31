@@ -16,12 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
@@ -55,21 +52,14 @@ var _ = Describe("Dispatch", func() {
 	// Dispatch commits on its own, so the master and slave commit too. Deleting the
 	// master after each spec deletes the slave.
 	BeforeEach(func(ctx SpecContext) {
-		channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		masters := MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		env := racktestutil.OpenServicesOn(ctx, db, 1)
+		stat = env.Status
+		rackSvc := env.Rack
+		masters := MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -154,13 +144,13 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).Name).To(Equal(s.Name))
 	})
 
-	It("Should refuse an insert or a move into the bindings", func(ctx SpecContext) {
+	It("Should refuse an insert or a move into the PDOs", func(ctx SpecContext) {
 		Expect(dispatch(ctx, s.Key, slave.NewInsertAction(slave.InsertPayload{
-			Path:  []string{"read_bindings"},
+			Path:  []string{"pdos", "inputs"},
 			Value: map[string]any{"index": 0x6000},
 		}))).To(MatchError(validate.ErrValidation))
 		Expect(dispatch(ctx, s.Key, slave.NewMoveAction(slave.MovePayload{
-			Path: []string{"read_bindings"},
+			Path: []string{"pdos", "inputs"},
 			Key:  "0",
 		}))).To(MatchError(validate.ErrValidation))
 	})
@@ -173,19 +163,6 @@ var _ = Describe("Dispatch", func() {
 			set([]string{"name"}, ""),
 		)).To(MatchError(ContainSubstring("name: required")))
 		Expect(retrieve(ctx).Identifier).To(BeEmpty())
-	})
-
-	It("Should refuse a binding that is not an entry of the PDOs", func(
-		ctx SpecContext,
-	) {
-		bindings := []slave.ReadBinding{{
-			Index:    0x6000,
-			SubIndex: 1,
-			Samples:  slave.SamplesRaw,
-			Channel:  1,
-		}}
-		Expect(dispatch(ctx, s.Key, set([]string{"read_bindings"}, bindings))).
-			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a path that is not editable", func(ctx SpecContext) {

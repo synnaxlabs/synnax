@@ -1,9 +1,0 @@
-{
-  "integrity": "sha256-RKtC4Wkm6V92QdKGvJDXOascFohhFNfMW8ep+QXF7fg=",
-  "strip_prefix": "cpp-httplib-0.63.0",
-  "url": "https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.63.0.tar.gz",
-  "overlay": {
-    "BUILD.bazel": "sha256-2EljdSq0sDeWmh3jOwUMZV1E9ZHDMvJqH0yLjbai67M=",
-    "MODULE.bazel": "sha256-ecP3YMP4mjl8VNASnigaI3OlKkduI4X2QlBznpUxSJE="
-  }
-}

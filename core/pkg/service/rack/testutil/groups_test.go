@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -31,7 +32,7 @@ var _ = Describe("DescribeGroups", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env = testutil.OpenServices(ctx)
-		svc = MustOpen(port.OpenService(ctx, port.ServiceConfig{
+		svc = MustOpen(port.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))

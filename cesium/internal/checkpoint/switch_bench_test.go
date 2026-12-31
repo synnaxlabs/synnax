@@ -122,6 +122,12 @@ func benchSwitch(b *testing.B, keys, partSize int) {
 		generation++
 		step()
 	}
+	b.ReportMetric(float64(countParts(b, fs)), "parts")
+}
+
+// countParts returns the number of part files in fs.
+func countParts(b *testing.B, fs xfs.FS) int {
+	b.Helper()
 	infos, err := fs.List("")
 	if err != nil {
 		b.Fatal(err)
@@ -132,5 +138,5 @@ func benchSwitch(b *testing.B, keys, partSize int) {
 			parts++
 		}
 	}
-	b.ReportMetric(float64(parts), "parts")
+	return parts
 }

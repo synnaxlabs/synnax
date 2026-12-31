@@ -106,8 +106,8 @@ fi
 echo "Waiting for the Driver to reach the Core..."
 reached=0
 for _ in $(seq 1 "$DEADLINE"); do
-    if sudo journalctl -u synnax-driver --since "$START_TS" --no-pager \
-        | grep -q "successfully reached cluster"; then
+    if grep -q "successfully reached cluster" \
+        <<< "$(sudo journalctl -u synnax-driver --since "$START_TS" --no-pager)"; then
         reached=1
         break
     fi

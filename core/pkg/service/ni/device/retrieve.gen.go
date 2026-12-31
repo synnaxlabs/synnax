@@ -13,15 +13,14 @@ package device
 
 import (
 	"context"
-	"fmt"
-	"maps"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -41,27 +40,17 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name                      *gorp.SortedIndex[Key, *Device, string]
-	serial                    *gorp.UniqueIndex[Key, *Device, string]
-	resourceName              *gorp.LookupIndex[Key, *Device, string]
-	alias                     *gorp.LookupIndex[Key, *Device, string]
-	rack                      *gorp.KeyReference[Key, *Device, rack.Key]
-	chassis                   *gorp.KeyReference[Key, *Device, chassis.Key]
-	group                     *gorp.KeyReference[Key, *Device, group.Key]
-	analogInputIndex          *gorp.KeyReference[Key, *Device, channel.Key]
-	analogInputTemperature    *gorp.KeyReference[Key, *Device, channel.Key]
-	analogInputChannels       *gorp.KeyReference[Key, *Device, channel.Key]
-	analogOutputStateIndex    *gorp.KeyReference[Key, *Device, channel.Key]
-	analogOutputCommand       *gorp.KeyReference[Key, *Device, channel.Key]
-	analogOutputState         *gorp.KeyReference[Key, *Device, channel.Key]
-	counterInputIndex         *gorp.KeyReference[Key, *Device, channel.Key]
-	counterInputChannel       *gorp.KeyReference[Key, *Device, channel.Key]
-	digitalInputIndex         *gorp.KeyReference[Key, *Device, channel.Key]
-	digitalInputLines         *gorp.KeyReference[Key, *Device, channel.Key]
-	digitalOutputStateIndex   *gorp.KeyReference[Key, *Device, channel.Key]
-	digitalOutputLinesCommand *gorp.KeyReference[Key, *Device, channel.Key]
-	digitalOutputLinesState   *gorp.KeyReference[Key, *Device, channel.Key]
-	search                    *gorp.SearchIndex[Key, *Device]
+	name          *gorp.SortedIndex[Key, *Device, string]
+	serial        *gorp.UniqueIndex[Key, *Device, string]
+	resourceName  *gorp.LookupIndex[Key, *Device, string]
+	alias         *gorp.LookupIndex[Key, *Device, string]
+	rack          *gorp.KeyReference[Key, *Device, rack.Key]
+	chassis       *gorp.KeyReference[Key, *Device, chassis.Key]
+	group         *gorp.KeyReference[Key, *Device, group.Key]
+	project       *gorp.KeyReference[Key, *Device, project.Key]
+	search        *gorp.SearchIndex[Key, *Device]
+	sibling       *gorp.UniqueIndex[Key, *Device, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Device, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -163,705 +152,28 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		analogInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_input.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				if e.AnalogInput.Index != nil {
-					targets = append(targets, *e.AnalogInput.Index)
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Device) []project.Key {
+				if e.Project == nil {
+					return nil
 				}
-				return targets
-			},
-			Detach: func(e *Device, t channel.Key) {
-				if e.AnalogInput.Index != nil && *e.AnalogInput.Index == t {
-					e.AnalogInput.Index = nil
-				}
+				return []project.Key{*e.Project}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *Device,
-				to map[channel.Key]channel.Key,
+				to map[project.Key]project.Key,
 			) error {
-				if e.AnalogInput.Index != nil {
-					if t, ok := to[*e.AnalogInput.Index]; ok {
-						*e.AnalogInput.Index = t
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
-				}
-				return nil
-			},
-		}),
-		analogInputTemperature: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_input.temperature",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				if e.AnalogInput.Temperature != nil {
-					targets = append(targets, *e.AnalogInput.Temperature)
-				}
-				return targets
-			},
-			Detach: func(e *Device, t channel.Key) {
-				if e.AnalogInput.Temperature != nil && *e.AnalogInput.Temperature == t {
-					e.AnalogInput.Temperature = nil
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.AnalogInput.Temperature != nil {
-					if t, ok := to[*e.AnalogInput.Temperature]; ok {
-						*e.AnalogInput.Temperature = t
-					}
-				}
-				return nil
-			},
-		}),
-		analogInputChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_input.channels",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, k1 := range e.AnalogInput.Channels {
-					targets = append(targets, k1)
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.AnalogInput.Channels {
-					if v7 == t {
-						return []string{"analog_input", "channels", fmt.Sprint(k6)}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k2, v3 := range e.AnalogInput.Channels {
-					if v3 == t {
-						delete(e.AnalogInput.Channels, k2)
-					}
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				for k8, v9 := range e.AnalogInput.Channels {
-					if v9 == t {
-						delete(e.AnalogInput.Channels, k8)
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k4, v5 := range e.AnalogInput.Channels {
-					if t, ok := to[v5]; ok {
-						v5 = t
-						e.AnalogInput.Channels[k4] = v5
-					}
-				}
-				return nil
-			},
-		}),
-		analogOutputStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_output.state_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.AnalogOutput {
-					if v1.StateIndex != nil {
-						targets = append(targets, *v1.StateIndex)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.AnalogOutput {
-					if v7.StateIndex != nil && *v7.StateIndex == t {
-						return []string{"analog_output", fmt.Sprint(k6), "state_index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.AnalogOutput {
-					if v2.StateIndex != nil && *v2.StateIndex == t {
-						v2.StateIndex = nil
-					}
-					e.AnalogOutput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
-					if v8.StateIndex != nil && *v8.StateIndex == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.AnalogOutput {
-					if v4.StateIndex != nil {
-						if t, ok := to[*v4.StateIndex]; ok {
-							*v4.StateIndex = t
-						}
-					}
-					e.AnalogOutput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		analogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_output.command",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.AnalogOutput {
-					if v1.Command != nil {
-						targets = append(targets, *v1.Command)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.AnalogOutput {
-					if v7.Command != nil && *v7.Command == t {
-						return []string{"analog_output", fmt.Sprint(k6), "command"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.AnalogOutput {
-					if v2.Command != nil && *v2.Command == t {
-						v2.Command = nil
-					}
-					e.AnalogOutput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
-					if v8.Command != nil && *v8.Command == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.AnalogOutput {
-					if v4.Command != nil {
-						if t, ok := to[*v4.Command]; ok {
-							*v4.Command = t
-						}
-					}
-					e.AnalogOutput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		analogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "analog_output.state",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.AnalogOutput {
-					if v1.State != nil {
-						targets = append(targets, *v1.State)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.AnalogOutput {
-					if v7.State != nil && *v7.State == t {
-						return []string{"analog_output", fmt.Sprint(k6), "state"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.AnalogOutput {
-					if v2.State != nil && *v2.State == t {
-						v2.State = nil
-					}
-					e.AnalogOutput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.AnalogOutput, func(_ uint16, v8 AnalogOutputChannels) bool {
-					if v8.State != nil && *v8.State == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.AnalogOutput {
-					if v4.State != nil {
-						if t, ok := to[*v4.State]; ok {
-							*v4.State = t
-						}
-					}
-					e.AnalogOutput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		counterInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "counter_input.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.CounterInput {
-					if v1.Index != nil {
-						targets = append(targets, *v1.Index)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.CounterInput {
-					if v7.Index != nil && *v7.Index == t {
-						return []string{"counter_input", fmt.Sprint(k6), "index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.CounterInput {
-					if v2.Index != nil && *v2.Index == t {
-						v2.Index = nil
-					}
-					e.CounterInput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
-					if v8.Index != nil && *v8.Index == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.CounterInput {
-					if v4.Index != nil {
-						if t, ok := to[*v4.Index]; ok {
-							*v4.Index = t
-						}
-					}
-					e.CounterInput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		counterInputChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "counter_input.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.CounterInput {
-					if v1.Channel != nil {
-						targets = append(targets, *v1.Channel)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.CounterInput {
-					if v7.Channel != nil && *v7.Channel == t {
-						return []string{"counter_input", fmt.Sprint(k6), "channel"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.CounterInput {
-					if v2.Channel != nil && *v2.Channel == t {
-						v2.Channel = nil
-					}
-					e.CounterInput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.CounterInput, func(_ uint16, v8 CounterInputChannels) bool {
-					if v8.Channel != nil && *v8.Channel == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.CounterInput {
-					if v4.Channel != nil {
-						if t, ok := to[*v4.Channel]; ok {
-							*v4.Channel = t
-						}
-					}
-					e.CounterInput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		digitalInputIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "digital_input.index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.DigitalInput {
-					if v1.Index != nil {
-						targets = append(targets, *v1.Index)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.DigitalInput {
-					if v7.Index != nil && *v7.Index == t {
-						return []string{"digital_input", fmt.Sprint(k6), "index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.DigitalInput {
-					if v2.Index != nil && *v2.Index == t {
-						v2.Index = nil
-					}
-					e.DigitalInput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.DigitalInput, func(_ uint16, v8 DigitalInputChannels) bool {
-					if v8.Index != nil && *v8.Index == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.DigitalInput {
-					if v4.Index != nil {
-						if t, ok := to[*v4.Index]; ok {
-							*v4.Index = t
-						}
-					}
-					e.DigitalInput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		digitalInputLines: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "digital_input.lines",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.DigitalInput {
-					for _, k2 := range v1.Lines {
-						targets = append(targets, k2)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k11, v12 := range e.DigitalInput {
-					for k13, v14 := range v12.Lines {
-						if v14 == t {
-							return []string{"digital_input", fmt.Sprint(k11), "lines", fmt.Sprint(k13)}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k4, v3 := range e.DigitalInput {
-					for k5, v6 := range v3.Lines {
-						if v6 == t {
-							delete(v3.Lines, k5)
-						}
-					}
-					e.DigitalInput[k4] = v3
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				for k16, v15 := range e.DigitalInput {
-					for k17, v18 := range v15.Lines {
-						if v18 == t {
-							delete(v15.Lines, k17)
-						}
-					}
-					e.DigitalInput[k16] = v15
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k8, v7 := range e.DigitalInput {
-					for k9, v10 := range v7.Lines {
-						if t, ok := to[v10]; ok {
-							v10 = t
-							v7.Lines[k9] = v10
-						}
-					}
-					e.DigitalInput[k8] = v7
-				}
-				return nil
-			},
-		}),
-		digitalOutputStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "digital_output.state_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.DigitalOutput {
-					if v1.StateIndex != nil {
-						targets = append(targets, *v1.StateIndex)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k6, v7 := range e.DigitalOutput {
-					if v7.StateIndex != nil && *v7.StateIndex == t {
-						return []string{"digital_output", fmt.Sprint(k6), "state_index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k3, v2 := range e.DigitalOutput {
-					if v2.StateIndex != nil && *v2.StateIndex == t {
-						v2.StateIndex = nil
-					}
-					e.DigitalOutput[k3] = v2
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				maps.DeleteFunc(e.DigitalOutput, func(_ uint16, v8 DigitalOutputChannels) bool {
-					if v8.StateIndex != nil && *v8.StateIndex == t {
-						return true
-					}
-					return false
-				})
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.DigitalOutput {
-					if v4.StateIndex != nil {
-						if t, ok := to[*v4.StateIndex]; ok {
-							*v4.StateIndex = t
-						}
-					}
-					e.DigitalOutput[k5] = v4
-				}
-				return nil
-			},
-		}),
-		digitalOutputLinesCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "digital_output.lines.command",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.DigitalOutput {
-					for _, v2 := range v1.Lines {
-						targets = append(targets, v2.Command)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k10, v11 := range e.DigitalOutput {
-					for k12, v13 := range v11.Lines {
-						if v13.Command == t {
-							return []string{"digital_output", fmt.Sprint(k10), "lines", fmt.Sprint(k12), "command"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k4, v3 := range e.DigitalOutput {
-					maps.DeleteFunc(v3.Lines, func(_ uint8, v5 channel.CommandStatePair) bool {
-						if v5.Command == t {
-							return true
-						}
-						return false
-					})
-					e.DigitalOutput[k4] = v3
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				for k15, v14 := range e.DigitalOutput {
-					maps.DeleteFunc(v14.Lines, func(_ uint8, v16 channel.CommandStatePair) bool {
-						if v16.Command == t {
-							return true
-						}
-						return false
-					})
-					e.DigitalOutput[k15] = v14
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k7, v6 := range e.DigitalOutput {
-					for k9, v8 := range v6.Lines {
-						if t, ok := to[v8.Command]; ok {
-							v8.Command = t
-						}
-						v6.Lines[k9] = v8
-					}
-					e.DigitalOutput[k7] = v6
-				}
-				return nil
-			},
-		}),
-		digitalOutputLinesState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "digital_output.lines.state",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.DigitalOutput {
-					for _, v2 := range v1.Lines {
-						if v2.State != nil {
-							targets = append(targets, *v2.State)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Device, t channel.Key) []string {
-				for k11, v12 := range e.DigitalOutput {
-					for k13, v14 := range v12.Lines {
-						if v14.State != nil && *v14.State == t {
-							return []string{"digital_output", fmt.Sprint(k11), "lines", fmt.Sprint(k13), "state"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Device, t channel.Key) {
-				for k4, v3 := range e.DigitalOutput {
-					for k6, v5 := range v3.Lines {
-						if v5.State != nil && *v5.State == t {
-							v5.State = nil
-						}
-						v3.Lines[k6] = v5
-					}
-					e.DigitalOutput[k4] = v3
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				for k16, v15 := range e.DigitalOutput {
-					maps.DeleteFunc(v15.Lines, func(_ uint8, v17 channel.CommandStatePair) bool {
-						if v17.State != nil && *v17.State == t {
-							return true
-						}
-						return false
-					})
-					e.DigitalOutput[k16] = v15
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k8, v7 := range e.DigitalOutput {
-					for k10, v9 := range v7.Lines {
-						if v9.State != nil {
-							if t, ok := to[*v9.State]; ok {
-								*v9.State = t
-							}
-						}
-						v7.Lines[k10] = v9
-					}
-					e.DigitalOutput[k8] = v7
 				}
 				return nil
 			},
@@ -869,9 +181,57 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Device](
 			"search",
 			func(e *Device) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Device records.
+func siblingOf(e *Device) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Device],
+) group.NamedTable[Key, *Device] {
+	return group.NamedTable[Key, *Device]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Device, name string) { e.Name = name },
+	}
+}
+
+// handleSiblingOf returns the place of the handle of e among the Device
+// records.
+func handleSiblingOf(e *Device) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Device],
+) group.HandledTable[Key, *Device] {
+	return group.HandledTable[Key, *Device]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Device) string { return e.Name },
+		SetHandle: func(e *Device, handle handle.Handle) { e.Handle = handle },
 	}
 }
 
@@ -884,6 +244,8 @@ func (i indexes) all() []gorp.Index[Key, *Device] {
 		i.resourceName,
 		i.alias,
 		i.search,
+		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -894,19 +256,7 @@ func (i indexes) references() []gorp.Reference[Key, *Device] {
 		i.rack,
 		i.chassis,
 		i.group,
-		i.analogInputIndex,
-		i.analogInputTemperature,
-		i.analogInputChannels,
-		i.analogOutputStateIndex,
-		i.analogOutputCommand,
-		i.analogOutputState,
-		i.counterInputIndex,
-		i.counterInputChannel,
-		i.digitalInputIndex,
-		i.digitalInputLines,
-		i.digitalOutputStateIndex,
-		i.digitalOutputLinesCommand,
-		i.digitalOutputLinesState,
+		i.project,
 	}
 }
 
@@ -998,6 +348,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Device] {
 		return gorp.MatchKeys[Key, *Device](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// devices whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Device] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 
@@ -1125,6 +487,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for devices
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for devices whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

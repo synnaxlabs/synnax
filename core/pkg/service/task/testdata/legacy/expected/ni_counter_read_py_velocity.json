@@ -3,9 +3,6 @@
   "channels": [
     {
       "channel": 3113,
-      "custom_scale": {
-        "type": "none"
-      },
       "decoding_type": "X4",
       "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,
@@ -24,9 +21,6 @@
     },
     {
       "channel": 3114,
-      "custom_scale": {
-        "type": "none"
-      },
       "decoding_type": "X2",
       "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,

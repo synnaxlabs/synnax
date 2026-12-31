@@ -8,12 +8,11 @@
 // included in the file licenses/APL.txt.
 
 // Package slices adds slice operations to the slices package of the standard library:
-// truncation for display, negative indexes, and endless iteration.
+// truncation for display and negative indexes.
 package slices
 
 import (
 	"fmt"
-	"iter"
 )
 
 // Truncate returns a limited number of elements from the slice if the number is larger
@@ -22,14 +21,11 @@ import (
 // returns the entire slice as first, and last is nil.
 func Truncate[T any](slice []T, maxDisplayValues int) (first, last []T) {
 	if len(slice) <= maxDisplayValues || maxDisplayValues <= 0 {
-		first = slice
-		return first, last
+		return slice, nil
 	}
 	startCount := maxDisplayValues / 2
 	endCount := maxDisplayValues - startCount
-	first = slice[:startCount]
-	last = slice[len(slice)-endCount:]
-	return first, last
+	return slice[:startCount], slice[len(slice)-endCount:]
 }
 
 // ConvertNegativeIndex adds compatibility for working with negative indexes in slices,
@@ -38,29 +34,12 @@ func Truncate[T any](slice []T, maxDisplayValues int) (first, last []T) {
 //
 // Panics if the negative index is out of bounds.
 func ConvertNegativeIndex(i, length int) int {
-	if i < 0 {
-		adjusted := i + length
-		if adjusted > length || adjusted < 0 {
-			panic(fmt.Sprintf("index out of range [%v] with length %v", i, length))
-		}
-		return adjusted
+	if i >= 0 {
+		return i
 	}
-	return i
-}
-
-// IterEndlessly returns an iterator that cycles through the given slice indefinitely,
-// wrapping back to the beginning after reaching the end. The iteration continues until
-// the caller stops consuming values.
-//
-// Panics if values is empty.
-func IterEndlessly[T any](values []T) iter.Seq[T] {
-	return func(yield func(T) bool) {
-		i := 0
-		for {
-			if !yield(values[i]) {
-				return
-			}
-			i = (i + 1) % len(values)
-		}
+	adjusted := i + length
+	if adjusted < 0 {
+		panic(fmt.Sprintf("index out of range [%v] with length %v", i, length))
 	}
+	return adjusted
 }

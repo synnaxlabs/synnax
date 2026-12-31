@@ -84,8 +84,8 @@ class SetpointPressUser(SimDaqCase, ConsoleCase):
         start_cmd.press()
         start_cmd.choose_command("Open")
 
-        press_valve.toggle_absolute_control()
-        vent_valve.toggle_absolute_control()
+        press_valve.take_absolute_control()
+        vent_valve.take_absolute_control()
 
         press_valve.press()
         vent_valve.press()
@@ -97,8 +97,8 @@ class SetpointPressUser(SimDaqCase, ConsoleCase):
         press_valve.press()
         vent_valve.press()
 
-        press_valve.toggle_absolute_control()
-        vent_valve.toggle_absolute_control()
+        press_valve.return_control()
+        vent_valve.return_control()
 
         start_cmd.press()
 

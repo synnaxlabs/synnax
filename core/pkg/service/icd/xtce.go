@@ -105,6 +105,8 @@ type xtceTerm struct {
 type xtceRange struct {
 	MinInclusive        string `xml:"minInclusive,attr"`
 	MaxInclusive        string `xml:"maxInclusive,attr"`
+	MinExclusive        string `xml:"minExclusive,attr"`
+	MaxExclusive        string `xml:"maxExclusive,attr"`
 	AppliesToCalibrated string `xml:"validRangeAppliesToCalibrated,attr"`
 }
 
@@ -212,7 +214,7 @@ func (c *xtceSeq) resolve() error {
 		base, ok := lookup(c.scope, b.ContainerRef, containersOf)
 		if !ok {
 			return dataErrorf(
-				"%s: base container %q does not exist", c.path, b.ContainerRef,
+				"%q: base container %q does not exist", c.path, b.ContainerRef,
 			)
 		}
 		c.base = base
@@ -224,7 +226,7 @@ func (c *xtceSeq) resolve() error {
 			p, ok := lookup(c.scope, e.ParameterRef, parametersOf)
 			if !ok {
 				return dataErrorf(
-					"%s: parameter %q does not exist", c.path, e.ParameterRef,
+					"%q: parameter %q does not exist", c.path, e.ParameterRef,
 				)
 			}
 			c.refs[i].param = p
@@ -232,7 +234,7 @@ func (c *xtceSeq) resolve() error {
 			included, ok := lookup(c.scope, e.ContainerRef, containersOf)
 			if !ok {
 				return dataErrorf(
-					"%s: container %q does not exist", c.path, e.ContainerRef,
+					"%q: container %q does not exist", c.path, e.ContainerRef,
 				)
 			}
 			c.refs[i].container = included
@@ -303,7 +305,7 @@ func newXTCEScope(
 		}
 		if _, ok := scope.containers[c.Name]; ok {
 			return nil, dataErrorf(
-				"%s has more than one container named %s", path, c.Name,
+				"%q has more than one container named %s", path, c.Name,
 			)
 		}
 		seq := &xtceSeq{def: c, scope: scope, path: path + "/" + c.Name}
@@ -317,7 +319,7 @@ func newXTCEScope(
 		}
 		if _, ok := scope.children[child.name]; ok {
 			return nil, dataErrorf(
-				"%s has more than one SpaceSystem named %s", path, child.name,
+				"%q has more than one SpaceSystem named %s", path, child.name,
 			)
 		}
 		scope.children[child.name] = child
@@ -333,7 +335,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 			return err
 		}
 		if _, ok := s.types[t.Name]; ok {
-			return dataErrorf("%s has more than one type named %s", path, t.Name)
+			return dataErrorf("%q has more than one type named %s", path, t.Name)
 		}
 		s.types[t.Name] = t
 	}
@@ -342,7 +344,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 			return err
 		}
 		if _, ok := s.parameters[p.Name]; ok {
-			return dataErrorf("%s has more than one parameter named %s", path, p.Name)
+			return dataErrorf("%q has more than one parameter named %s", path, p.Name)
 		}
 		s.parameters[p.Name] = &xtceParam{name: p.Name, typeRef: p.TypeRef, scope: s}
 	}
@@ -353,7 +355,7 @@ func (s *xtceScope) index(path string, md *xtceMetaData) error {
 // has no name.
 func xtceNamed(path, kind, name string) error {
 	if strings.TrimSpace(name) == "" {
-		return dataErrorf("%s has a %s with no name", path, kind)
+		return dataErrorf("%q has a %s with no name", path, kind)
 	}
 	return nil
 }
@@ -489,7 +491,7 @@ func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 		}
 		if m.bits != matches[first].bits {
 			return dataErrorf(
-				"%s and %s are matched by different bits (parameters %s and %s) while "+
+				"%q and %q are matched by different bits (parameters %s and %s) while "+
 					"a base container restriction is left out, so a packet could match "+
 					"both: an ICD message matches one field",
 				seqs[first].path,
@@ -500,7 +502,7 @@ func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 		}
 		if j, ok := values[m.raw]; ok {
 			return dataErrorf(
-				"%s and %s both match %s on the same value, and only a base container "+
+				"%q and %q both match %s on the same value, and only a base container "+
 					"restriction that the ICD leaves out tells them apart",
 				seqs[j].path,
 				seqs[i].path,
@@ -554,7 +556,7 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, erro
 		p.Identifier = &Identifier{Variant: match.id}
 		if match.bits, match.raw, err = IdentifierBits(match.id, p); err != nil {
 			return Message{}, xtceMatch{}, dataErrorf(
-				"%s: the restriction on parameter %s: %s",
+				"%q: the restriction on parameter %s: %s",
 				l.path,
 				match.param.name,
 				err.Error(),
@@ -572,7 +574,7 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, erro
 func (l *xtceLayout) spend() error {
 	if *l.budget--; *l.budget < 0 {
 		return dataErrorf(
-			"%s: the document lays out more than %d entries and containers",
+			"%q: the document lays out more than %d entries and containers",
 			l.path,
 			xtceMaxEntries,
 		)
@@ -581,14 +583,14 @@ func (l *xtceLayout) spend() error {
 }
 
 func (l *xtceLayout) unsupported(format string, args ...any) error {
-	return dataErrorf("%s: %s is not supported", l.path, fmt.Sprintf(format, args...))
+	return dataErrorf("%q: %s is not supported", l.path, fmt.Sprintf(format, args...))
 }
 
 // addContainer lays out the entries of c, after those of its base containers, with
 // its first bit at start.
 func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
 	if l.visiting.Contains(c) {
-		return dataErrorf("%s extends or includes itself", c.path)
+		return dataErrorf("%q extends or includes itself", c.path)
 	}
 	if err := l.spend(); err != nil {
 		return err
@@ -649,7 +651,7 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 	v, err := strconv.ParseInt(strings.TrimSpace(*loc.Fixed), 10, 32)
 	if err != nil {
 		return 0, dataErrorf(
-			"%s: invalid LocationInContainerInBits %q", c.path, *loc.Fixed,
+			"%q: invalid LocationInContainerInBits %q", c.path, *loc.Fixed,
 		)
 	}
 	var pos int
@@ -662,7 +664,7 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 		return 0, l.unsupported("a referenceLocation of %s in %s", ref, c.path)
 	}
 	if pos < 0 {
-		return 0, dataErrorf("%s: an entry starts before its container", c.path)
+		return 0, dataErrorf("%q: an entry starts before its container", c.path)
 	}
 	return pos, nil
 }
@@ -670,13 +672,13 @@ func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
 // addParameter adds the field of p with its first bit at pos.
 func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
 	if l.names.Contains(p.name) {
-		return dataErrorf("%s holds more than one parameter named %s", l.path, p.name)
+		return dataErrorf("%q holds more than one parameter named %s", l.path, p.name)
 	}
 	if p.typ == nil {
 		t, ok := lookup(p.scope, p.typeRef, typesOf)
 		if !ok {
 			return dataErrorf(
-				"%s: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
+				"%q: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
 			)
 		}
 		p.typ = t
@@ -689,7 +691,7 @@ func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
 	size := int(base.BitLength)
 	if pos+size > xtceMaxBits {
 		return dataErrorf(
-			"%s: parameter %s ends past the %d bits that a message can hold",
+			"%q: parameter %s ends past the %d bits that a message can hold",
 			l.path,
 			p.name,
 			xtceMaxBits,
@@ -785,13 +787,21 @@ func (l *xtceLayout) baseField(
 			return BinaryBaseField{}, false, unsupported("%s", err.Error())
 		}
 	}
+	if r := t.ValidRange; r != nil {
+		if strings.TrimSpace(r.MinExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange minExclusive")
+		}
+		if strings.TrimSpace(r.MaxExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange maxExclusive")
+		}
+	}
 	if base.Min, base.Max, err = xtceBounds(
 		t.ValidRange,
 		base.Scale,
 		base.Offset,
 	); err != nil {
 		return BinaryBaseField{}, false, dataErrorf(
-			"%s: parameter %s: %s", l.path, p.name, err.Error(),
+			"%q: parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
 	return base, little, nil
@@ -816,7 +826,7 @@ func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error
 		return nil, unsupported("the baseType of type %s", t.Name)
 	case t.Integer != nil && t.Float != nil:
 		return nil, dataErrorf(
-			"%s: parameter %s: type %s has more than one data encoding",
+			"%q: parameter %s: type %s has more than one data encoding",
 			l.path,
 			p.name,
 			t.Name,
@@ -831,7 +841,7 @@ func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error
 		return nil, unsupported("StringDataEncoding")
 	}
 	return nil, dataErrorf(
-		"%s: parameter %s: type %s has no data encoding", l.path, p.name, t.Name,
+		"%q: parameter %s: type %s has no data encoding", l.path, p.name, t.Name,
 	)
 }
 
@@ -1034,7 +1044,7 @@ func (l *xtceLayout) comparison(s *xtceSeq, r *xtceCriteria) (xtceComparison, er
 		)
 	default:
 		return xtceComparison{}, dataErrorf(
-			"%s: the restriction of %s is empty",
+			"%q: the restriction of %s is empty",
 			l.path,
 			s.path,
 		)
@@ -1058,13 +1068,13 @@ func (l *xtceLayout) match(
 	p, ok := lookup(s.scope, cmp.ParameterRef, parametersOf)
 	if !ok {
 		return xtceMatch{}, dataErrorf(
-			"%s: parameter %q does not exist", s.path, cmp.ParameterRef,
+			"%q: parameter %q does not exist", s.path, cmp.ParameterRef,
 		)
 	}
 	placed, ok := l.byParam[p]
 	if !ok {
 		return xtceMatch{}, dataErrorf(
-			"%s: the restriction compares parameter %s, which the message does not "+
+			"%q: the restriction compares parameter %s, which the message does not "+
 				"hold",
 			l.path,
 			p.name,
@@ -1073,7 +1083,7 @@ func (l *xtceLayout) match(
 	value, err := xtceRawValue(placed, cmp)
 	if err != nil {
 		return xtceMatch{}, dataErrorf(
-			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
+			"%q: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
 	return xtceMatch{
@@ -1089,7 +1099,7 @@ func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
 	}
 	text := strings.TrimSpace(cmp.Value)
 	var (
-		raw int64
+		raw xtceRaw
 		err error
 	)
 	switch {
@@ -1107,24 +1117,52 @@ func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
 	}
 	var v RawValue
 	if _, signed := p.field.Variant.(IntegerBinaryField); signed {
-		v = RawValue{Variant: IntegerRawValue{Value: payload.Integer(raw)}}
-	} else {
-		if raw < 0 {
-			return RawValue{}, errors.Newf("%d is negative", raw)
+		var i int64
+		switch {
+		case raw.magnitude <= math.MaxInt64:
+			i = int64(raw.magnitude)
+			if raw.negative {
+				i = -i
+			}
+		case raw.negative && raw.magnitude == math.MaxInt64+1:
+			i = math.MinInt64
+		default:
+			return RawValue{}, errors.Newf(
+				"%s does not fit in %d bits", raw, p.field.Base().BitLength,
+			)
 		}
-		v = RawValue{Variant: UnsignedRawValue{Value: payload.Unsigned(raw)}}
+		v = RawValue{Variant: IntegerRawValue{Value: payload.Integer(i)}}
+	} else {
+		if raw.negative && raw.magnitude != 0 {
+			return RawValue{}, errors.Newf("%s is negative", raw)
+		}
+		v = RawValue{Variant: UnsignedRawValue{Value: payload.Unsigned(raw.magnitude)}}
 	}
 	if _, fits := RawBits(p.field, v); !fits {
 		return RawValue{}, errors.Newf(
-			"%d does not fit in %d bits", raw, p.field.Base().BitLength,
+			"%s does not fit in %d bits", raw, p.field.Base().BitLength,
 		)
 	}
 	return v, nil
 }
 
+// xtceRaw is an integer from the smallest int64 to the largest uint64.
+type xtceRaw struct {
+	magnitude uint64
+	negative  bool
+}
+
+func (r xtceRaw) String() string {
+	s := strconv.FormatUint(r.magnitude, 10)
+	if r.negative && r.magnitude != 0 {
+		return "-" + s
+	}
+	return s
+}
+
 // xtceInteger parses an XTCE integer: decimal, or hexadecimal, octal, or binary after
 // a 0x, 0o, or 0b prefix.
-func xtceInteger(text string) (int64, error) {
+func xtceInteger(text string) (xtceRaw, error) {
 	digits, negative := strings.CutPrefix(text, "-")
 	base := 10
 	if len(digits) > 2 && digits[0] == '0' {
@@ -1140,37 +1178,37 @@ func xtceInteger(text string) (int64, error) {
 			digits = digits[2:]
 		}
 	}
-	v, err := strconv.ParseInt(digits, base, 64)
-	if err != nil || strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {
-		return 0, errors.Newf("invalid integer %q", text)
+	v, err := strconv.ParseUint(digits, base, 64)
+	if err != nil {
+		return xtceRaw{}, errors.Newf("invalid integer %q", text)
 	}
-	if negative {
-		v = -v
-	}
-	return v, nil
+	return xtceRaw{magnitude: v, negative: negative}, nil
 }
 
-func xtceEnumerationValue(t *xtceType, label string) (int64, error) {
+func xtceEnumerationValue(t *xtceType, label string) (xtceRaw, error) {
 	for _, e := range t.Enumerations {
 		if e.Label != label {
 			continue
 		}
 		v, err := xtceInteger(strings.TrimSpace(e.Value))
 		if err != nil {
-			return 0, err
+			return xtceRaw{}, err
 		}
 		if m := strings.TrimSpace(
 			e.MaxValue,
 		); m != "" &&
 			m != strings.TrimSpace(e.Value) {
-			return 0, errors.Newf("label %q stands for a range of values", label)
+			return xtceRaw{}, errors.Newf(
+				"label %q stands for a range of values",
+				label,
+			)
 		}
 		return v, nil
 	}
-	return 0, errors.Newf("%q is not a label of type %s", label, t.Name)
+	return xtceRaw{}, errors.Newf("%q is not a label of type %s", label, t.Name)
 }
 
-func xtceBooleanValue(t *xtceType, text string) (int64, error) {
+func xtceBooleanValue(t *xtceType, text string) (xtceRaw, error) {
 	one, zero := "True", "False"
 	if t.OneString != nil {
 		one = *t.OneString
@@ -1180,30 +1218,30 @@ func xtceBooleanValue(t *xtceType, text string) (int64, error) {
 	}
 	switch text {
 	case "true", "1", one:
-		return 1, nil
+		return xtceRaw{magnitude: 1}, nil
 	case "false", "0", zero:
-		return 0, nil
+		return xtceRaw{}, nil
 	}
-	return 0, errors.Newf("%q is not a boolean value of type %s", text, t.Name)
+	return xtceRaw{}, errors.Newf("%q is not a boolean value of type %s", text, t.Name)
 }
 
 // xtceUncalibrate returns the raw value that the field f decodes to the calibrated
 // value text.
-func xtceUncalibrate(f BinaryBaseField, text string) (int64, error) {
+func xtceUncalibrate(f BinaryBaseField, text string) (xtceRaw, error) {
 	if v, err := xtceInteger(text); err == nil && f.Scale == 1 && f.Offset == 0 {
 		return v, nil
 	}
 	v, err := strconv.ParseFloat(text, 64)
 	if err != nil {
-		return 0, errors.Newf("invalid number %q", text)
+		return xtceRaw{}, errors.Newf("invalid number %q", text)
 	}
 	raw := math.Round((v - f.Offset) / f.Scale)
 	// The tolerance covers the rounding of the decimal value and of the calibrator.
 	tolerance := 1e-9 * max(math.Abs(v), math.Abs(f.Scale), math.Abs(f.Offset))
 	if math.Abs(raw) > 1<<62 || math.Abs(raw*f.Scale+f.Offset-v) > tolerance {
-		return 0, errors.Newf("no raw value decodes to %s", text)
+		return xtceRaw{}, errors.Newf("no raw value decodes to %s", text)
 	}
-	return int64(raw), nil
+	return xtceRaw{magnitude: uint64(math.Abs(raw)), negative: raw < 0}, nil
 }
 
 // xtceTrue and xtceFalse read an xs:boolean attribute.

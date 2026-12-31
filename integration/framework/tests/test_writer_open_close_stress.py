@@ -19,8 +19,8 @@ from tests.latency.writer_open_close_stress import WriterOpenCloseStress
 
 
 class Channels:
-    def create(self, *, name: str, **_: Any) -> sy.Channel:
-        return sy.Channel(name=name, data_type=sy.DataType.FLOAT32, virtual=True)
+    def create(self, channels: list[sy.Channel], **_: Any) -> list[sy.Channel]:
+        return channels
 
 
 class Client:

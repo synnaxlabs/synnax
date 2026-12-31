@@ -12,7 +12,8 @@
 package v1
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
@@ -20,14 +21,22 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (c Chassis) EncodeOrc(w *orc.Writer) error {
 	w.Write(c.Key[:])
+	w.String(c.Handle)
 	w.Uint32(uint32(c.Rack))
 	w.String(c.Name)
 	w.String(c.Serial)
 	w.String(c.ResourceName)
+	w.String(c.Alias)
 	w.String(c.Model)
 	if c.Group != nil {
 		w.Bool(true)
 		w.Write((*c.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if c.Project != nil {
+		w.Bool(true)
+		w.Write((*c.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -38,6 +47,9 @@ func (c Chassis) EncodeOrc(w *orc.Writer) error {
 func (c *Chassis) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(c.Key[:]); err != nil {
+		return err
+	}
+	if c.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -56,6 +68,9 @@ func (c *Chassis) DecodeOrc(r *orc.Reader) error {
 	if c.ResourceName, err = r.String(); err != nil {
 		return err
 	}
+	if c.Alias, err = r.String(); err != nil {
+		return err
+	}
 	if c.Model, err = r.String(); err != nil {
 		return err
 	}
@@ -70,6 +85,19 @@ func (c *Chassis) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			c.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			c.Project = &hv
 		}
 	}
 	return nil

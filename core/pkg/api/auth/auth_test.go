@@ -11,6 +11,7 @@ package auth_test
 
 import (
 	"context"
+	"strings"
 	"time"
 	"uuid"
 
@@ -21,14 +22,19 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func requestCtx(ctx context.Context) freighter.Context {
@@ -48,33 +54,76 @@ var _ = Describe("NewService", func() {
 	})
 })
 
+// createCredentials writes one of each record that lets a caller log in as the root
+// user, and returns its API key.
+func createCredentials(ctx context.Context, tx gorp.Tx) apikey.APIKey {
+	GinkgoHelper()
+	k, _ := MustSucceed2(
+		apiKeySvc.NewWriter(tx).
+			Create(ctx, root.ResourceID(), "held", apikey.Expiry{}),
+	)
+	h := MustSucceed(passwordSvc.Hash(ctx, creds.Password))
+	passwords := passwordSvc.NewWriter(tx)
+	Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+	MustSucceed(oidcSvc.NewWriter(tx).Create(
+		ctx,
+		root.Key,
+		oidc.Account{
+			Provider: "idp",
+			Issuer:   provider.Issuer(),
+			ID:       uuid.New().String(),
+		},
+	))
+	MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
+	return k
+}
+
+// changedTables returns the table of each record that tx changed.
+func changedTables(tx gorp.Tx) []string {
+	return lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
+		return c.Record.Table
+	})
+}
+
 var _ = Describe("HeldTables", func() {
 	It("Should name the tables of the records that a user holds", func(
 		ctx SpecContext,
 	) {
 		tx := DeferClose(db.OpenTx())
-		k, _ := MustSucceed2(
-			apiKeySvc.NewWriter(tx).Create(ctx, root.ResourceID(), "held", 0),
-		)
-		h := MustSucceed(passwordSvc.Hash(creds.Password))
-		passwords := passwordSvc.NewWriter(tx)
-		Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
+		k := createCredentials(ctx, tx)
 		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
-		MustSucceed(oidcSvc.NewWriter(tx).Create(
-			ctx,
-			root.Key,
-			oidc.Account{
-				Provider: "idp",
-				Issuer:   provider.Issuer(),
-				ID:       uuid.New().String(),
-			},
-		),
-		)
-		MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
-		tables := lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
-			return c.Record.Table
-		})
-		Expect(tables).To(ConsistOf(apiauth.HeldTables()))
+		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+	})
+})
+
+var _ = Describe("MirrorTables", func() {
+	It("Should name the tables that a revocation writes besides the session", func(
+		ctx SpecContext,
+	) {
+		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		}))
+		tx := DeferClose(db.OpenTx())
+		Expect(authSvc.NewWriter(tx).
+			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
+		Expect(changedTables(tx)).To(ConsistOf(append(
+			apiauth.MirrorTables(),
+			types.Name[auth.Session](),
+		)))
+	})
+})
+
+var _ = Describe("CredentialTables", func() {
+	It("Should name the tables of the records that log a caller in as a user", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		createCredentials(ctx, tx)
+		Expect(changedTables(tx)).To(ConsistOf(apiauth.CredentialTables()))
+	})
+	It("Should name only held tables", func() {
+		Expect(apiauth.HeldTables()).To(ContainElements(apiauth.CredentialTables()))
 	})
 })
 
@@ -250,6 +299,37 @@ var _ = Describe("Middleware", func() {
 	})
 })
 
+var _ = Describe("ResolveUser", func() {
+	var (
+		caller = user.ResourceID(uuid.New())
+		other  = user.ResourceID(uuid.New())
+	)
+	resolve := func(ctx context.Context, id resource.ID) (resource.ID, error) {
+		return apiauth.ResolveUser(apitestutil.SubjectCtx(ctx, caller), id)
+	}
+	It("Should return the caller for an empty ID", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{})).To(Equal(caller))
+	})
+	It("Should return the user that the ID names", func(ctx SpecContext) {
+		Expect(resolve(ctx, other)).To(Equal(other))
+	})
+	It("Should return the canonical form of a key", func(ctx SpecContext) {
+		upper := resource.ID{Type: resource.TypeUser, Key: strings.ToUpper(other.Key)}
+		Expect(resolve(ctx, upper)).To(Equal(other))
+	})
+	It("Should reject an ID that is not a user", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeRack, Key: "1"})).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("subject: must be a user, not a rack")),
+			))
+	})
+	It("Should reject a malformed key", func(ctx SpecContext) {
+		Expect(resolve(ctx, resource.ID{Type: resource.TypeUser, Key: "nope"})).
+			Error().To(MatchError(validate.ErrValidation))
+	})
+})
+
 var _ = Describe("Deliver", func() {
 	const token = "session-token"
 	It("Should return the token unchanged", func(ctx SpecContext) {
@@ -269,7 +349,7 @@ var _ = Describe("Deliver", func() {
 		}))
 		fctx := requestCtx(ctx)
 		Expect(apiauth.Deliver(fctx, svc, token, true)).To(BeEmpty())
-		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+		Expect(MustBeOK(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
 			apiauth.SessionCookie{Token: token, Lifetime: time.Hour},
 		))
 	})

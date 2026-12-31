@@ -247,8 +247,8 @@ var _ = Describe("Matcher", func() {
 		`
 		field := func(t *resolution.Table, typ, name string) resolution.Field {
 			GinkgoHelper()
-			fields := MustBeOk(resolution.RecordFields(t.MustGet(typ), t))
-			return MustBeOk(lo.Find(fields, func(f resolution.Field) bool {
+			fields := MustBeOK(resolution.RecordFields(t.MustGet(typ), t))
+			return MustBeOK(lo.Find(fields, func(f resolution.Field) bool {
 				return f.Name == name
 			}))
 		}
@@ -257,7 +257,7 @@ var _ = Describe("Matcher", func() {
 			"Should return the selector that reads a field",
 			func(typ, name, access string) {
 				t := table(source)
-				Expect(MustBeOk(
+				Expect(MustBeOK(
 					matcher.Access(t.MustGet(typ), field(t, typ, name), t),
 				)).To(Equal(access))
 			},

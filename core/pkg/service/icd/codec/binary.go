@@ -88,7 +88,7 @@ func NewBinary(messages []BinaryMessage) (*Binary, error) {
 		if b.messages[i], err = newBinaryMessage(m); err != nil {
 			return nil, errors.Wrapf(err, "message %s", m.Name)
 		}
-		if err = b.route(m, i); err != nil {
+		if err := b.route(m, i); err != nil {
 			return nil, err
 		}
 	}
@@ -145,7 +145,7 @@ func newBinaryField(f icd.BinaryField, dt telem.DataType) (binaryField, error) {
 		scale:    b.Scale,
 		offset:   b.Offset,
 	}
-	if err = field.bind(dt, b.BitLength); err != nil {
+	if err := field.bind(dt, b.BitLength); err != nil {
 		return binaryField{}, err
 	}
 	raw, ok, err := defaultRaw(f, e)

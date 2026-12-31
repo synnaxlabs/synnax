@@ -33,6 +33,7 @@ DELETE_CHANNEL = "sy_ethercat_master_delete"
 
 class _CreateRequest(BaseModel):
     masters: list[Master]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,20 +49,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, masters: Master) -> Master: ...
+    def create(self, masters: Master, *, rename_if_taken: bool = ...) -> Master: ...
 
     @overload
-    def create(self, masters: list[Master]) -> list[Master]: ...
+    def create(
+        self, masters: list[Master], *, rename_if_taken: bool = ...
+    ) -> list[Master]: ...
 
-    def create(self, masters: Master | list[Master]) -> Master | list[Master]:
+    def create(
+        self, masters: Master | list[Master], *, rename_if_taken: bool = False
+    ) -> Master | list[Master]:
         """Creates EtherCAT masters.
 
         :param masters: The master to create, or a list of masters.
+        :param rename_if_taken: Whether a master whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created master, or the list of created masters.
         """
         res = self._client.send(
             "/ethercat/master/create",
-            _CreateRequest(masters=normalize(masters)),
+            _CreateRequest(masters=normalize(masters), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.masters[0] if isinstance(masters, Master) else res.masters
@@ -74,6 +82,17 @@ class Client:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Master: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -120,8 +139,9 @@ class Client:
     ) -> Master | list[Master]:
         """Retrieves EtherCAT masters. With no arguments, retrieves every master.
 
-        Each filter field (``key``, ``name``, ``interface``, and ``rack``) takes a
-        value, a list of values, or an operator, and a master must match every field.
+        Each filter field (``key``, ``handle``, ``name``, ``interface``, and ``rack``)
+        takes a value, a list of values, or an operator, and a master must match every
+        field.
 
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
@@ -131,8 +151,8 @@ class Client:
         :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.
         :param one: Returns one master for any filter.
-        :returns: One master for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of masters.
+        :returns: One master for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of masters.
         :raises NotFoundError: If one master is wanted and none matches.
         :raises MultipleFoundError: If one master is wanted and more than one matches.
         """

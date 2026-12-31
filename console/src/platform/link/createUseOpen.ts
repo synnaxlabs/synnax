@@ -15,8 +15,8 @@ import { Panel } from "@/platform/panel";
 /** Creates a handler that opens the linked resource of the given type in a tab. */
 export const createUseOpenResourceTab = (type: resource.Type): UseHandler => {
   const useOpenResourceTab: UseHandler = () => {
-    const openTab = Panel.useOpenTab();
-    return async ({ key }) => openTab({ variant: "resource", resource: { type, key } });
+    const open = Panel.useOpenResourceAsync();
+    return async ({ key }) => await open({ type, key });
   };
   return useOpenResourceTab;
 };

@@ -69,4 +69,23 @@ var _ = Describe("Migration", func() {
 		Expect(migrate(ctx, v5.Panel{Key: uuid.New(), Name: "p", Root: root()}).Color).
 			To(BeNil())
 	})
+
+	It("Should keep the project of a panel that v0.62 stored in a group",
+		func(ctx SpecContext) {
+			proj, folder := uuid.New(), uuid.New()
+			old := v5.Panel{
+				Key:     uuid.New(),
+				Name:    "grouped",
+				Root:    root(),
+				Group:   &folder,
+				Project: &proj,
+			}
+			Expect(migrate(ctx, old)).To(Equal(v6.Panel{
+				Key:     old.Key,
+				Name:    "grouped",
+				Root:    root(),
+				Project: &proj,
+			}))
+		},
+	)
 })

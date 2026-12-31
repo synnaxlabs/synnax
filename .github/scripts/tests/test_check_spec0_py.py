@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from packaging.version import Version
 
 import check_spec0_py
 from check_spec0_py import (
@@ -28,6 +27,7 @@ from check_spec0_py import (
 )
 
 TODAY = date(2026, 12, 13)
+WINDOWED = ("fast", "pure", "old", "gone", "empty")
 WHEEL_PLATFORMS = (
     "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "manylinux_2_17_aarch64.manylinux2014_aarch64",
@@ -138,19 +138,19 @@ class TestProblems:
             "fast>=1.1.1; platform_machine != 'ARM64'",
             "fast>=1.2.0; platform_machine == 'ARM64'",
         )
-        assert problems(project, pypi, TODAY) == []
+        assert problems(project, pypi, TODAY, WINDOWED) == []
 
     def test_should_accept_a_patch_above_the_oldest_minor(self, pypi: PyPI) -> None:
         """Should compare minors, so 1.1.1 is in the window on Python 3.13."""
         project = _project(
             "fast>=1.1.1; platform_machine != 'ARM64'", pythons=("3.13",)
         )
-        assert problems(project, pypi, TODAY) == []
+        assert problems(project, pypi, TODAY, WINDOWED) == []
 
     def test_should_reject_a_floor_above_the_window(self, pypi: PyPI) -> None:
         """Should name the floor to use, grouped by Python and platform."""
         project = _project("fast>=1.2.0; platform_machine != 'ARM64'")
-        assert problems(project, pypi, TODAY) == [
+        assert problems(project, pypi, TODAY, WINDOWED) == [
             "fast>=1.2.0 is above the SPEC 0 window: use 1.1.0 for Python 3.13 on "
             "Linux x86_64, Linux ARM, macOS ARM, macOS x86_64, Windows x64",
             "fast>=1.2.0 is above the SPEC 0 window: use 1.1.1 for Python 3.14 on "
@@ -160,7 +160,7 @@ class TestProblems:
     def test_should_reject_a_floor_with_no_wheel(self, pypi: PyPI) -> None:
         """Should reject a floor that has no wheel for a supported environment."""
         project = _project("fast>=1.1.0; platform_machine != 'ARM64'")
-        assert problems(project, pypi, TODAY) == [
+        assert problems(project, pypi, TODAY, WINDOWED) == [
             "fast 1.1.0 has no wheel for Python 3.14 on Linux x86_64, Linux ARM, "
             "macOS ARM, macOS x86_64, Windows x64"
         ]
@@ -168,51 +168,66 @@ class TestProblems:
     def test_should_skip_yanked_and_pre_releases(self, pypi: PyPI) -> None:
         """Should not count a yanked release or a candidate as a Windows ARM wheel."""
         project = _project("fast>=1.1.2; platform_machine == 'ARM64'")
-        assert problems(project, pypi, TODAY) == [
+        assert problems(project, pypi, TODAY, WINDOWED) == [
             "fast 1.1.2 has no wheel for Python 3.13 on Windows ARM; Python 3.14 on "
             "Windows ARM"
         ]
 
     def test_should_follow_the_pins_of_a_pure_release(self, pypi: PyPI) -> None:
         """Should skip a pure release whose pinned core has no wheel for Python."""
-        assert problems(_project("pure>=2.1.0", pythons=("3.14",)), pypi, TODAY) == []
-        assert problems(_project("pure>=2.1.0", pythons=("3.13",)), pypi, TODAY) == [
-            "pure>=2.1.0 is above the SPEC 0 window: use 2.0.0 for Python 3.13"
-        ]
+        assert (
+            problems(_project("pure>=2.1.0", pythons=("3.14",)), pypi, TODAY, WINDOWED)
+            == []
+        )
+        assert problems(
+            _project("pure>=2.1.0", pythons=("3.13",)), pypi, TODAY, WINDOWED
+        ) == ["pure>=2.1.0 is above the SPEC 0 window: use 2.0.0 for Python 3.13"]
 
     def test_should_use_the_newest_minor_when_none_is_new(self, pypi: PyPI) -> None:
         """Should accept the newest minor when no minor is in the window."""
-        assert problems(_project("old>=0.9.0"), pypi, TODAY) == []
-        assert problems(_project("old>=0.8.0"), pypi, TODAY) == []
+        assert problems(_project("old>=0.9.0"), pypi, TODAY, WINDOWED) == []
+        assert problems(_project("old>=0.8.0"), pypi, TODAY, WINDOWED) == []
 
     def test_should_skip_an_environment_the_window_has_no_wheel_for(
         self, pypi: PyPI
     ) -> None:
         """Should accept an older floor when no release in the window installs."""
-        assert problems(_project("gone>=1.0.0", pythons=("3.13",)), pypi, TODAY) == []
+        assert (
+            problems(_project("gone>=1.0.0", pythons=("3.13",)), pypi, TODAY, WINDOWED)
+            == []
+        )
 
     def test_should_reject_a_project_with_no_files(self, pypi: PyPI) -> None:
         """Should report a floor whose project has no released files."""
-        assert problems(_project("empty>=0.1.0", pythons=("3.13",)), pypi, TODAY) == [
-            "empty 0.1.0 has no wheel for Python 3.13"
-        ]
+        assert problems(
+            _project("empty>=0.1.0", pythons=("3.13",)), pypi, TODAY, WINDOWED
+        ) == ["empty 0.1.0 has no wheel for Python 3.13"]
 
     def test_should_move_a_leap_day_window_start(self, pypi: PyPI) -> None:
         """Should start the window on February 28 when today is February 29."""
         project = _project("old>=0.9.0", pythons=("3.13",))
-        assert problems(project, pypi, date(2028, 2, 29)) == []
+        assert problems(project, pypi, date(2028, 2, 29), WINDOWED) == []
 
-    def test_should_allow_an_exception(
-        self, pypi: PyPI, monkeypatch: pytest.MonkeyPatch
+    def test_should_accept_a_new_floor_outside_the_window_rule(
+        self, pypi: PyPI
     ) -> None:
-        """Should accept a floor up to the version an exception names."""
-        monkeypatch.setitem(check_spec0_py.EXCEPTIONS, "fast", Version("1.2.0"))
-        project = _project("fast>=1.2.0")
-        assert problems(project, pypi, TODAY) == []
+        """Should accept the newest release of a dependency that is not windowed."""
+        assert problems(_project("fast>=1.2.0"), pypi, TODAY, ()) == []
+
+    def test_should_require_a_wheel_outside_the_window_rule(self, pypi: PyPI) -> None:
+        """Should reject a missing wheel of a dependency that is not windowed."""
+        project = _project("fast>=1.1.1", pythons=("3.14",))
+        assert problems(project, pypi, TODAY, ()) == [
+            "fast 1.1.1 has no wheel for Python 3.14 on Windows ARM"
+        ]
+
+    def test_should_window_numpy_and_pandas_by_default(self) -> None:
+        """Should keep the default window rule to NumPy and pandas."""
+        assert {"numpy", "pandas"} == check_spec0_py.WINDOWED
 
     def test_should_skip_a_dependency_with_no_floor(self, pypi: PyPI) -> None:
         """Should skip a workspace dependency that sets no floor."""
-        assert problems(_project("alamos"), pypi, TODAY) == []
+        assert problems(_project("alamos"), pypi, TODAY, WINDOWED) == []
 
 
 class TestEnvironment:
@@ -268,7 +283,7 @@ class TestMain:
         path.write_text(
             "[project]\n"
             'classifiers = ["Programming Language :: Python :: 3.13"]\n'
-            'dependencies = ["pure>=2.1.0"]\n',
+            'dependencies = ["fast>=1.1.0"]\n',
             encoding="utf-8",
         )
         assert main([str(path)], index.__getitem__, TODAY) == 1

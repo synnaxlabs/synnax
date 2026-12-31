@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -59,8 +60,43 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 		substituteTypeMap(ctx)
 	}
+	expression.CheckSeriesNegations(ctx)
 	constant.Check(ctx)
+	checkFieldValues(ctx)
 	checkComputedReads(ctx)
+}
+
+// checkFieldValues rejects a field of a struct variable whose value the compiler does
+// not fold, because a function cannot read it. It runs after constant.Check, so it can
+// skip a value that already has an error.
+func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
+	for _, variable := range ctx.Scope.Children() {
+		if !variable.HoldsStruct() {
+			continue
+		}
+		for _, param := range variable.Struct.Type.Inputs {
+			field := variable.Field(param.Name)
+			if field == nil || !field.IsComputed() || !field.Type.IsValid() {
+				continue
+			}
+			value, ok := field.AST.(parser.IStructFieldValueContext)
+			if !ok || hasError(*ctx.Diagnostics, value) {
+				continue
+			}
+			expr := value.Expression()
+			if err := statement.ConstantError(expr, field.Type); err != nil {
+				d := diagnostics.Error(err, expr)
+				if d.Code == codes.ConstantOverflow.Code {
+					ctx.Diagnostics.Add(d)
+					continue
+				}
+			}
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				value, "the value of field '%s' of struct '%s' must be a constant",
+				param.Name, variable.Struct.Name,
+			))
+		}
+	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs
@@ -112,14 +148,14 @@ func liftReassignedVarReads(ctx acontext.Context[parser.IProgramContext]) {
 
 func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 	for node, typ := range ctx.TypeMap {
-		ctx.TypeMap[node] = ctx.Constraints.ApplySubstitutions(typ)
+		ctx.TypeMap[node] = ctx.Constraints.ResolveExpression(typ)
 	}
 }
 
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
+	structs.CollectDeclarations(ctx)
 	function.CollectDeclarations(ctx)
 	body.CollectDeclarations(ctx)
-	statement.CollectBodyCopies(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -307,7 +343,7 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 			return bodyName(bodies[k])
 		})
 		d := codes.CircularCall.Atf(
-			site, "%s '%s' cannot hold an inline copy of itself",
+			site, "%s '%s' cannot hold a copy of itself",
 			flow.BodyNoun(bodies[cycle[0]]), names[0],
 		)
 		if len(cycle) > 2 {
@@ -327,26 +363,31 @@ func bodyName(body *symbol.Symbol) string {
 
 // bodyUses calls visit with each named stage or sequence that a line under node holds
 // a copy of, and the node of the use. A name resolves in the stage or sequence that
-// holds it. A name after an arrow is no use, because the line leaves for its copy.
+// holds it. A variable or a step after an arrow is no use, because the line goes to it.
 func bodyUses(
 	ctx acontext.Context[parser.IProgramContext],
 	scope, holder *symbol.Symbol,
 	node antlr.Tree,
 	visit func(holder, callee *symbol.Symbol, site antlr.ParserRuleContext),
 ) {
-	var use antlr.ParserRuleContext
+	var (
+		use    antlr.ParserRuleContext
+		passed []symbol.Argument
+	)
 	switch n := node.(type) {
 	case parser.IFunctionDeclarationContext:
 		return
+	case parser.IFunctionContext:
+		use, passed = n, symbol.FunctionArguments(n)
+	case parser.IFunctionCallSuffixContext:
+		passed = symbol.CallArguments(n)
 	case parser.ISequenceDeclarationContext:
 		scope, holder = declaredBody(scope, holder, n)
 	case parser.IStageDeclarationContext:
 		scope, holder = declaredBody(scope, holder, n)
-	case parser.IInlineBodyContext:
-		if fn := n.Function(); fn != nil {
-			use = fn
-		} else if id := n.Identifier(); id != nil {
-			use = id
+	case parser.ISingleInvocationContext:
+		if expr := n.Expression(); expr != nil {
+			use = expr
 		}
 	case parser.ILocalVariableContext:
 		if n.Expression() == nil {
@@ -358,8 +399,15 @@ func bodyUses(
 		}
 	}
 	if use != nil {
-		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
+		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
 			visit(holder, callee, use)
+		}
+	}
+	for _, arg := range passed {
+		// The line holds the copy of a call that is an argument, through its callee.
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), arg.Expr)
+		if callee != nil {
+			visit(holder, callee, arg.Expr)
 		}
 	}
 	for i := range node.GetChildCount() {
@@ -374,7 +422,8 @@ func declaredBody(
 ) (*symbol.Symbol, *symbol.Symbol) {
 	own := declaredScope(scope, decl)
 	// A named body in a body is a part of its holder.
-	if own != scope && (own.IsTemplate() || parser.BodyVariable(decl) != nil) {
+	if own != scope &&
+		(own.IsTemplate() || holder == nil && parser.BodyVariable(decl) != nil) {
 		holder = own
 	}
 	return own, holder
@@ -641,15 +690,13 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			function.Analyze(ctx.Child(funcDecl))
 		} else if flowStmt := item.FlowStatement(); flowStmt != nil {
 			flow.Analyze(ctx.Child(flowStmt))
-		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
+		} else if decl := parser.DeclarationOf(item); decl != nil {
 			switch decl := decl.(type) {
 			case parser.ISequenceDeclarationContext:
 				body.AnalyzeSequence(ctx.Child(decl))
 			case parser.IStageDeclarationContext:
 				body.AnalyzeTopLevelStage(ctx.Child(decl))
 			}
-		} else if inline := item.InlineBody(); inline != nil {
-			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
 			body.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // mapScanner is a driver.Scanner whose check results a spec sets per device.
@@ -179,7 +180,7 @@ var _ = Describe("ScanTask", func() {
 			Key:  uuid.New(),
 			Name: "scan-task-test",
 			Type: "mock",
-			Rack: rackKey,
+			Rack: new(rackKey),
 		}
 		createTask(ctx, t)
 		scanner = newMapScanner()
@@ -297,7 +298,10 @@ var _ = Describe("ScanTask", func() {
 				other := createBroker(ctx)
 				other.Rack = otherRack.Key
 				setBroker(ctx, other)
-				scanner.setUnreachable(down.Key, errors.New("dial timeout"))
+				scanner.setUnreachable(
+					down.Key,
+					errors.Wrap(validate.ErrValidation, "dial timeout"),
+				)
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(func(g Gomega) {
@@ -305,7 +309,7 @@ var _ = Describe("ScanTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 					g.Expect(stat.Message).To(Equal("Broker connected"))
 					g.Expect(stat.Owner).To(HaveValue(Equal(up.ResourceID())))
-					g.Expect(stat.Details.Rack).To(Equal(rackKey))
+					g.Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 				}).Should(Succeed())
 				stat := brokerStatus(ctx, down)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))

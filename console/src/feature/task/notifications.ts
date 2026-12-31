@@ -67,7 +67,7 @@ export const createNotificationRule = (
     if (tsk == null) return false;
     if (!tsk.internal) return true;
     const scanner = scanners.find(({ scanType }) => scanType === tsk.type);
-    if (scanner == null) return true;
+    if (scanner == null || tsk.rack == null) return true;
     return await scanner.hasConfiguredDevice(args.client, tsk.rack);
   },
   statesInPlace: isTaskShown,

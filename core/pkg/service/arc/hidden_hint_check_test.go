@@ -19,9 +19,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -66,9 +66,7 @@ var _ = Describe("Check: the stored compile hint of a misspelled channel name", 
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Name, ch.Name[:len(ch.Name)-1]
 	}
 
@@ -81,15 +79,7 @@ var _ = Describe("Check: the stored compile hint of a misspelled channel name", 
 				Text: text.Text{Raw: "func g() f64 { return " + typo + " }"},
 			}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring("undefined symbol: "+typo),
 			Not(ContainSubstring(name)),

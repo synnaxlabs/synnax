@@ -33,7 +33,9 @@ var _ = Describe("Pointer log read shutdown", func() {
 		"Should let Run end inside emit",
 		func(ctx SpecContext, prev bool, size int64, emitErr, wantErr error) {
 			db := MustSucceed(cesium.Open(ctx, GinkgoT().TempDir(),
-				cesium.WithPointerLog(), cesium.WithChunkSize(size),
+				cesium.WithChunkSize(size),
+				// Run ends only once the file of the next log is on disk.
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 			runCtx, cancel := context.WithCancel(ctx)
 			stopped := make(chan struct{})
@@ -48,23 +50,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 				Expect(runErr).NotTo(HaveOccurred())
 				Expect(db.Close(ctx)).To(Succeed())
 			})
-			Expect(db.CreateChannel(ctx,
-				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-			)).To(Succeed())
-			keys := []cesium.ChannelKey{1, 2}
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock: 1, Channels: keys, Start: 10 * telem.SecondTS,
-			}))
-			frame := telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				telem.NewSeriesV[int64](101, 202, 303, 404),
-			})
-			_, skipped := MustSucceed2(w.Write(ctx, frame, nil))
-			Expect(skipped).To(BeFalse())
-			_, skipped = MustSucceed2(w.Commit(ctx, nil))
-			Expect(skipped).To(BeFalse())
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(writeShutdownPair(ctx, db)).To(Succeed())
 			it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{2},
 				Bounds:   (10 * telem.SecondTS).SpanRange(4 * telem.Second),
@@ -76,6 +62,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 			Expect(seek(ctx)).To(BeTrue())
 			var values []int64
 			emit := func(fr cesium.Frame) error {
+				GinkgoHelper()
 				for _, s := range fr.Get(2).Series {
 					values = append(values, s.Unmarshal[int64]()...)
 				}
@@ -90,8 +77,13 @@ var _ = Describe("Pointer log read shutdown", func() {
 				Expect(read(ctx, 4*telem.Second, emit)).Error().To(MatchError(wantErr))
 			}
 			Expect(values).To(Equal([]int64{101, 202, 303, 404}[:size]))
-			Expect(it.Error()).To(Succeed())
-			Expect(it.Close()).To(Succeed())
+			if wantErr != nil && emitErr == nil {
+				Expect(it.Error()).To(MatchError(wantErr))
+				Expect(it.Close()).To(MatchError(wantErr))
+			} else {
+				Expect(it.Error()).To(Succeed())
+				Expect(it.Close()).To(Succeed())
+			}
 		},
 		Entry("before another chunk", false, int64(2), nil, cesium.ErrDBClosed),
 		Entry("before another reverse chunk", true, int64(2), nil, cesium.ErrDBClosed),
@@ -182,7 +174,12 @@ type shutdownCase struct {
 	stop  func()
 }
 
-func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
+func openShutdownDB(
+	t *testing.T,
+	dir string,
+	reads *shutdownReads,
+	chunkSize int64,
+) *cesium.DB {
 	t.Helper()
 	g := NewWithT(t)
 	disk, err := fs.Default.Sub(dir)
@@ -190,16 +187,33 @@ func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
 	db, err := cesium.Open(
 		t.Context(),
 		"",
-		cesium.WithPointerLog(),
 		cesium.WithFS(shutdownDisk{disk, reads}),
-		cesium.WithChunkSize(2),
+		cesium.WithChunkSize(chunkSize),
+		cesium.WithLogFileSize(minLogFileSize),
 	)
 	g.Expect(err).NotTo(HaveOccurred())
 	return db
 }
 
+// wholeRead is a chunk size that holds the samples of writeShutdownPair in one chunk.
+const wholeRead = 8
+
+// firstRead returns the folder of the channel that an automatic span of channels 2 and
+// 1 reads first.
+func firstRead(chunkSize int64) string {
+	if chunkSize >= wholeRead {
+		return "2/"
+	}
+	// The end of a cut chunk is the stamp of the next sample.
+	return "1/"
+}
+
 // synctest needs a testing.T to wait until shutdown blocks on the active read.
-func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
+func duringShutdown(
+	t *testing.T,
+	chunkSize int64,
+	check func(*testing.T, shutdownCase),
+) {
 	t.Helper()
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
@@ -207,7 +221,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 		ctx := t.Context()
 		reads := &shutdownReads{}
 		block := reads.hold()
-		db := openShutdownDB(t, dir, reads)
+		db := openShutdownDB(t, dir, reads, chunkSize)
 		runCtx, cancel := context.WithCancel(ctx)
 		var runErr error
 		var stopped bool
@@ -225,7 +239,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 			g.Expect(db.Close(ctx)).To(Succeed())
 			g.Expect(reads.closed.Load()).To(Equal(reads.opened.Load()))
 		}()
-		writeShutdownPair(t, db)
+		g.Expect(writeShutdownPair(ctx, db)).To(Succeed())
 		it, err := db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{2, 1}, Bounds: telem.TimeRangeMax,
 		})
@@ -235,7 +249,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 		var moved bool
 		go func() { moved = it.Next(ctx, cesium.AutoSpan) }()
 		synctest.Wait()
-		g.Expect(block.name).To(HavePrefix("2/"))
+		g.Expect(block.name).To(HavePrefix(firstRead(chunkSize)))
 		stop := func() {
 			cancel()
 			synctest.Wait()
@@ -258,7 +272,7 @@ func duringShutdown(t *testing.T, check func(*testing.T, shutdownCase)) {
 }
 
 func TestShutdownWaitsForBothChannels(t *testing.T) {
-	duringShutdown(t, nil)
+	duringShutdown(t, wholeRead, nil)
 }
 
 func TestShutdownRefusesReads(t *testing.T) {
@@ -266,7 +280,7 @@ func TestShutdownRefusesReads(t *testing.T) {
 		"SeekFirst", "SeekLE", "Next", "Prev", "NextChunks", "PrevChunks", "SetBounds",
 	} {
 		t.Run(op, func(t *testing.T) {
-			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+			duringShutdown(t, wholeRead, func(t *testing.T, c shutdownCase) {
 				t.Helper()
 				g := NewWithT(t)
 				ctx := t.Context()
@@ -302,9 +316,6 @@ func TestShutdownRefusesReads(t *testing.T) {
 					g.Expect(ok).To(BeFalse())
 					g.Expect(err).To(MatchError(cesium.ErrDBClosed))
 					g.Expect(emits).To(BeZero())
-					g.Expect(it.Error()).To(Succeed())
-					g.Expect(it.Close()).To(Succeed())
-					return
 				}
 				g.Expect(it.Error()).To(MatchError(cesium.ErrDBClosed))
 				if op == "SetBounds" {
@@ -322,7 +333,11 @@ func TestShutdownRefusesReads(t *testing.T) {
 func TestShutdownFinishesAllChunks(t *testing.T) {
 	for _, op := range []string{"Next", "Prev", "AutoSpan"} {
 		t.Run(op, func(t *testing.T) {
-			duringShutdown(t, func(t *testing.T, c shutdownCase) {
+			chunkSize := int64(2)
+			if op == "AutoSpan" {
+				chunkSize = wholeRead
+			}
+			duringShutdown(t, chunkSize, func(t *testing.T, c shutdownCase) {
 				t.Helper()
 				g := NewWithT(t)
 				ctx := t.Context()
@@ -374,31 +389,14 @@ func TestShutdownFinishesAllChunks(t *testing.T) {
 	}
 }
 
-func writeShutdownPair(t *testing.T, db *cesium.DB) {
-	t.Helper()
-	g := NewWithT(t)
-	ctx := t.Context()
-	g.Expect(db.CreateChannel(ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-	)).To(Succeed())
-	keys := []cesium.ChannelKey{1, 2}
-	w, err := db.OpenWriter(
-		ctx,
-		cesium.WriterConfig{Clock: 1, Channels: keys, Start: 10 * telem.SecondTS},
-	)
-	g.Expect(err).NotTo(HaveOccurred())
-	stamps := telem.NewSeriesSecondsTSV(10, 11, 12, 13)
-	values := telem.NewSeriesV[int64](101, 202, 303, 404)
-	_, skipped, err := w.Write(
-		ctx,
-		telem.MultiFrame(keys, []telem.Series{stamps, values}),
-		nil,
-	)
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(skipped).To(BeFalse())
-	_, skipped, err = w.Commit(ctx, nil)
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(skipped).To(BeFalse())
-	g.Expect(w.Close(ctx)).To(Succeed())
+// writeShutdownPair writes the stamps 10 to 13 seconds to channel 1, and a sample at
+// each to channel 2.
+func writeShutdownPair(ctx context.Context, db *cesium.DB) error {
+	return write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+		[]cesium.ChannelKey{1, 2},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			telem.NewSeriesV[int64](101, 202, 303, 404),
+		},
+	), withIndex(1, 2, telem.Int64T)...)
 }

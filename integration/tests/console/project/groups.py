@@ -143,5 +143,5 @@ class ProjectGroups(ConsoleCase):
 
     def _expand_group_a(self) -> None:
         """Expands the active pages and group_a in the project tree."""
-        self.console.pages.expand_active()
+        self.console.pages.show_toolbar()
         self.console.project.tree.expand(self.console.pages.get(self.group_a))

@@ -480,9 +480,19 @@ func (sre *SparkplugReadEntry) Patch(c patch.Cursor) error {
 	case "name":
 		return patch.Value(&sre.Name, c.Next())
 	case "data_type":
-		return patch.Defaulted(&sre.DataType, c.Next(), func(def *SparkplugReadEntry) {
-			sre.DataType = def.DataType
-		})
+		return patch.OptionalValue(&sre.DataType, c.Next())
+	case "scale":
+		return patch.OptionalValue(&sre.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || sre.Raw == nil {
+			return patch.OptionalValue(&sre.Raw, c)
+		}
+		next := *sre.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		sre.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -497,7 +507,130 @@ func (sre *SparkplugReadEntry) HashContent(h *content.Hash) {
 	h.String(sre.Tag)
 	h.Uint(uint64(sre.Channel))
 	h.String(sre.Name)
-	h.String(string(sre.DataType))
+	if sre.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*sre.DataType))
+	}
+	if sre.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*sre.Scale)[:])
+	}
+	if sre.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		sre.Raw.HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wc *WriteCommand) Patch(c patch.Cursor) error {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		c, ok := c.Guard("type", "none")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	case ChannelWriteCommand:
+		c, ok := c.Guard("type", "channel")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	case CreateWriteCommand:
+		c, ok := c.Guard("type", "create")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	default:
+		return patch.Absent(wc, c, "type")
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (wc *WriteCommand) HashContent(h *content.Hash) {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		h.String("none")
+		v.HashContent(h)
+	case ChannelWriteCommand:
+		h.String("channel")
+		v.HashContent(h)
+	case CreateWriteCommand:
+		h.String("create")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (nwc *NoneWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (nwc *NoneWriteCommand) HashContent(h *content.Hash) {
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cwc *ChannelWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "channel":
+		return patch.Value(&cwc.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cwc *ChannelWriteCommand) HashContent(h *content.Hash) {
+	h.Uint(uint64(cwc.Channel))
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cwc *CreateWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "name":
+		return patch.Value(&cwc.Name, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cwc *CreateWriteCommand) HashContent(h *content.Hash) {
+	h.String(cwc.Name)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -615,10 +748,13 @@ func (swt *SparkplugWriteTarget) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&swt.TagType, c.Next(), func(def *SparkplugWriteTarget) {
 			swt.TagType = def.TagType
 		})
-	case "channel":
-		return patch.Value(&swt.Channel, c.Next())
-	case "name":
-		return patch.Value(&swt.Name, c.Next())
+	case "command":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&swt.Command, c, func(def *SparkplugWriteTarget) {
+				swt.Command = def.Command
+			})
+		}
+		return swt.Command.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -632,6 +768,5 @@ func (swt *SparkplugWriteTarget) HashContent(h *content.Hash) {
 	h.String(swt.Device)
 	h.String(swt.Tag)
 	h.String(string(swt.TagType))
-	h.Uint(uint64(swt.Channel))
-	h.String(swt.Name)
+	swt.Command.HashContent(h)
 }

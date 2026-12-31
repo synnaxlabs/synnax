@@ -16,6 +16,7 @@ import { Access, Arc, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { useCaptureDeploy } from "@/platform/arc/useCaptureDeploy";
+import { useRedeploy } from "@/platform/arc/useRedeploy";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -24,7 +25,6 @@ import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
 
 /** An item of the Arc menu that a surface can replace with its own. */
 export type MenuItemKey = "edit";
@@ -32,7 +32,7 @@ export type MenuItemKey = "edit";
 export interface ContextMenuProps {
   /** The keys of the Arcs the menu acts on. */
   keys: arc.Key[];
-  /** Items the surface puts first, such as New directory in a tree. */
+  /** Items the surface puts first, such as Move to new folder in a tree. */
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
@@ -65,16 +65,12 @@ export const ContextMenu = ({
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
-  const dispatch = Session.useDispatch();
-  const openTab = Panel.useOpenTab();
+  const redeploy = useRedeploy({ afterSuccess: captureDeploy });
+  const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
   const { update: handleDelete } = Arc.useDelete({
-    beforeUpdate: async () => {
-      if (!(await confirm(arcs))) return false;
-      dispatch(Session.Arc.remove({ keys }));
-      return true;
-    },
+    beforeUpdate: async () => await confirm(arcs),
   });
   // A click on empty space, or Arcs that still load, leave nothing to act on.
   if (arcs.length === 0)
@@ -86,7 +82,14 @@ export const ContextMenu = ({
   const single = arcs.length === 1 ? arcs[0] : null;
   const stopped = tasks.filter(({ status }) => status?.details.running === false);
   const running = tasks.filter(({ status }) => status?.details.running === true);
-  const drifted = tasks.filter((t) => task.drifted(t));
+  const ignoring = canUpdate ? arcs.filter(arc.ignoresUnits).map(({ key }) => key) : [];
+  const outdated = running
+    .map((t) => {
+      const owner = arc.task.arcKeyOf(t) ?? "";
+      const ignoresUnits = ignoring.includes(owner);
+      return { arc: owner, task: t.key, drifted: task.drifted(t), ignoresUnits };
+    })
+    .filter(({ drifted, ignoresUnits }) => drifted || ignoresUnits);
   const command = (targets: task.Task[], type: "start" | "stop") =>
     runCommand(targets.map(({ key }) => ({ task: key, type })));
   return (
@@ -107,11 +110,11 @@ export const ContextMenu = ({
               Stop
             </Menu.Item>
           )}
-          {drifted.length > 0 && (
+          {outdated.length > 0 && (
             <Menu.Item
               className={CSS.BE("arc", "redeploy-item")}
               itemKey="redeploy"
-              onClick={() => command(drifted, "start")}
+              onClick={() => redeploy(outdated)}
             >
               <Icon.Refresh />
               Redeploy
@@ -123,9 +126,7 @@ export const ContextMenu = ({
       {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
-          onClick={() =>
-            openTab({ variant: "resource", resource: arc.resourceID(single.key) })
-          }
+          onClick={() => openResource({ id: arc.resourceID(single.key) })}
         >
           <Icon.Edit />
           Edit

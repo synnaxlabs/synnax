@@ -15,11 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -44,10 +43,10 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			Group:       folder,
 		}
 	}
-	folder := func(key uuid.UUID, name string) groupv1.Group {
-		return groupv1.Group{Key: key, Name: name, Scope: resource.TypeChannel}
+	folder := func(key uuid.UUID, name string) groupv2.Group {
+		return groupv2.Group{Key: key, Name: name, Scope: resource.TypeChannel}
 	}
-	run := func(ctx SpecContext, channels []v1.Channel, folders ...groupv1.Group) {
+	run := func(ctx SpecContext, channels []v1.Channel, folders ...groupv2.Group) {
 		GinkgoHelper()
 		Expect(
 			gorp.WrapWriter[v1.Key, *v1.Channel](
@@ -56,7 +55,7 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 		).
 			To(Succeed())
 		Expect(
-			gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			gorp.WrapWriter[groupv2.Key, *groupv2.Group](
 				db,
 			).Set(ctx, lo.ToSlicePtr(folders)...),
 		).
@@ -67,7 +66,7 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			Migrations: []gorp.Migration{
 				v1.NameRuleMigration,
 				v1.NewClashMigration(host),
-				v1.NewCalculationTextMigration(parser.Config{}),
+				v1.CalculationTextMigration,
 			},
 		})).To(Succeed())
 	}

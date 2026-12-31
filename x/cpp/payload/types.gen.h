@@ -18,7 +18,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/payload/pb/payload.pb.h"
+namespace x::payload::pb {
+class StringEntry;
+}
 
 namespace x::payload {
 

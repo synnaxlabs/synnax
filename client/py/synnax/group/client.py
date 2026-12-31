@@ -25,7 +25,7 @@ from synnax.group.types_gen import (
 )
 from synnax.resource import ID, CrudeID, Type
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -33,6 +33,7 @@ from x.params import deprecate_positional
 
 class _New(BaseModel):
     key: Key | None = None
+    handle: str = ""
     name: str
     scope: Type | None = None
     parent: ID | None = None
@@ -44,16 +45,6 @@ class _CreateReq(BaseModel):
 
 class _CreateRes(BaseModel):
     groups: list[Group]
-
-
-class _DeleteReq(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchReq(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class Client:
@@ -70,15 +61,19 @@ class Client:
         scope: Type | None = None,
         parent: CrudeID | None = None,
         key: Key | None = None,
+        handle: str = "",
     ) -> Group:
         """Creates a group.
 
         :param name: The name of the group.
         :param scope: The type of resource the group holds. Required when the group
-            has no parent.
-        :param parent: The group, project, or rack to nest the group under. The group
-            takes its scope from the parent.
+            has no parent, and for a group of channels, colors, or symbols directly
+            under a project.
+        :param parent: The group, project, or rack to nest the group under. A group
+            with no scope takes the scope of the parent.
         :param key: The key to give the group. The Core makes one when it is None.
+        :param handle: The handle of the group, which files, links, and scripts use.
+            The Core makes one from the name when it is empty.
         :returns: The created group.
         """
         return self._client.send(
@@ -87,6 +82,7 @@ class Client:
                 groups=[
                     _New(
                         key=key or None,
+                        handle=handle,
                         name=name,
                         scope=scope,
                         parent=ID(parent) if parent is not None else None,
@@ -104,6 +100,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         parents: ID | list[ID] = ...,
         nested: bool = ...,
         and_: list[WhereInput] = ...,
@@ -119,6 +116,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        parents: ID | list[ID] = ...,
+        nested: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Group: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         parents: ID | list[ID] = ...,
         nested: bool = ...,
         and_: list[WhereInput] = ...,
@@ -135,6 +149,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         parents: ID | list[ID] = ...,
         nested: bool = ...,
         and_: list[WhereInput] = ...,
@@ -165,10 +180,11 @@ class Client:
         """Retrieves groups. With no arguments, retrieves every group.
 
         Each filter field takes a value, a list of values, or an operator, and a group
-        must match every field. A plain ``key``, by position or by keyword, returns one
-        group.
+        must match every field. A plain ``key``, by position or by keyword, or a
+        plain ``handle`` returns one group.
 
         :param key: Keeps groups with this key.
+        :param handle: Keeps groups with this handle.
         :param parents: Keeps groups that sit in any of these resources.
         :param nested: Keeps only groups that sit in a parent when True, and only top
             groups when False.
@@ -183,8 +199,8 @@ class Client:
         :param after: Retrieves the groups past this position in the order: the key of
             the last group of the page before, and its value of the order field.
         :param one: Returns one group for any filter.
-        :returns: One group for a plain ``key`` or when ``one`` is set, otherwise a list
-            of groups. The list leaves out keys that do not exist.
+        :returns: One group for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of groups. The list leaves out keys that do not exist.
         :raises NotFoundError: If one group is wanted and none matches.
         :raises MultipleFoundError: If one group is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one group is wanted
@@ -221,11 +237,19 @@ class Client:
         :raises NotFoundError: If no group has the key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchReq(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/group/dispatch", req, Empty)
 
-    def delete(self, keys: list[Key]) -> Empty:
-        return self._client.send("/group/delete", _DeleteReq(keys=keys), Empty)
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes groups.
+
+        :param keys: The key of the group to delete, or a list of keys.
+        """
+        self._client.send(
+            "/group/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def set_parent(self, keys: list[Key], parent: CrudeID | None = None) -> Empty:
         """Moves groups under a parent, or to the top level when the parent is None.
@@ -241,6 +265,9 @@ class Client:
         send_batch(
             self._client,
             "/group/dispatch",
-            [_DispatchReq(key=k, actions=[action]) for k in keys],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in keys
+            ],
         )
         return Empty()

@@ -50,7 +50,7 @@ describe("useCheckConnection", () => {
       Synnax.useCheckConnection({ ...LIVE_PARAMS, ...tls }),
     );
     await waitFor(() => expect(result.current?.variant).toEqual("error"));
-    expect(result.current?.description).toContain("insecure and secure disagree");
+    expect(result.current?.description).toContain("Insecure and secure disagree");
   });
 
   it("should keep checking on the interval while mounted", async () => {
@@ -71,6 +71,7 @@ describe("useCheckConnection", () => {
     const { insecure: _, ...address } = LIVE_PARAMS;
     const { result } = renderHook(() =>
       Synnax.useCheckConnection(
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
         { ...address, secure: false },
         TimeSpan.milliseconds(10),
       ),

@@ -218,7 +218,7 @@ var _ = Describe("Service", func() {
 				e.svc = MustOpen(openService(ctx, e, secret.NewEncryptionKey()))
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
-						Base:     base,
+						Base:     secret.Base{Key: base.Key, Name: "Key"},
 						Filename: "k",
 						Rack:     coreRack,
 					},
@@ -398,8 +398,6 @@ var _ = Describe("Service", func() {
 			}}}
 			Expect(secret.ResourceID(s.Base().Key)).To(Equal(s.ResourceID()))
 			Expect(secret.ResourceIDs([]secret.Key{s.Base().Key})).
-				To(Equal([]resource.ID{s.ResourceID()}))
-			Expect(secret.ResourceIDsFromSecrets([]secret.Secret{s})).
 				To(Equal([]resource.ID{s.ResourceID()}))
 		})
 	})

@@ -9,14 +9,15 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Flux, Ranger } from "@synnaxlabs/pluto";
 import { array, map, TimeStamp, unique } from "@synnaxlabs/x";
 import { useState } from "react";
 
+import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
 // Recent shows how long ago each range ended, so it sorts by the end.
 const LATEST_END: ranger.Order = { field: "time_range_end", descending: true };
 const RUNNING_PAGE = 100;
@@ -41,6 +42,8 @@ export const forest = (ranges: ranger.Range[]): Forest => {
   return { roots, children };
 };
 
+type RangeList = ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>;
+
 export interface Groups {
   running: ranger.Range[];
   recent: ranger.Range[];
@@ -51,9 +54,15 @@ export interface Groups {
   moreRunning: () => void;
   /** Whether a list reads. The groups keep the last answers until it lands. */
   reading: boolean;
-  getItem: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["getItem"];
-  subscribe: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["subscribe"];
+  /** Why running or recent has no answer. Null while both have one or still read. */
+  error: Status.Status | null;
+  getItem: RangeList["getItem"];
+  subscribe: RangeList["subscribe"];
 }
+
+/** Returns the error of a list that failed to read, or null once it has an answer. */
+const errorOf = (list: RangeList): Status.Status | null =>
+  list.variant === "error" && !list.answered ? list.status : null;
 
 export const useGroups = (): Groups => {
   // The Core answers the stage filters as of `at`, so `at` moves to each start or end.
@@ -62,7 +71,7 @@ export const useGroups = (): Groups => {
   const [runningSize, setRunningSize] = useState(RUNNING_PAGE);
   const runningList = Flux.useList((c) => c.ranges, {
     name: "ranges",
-    query: { where: Ranger.stageWhere("in_progress", at), order: NEWEST },
+    query: { where: Ranger.stageWhere("in_progress", at), order: Range.NEWEST },
     initialSize: runningSize,
     eager: true,
   });
@@ -115,6 +124,7 @@ export const useGroups = (): Groups => {
     runningComplete: runningList.complete,
     moreRunning: () => setRunningSize((size) => size + RUNNING_PAGE),
     reading,
+    error: errorOf(runningList) ?? errorOf(recentList),
     getItem: runningList.getItem,
     subscribe: runningList.subscribe,
   };

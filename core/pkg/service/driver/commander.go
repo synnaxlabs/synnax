@@ -30,6 +30,9 @@ import (
 
 // CommanderConfig is the configuration for creating a Commander.
 type CommanderConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Status answers the commands.
 	//
@@ -253,7 +256,7 @@ func (c *Commander) answer(ctx context.Context, res result) {
 		variant, message, description = status.VariantError, f.Message, f.Description
 	case err != nil:
 		variant = status.VariantError
-		message, description = failureMessage(cmd.Type), err.Error()
+		message, description = failureMessage(cmd.Type), task.ErrorText(err)
 	}
 	if rErr := c.cfg.Status.Reply(
 		ctx, cmd.Key, variant, message, description, data,

@@ -18,7 +18,7 @@ echo "Checking for existing synnax processes..."
 SYNNAX_PIDS=$(pgrep -f "synnax" 2> /dev/null | grep -v "^$$\$" | grep -v "^$PPID\$" || true)
 # Also filter out any processes that are running this kill script
 SYNNAX_PIDS=$(echo "$SYNNAX_PIDS" | while read pid; do
-    if [ -n "$pid" ] && ! ps -p "$pid" -o args= 2> /dev/null | grep -q "kill_synnax"; then
+    if [ -n "$pid" ] && ! grep -q "kill_synnax" <<< "$(ps -p "$pid" -o args= 2> /dev/null)"; then
         echo "$pid"
     fi
 done)

@@ -34,6 +34,7 @@ DELETE_CHANNEL = "sy_ni_chassis_delete"
 
 class _CreateRequest(BaseModel):
     chassis: list[Chassis]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -49,20 +50,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, chassis: Chassis) -> Chassis: ...
+    def create(self, chassis: Chassis, *, rename_if_taken: bool = ...) -> Chassis: ...
 
     @overload
-    def create(self, chassis: list[Chassis]) -> list[Chassis]: ...
+    def create(
+        self, chassis: list[Chassis], *, rename_if_taken: bool = ...
+    ) -> list[Chassis]: ...
 
-    def create(self, chassis: Chassis | list[Chassis]) -> Chassis | list[Chassis]:
+    def create(
+        self, chassis: Chassis | list[Chassis], *, rename_if_taken: bool = False
+    ) -> Chassis | list[Chassis]:
         """Creates NI chassis.
 
         :param chassis: The chassis to create, or a list of chassis.
+        :param rename_if_taken: Whether a chassis whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created chassis, or the list of created chassis.
         """
         res = self._client.send(
             "/ni/chassis/create",
-            _CreateRequest(chassis=normalize(chassis)),
+            _CreateRequest(chassis=normalize(chassis), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.chassis[0] if isinstance(chassis, Chassis) else res.chassis
@@ -75,6 +83,17 @@ class Client:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Chassis: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -121,9 +140,9 @@ class Client:
     ) -> Chassis | list[Chassis]:
         """Retrieves NI chassis. With no arguments, retrieves every chassis.
 
-        Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        and ``rack``) takes a value, a list of values, or an operator, and a chassis
-        must match every field.
+        Each filter field (``key``, ``handle``, ``name``, ``serial``, ``resource_name``,
+        ``alias``, ``model``, and ``rack``) takes a value, a list of values, or an
+        operator, and a chassis must match every field.
 
         :param key: Retrieves the one chassis with this key.
         :param where: A filter tree that the chassis must also match.
@@ -133,8 +152,8 @@ class Client:
         :param after: Retrieves the chassis past this position in the order.
         :param include_status: Whether to populate the status of each chassis.
         :param one: Returns one chassis for any filter.
-        :returns: One chassis for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of chassis.
+        :returns: One chassis for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of chassis.
         :raises NotFoundError: If one chassis is wanted and none matches.
         :raises MultipleFoundError: If one chassis is wanted and more than one matches.
         """

@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -47,6 +52,13 @@ std::function<bool()> record(
     return [&calls, name, connected] {
         calls.emplace_back(name);
         return connected;
+    };
+}
+
+/// @returns a publish that adds the value of channel 1 of each frame to published.
+Publish recorder(std::vector<double> &published) {
+    return [&published](const x::telem::Frame &fr, auto) {
+        published.push_back(fr.at<double>(1, 0));
     };
 }
 
@@ -98,6 +110,42 @@ TEST(StatesTest, HandoffTransfer) {
     );
     ASSERT_FALSE(states.is_authorized(1, ARC));
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should know the Core's holder as the local writer of the same task, by the
+/// source of the subject and not by its key.
+TEST(StatesTest, KnowsATaskByItsSource) {
+    const x::control::WriterSubject writer{
+        .name = "arc",
+        .source = x::control::Reference{.type = "task", .key = "arc-1"},
+    };
+    const x::control::Subject on_core{
+        .key = "made by the Core",
+        .name = "arc",
+        .source = writer.source,
+        .owner = x::control::Reference{.type = "rack", .key = "1"},
+    };
+    const auto local = local_subject(writer);
+    EXPECT_EQ(local.key, "arc-1");
+    States streamed;
+    acquire(streamed, on_core, 200);
+    EXPECT_TRUE(streamed.is_authorized(1, local));
+    EXPECT_FALSE(streamed.is_authorized(1, OPERATOR));
+    States read;
+    read.set({{.subject = on_core, .resource = 1, .authority = 200}});
+    EXPECT_TRUE(read.is_authorized(1, local));
+    EXPECT_FALSE(read.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should tell two schematics of the same source apart by their keys.
+TEST(StatesTest, KnowsAnyOtherSubjectByItsKey) {
+    const x::control::Reference sheet{.type = "schematic", .key = "sheet"};
+    const x::control::Subject first{.key = "1", .name = "Sheet", .source = sheet};
+    const x::control::Subject second{.key = "2", .name = "Sheet", .source = sheet};
+    States states;
+    acquire(states, first, 200);
+    EXPECT_TRUE(states.is_authorized(1, first));
+    EXPECT_FALSE(states.is_authorized(1, second));
 }
 
 TEST(StatesTest, FilterKeepsAuthorized) {
@@ -284,6 +332,116 @@ namespace {
 x::telem::Frame sample(const double v) {
     return x::telem::Frame(1, x::telem::Series(v));
 }
+
+/// @returns a frame of writer 7 as the bus sees it: channel 1 and 2 in group 0, channel
+/// 3 in group 1, and the time of each group.
+x::telem::Frame grouped() {
+    x::telem::Frame fr;
+    fr.writer = 7;
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>();
+    for (const synnax::channel::Key key: {1, 2, 3})
+        fr.emplace(key, x::telem::Series(1.0));
+    *fr.groups = {0, 0, 1};
+    fr.emplace_time(0, x::telem::Series(x::telem::Timestamp(10)));
+    fr.emplace_time(1, x::telem::Series(x::telem::Timestamp(20)));
+    return fr;
+}
+
+/// @returns the groups of the times of fr, in order.
+std::vector<std::uint32_t> time_groups(const x::telem::Frame &fr) {
+    std::vector<std::uint32_t> groups;
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            groups.push_back(t.group);
+    return groups;
+}
+
+/// @brief makes subject hold channel key at authority 250.
+void hold(
+    States &states,
+    const x::control::Subject &subject,
+    const synnax::channel::Key key
+) {
+    states.apply(
+        x::control::Update<synnax::channel::Key>{
+            .transfers = {{
+                .from = std::nullopt,
+                .to = x::control::State<synnax::channel::Key>{
+                    .subject = subject,
+                    .resource = key,
+                    .authority = 250
+                },
+            }}
+        }
+    );
+}
+}
+
+/// @brief it should keep the time of a group that keeps a channel, with the writer and
+/// the group of each channel kept.
+TEST(StatesTest, FilterKeepsTheTimeOfAGroupWithAChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 1);
+    const auto filtered = states.filter(grouped(), ARC);
+    EXPECT_EQ(*filtered.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_NE(filtered.groups, nullptr);
+    EXPECT_EQ(*filtered.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(filtered.writer, 7);
+    EXPECT_EQ(time_groups(filtered), (std::vector<std::uint32_t>{0, 1}));
+}
+
+/// @brief it should drop the time of a group whose last channel the filter removes.
+TEST(StatesTest, FilterDropsTheTimeOfAGroupWithNoChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 3);
+    const auto filtered = states.filter(grouped(), ARC);
+    EXPECT_EQ(*filtered.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(*filtered.groups, (std::vector<std::uint32_t>{0, 0}));
+    EXPECT_EQ(time_groups(filtered), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should keep the time of a group of a frame that route keeps for the
+/// spool, and drop the time of a group with no channel left.
+TEST(StatesTest, RouteKeepsTheTimeOfEachGroupWithAChannelLeft) {
+    States states;
+    hold(states, OPERATOR, 3);
+    const Publish publish = [](const x::telem::Frame &, auto) {};
+    const auto routed = states.route(grouped(), ARC, publish);
+    ASSERT_TRUE(routed.kept.has_value());
+    const auto &kept = routed.kept.value();
+    EXPECT_EQ(*kept.channels, (std::vector<std::uint32_t>{1, 2}));
+    EXPECT_EQ(kept.writer, 7);
+    EXPECT_EQ(time_groups(kept), (std::vector<std::uint32_t>{0}));
+}
+
+/// @brief it should publish a held frame with its writer, its groups, and the time of
+/// each group that keeps a channel against the mirror of the release.
+TEST(StatesTest, HeldFrameKeepsItsTimeAndGroups) {
+    States states;
+    std::vector<x::telem::Frame> published;
+    const Publish publish = [&](const x::telem::Frame &fr, auto) {
+        published.push_back(fr.shallow_copy());
+    };
+    states.hold();
+    states.route(grouped(), ARC, publish);
+    ASSERT_TRUE(published.empty());
+    states.set({{.subject = OPERATOR, .resource = 1, .authority = 250}});
+    ASSERT_EQ(published.size(), 1);
+    const auto &fr = published.front();
+    EXPECT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    EXPECT_EQ(*fr.groups, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(fr.writer, 7);
+    EXPECT_EQ(time_groups(fr), (std::vector<std::uint32_t>{0, 1}));
+    published.clear();
+    states.hold();
+    states.route(grouped(), ARC, publish);
+    states.set(
+        {{.subject = OPERATOR, .resource = 1, .authority = 250},
+         {.subject = OPERATOR, .resource = 2, .authority = 250}}
+    );
+    ASSERT_EQ(published.size(), 1);
+    EXPECT_EQ(*published.front().channels, (std::vector<std::uint32_t>{3}));
+    EXPECT_EQ(time_groups(published.front()), (std::vector<std::uint32_t>{1}));
 }
 
 /// @brief it should publish the whole frame and keep no copy when the subject may
@@ -292,9 +450,11 @@ TEST(StatesTest, RouteChecksAFrameThatTheSubjectMayWrite) {
     States states;
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     size_t published = 0;
-    const auto routed = states.route(sample(1), ARC, [&](const x::telem::Frame &) {
-        published++;
-    });
+    const auto routed = states.route(
+        sample(1),
+        ARC,
+        [&](const x::telem::Frame &, auto) { published++; }
+    );
     ASSERT_TRUE(routed.checked);
     ASSERT_FALSE(routed.kept.has_value());
     ASSERT_EQ(published, 1);
@@ -310,7 +470,7 @@ TEST(StatesTest, RouteKeepsTheChannelsThatTheSubjectMayWrite) {
     x::telem::Frame fr(1, x::telem::Series(1.0));
     fr.emplace(2, x::telem::Series(2.0));
     std::vector<synnax::channel::Key> published;
-    const auto routed = states.route(fr, ARC, [&](const x::telem::Frame &out) {
+    const auto routed = states.route(fr, ARC, [&](const x::telem::Frame &out, auto) {
         published = *out.channels;
     });
     ASSERT_TRUE(routed.checked);
@@ -325,9 +485,11 @@ TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
     States states;
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     size_t published = 0;
-    const auto routed = states.route(sample(1), OPERATOR, [&](const x::telem::Frame &) {
-        published++;
-    });
+    const auto routed = states.route(
+        sample(1),
+        OPERATOR,
+        [&](const x::telem::Frame &, auto) { published++; }
+    );
     ASSERT_TRUE(routed.checked);
     ASSERT_TRUE(routed.kept.has_value());
     ASSERT_TRUE(routed.kept.value().empty());
@@ -338,7 +500,7 @@ TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
 /// @brief it should not check a frame during a hold or before the first set.
 TEST(StatesTest, RouteDoesNotCheckAFrameDuringAHoldOrBeforeTheFirstSet) {
     States states;
-    const Publish publish = [](const x::telem::Frame &) {};
+    const Publish publish = [](const x::telem::Frame &, auto) {};
     states.close();
     auto routed = states.route(sample(1), ARC, publish);
     ASSERT_FALSE(routed.checked);
@@ -354,9 +516,7 @@ TEST(StatesTest, RouteDoesNotCheckAFrameDuringAHoldOrBeforeTheFirstSet) {
 TEST(StatesTest, HoldPublishesHeldFramesAfterSet) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.hold();
     states.route(sample(1), ARC, publish);
     states.route(sample(2), OPERATOR, publish);
@@ -374,9 +534,7 @@ TEST(StatesTest, HoldPublishesHeldFramesAfterSet) {
 TEST(StatesTest, ReleaseFiltersHeldAgainstTheLastMirror) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     states.hold();
     states.route(sample(1), ARC, publish);
@@ -394,9 +552,7 @@ TEST(StatesTest, ReleaseFiltersHeldAgainstTheLastMirror) {
 TEST(StatesTest, ReleaseBeforeTheFirstSetKeepsTheBusClosed) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.close();
     states.hold();
     states.route(sample(1), ARC, publish);
@@ -410,9 +566,7 @@ TEST(StatesTest, ReleaseBeforeTheFirstSetKeepsTheBusClosed) {
 TEST(StatesTest, ReleaseBeforeTheFirstSetReopensAnOpenBus) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.hold();
     states.route(sample(1), ARC, publish);
     ASSERT_TRUE(published.empty());
@@ -427,9 +581,7 @@ TEST(StatesTest, ReleaseBeforeTheFirstSetReopensAnOpenBus) {
 TEST(StatesTest, SetIgnoresAReadThatAHoldOutdated) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.set({});
     const auto stale = states.begin_read();
     states.hold();
@@ -534,7 +686,7 @@ TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
     States states;
     states.set({{.subject = OPERATOR, .resource = 1, .authority = 200}});
     const auto holder = states.holder(1).value();
-    ASSERT_EQ(holder.subject, OPERATOR);
+    ASSERT_EQ(holder.subject.key, OPERATOR.key);
     ASSERT_EQ(holder.authority, 200);
     ASSERT_FALSE(states.holder(2).has_value());
 }
@@ -597,9 +749,7 @@ TEST(StatesTest, SetIgnoresAReadPastTheLogCap) {
 TEST(StatesTest, ClosedUntilTheFirstSet) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.close();
     states.hold();
     states.route(sample(1), ARC, publish);
@@ -616,9 +766,7 @@ TEST(StatesTest, ClosedUntilTheFirstSet) {
 TEST(StatesTest, HoldReleasesAtTheCapWithTheLastMirror) {
     States states;
     std::vector<double> published;
-    const Publish publish = [&](const x::telem::Frame &fr) {
-        published.push_back(fr.at<double>(1, 0));
-    };
+    const auto publish = recorder(published);
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     states.hold();
     const auto read = states.begin_read();
@@ -1281,5 +1429,294 @@ TEST(StatesTest, AReplacedWriterLeavesTheGateOfItsReplacement) {
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.close_gate(ARC, 7);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+}
+
+namespace {
+/// @brief ARC open on the Core at authority 100 on channels 1 and 2, with OPERATOR as
+/// the holder of channel 1 at 255. It records what reaches the bus.
+struct TieRig {
+    std::chrono::steady_clock::time_point now{std::chrono::hours(1)};
+    States states{[this] { return this->now; }};
+    /// @brief the first sample of each series of channel 1 on the bus, in order.
+    std::vector<double> published;
+    /// @brief the first sample of each series of channel 2 on the bus, in order.
+    std::vector<double> untied;
+    /// @brief the write time of the last frame, when it did not publish at once.
+    std::optional<std::chrono::steady_clock::time_point> at;
+    Publish publish = [this](const x::telem::Frame &fr, const auto written) {
+        if (fr.contains(1)) this->published.push_back(fr.at<double>(1, 0));
+        if (fr.contains(2)) this->untied.push_back(fr.at<double>(2, 0));
+        this->at = written;
+    };
+
+    explicit TieRig(std::unordered_set<synnax::channel::Key> shared = {}) {
+        this->states.set({operator_at(255)});
+        this->states.opened_on_core(ARC, 1, std::move(shared));
+        this->states.open_gate(ARC, 1, {1, 2}, {100});
+    }
+
+    static x::control::State<synnax::channel::Key>
+    operator_at(const x::control::Authority authority) {
+        return {.subject = OPERATOR, .resource = 1, .authority = authority};
+    }
+
+    static x::control::State<synnax::channel::Key>
+    arc_at(const x::control::Authority authority) {
+        return {.subject = ARC, .resource = 1, .authority = authority};
+    }
+
+    Tied raise(const x::control::Authority authority = 255) {
+        return this->states.set_authority(ARC, 1, 1, authority);
+    }
+
+    void write(const double v) { this->states.route(sample(v), ARC, this->publish); }
+};
+}
+
+/// @brief it should let a writer at the authority of the holder of a shared channel
+/// write at once, and still stop one below it.
+TEST(StatesTest, WritesBesideTheHolderOfASharedChannel) {
+    TieRig r({1});
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.raise(254).channels.empty());
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.raise().channels.empty());
+    r.write(3);
+    ASSERT_EQ(r.published, std::vector<double>{3});
+    ASSERT_TRUE(r.states.is_authorized(1, ARC));
+    ASSERT_EQ(r.states.writable(ARC, {1}), std::vector<synnax::channel::Key>{1});
+    r.raise(200);
+    r.write(4);
+    ASSERT_EQ(r.published, std::vector<double>{3});
+}
+
+/// @brief it should let both local writers of a shared channel write at one authority.
+TEST(StatesTest, TwoLocalWritersShareAChannelAtOneAuthority) {
+    States states;
+    states.set({});
+    states.opened_on_core(ARC, 1, {1});
+    states.open_gate(ARC, 1, {1}, {200});
+    states.opened_on_core(OPERATOR, 2, {1});
+    states.open_gate(OPERATOR, 2, {1}, {200});
+    ASSERT_TRUE(states.is_authorized(1, ARC));
+    ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should keep a shared channel with the outside holder at a tie while the
+/// Core is lost.
+TEST(StatesTest, ALostCoreEndsTheShareOfAChannel) {
+    TieRig r({1});
+    r.raise();
+    r.states.disconnect();
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+}
+
+/// @brief it should hold the frames of a tied channel, then publish them once and in
+/// order with the time of their write when the Core gives the channel to the writer.
+TEST(StatesTest, PublishesTheHeldFramesOfAWonTie) {
+    TieRig r;
+    const auto tied = r.raise();
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    ASSERT_EQ(tied.authorities, std::vector<x::control::Authority>{255});
+    const auto written = r.now;
+    r.write(1);
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    r.now += std::chrono::seconds(1);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    const std::vector<double> held{1, 2};
+    ASSERT_EQ(r.published, held);
+    ASSERT_EQ(r.at, std::optional(written));
+    r.write(3);
+    const std::vector<double> all{1, 2, 3};
+    ASSERT_EQ(r.published, all);
+    ASSERT_FALSE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should drop the frames of a tied channel when the Core keeps the holder.
+TEST(StatesTest, DropsTheHeldFramesOfALostTie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.settle(ARC, tied.id, {TieRig::operator_at(255)});
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should keep waiting when the Core does not say who holds the channel, so a
+/// transfer can still decide.
+TEST(StatesTest, AnUnknownHolderLeavesATieOpen) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.settle(ARC, tied.id, {});
+    ASSERT_TRUE(r.published.empty());
+    acquire(r.states, ARC, 255);
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
+/// @brief it should publish a channel with no tie at once, also from a frame that
+/// holds a tied one.
+TEST(StatesTest, AnUntiedChannelDoesNotWait) {
+    TieRig r;
+    const auto tied = r.states.set_authority(ARC, 1, {1, 2}, {255});
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.0));
+    fr.emplace(2, x::telem::Series(2.0));
+    const auto routed = r.states.route(fr, ARC, r.publish);
+    ASSERT_FALSE(routed.checked);
+    ASSERT_EQ(r.untied, std::vector<double>{2});
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+    ASSERT_EQ(r.untied, std::vector<double>{2});
+}
+
+/// @brief it should let other writers publish while a tie waits.
+TEST(StatesTest, ATieDoesNotHoldOtherWriters) {
+    TieRig r;
+    r.raise();
+    r.states.route(sample(1), OPERATOR, r.publish);
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
+/// @brief it should end the wait at a transfer that gives the channel to the writer at
+/// the authority of the raise, and not at one from before the raise.
+TEST(StatesTest, ATransferToTheWriterEndsItsWait) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    acquire(r.states, ARC, 100);
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    acquire(r.states, ARC, 255);
+    const std::vector<double> want{1, 2};
+    ASSERT_EQ(r.published, want);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, want);
+}
+
+/// @brief it should drop frames that waited for the longest time, at the decision, at
+/// a transfer, and at the next frame.
+TEST(StatesTest, DropsFramesThatWaitTooLong) {
+    const auto limit = States::MAX_TIE_WAIT.chrono();
+    TieRig decided;
+    const auto tied = decided.raise();
+    decided.write(1);
+    decided.now += limit;
+    decided.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(decided.published.empty());
+    decided.write(2);
+    ASSERT_EQ(decided.published, std::vector<double>{2});
+
+    TieRig transferred;
+    transferred.raise();
+    transferred.write(1);
+    transferred.now += limit;
+    acquire(transferred.states, ARC, 255);
+    ASSERT_TRUE(transferred.published.empty());
+
+    TieRig written;
+    written.raise();
+    written.write(1);
+    written.now += limit;
+    written.write(2);
+    acquire(written.states, ARC, 255);
+    ASSERT_TRUE(written.published.empty());
+}
+
+/// @brief it should drop the frames of a tie that holds too many.
+TEST(StatesTest, DropsATieWithTooManyFrames) {
+    TieRig r;
+    const auto tied = r.raise();
+    for (size_t i = 0; i <= States::MAX_HELD; i++)
+        r.write(1);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(r.published.empty());
+}
+
+/// @brief it should drop the frames of a tie when the Core is lost, the stream of the
+/// writer is lost, or the writer closes or gives way to a new one.
+TEST(StatesTest, AnEndedWriterDropsItsTie) {
+    const std::vector<std::function<void(States &)>> ends{
+        [](States &s) { s.disconnect(); },
+        [](States &s) { s.closed_on_core(ARC, 1); },
+        [](States &s) { s.close_gate(ARC, 1); },
+        [](States &s) { s.open_gate(ARC, 2, {1}, {100}); },
+    };
+    for (const auto &end: ends) {
+        TieRig r;
+        const auto tied = r.raise();
+        r.write(1);
+        end(r.states);
+        r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+        acquire(r.states, ARC, 255);
+        ASSERT_TRUE(r.published.empty());
+    }
+}
+
+/// @brief it should drop the frames of a tie at a new authority, and ignore the
+/// decision of the old tie in the wait of a new one.
+TEST(StatesTest, ANewAuthorityEndsATie) {
+    TieRig r;
+    const auto first = r.raise();
+    r.write(1);
+    r.raise(200);
+    r.write(2);
+    const auto second = r.raise();
+    ASSERT_NE(first.id, second.id);
+    r.write(3);
+    r.states.settle(ARC, first.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, second.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{3});
+}
+
+/// @brief it should keep the wait when the writer sets the same authority again.
+TEST(StatesTest, TheSameAuthorityKeepsATie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    ASSERT_TRUE(r.raise().channels.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
+/// @brief it should ask the Core about a tie of two local writers, since the earlier
+/// gate on the Core wins it.
+TEST(StatesTest, TheCoreDecidesATieOfTwoLocalWriters) {
+    TieRig r;
+    r.states.set({});
+    r.states.opened_on_core(OPERATOR, 2);
+    r.states.open_gate(OPERATOR, 2, {1}, {200});
+    ASSERT_TRUE(r.states.is_authorized(1, OPERATOR));
+    const auto tied = r.raise(200);
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(200)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+    ASSERT_FALSE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should keep the order of frames when a read of the control state holds
+/// the bus while a tie waits.
+TEST(StatesTest, AHoldKeepsTheOrderOfATie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.hold();
+    r.write(2);
+    r.states.set({TieRig::operator_at(255)});
+    r.write(3);
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    const std::vector<double> want{1, 2, 3};
+    ASSERT_EQ(r.published, want);
 }
 }

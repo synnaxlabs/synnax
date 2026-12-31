@@ -21,7 +21,8 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -149,16 +150,18 @@ type SparkplugReadEntry struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Name is the human-readable name of the channel.
 	Name string `json:"name" msgpack:"name"`
-	// DataType is the data type of the channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// DataType is the data type of the values of the tag. Absent takes the type of the
+	// channel that the entry holds, or float64 for a new channel. With a scale, a new
+	// channel is a float64.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (s *SparkplugReadEntry) SetDefaults() {
-	s.DataType = "float64"
-}
 
 // ReadEntry is a single source of an MQTT read task. The type field selects a plain
 // topic with a JSON payload or a Sparkplug B tag.
@@ -221,7 +224,6 @@ func (u *ReadEntry) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type ReadEntryType `json:"type"`
 			SparkplugReadEntry
 		}
-		v.SparkplugReadEntry.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -285,7 +287,7 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 }
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the MQTT broker to read from, if any.
@@ -413,6 +415,169 @@ func (in InlineWrite) Validate() error {
 	return v.Error()
 }
 
+// WriteCommandType is the "type" value that selects a variant of WriteCommand.
+type WriteCommandType string
+
+const (
+	// NoneWriteCommandType has no command channel. A deploy creates one with a default
+	// name and stores its key in a channel command.
+	NoneWriteCommandType WriteCommandType = "none"
+	// ChannelWriteCommandType sends the writes to an existing channel as commands.
+	ChannelWriteCommandType WriteCommandType = "channel"
+	// CreateWriteCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
+	CreateWriteCommandType WriteCommandType = "create"
+)
+
+// WriteCommandVariant is implemented by every WriteCommand variant.
+type WriteCommandVariant interface {
+	isWriteCommandVariant()
+}
+
+// NoneWriteCommand has no command channel. A deploy creates one with a default name and
+// stores its key in a channel command.
+type NoneWriteCommand struct {
+}
+
+func (NoneWriteCommand) isWriteCommandVariant() {}
+
+// ChannelWriteCommand sends the writes to an existing channel as commands.
+type ChannelWriteCommand struct {
+	// Channel is the Synnax channel whose writes trigger the command.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
+func (ChannelWriteCommand) isWriteCommandVariant() {}
+
+// CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
+type CreateWriteCommand struct {
+	// Name is the name of the command channel to create.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (CreateWriteCommand) isWriteCommandVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CreateWriteCommand) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("name", c.Name)
+	return v.Error()
+}
+
+// WriteCommand is the command channel of a Sparkplug B write target.
+type WriteCommand struct {
+	Variant WriteCommandVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u WriteCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case NoneWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			NoneWriteCommand
+		}{Type: NoneWriteCommandType, NoneWriteCommand: v})
+	case ChannelWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			ChannelWriteCommand
+		}{Type: ChannelWriteCommandType, ChannelWriteCommand: v})
+	case CreateWriteCommand:
+		return json.MarshalEncode(enc, struct {
+			Type WriteCommandType `json:"type"`
+			CreateWriteCommand
+		}{Type: CreateWriteCommandType, CreateWriteCommand: v})
+	default:
+		return errors.Newf("WriteCommand: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *WriteCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type WriteCommandType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case NoneWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			NoneWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NoneWriteCommand
+	case ChannelWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			ChannelWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ChannelWriteCommand
+	case CreateWriteCommandType:
+		var v struct {
+			Type WriteCommandType `json:"type"`
+			CreateWriteCommand
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CreateWriteCommand
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"WriteCommand: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u WriteCommand) Type() WriteCommandType {
+	switch u.Variant.(type) {
+	case NoneWriteCommand:
+		return NoneWriteCommandType
+	case ChannelWriteCommand:
+		return ChannelWriteCommandType
+	case CreateWriteCommand:
+		return CreateWriteCommandType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u WriteCommand) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case CreateWriteCommand:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
 // WriteTargetType is the "type" value that selects a variant of WriteTarget.
 type WriteTargetType string
 
@@ -475,10 +640,8 @@ type SparkplugWriteTarget struct {
 	Tag string `json:"tag" msgpack:"tag"`
 	// TagType is the Sparkplug B data type the command value is sent as.
 	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
-	// Channel is the Synnax command channel whose writes trigger the command.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	// Command is the Synnax channel whose writes trigger the command.
+	Command WriteCommand `json:"command" msgpack:"command"`
 }
 
 func (SparkplugWriteTarget) isWriteTargetVariant() {}
@@ -486,6 +649,7 @@ func (SparkplugWriteTarget) isWriteTargetVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SparkplugWriteTarget) SetDefaults() {
 	s.TagType = SparkplugDataTypeDouble
+	s.Command.Variant = NoneWriteCommand{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -493,6 +657,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 func (s SparkplugWriteTarget) Validate() error {
 	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
+	v.Exec(func() error { return validate.PathedError(s.Command.Validate(), "command") })
 	return v.Error()
 }
 
@@ -659,9 +824,8 @@ const (
 	NoneEdgeCommandType EdgeCommandType = "none"
 	// ChannelEdgeCommandType writes values written to the tag to an existing channel.
 	ChannelEdgeCommandType EdgeCommandType = "channel"
-	// CreateEdgeCommandType names a command channel that does not exist yet. The
-	// Console creates it at configure and stores its key in a channel command. The Core
-	// refuses to configure a tag that still holds this command.
+	// CreateEdgeCommandType names a command channel that does not exist yet. A deploy
+	// creates it and stores its key in a channel command.
 	CreateEdgeCommandType EdgeCommandType = "create"
 )
 
@@ -684,9 +848,8 @@ type ChannelEdgeCommand struct {
 
 func (ChannelEdgeCommand) isEdgeCommandVariant() {}
 
-// CreateEdgeCommand names a command channel that does not exist yet. The Console
-// creates it at configure and stores its key in a channel command. The Core refuses to
-// configure a tag that still holds this command.
+// CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+// it and stores its key in a channel command.
 type CreateEdgeCommand struct {
 	// Name is the name of the command channel to create.
 	Name string `json:"name" msgpack:"name"`

@@ -141,7 +141,7 @@ const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
 interface ValueNodeProps {
   aetherKey: string;
   box: box.Box;
-  telem: telem.StringSourceSpec;
+  telem: telem.NumberSourceSpec;
   cell: boolean;
 }
 
@@ -150,7 +150,7 @@ const ValueNode = ({ aetherKey, box: b, telem: t, cell }: ValueNodeProps): null 
     aetherKey,
     box: b,
     telem: t,
-    level: cell ? "h5" : "p",
+    look: { size: cell ? 14 : 13, weight: 400 },
     location: { x: "center", y: "center" },
     clip: cell,
     borderRadius: cell ? 2 : undefined,
@@ -175,7 +175,7 @@ const cellBox = ({ count, columns }: Grid, i: number): box.Box => {
   );
 };
 
-// A schematic of values in which only the first changes: the rest show fixed text.
+// A schematic of values in which only the first changes: the rest show fixed numbers.
 const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   const { path } = Aether.useLifecycle({
     type: diagram.Diagram.TYPE,
@@ -192,8 +192,8 @@ const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
           box={cellBox(grid, i)}
           telem={
             i === 0
-              ? Value.stringSource({ channel: keys[0] })
-              : telem.fixedString((i * 1.25).toFixed(2))
+              ? telem.streamChannelValue({ channel: keys[0] })
+              : telem.fixedNumber(i * 1.25)
           }
           cell={false}
         />
@@ -217,7 +217,7 @@ const Table = ({ keys }: { keys: channel.Key[] }): ReactElement => {
           key={key}
           aetherKey={`cell-${key}`}
           box={cellBox(grid, i)}
-          telem={Value.stringSource({ channel: key })}
+          telem={telem.streamChannelValue({ channel: key })}
           cell
         />
       ))}

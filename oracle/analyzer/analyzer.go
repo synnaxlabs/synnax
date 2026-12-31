@@ -16,6 +16,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -120,6 +121,7 @@ func Analyze(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
@@ -128,6 +130,7 @@ func Analyze(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -167,6 +170,7 @@ func AnalyzeSeeded(
 	}
 	detectRecursiveTypes(table)
 	validateDomainOmits(table, diag)
+	validateSensitive(table, diag)
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
@@ -175,6 +179,7 @@ func AnalyzeSeeded(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateSamplesPerReadRules(table, diag)
+	validateAtMostRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -334,13 +339,26 @@ func matchGroupImports(
 			continue
 		}
 		for i, iu := range group {
-			if t.FilePath == paths.EnsureOracleExtension(iu.path) {
+			if importDeclares(iu.path, t) {
 				matched[i] = true
 				anyMatch = true
 			}
 		}
 	}
 	return matched, anyMatch
+}
+
+// importDeclares reports whether an import of path brings t in: the file declares t, or
+// it is a version file and an earlier version of its chain declares t.
+func importDeclares(path string, t resolution.Type) bool {
+	path = paths.EnsureOracleExtension(path)
+	if t.FilePath == path {
+		return true
+	}
+	_, pin, isVersion := paths.VersionFile(path)
+	_, definer, defined := paths.VersionFile(t.FilePath)
+	return isVersion && defined && definer < pin &&
+		filepath.Dir(t.FilePath) == filepath.Dir(path)
 }
 
 func analyze(c *analysisCtx) {
@@ -385,6 +403,9 @@ func collectDefinitions(c *analysisCtx) {
 		}
 		if f := def.FilterDef(); f != nil {
 			collectFilter(c, f)
+		}
+		if k := def.ConstDef(); k != nil {
+			collectConstant(c, k)
 		}
 	}
 }
@@ -468,7 +489,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateActionAliases(c, typ)
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
-		validateIntEnum(c, typ)
+		validateEnumValues(c, typ)
 		validateRemovedMembers(c, typ)
 		validateUnknownDrop(c, typ)
 		validateUnknownDropFields(c, typ)
@@ -484,7 +505,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkUnitDefaults(c)
 	checkBytesDefaults(c)
 	checkUnionDefaultConstructible(c)
-	checkArrayDefaultSize(c)
+	checkLiteralDefaults(c)
+	finalizeConstants(c)
 	checkDefaultGroups(c)
 	synthesizeCreateTypes(c)
 	synthesizeRetrieveTypes(c)
@@ -1042,6 +1064,10 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 		return
 	}
 
+	if body := def.StructBody(); body != nil {
+		reportRepeatedNames(c, "struct "+name, "field", body.AllFieldDef())
+		reportRepeatedActions(c, "struct "+name, body.AllActionDef())
+	}
 	decl, ok := collectStructDecl(c, def, fileVersion(c))
 	if !ok {
 		return
@@ -1059,6 +1085,59 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 	}))
 	if len(decl.removed) > 0 {
 		c.removals = append(c.removals, removal{typ: qname, fields: decl.removed})
+	}
+}
+
+// namedEntry is an entry of a declaration body that the generators emit under its name.
+type namedEntry interface {
+	antlr.ParserRuleContext
+	IDENT() antlr.TerminalNode
+}
+
+// reportRepeatedNames reports each entry of kind in the body of decl whose name an
+// earlier entry holds. Generated code would declare the name twice.
+func reportRepeatedNames[E namedEntry](c *analysisCtx, decl, kind string, entries []E) {
+	reportRepeated(c, decl, kind, entries, identName[E])
+}
+
+// identName returns the name of the entry e.
+func identName[E namedEntry](e E) string { return e.IDENT().GetText() }
+
+// enumMemberName returns the name of the enum member v.
+func enumMemberName(v parser.IEnumValueContext) string {
+	return v.VariantName().GetText()
+}
+
+// reportRepeated reports each entry of kind that repeats the name of an earlier one.
+func reportRepeated[E antlr.ParserRuleContext](
+	c *analysisCtx,
+	decl, kind string,
+	entries []E,
+	name func(E) string,
+) {
+	seen := set.New[string]()
+	for _, e := range entries {
+		n := name(e)
+		if seen.Contains(n) {
+			c.report(diagnostics.Errorf(e, "%s declares %s %q twice", decl, kind, n))
+		}
+		seen.Add(n)
+	}
+}
+
+// reportRepeatedActions reports a repeated action name in the body of decl, and a
+// repeated field name in the body of each action.
+func reportRepeatedActions(
+	c *analysisCtx,
+	decl string,
+	actions []parser.IActionDefContext,
+) {
+	reportRepeatedNames(c, decl, "action", actions)
+	for _, a := range actions {
+		if body := a.ActionBody(); body != nil {
+			owner := decl + " action " + a.IDENT().GetText()
+			reportRepeatedNames(c, owner, "field", body.AllFieldDef())
+		}
 	}
 }
 
@@ -1819,6 +1898,10 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 		form.Enum = collectTypeRef(c, tr, nil, "discriminator type")
 	}
 
+	if body := def.UnionBody(); body != nil {
+		reportRepeatedActions(c, "union "+name, body.AllActionDef())
+		reportRepeatedVariantFields(c, name, body)
+	}
 	decl, ok := collectUnionDecl(c, name, def, fileVersion(c))
 	if !ok {
 		return
@@ -1840,6 +1923,27 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// reportRepeatedVariantFields reports the repeated field names of each inline variant
+// in body, the body of the union name.
+func reportRepeatedVariantFields(
+	c *analysisCtx,
+	name string,
+	body parser.IUnionBodyContext,
+) {
+	for _, v := range body.AllUnionVariant() {
+		inline, ok := v.(*parser.InlineVariantContext)
+		if !ok || inline.StructBody() == nil {
+			continue
+		}
+		owner := fmt.Sprintf(
+			"union %s variant %q",
+			name,
+			inline.VariantName().GetText(),
+		)
+		reportRepeatedNames(c, owner, "field", inline.StructBody().AllFieldDef())
+	}
 }
 
 // unionDecl is a union declaration collected but not yet registered: no inline payload
@@ -2128,29 +2232,15 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 
 	if body := def.EnumBody(); body != nil {
 		vals := body.AllEnumValue()
+		// A narrowing enum reports a repeated member when it resolves.
+		if !form.Narrows() {
+			reportRepeated(c, "enum "+name, "member", vals, enumMemberName)
+		}
 		if len(vals) > 0 {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			member := v.IDENT().GetText()
-			if !form.Narrows() {
-				checkEnumValueKind(c, name, vals[0], v)
-			}
-			if bare := v.EQUALS() == nil; bare != form.Narrows() {
-				format := "enum %s: member %s needs a value"
-				if !bare {
-					format = "enum %s: member %s takes its value from the narrowed enum"
-				}
-				c.report(diagnostics.Errorf(v, format, name, member))
-			}
-			if form.Exclusion && v.EnumValueBody() != nil {
-				c.report(diagnostics.Errorf(
-					v,
-					"enum %s: omitted member %s takes no domains",
-					name,
-					member,
-				))
-			}
+			checkEnumMember(c, name, form, vals[0], v)
 			form.Values = append(form.Values, collectEnumValue(c, v))
 		}
 		for _, d := range body.AllDomain() {
@@ -2174,6 +2264,35 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 	}))
 }
 
+// checkEnumMember reports member v of enum name when its value or body does not fit
+// form. first is the enum's first member.
+func checkEnumMember(
+	c *analysisCtx,
+	name string,
+	form resolution.EnumForm,
+	first, v parser.IEnumValueContext,
+) {
+	member := v.VariantName().GetText()
+	if !form.Narrows() {
+		checkEnumValueKind(c, name, first, v)
+	}
+	if bare := v.EQUALS() == nil; bare != form.Narrows() {
+		format := "enum %s: member %s needs a value"
+		if !bare {
+			format = "enum %s: member %s takes its value from the narrowed enum"
+		}
+		c.report(diagnostics.Errorf(v, format, name, member))
+	}
+	if form.Exclusion && v.EnumValueBody() != nil {
+		c.report(diagnostics.Errorf(
+			v,
+			"enum %s: omitted member %s takes no domains",
+			name,
+			member,
+		))
+	}
+}
+
 // checkEnumValueKind reports member v of enum name when its value is not of the same
 // kind, integer or string, as the value of first, the enum's first member.
 func checkEnumValueKind(
@@ -2195,16 +2314,16 @@ func checkEnumValueKind(
 		v,
 		"enum %s: member %s is %s, but member %s is %s",
 		name,
-		v.IDENT().GetText(),
+		v.VariantName().GetText(),
 		kind(v),
-		first.IDENT().GetText(),
+		first.VariantName().GetText(),
 		kind(first),
 	))
 }
 
 func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {
 	ev := resolution.EnumValue{
-		Name:    v.IDENT().GetText(),
+		Name:    v.VariantName().GetText(),
 		Domains: make(map[string]resolution.Domain),
 	}
 	if i := v.INT_LIT(); i != nil {
@@ -2312,6 +2431,7 @@ func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 		typ.Form = form
 	case resolution.AliasForm:
 		resolveTypeRef(c, typ, &form.Target)
+		resolveTypeParamRefs(c, typ, form.TypeParams)
 		typ.Form = form
 	case resolution.DistinctForm:
 		resolveTypeRef(c, typ, &form.Base)
@@ -2955,24 +3075,31 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 	}
 }
 
-// validateIntEnum reports two members of an integer enum that share a value.
-func validateIntEnum(c *analysisCtx, typ resolution.Type) {
+// validateEnumValues reports two members of an enum that share a value.
+func validateEnumValues(c *analysisCtx, typ resolution.Type) {
 	form, ok := typ.Form.(resolution.EnumForm)
-	if !ok || !form.IsIntEnum {
+	if !ok {
 		return
 	}
-	byValue := make(map[int64]string, len(form.Values))
+	byValue := make(map[any]string, len(form.Values))
 	for _, v := range form.Values {
-		n := v.IntValue()
-		if other, dup := byValue[n]; dup {
+		// A member with no value is reported where it is collected.
+		if v.Value == nil {
+			continue
+		}
+		if other, dup := byValue[v.Value]; dup {
+			value := strconv.Quote(v.StringValue())
+			if form.IsIntEnum {
+				value = strconv.FormatInt(v.IntValue(), 10)
+			}
 			c.report(diagnostics.Errorf(
 				ruleCtx(typ.AST),
-				"enum %s members %s and %s have the same value %d",
-				typ.Name, other, v.Name, n,
+				"enum %s members %s and %s have the same value %s",
+				typ.Name, other, v.Name, value,
 			))
 			continue
 		}
-		byValue[n] = v.Name
+		byValue[v.Value] = v.Name
 	}
 }
 

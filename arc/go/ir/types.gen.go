@@ -409,6 +409,13 @@ type Authorities struct {
 	Channels map[uint32]uint8 `json:"channels" msgpack:"channels"`
 }
 
+// TimeGroup is a set of two or more channels that a program always writes together, so
+// they share one time series.
+type TimeGroup struct {
+	// Channels are the keys of the channels of the group, in ascending order.
+	Channels []uint32 `json:"channels" msgpack:"channels"`
+}
+
 // IR is the intermediate representation of an Arc program as a dataflow graph with
 // stratified execution, bridging semantic analysis and WebAssembly compilation.
 type IR struct {
@@ -423,7 +430,11 @@ type IR struct {
 	// Root is the top-level execution context. The root is always a parallel,
 	// always-live Scope whose strata mix module-scope reactive flow with top-level
 	// gated scopes.
-	Root       Scope                                  `json:"root" msgpack:"root"`
+	Root Scope `json:"root" msgpack:"root"`
+	// TimeGroups contains the groups of channels that the program always writes
+	// together, in ascending order of their first channel. A channel in no group has a
+	// group of its own.
+	TimeGroups []TimeGroup                            `json:"time_groups,omitzero" msgpack:"time_groups,omitempty"`
 	Symbols    *symbol.Symbol                         `json:"-"`
 	TypeMap    map[antlr.ParserRuleContext]types.Type `json:"-"`
 	FmtStrings parser.FmtStrings                      `json:"-"`

@@ -10,8 +10,10 @@
 import type { calculation } from "@synnaxlabs/client";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "calculation";
+const PLURAL_RESOURCE_NAME = "calculations";
 
 const BASE_QUERY = { includeStatus: true } as const;
 
@@ -41,3 +43,15 @@ export const useResultStatus = createResultSelector(
     a?.message === b?.message &&
     a?.description === b?.description,
 );
+
+export type ListQuery = calculation.RetrieveRequest;
+
+/** The calculations that the query matches, with their statuses. */
+export const { useResult: useResultMultiple } = Flux.createRetrieve<
+  ListQuery,
+  calculation.Calculation[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  ...flux.listReads(({ client, query }) => client.calculations.watch(query)),
+});

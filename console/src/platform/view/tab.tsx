@@ -11,9 +11,7 @@ import { panel, query, view } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Panel as PPanel, Synnax, View as PView } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
-import { plural } from "pluralize";
+import { Access, Panel as PPanel, Synnax, View } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Panel } from "@/platform/panel";
@@ -24,11 +22,11 @@ export type Explorers = Record<view.Type, Panel.Tab>;
 /** The type of the tab that shows a saved view. */
 export const TAB_TYPE = view.TYPE_RESOURCE_ID.type;
 
-const useOpen = (): view.View => PView.use({ key: PPanel.useTabResource({}).key });
+const useOpen = (): view.View => View.use({ key: PPanel.useTabResource({}).key });
 
 /**
  * Builds the tab that shows a saved view in the explorer of the view's type. The tab is
- * named "<Types> › <view>". A deleted view shows as deleted, and can be restored.
+ * named after the view. A deleted view shows as deleted, and can be restored.
  */
 export const createTab = (explorers: Explorers): Panel.Tab => {
   const Content = (): ReactElement => {
@@ -38,13 +36,12 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
   const Name: Panel.TabName = ({ allowRename = true, ...rest }) => {
     const tabKey = PPanel.useTabKey();
     const { key, type, name } = useOpen();
-    const { update: rename } = PView.useRename();
+    const { update: rename } = View.useRename();
     const canRename = Access.useUpdateGranted(view.resourceID(key));
     const ExplorerIcon = explorers[type].Icon;
     return (
       <>
         <ExplorerIcon />
-        <Text.Text {...rest}>{`${strings.capitalize(plural(type))} ›`}</Text.Text>
         <Text.MaybeEditable
           id={Panel.tabNameID(tabKey)}
           value={name}
@@ -58,7 +55,7 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
   };
   // Renders on the tab of a deleted view too, so it reads the view without suspending.
   const TabIcon: Panel.TabIcon = (props) => {
-    const { data } = PView.useResult({ key: PPanel.useTabResource({}).key });
+    const { data } = View.useResult({ key: PPanel.useTabResource({}).key });
     const Glyph = data == null ? Icon.View : explorers[data.type].Icon;
     return <Glyph {...props} />;
   };
@@ -67,7 +64,7 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
     Content,
     Name,
     Icon: TabIcon,
-    Guard: Panel.createGuard({ useTombstone: PView.useTombstone }),
+    Guard: Panel.createGuard({ useTombstone: View.useTombstone }),
     restore: async ({ client, resource }) => {
       await client.views.create(
         query.requireCorpse(client.views.watch(resource.key).getCached()),

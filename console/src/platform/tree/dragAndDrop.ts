@@ -7,23 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, type Synnax as Client } from "@synnaxlabs/client";
+import { resource, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
-import { Color } from "@synnaxlabs/pluto";
-import type { DragEvent, RefObject } from "react";
+import { Tree } from "@synnaxlabs/lyra/tree";
+import { Access, Color } from "@synnaxlabs/pluto";
+import { type DragEvent, type RefObject, useRef } from "react";
 
-import type { Drop, Item } from "@/platform/tree/item";
+import type { CanDropProps, Drop, Dropped, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
+import { createHaulItem, movedInto, type Tier } from "@/platform/tree/tier";
 import type { GetResource } from "@/platform/tree/types";
 
 export interface UseDragAndDropProps {
-  client: Client;
+  client: Synnax;
   store: Store.Store;
   root: resource.ID;
+  /** The tier that the tree shows, when it shows one. */
+  tier: Tier | undefined;
   resolveItem: (type: resource.Type) => Item;
+  /** The item that takes drops on the root. */
+  rootItem: Item;
   selectedRef: RefObject<string[]>;
   contract: (...keys: string[]) => void;
   getResource: GetResource;
@@ -31,8 +36,15 @@ export interface UseDragAndDropProps {
 }
 
 export interface DragAndDrop {
-  /** Moves the dropped items under the item of the key with drop, the item's handler.
-   * Returns the items it moves. */
+  /**
+   * Returns whether a drop on the node of the key, or on the root for its key, would
+   * move the dragged items.
+   */
+  canDrop: (key: string, dragging: Haul.DraggingState) => boolean;
+  /**
+   * Moves the dropped items under the node of the key, or under the root for its key,
+   * with drop, the handler of the node's item. Returns the items it moves.
+   */
   onDrop: (key: string, props: Haul.OnDropProps, drop: Drop | undefined) => Haul.Item[];
   onDragStart: (key: string, event: DragEvent) => void;
   onDragEnd: (e: DragEvent) => void;
@@ -43,40 +55,83 @@ export const useDragAndDrop = ({
   client,
   store,
   root,
+  tier,
   resolveItem,
+  rootItem,
   selectedRef,
   contract,
   getResource,
   handleError,
 }: UseDragAndDropProps): DragAndDrop => {
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: Base.HAUL_TYPE });
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: Tree.HAUL_TYPE });
+  // A record can show under several parents, so its ID does not give the dragged node.
+  const nodesRef = useRef<ReadonlyMap<string, string>>(new Map());
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
+  const rootKey = resource.idToString(root);
+
+  // An item inside another dragged item travels with it. Moving it explicitly would
+  // re-parent it onto the destination as a sibling of its own parent.
+  const resolveMoved = (keys: string[]): Dropped[] => {
+    const nodeOf = (key: string): string => nodesRef.current.get(key) ?? key;
+    const contained = store.getContained(keys.map(nodeOf));
+    return keys
+      .filter((key) => !contained.has(nodeOf(key)))
+      .map((key) => ({
+        id: resource.parseID(key),
+        name: store.get(nodeOf(key))?.name ?? key,
+        ancestors: store.getAncestors(nodeOf(key)),
+      }));
+  };
+
+  // Returns null when the drop moves nothing, moves an item into itself, breaks a rule
+  // of the destination's item, or lacks the permission to move.
+  const resolveMove = (
+    key: string,
+    { source, items }: Haul.DraggingState,
+  ): CanDropProps | null => {
+    const dropped = Tree.filterHaulItems(items);
+    if (dropped.length === 0 || source.type !== Tree.HAUL_TYPE) return null;
+    const atRoot = key === rootKey;
+    // The part that holds the tree takes the items of another tier at the top.
+    const entering = movedInto(tier, items);
+    if (entering != null && atRoot) return null;
+    // The tree does not show its root, so the root has no name to give.
+    const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
+    if (destination == null) return null;
+    const item = atRoot ? rootItem : resolveItem(destination.id.type);
+    const moved = entering ?? resolveMoved(dropped.map(({ key }) => key));
+    const ancestors = atRoot ? [] : store.getAncestors(key);
+    const above = new Set([key, ...resource.idToString(ancestors)]);
+    if (
+      moved.length === 0 ||
+      moved.some(({ id }) => above.has(resource.idToString(id)))
+    )
+      return null;
+    if (moved.every(({ ancestors }) => resource.idToString(ancestors[0]) === key))
+      return null;
+    const move = { source, items, root, destination, ancestors, moved };
+    if (!item.canDrop(move)) return null;
+    // A drop re-parents the dragged items, so the grant is read on them and not on the
+    // destination.
+    const id = dropped.map((item) => resource.parseID(item.key));
+    return Access.updateGranted({ client, id }) ? move : null;
+  };
+
+  const canDrop = (key: string, dragging: Haul.DraggingState): boolean =>
+    resolveMove(key, dragging) != null;
+
   const onDrop = (
     key: string,
-    { source, items }: Haul.OnDropProps,
+    props: Haul.OnDropProps,
     drop: Drop | undefined,
   ): Haul.Item[] => {
-    const dropped = Base.filterHaulItems(items);
-    if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return [];
-    const destination = store.get(key);
-    if (destination == null) return [];
-    if (drop == null) return [];
-    const { canDrop } = resolveItem(destination.id.type);
-    // An item inside another dragged item travels with it. Moving it explicitly would
-    // re-parent it onto the destination as a sibling of its own parent.
-    const contained = store.getContained(dropped.map(({ key }) => key));
-    const haulMoved = dropped.filter(({ key }) => !contained.has(key));
-    if (haulMoved.length === 0) return [];
-    const moved = haulMoved.map(({ key }) => ({
-      id: resource.parseID(key),
-      name: store.get(key)?.name ?? key,
-      ancestors: store.getAncestors(key),
-    }));
-    const ancestors = store.getAncestors(key);
-    if (!canDrop({ source, items, root, destination, ancestors, moved })) return [];
-    contract(...haulMoved.map(({ key }) => key));
+    const move = resolveMove(key, props);
+    if (move == null || drop == null) return [];
+    const { destination, ancestors, moved } = move;
+    const keys = moved.map(({ id }) => resource.idToString(id));
+    contract(...keys);
     handleError(
       async () =>
         await drop({
@@ -89,17 +144,23 @@ export const useDragAndDrop = ({
         }),
       "Failed to move resources",
     );
-    return haulMoved;
+    return keys.map(Tree.createHaulItem);
   };
 
   const onDragStart = (key: string, event: DragEvent): void => {
-    const dragged = selectedRef.current.includes(key)
-      ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
-      : [key];
+    const nodes = (
+      selectedRef.current.includes(key) ? selectedRef.current : [key]
+    ).filter((node) => !Store.isMoreKey(node));
+    const dragged = Store.parseKeys(nodes);
+    nodesRef.current = new Map(
+      nodes.map((node) => [resource.idToString(Store.parseKey(node)), node]),
+    );
     const items = getResource(dragged).flatMap((res) => [
-      Base.createHaulItem(resource.idToString(res.id)),
+      Tree.createHaulItem(resource.idToString(res.id)),
       ...resolveItem(res.id.type).haulItems(res, client),
     ]);
+    if (tier !== undefined)
+      items.push(createHaulItem(tier, resolveMoved(resource.idToString(dragged))));
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({
       resource: pressed,
@@ -110,5 +171,10 @@ export const useDragAndDrop = ({
     startDrag({ event, items, preview });
   };
 
-  return { onDrop, onDragStart, onDragEnd };
+  const handleDragEnd = (event: DragEvent): void => {
+    nodesRef.current = new Map();
+    onDragEnd(event);
+  };
+
+  return { canDrop, onDrop, onDragStart, onDragEnd: handleDragEnd };
 };

@@ -24,13 +24,27 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/certificate/pb/certificate.pb.h"
-#include "core/pkg/service/certificate/pb/certificate.pb.h"
+namespace api::certificate::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::certificate::pb {
+class Base;
+class Certificate;
+class CertificateFilePayload;
+class CertificateStoredPayload;
+class Details;
+class Where;
+}
 
 namespace synnax::certificate {
 
@@ -75,6 +89,9 @@ struct Details {
 struct Base {
     /// @brief key is the unique identifier for this certificate.
     Key key;
+    /// @brief handle names the certificate in files, links, and scripts. It is unique
+    /// in the Core.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the certificate.
     std::string name;
     /// @brief uses are the resources that use the certificate and that the caller can
@@ -101,6 +118,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief source selects by source.

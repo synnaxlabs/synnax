@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { color } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
@@ -30,6 +31,8 @@ const renderSymbol = (
           <Box.spec.Node
             nodeKey={NODE_KEY}
             selected={false}
+            name=""
+            onNameChange={vi.fn()}
             onConfigChange={vi.fn()}
             config={CONFIG}
             {...props}
@@ -76,6 +79,49 @@ describe("Box.spec.Node", () => {
   it("should mark the primitive as a box for the hollow node rule", () => {
     const { container } = renderSymbol();
     expect(container.querySelector(".pluto-box")).not.toBeNull();
+  });
+
+  it.each([
+    [
+      "round a box by 3 px and draw a 2 px border when it sets neither",
+      {},
+      "M3 0H37A3 3 0 0 1 40 3V77A3 3 0 0 1 37 80H3A3 3 0 0 1 0 77V3A3 3 0 0 1 3 0Z" +
+        "M3 2H37A1 1 0 0 1 38 3V77A1 1 0 0 1 37 78H3A1 1 0 0 1 2 77V3A1 1 0 0 1 3 2Z",
+    ],
+    [
+      "keep the outer corners round under a border wider than them",
+      { borderRadius: 3, strokeWidth: 10 },
+      "M3 0H37A3 3 0 0 1 40 3V77A3 3 0 0 1 37 80H3A3 3 0 0 1 0 77V3A3 3 0 0 1 3 0Z" +
+        "M10 10H30V70H10Z",
+    ],
+    [
+      "scale corners down where they overlap, as CSS does",
+      { borderRadius: 60 },
+      "M20 0H20A20 20 0 0 1 40 20V60A20 20 0 0 1 20 80H20A20 20 0 0 1 0 60V20A20 20 0 0 1 20 0Z" +
+        "M20 2H20A18 18 0 0 1 38 20V60A18 18 0 0 1 20 78H20A18 18 0 0 1 2 60V20A18 18 0 0 1 20 2Z",
+    ],
+  ])("should %s", (_, config, d) => {
+    const { container } = renderSymbol({
+      config: { ...CONFIG, dimensions: { width: 40, height: 80 }, ...config },
+    });
+    const ring = container.querySelector(".pluto-box__ring");
+    expect(ring?.getAttribute("d")).toBe(d);
+    expect(ring?.getAttribute("fill-rule")).toBe("evenodd");
+  });
+
+  it("should fill its outline with the fill color, and stay clear without one", () => {
+    const { container } = renderSymbol({
+      config: {
+        ...CONFIG,
+        fillColor: { type: "fixed", value: color.construct("#ff0000") },
+      },
+    });
+    const body = container.querySelector(".pluto-box__body");
+    expect(body?.getAttribute("fill")).toBe("#ff0000");
+    expect(body?.getAttribute("d")).toBe(
+      container.querySelector(".pluto-box__tint")?.getAttribute("d"),
+    );
+    expect(renderSymbol().container.querySelector(".pluto-box__body")).toBeNull();
   });
 
   it("should keep the resize controls when selected", () => {

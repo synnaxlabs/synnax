@@ -27,20 +27,6 @@ import (
 // diagnostic built from it, so one mistake reports once.
 var ErrReported = errors.New("already reported")
 
-// Advance returns the position reached by walking off bytes of body from pos, resetting
-// the character on each newline. Positions are 0-indexed, matching protocol.Position.
-func Advance(pos protocol.Position, body string, off int) protocol.Position {
-	for i := 0; i < off && i < len(body); i++ {
-		if body[i] == '\n' {
-			pos.Line++
-			pos.Character = 0
-		} else {
-			pos.Character++
-		}
-	}
-	return pos
-}
-
 func severityLabel(s protocol.DiagnosticSeverity) string {
 	switch s {
 	case protocol.DiagnosticSeverityError:
@@ -348,21 +334,21 @@ func (d *Diagnostics) String() string {
 		}
 		// Positions are stored 0-indexed; display lines 1-indexed for humans.
 		if diag.Range != (protocol.Range{}) {
-			_, _ = fmt.Fprintf(&sb,
+			fmt.Fprintf(&sb,
 				"%d:%d ",
 				diag.Range.Start.Line+1,
 				diag.Range.Start.Character,
 			)
 		}
 		if diag.Code != "" {
-			_, _ = fmt.Fprintf(&sb,
+			fmt.Fprintf(&sb,
 				"%s [%s]: %s",
 				severityLabel(diag.Severity),
 				diag.Code,
 				diag.Message,
 			)
 		} else {
-			_, _ = fmt.Fprintf(&sb,
+			fmt.Fprintf(&sb,
 				"%s: %s",
 				severityLabel(diag.Severity),
 				diag.Message,
@@ -374,7 +360,7 @@ func (d *Diagnostics) String() string {
 			// even for a note at 0:0.
 			if note.Location.Range != (protocol.Range{}) {
 				start := note.Location.Range.Start
-				_, _ = fmt.Fprintf(
+				fmt.Fprintf(
 					&sb,
 					"  %d:%d note: %s",
 					start.Line+1,
@@ -382,7 +368,7 @@ func (d *Diagnostics) String() string {
 					note.Message,
 				)
 			} else {
-				_, _ = fmt.Fprintf(&sb, "  note: %s", note.Message)
+				fmt.Fprintf(&sb, "  note: %s", note.Message)
 			}
 		}
 	}

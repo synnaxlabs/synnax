@@ -75,8 +75,6 @@ TYPE_NI_DEVICE: Literal["ni_device"] = "ni_device"
 
 TYPE_OPCUA_SERVER: Literal["opcua_server"] = "opcua_server"
 
-TYPE_ARC_DIRECTORY: Literal["arc_directory"] = "arc_directory"
-
 TYPE_SECRET: Literal["secret"] = "secret"
 
 TYPE_CERTIFICATE: Literal["certificate"] = "certificate"
@@ -104,6 +102,24 @@ TYPE_CAN_BUS: Literal["can_bus"] = "can_bus"
 TYPE_CALCULATION: Literal["calculation"] = "calculation"
 
 TYPE_WEBSOCKET_SERVER: Literal["websocket_server"] = "websocket_server"
+
+TYPE_RTSP_CAMERA: Literal["rtsp_camera"] = "rtsp_camera"
+
+TYPE_VIDEO: Literal["video"] = "video"
+
+TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
+
+TYPE_COMMIT: Literal["commit"] = "commit"
+
+TYPE_SCALE: Literal["scale"] = "scale"
+
+TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
+
+TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
+
+TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
+
+TYPE_ARC_FOLDER: Literal["arc_folder"] = "arc_folder"
 
 
 Type = Literal[
@@ -138,7 +154,6 @@ Type = Literal[
     "ni_chassis",
     "ni_device",
     "opcua_server",
-    "arc_directory",
     "secret",
     "certificate",
     "color",
@@ -153,4 +168,13 @@ Type = Literal[
     "can_bus",
     "calculation",
     "websocket_server",
+    "rtsp_camera",
+    "video",
+    "logix_controller",
+    "commit",
+    "scale",
+    "git_remote",
+    "retention_rule",
+    "text_style",
+    "arc_folder",
 ]

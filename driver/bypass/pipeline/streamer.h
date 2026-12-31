@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -17,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -26,6 +29,7 @@
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/units.h"
 #include "driver/pipeline/control.h"
 
 namespace driver::bypass::pipeline {
@@ -42,14 +46,15 @@ inline bool reopens(const x::errors::Error &err) {
 /// authority filtering is applied here; the bypass Writer filters unauthorized channels
 /// before it publishes to the bus.
 ///
+/// The Core converts its frames into the units that the config names, and the streamer
+/// converts bus frames into the same units, so a sample reads the same on both paths.
+///
 /// After a Core error for which reopens() holds, the Core half reopens with backoff and
 /// no retry limit, and read() keeps returning bus frames. Any other Core error ends
 /// read() with that error.
 class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
-    synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
-    std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
     /// @brief ends a reopen of the Core half that waits on the Core.
     std::shared_ptr<freighter::Canceler>
@@ -60,11 +65,15 @@ class Streamer final : public ::driver::pipeline::Streamer {
     /// @brief the open Core streamer, if any. Guarded by core_mu, and changed only on
     /// core_thread after construction.
     std::unique_ptr<::driver::pipeline::Streamer> core;
-    /// @brief the channels of the next Core open. Guarded by core_mu.
-    std::vector<synnax::channel::Key> channels;
+    /// @brief the config of the next Core open. Guarded by core_mu.
+    synnax::framer::StreamerConfig config;
+
+    std::mutex units_mu;
+    /// @brief converts bus frames. Guarded by units_mu.
+    UnitReader units;
 
     std::mutex server_mu;
-    std::deque<x::telem::Frame> server_frames;
+    std::deque<::driver::pipeline::Arrival> server_frames;
     bool server_done = false;
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
@@ -95,16 +104,14 @@ public:
         std::unique_ptr<::driver::pipeline::Streamer> core,
         const x::errors::Error &open_err,
         std::shared_ptr<Subscription> subscription,
-        std::shared_ptr<Bus> bus,
         const x::breaker::Config &breaker_config
     ):
         factory(std::move(factory)),
-        config(std::move(config)),
         subscription(std::move(subscription)),
-        bus(std::move(bus)),
         breaker(breaker_config),
         core(std::move(core)),
-        channels(this->config.channels) {
+        config(std::move(config)),
+        units(this->config.units) {
         this->breaker.start();
         this->subscription->set_on_push([this] { this->notify_cv.notify_one(); });
         this->core_thread = std::thread([this, open_err] { this->run_core(open_err); });
@@ -112,26 +119,39 @@ public:
 
     ~Streamer() override { this->close(); }
 
+    /// @brief returns the next bus frame, or the next Core frame when no bus frame
+    /// waits.
+    std::optional<::driver::pipeline::Arrival> poll() override {
+        Delivery local;
+        while (this->subscription->try_pop(local)) {
+            if (local.frame.empty()) continue;
+            if (local.units != nullptr) {
+                std::lock_guard lock(this->units_mu);
+                this->units.convert(local.frame, *local.units);
+            }
+            VLOG(1) << "[bus.streamer] delivering local frame with "
+                    << local.frame.size() << " channels (bypassed Core)";
+            return ::driver::pipeline::Arrival{std::move(local.frame), local.at};
+        }
+        std::lock_guard lock(this->server_mu);
+        if (!this->server_frames.empty()) {
+            auto core = std::move(this->server_frames.front());
+            this->server_frames.pop_front();
+            VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
+                    << " channels";
+            return core;
+        }
+        return std::nullopt;
+    }
+
     std::pair<x::telem::Frame, x::errors::Error> read() override {
         while (true) {
-            x::telem::Frame local;
-            while (this->subscription->try_pop(local)) {
-                if (!local.empty()) {
-                    VLOG(1) << "[bus.streamer] delivering local frame with "
-                            << local.size() << " channels (bypassed Core)";
-                    return {std::move(local), x::errors::NIL};
-                }
-            }
+            if (auto next = this->poll())
+                return {std::move(next->frame), x::errors::NIL};
             {
                 std::lock_guard lock(this->server_mu);
-                if (!this->server_frames.empty()) {
-                    auto frame = std::move(this->server_frames.front());
-                    this->server_frames.pop_front();
-                    VLOG(1) << "[bus.streamer] delivering Core frame with "
-                            << frame.size() << " channels";
-                    return {std::move(frame), x::errors::NIL};
-                }
-                if (this->server_done) return {x::telem::Frame{}, this->server_err};
+                if (this->server_done && this->server_frames.empty())
+                    return {x::telem::Frame{}, this->server_err};
             }
             std::unique_lock lock(this->notify_mu);
             this->notify_cv.wait_for(lock, std::chrono::milliseconds(5), [this] {
@@ -170,20 +190,34 @@ public:
 
     /// @brief subscribes to the new channels on the bus, then sets them on the Core
     /// half. If the Core half rejects them, the streamer keeps the channels it had.
-    x::errors::Error
-    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &channels,
+        const synnax::framer::Units &units
+    ) override {
         std::lock_guard lock(this->core_mu);
+        auto next = this->config;
+        next.set_channels(channels, units);
+        // Until the Core answers, bus frames of the old and the new channels can come.
+        auto both = next.units;
+        both.insert(this->config.units.begin(), this->config.units.end());
+        this->set_units(std::move(both));
         this->subscription->set_keys(channels);
-        if (this->core != nullptr)
-            if (const auto err = this->core->set_channels(channels)) {
-                this->subscription->set_keys(this->channels);
-                return err;
-            }
-        this->channels = channels;
-        return x::errors::NIL;
+        x::errors::Error err;
+        if (this->core != nullptr) err = this->core->set_channels(channels, units);
+        if (err)
+            this->subscription->set_keys(this->config.channels);
+        else
+            this->config = std::move(next);
+        this->set_units(this->config.units);
+        return err;
     }
 
 private:
+    void set_units(synnax::framer::Units next) {
+        std::lock_guard lock(this->units_mu);
+        this->units = UnitReader(std::move(next));
+    }
+
     void run_core(x::errors::Error err) {
         if (this->core != nullptr) err = this->read_core();
         while (reopens(err) && this->breaker.running()) {
@@ -205,10 +239,10 @@ private:
 
     /// @returns the error that ended this session with the Core.
     x::errors::Error stream_core() {
-        auto config = this->config;
+        synnax::framer::StreamerConfig config;
         {
             std::lock_guard lock(this->core_mu);
-            config.channels = this->channels;
+            config = this->config;
         }
         auto [opened, open_err] = this->factory->open_streamer(
             config,
@@ -222,8 +256,14 @@ private:
             this->core = std::move(opened);
             if (!this->breaker.running()) this->core->close_send();
             // A set_channels that ran during the open missed this streamer.
-            else if (this->channels != config.channels)
-                set_err = this->core->set_channels(this->channels);
+            else if (
+                this->config.channels != config.channels ||
+                this->config.units != config.units
+            )
+                set_err = this->core->set_channels(
+                    this->config.channels,
+                    this->config.units
+                );
             if (set_err) rejected = std::move(this->core);
         }
         if (set_err) {
@@ -241,11 +281,12 @@ private:
         while (!err) {
             auto [frame, read_err] = this->core->read();
             err = read_err;
-            if (err || frame.empty()) continue;
-            this->bus->advance_alignments(frame);
+            if (err || (frame.empty() && !frame.has_times())) continue;
             {
                 std::lock_guard lock(this->server_mu);
-                this->server_frames.push_back(std::move(frame));
+                this->server_frames.push_back(
+                    {std::move(frame), std::chrono::steady_clock::now()}
+                );
             }
             this->notify_cv.notify_one();
         }
@@ -264,7 +305,7 @@ private:
 class StreamerFactory final : public ::driver::pipeline::StreamerFactory {
     std::shared_ptr<::driver::pipeline::StreamerFactory> server;
     std::shared_ptr<Bus> bus;
-    x::control::Subject subject;
+    x::control::WriterSubject subject;
     x::breaker::Config breaker_config;
 
 public:
@@ -272,7 +313,7 @@ public:
     StreamerFactory(
         std::shared_ptr<::driver::pipeline::StreamerFactory> server,
         const std::shared_ptr<Bus> &bus,
-        x::control::Subject subject,
+        x::control::WriterSubject subject,
         x::breaker::Config breaker_config
     ):
         server(std::move(server)),
@@ -305,7 +346,6 @@ public:
                 std::move(core),
                 open_err,
                 std::move(subscription),
-                this->bus,
                 this->breaker_config
             ),
             x::errors::NIL,

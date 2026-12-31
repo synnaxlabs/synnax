@@ -112,7 +112,10 @@ func BearerAuthsFromPB(pbs []*AuthBearerPayload) ([]auth.BearerAuth, error) {
 func BasicAuthToPB(r auth.BasicAuth) (*AuthBasicPayload, error) {
 	pb := &AuthBasicPayload{
 		Username: r.Username,
-		Password: r.Password.String(),
+	}
+	if r.Password != nil {
+		v := r.Password.String()
+		pb.Password = &v
 	}
 	return pb, nil
 }
@@ -123,12 +126,14 @@ func BasicAuthFromPB(pb *AuthBasicPayload) (auth.BasicAuth, error) {
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.Password, err = uuid.Parse(pb.Password)
-	if err != nil {
-		return auth.BasicAuth{}, err
-	}
 	r.Username = pb.Username
+	if pb.Password != nil {
+		v, err := uuid.Parse(*pb.Password)
+		if err != nil {
+			return auth.BasicAuth{}, err
+		}
+		r.Password = &v
+	}
 	return r, nil
 }
 

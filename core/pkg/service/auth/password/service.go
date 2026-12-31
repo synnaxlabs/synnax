@@ -25,10 +25,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for opening a [Service].
@@ -55,17 +57,19 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakHashes *bool
-	// MaxConcurrentHashes is the most password checks that run at once. A check
-	// includes the hash that upgrades the stored password or, in HashProven, hashes the
-	// new one. Without FIPS, a failed check also checks an Argon2id hash, which holds
-	// about 19 MiB.
+	// MaxConcurrentHashes is the most password checks and new hashes that run at once.
+	// A check includes the hash that upgrades the stored password or, in HashProven,
+	// hashes the new one. Without FIPS, a failed check also checks an Argon2id hash,
+	// which holds about 19 MiB.
 	//
-	// [OPTIONAL] - Defaults to the number of CPUs.
+	// [OPTIONAL] - Defaults to half of the CPUs, and at least 1, so that a flood of
+	// logins leaves CPU time for the rest of the Core.
 	MaxConcurrentHashes int
-	// HashWait is how long a password check waits for a free slot before it fails with
-	// [auth.ErrBusy].
+	// HashWait is how long a password check or a new hash waits for a free slot before
+	// it fails with [auth.ErrBusy]. HashQueued has no such limit.
 	//
-	// [OPTIONAL] - Defaults to 2 seconds.
+	// [OPTIONAL] - Defaults to 3 seconds, which leaves a slow check 2 seconds of the 5
+	// second read timeout of the Python client.
 	HashWait time.Duration
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
@@ -107,12 +111,16 @@ type Service struct {
 	cfg      ServiceConfig
 	table    *gorp.Table[Key, *Password]
 	indexes  indexes
+	folded   *gorp.LookupIndex[Key, *Password, string]
 	current  pbkdf2Hasher
 	accepted []verifier
 	// pads are the dummy hashes that a failed login checks, so that it costs about the
 	// same for an unknown username as for a known one, whatever the stored algorithm.
 	pads  []pad
 	slots chan struct{}
+	// queued has room for one call of HashQueued. The others wait for it, so that a
+	// script that creates many users puts one hash at a time in the line of the logins.
+	queued chan struct{}
 }
 
 var _ auth.Authenticator = (*Service)(nil)
@@ -123,8 +131,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		ServiceConfig{
 			FIPS:                new(false),
 			WeakHashes:          new(false),
-			MaxConcurrentHashes: runtime.NumCPU(),
-			HashWait:            2 * time.Second,
+			MaxConcurrentHashes: max(1, runtime.GOMAXPROCS(0)/2),
+			HashWait:            3 * time.Second,
 		},
 		cfgs...,
 	)
@@ -134,12 +142,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{
 		cfg:     cfg,
 		indexes: newIndexes(),
-		slots:   make(chan struct{}, cfg.MaxConcurrentHashes),
+		folded: gorp.NewLookupIndex[Key, *Password, string](
+			"folded_username",
+			func(p *Password) string { return FoldUsername(p.Username) },
+		),
+		slots:  make(chan struct{}, cfg.MaxConcurrentHashes),
+		queued: make(chan struct{}, 1),
 	}
 	s.current, s.accepted, s.pads = hashers(*cfg.FIPS, *cfg.WeakHashes)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Password]{
 		DB:              cfg.DB,
-		Indexes:         s.indexes.all(),
+		Indexes:         append(s.indexes.all(), s.folded),
 		References:      s.indexes.references(),
 		Migrations:      versions.NewMigrations(cfg.Cipher),
 		Instrumentation: cfg.Instrumentation,
@@ -152,6 +165,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
 
+// Observe returns an observable that notifies on each committed change to the stored
+// passwords.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Password]] {
+	return s.table.Observe()
+}
+
 // NewRetrieve opens a query for stored passwords.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
@@ -162,15 +181,17 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-// Authenticate implements [auth.Authenticator]. An unknown username and a wrong
-// password both return [auth.ErrInvalidCredentials]. A hash made by an algorithm the
-// service does not accept also fails with it, and names the algorithm. A password
-// whose hash is not current, or has weaker parameters than a current hash, is stored
-// again with the current algorithm. When too many checks run at once and none ends
-// within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash that
-// the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate returns
-// an error that is not [auth.ErrInvalidCredentials], so a caller does not take it for a
-// wrong password.
+// Authenticate implements [auth.Authenticator]. It checks the password that Find
+// returns for the proof's username. An unknown username, a wrong password, and a hash
+// made by an algorithm the service does not accept all return the same
+// [auth.ErrInvalidCredentials], and the last one also logs a warning. A password whose
+// hash is not current, or has weaker parameters than a current hash, is stored again
+// with the current algorithm. A password whose hash a reset of the secrets key cleared
+// fails with [auth.ErrInvalidCredentials]. When too many checks run at once and none
+// ends within the configured wait, Authenticate returns [auth.ErrBusy]. A stored hash
+// that the cipher cannot decrypt is corrupt, as a malformed hash is: Authenticate
+// returns an error that is not [auth.ErrInvalidCredentials], so a caller does not take
+// it for a wrong password.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -211,17 +232,15 @@ func (s *Service) verify(
 		return Password{}, nil, nil, err
 	}
 	var p Password
-	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.NewRetrieve().
-			Where(MatchUsernames(creds.Username)).
-			Entry(&p).
-			Exec(ctx, snap)
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		p, err = s.Find(ctx, snap, creds.Username)
+		return err
 	})
-	found := err == nil
 	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return Password{}, nil, nil, err
 	}
-	if !found {
+	// A reset of the secrets key clears the hash and keeps the record.
+	if err != nil || len(p.Hash) == 0 {
 		return Password{}, nil, nil, errors.Combine(
 			auth.ErrInvalidCredentials,
 			s.checkPads(nil, creds.Password),
@@ -238,7 +257,8 @@ func (s *Service) verify(
 	return p, h, plain, nil
 }
 
-// acquire waits for a free hash slot and returns the function that frees it.
+// acquire waits for a free hash slot and returns the function that frees it. When the
+// context has ended by the time the wait expires, acquire returns the context's error.
 func (s *Service) acquire(ctx context.Context) (func(), error) {
 	release := func() { <-s.slots }
 	select {
@@ -254,8 +274,44 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, auth.ErrBusy
 	}
+}
+
+// Find returns the password whose username equals username, or else the one password
+// whose username differs from it only in case. It returns an error wrapping
+// query.ErrNotFound when no password matches, or when several match only in case.
+func (s *Service) Find(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	username string,
+) (Password, error) {
+	var p Password
+	err := s.NewRetrieve().Where(MatchUsernames(username)).Entry(&p).Exec(ctx, snap)
+	if !errors.Is(err, query.ErrNotFound) {
+		return p, err
+	}
+	var matches []Password
+	if key := FoldUsername(username); key != "" {
+		if err = s.NewRetrieve().
+			Where(s.matchFolded(key)).
+			Entries(&matches).
+			Exec(ctx, snap); err != nil {
+			return Password{}, err
+		}
+	}
+	if len(matches) != 1 {
+		return Password{}, errors.Wrapf(query.ErrNotFound, "username %s", username)
+	}
+	return matches[0], nil
+}
+
+// matchFolded matches the passwords whose usernames fold to key.
+func (s *Service) matchFolded(key string) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Password] { return s.folded.Filter(key) }
 }
 
 // check verifies creds against hash. When the check fails, it also checks the pads, so
@@ -266,10 +322,15 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 func (s *Service) check(hash []byte, creds auth.PasswordProof) (verifier, error) {
 	h, ok := s.verifierFor(hash)
 	if !ok {
-		return nil, errors.Combine(errors.Wrap(
+		s.cfg.L.Warn(
+			"FIPS mode does not accept the hash of the stored password, so the user "+
+				"cannot log in. Set the password again",
+			zap.String("username", creds.Username),
+		)
+		return nil, errors.Combine(
 			auth.ErrInvalidCredentials,
-			"the stored hash uses an algorithm this Core does not accept",
-		), s.checkPads(nil, creds.Password))
+			s.checkPads(nil, creds.Password),
+		)
 	}
 	if err := h.verify(hash, creds.Password); err != nil {
 		return nil, errors.Combine(err, s.checkPads(h, creds.Password))
@@ -335,23 +396,79 @@ func (h Hash) check(stored Password) error {
 	)
 }
 
-// Hash hashes plaintext with the current algorithm. It returns a validation error when
-// plaintext is empty.
-func (s *Service) Hash(plaintext string) (Hash, error) {
-	if plaintext == "" {
-		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
+// Hash hashes plaintext, a password to set, with the current algorithm. It returns a
+// validation error that names the limit when plaintext breaks a limit of [Plaintext],
+// and one that says so when plaintext is a common password. It returns [auth.ErrBusy]
+// when no hash slot frees within the configured wait.
+func (s *Service) Hash(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
 	}
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
 	return Hash{value: s.current.hash(plaintext)}, nil
 }
 
-// HashProven checks proof against the stored passwords, then hashes plaintext. A write
-// of the hash returns auth.ErrInvalidCredentials when the proven password changes
-// first. HashProven returns the errors of Authenticate and Hash.
+// HashQueued hashes plaintext as Hash does, but never fails with [auth.ErrBusy]. Calls
+// run one at a time, and wait until ctx ends. The wait has no other limit, so the
+// caller must first check that the request may set the passwords of other users.
+func (s *Service) HashQueued(ctx context.Context, plaintext string) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
+	leave, err := enter(ctx, s.queued)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer leave()
+	release, err := enter(ctx, s.slots)
+	if err != nil {
+		return Hash{}, err
+	}
+	defer release()
+	return Hash{value: s.current.hash(plaintext)}, nil
+}
+
+// enter waits for room in line until ctx ends. It returns the function that gives the
+// room back.
+func enter(ctx context.Context, line chan struct{}) (leave func(), err error) {
+	select {
+	case line <- struct{}{}:
+		return func() { <-line }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// validateNew checks that plaintext may become a password.
+func validateNew(plaintext string) error {
+	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+		return err
+	}
+	if isCommon(plaintext) {
+		return validate.PathedError(
+			validate.Errorf("is too common, use a different one"),
+			"password",
+		)
+	}
+	return nil
+}
+
+// HashProven checks proof against the stored passwords and hashes plaintext. A write of
+// the hash returns auth.ErrInvalidCredentials when the proven password changes first.
+// HashProven returns the errors of Authenticate and Hash, and a validation error of
+// plaintext before any error of proof.
 func (s *Service) HashProven(
 	ctx context.Context,
 	proof auth.PasswordProof,
 	plaintext string,
 ) (Hash, error) {
+	if err := validateNew(plaintext); err != nil {
+		return Hash{}, err
+	}
 	release, err := s.acquire(ctx)
 	if err != nil {
 		return Hash{}, err
@@ -362,12 +479,7 @@ func (s *Service) HashProven(
 		return Hash{}, err
 	}
 	identity := identityOf(p)
-	h, err := s.Hash(plaintext)
-	if err != nil {
-		return Hash{}, err
-	}
-	h.proven = &identity
-	return h, nil
+	return Hash{value: s.current.hash(plaintext), proven: &identity}, nil
 }
 
 func identityOf(p Password) auth.Identity {
@@ -410,4 +522,36 @@ func (s *Service) rehash(
 		Hash:  func(p *Password) *[]byte { return &p.Hash },
 		Gone:  auth.ErrInvalidCredentials,
 	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, s.current.hash(plaintext)))
+}
+
+// Unapproved returns the user name of each stored password whose hash FIPS mode
+// refuses: every hash that is not PBKDF2. It skips each password whose hash a reset of
+// the secrets key cleared. It also skips each password that it cannot decrypt, and
+// returns their errors joined.
+func (s *Service) Unapproved(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]string, error) {
+	var stored []Password
+	if err := s.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var (
+		names []string
+		errs  []error
+	)
+	for _, p := range stored {
+		if len(p.Hash) == 0 {
+			continue
+		}
+		hash, err := s.open(p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !owaspPBKDF2SHA512.made(hash) && !owaspPBKDF2SHA256.made(hash) {
+			names = append(names, p.Username)
+		}
+	}
+	return names, errors.Join(errs...)
 }

@@ -309,8 +309,7 @@ step_block() {
     ' "${file}"
 }
 
-# Resolves the debug ternaries in workflow text for this build. The Go tags are pinned
-# because a Core candidate must already hold the Driver and Console artifacts.
+# Resolves the debug ternaries in workflow text for this build.
 resolve_expressions() {
     local plain neg
     if [ "${DEBUG}" = true ]; then
@@ -324,7 +323,6 @@ resolve_expressions() {
     sed -E \
         -e "s/\\$\\{\\{ *!${t}/${neg}/g" \
         -e "s/\\$\\{\\{ *${t}/${plain}/g" \
-        -e 's/\$\{\{[^}]*GO_BUILD_TAGS *\}\}/-tags console,driver/g' \
         -e 's/\$\{\{[^}]*\}\}//g'
 }
 
@@ -369,9 +367,11 @@ component_matches() {
             env=$(expected_env)
             ;;
         core)
-            # Integration builds stamp the Core one minor above the release Driver.
-            env_pat='^  CORE_VERSION: '
-            env="CORE_VERSION: ${CORE_VERSION}"
+            # Integration builds stamp the Core one minor above the release Driver. A
+            # Core candidate must already embed the Driver and the Console.
+            env_pat='^  (CORE_VERSION|DRIVER_ENABLED|CONSOLE_ENABLED): '
+            env="CORE_VERSION: ${CORE_VERSION}"$'\n'"DRIVER_ENABLED: true"
+            env+=$'\n'"CONSOLE_ENABLED: true"
             ;;
     esac
     local script marker expected actual

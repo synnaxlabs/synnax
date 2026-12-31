@@ -138,6 +138,62 @@ func (x *XY) GetY() float64 {
 	return 0
 }
 
+// Endpoints is the pair of values at the two ends of a display scale. Either may be the
+// greater, so a lower above upper draws the scale inverted.
+type Endpoints struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// lower is the value at the start of the scale.
+	Lower float64 `protobuf:"fixed64,1,opt,name=lower,proto3" json:"lower,omitempty"`
+	// upper is the value at the end of the scale.
+	Upper         float64 `protobuf:"fixed64,2,opt,name=upper,proto3" json:"upper,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Endpoints) Reset() {
+	*x = Endpoints{}
+	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Endpoints) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Endpoints) ProtoMessage() {}
+
+func (x *Endpoints) ProtoReflect() protoreflect.Message {
+	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Endpoints.ProtoReflect.Descriptor instead.
+func (*Endpoints) Descriptor() ([]byte, []int) {
+	return file_x_go_spatial_pb_spatial_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Endpoints) GetLower() float64 {
+	if x != nil {
+		return x.Lower
+	}
+	return 0
+}
+
+func (x *Endpoints) GetUpper() float64 {
+	if x != nil {
+		return x.Upper
+	}
+	return 0
+}
+
 // ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
 // value space, such as the range of a hardware input. Validation refuses a lower that
 // is not below upper. The TypeScript binding is generic over T; other languages emit a
@@ -154,7 +210,7 @@ type ClosedBounds struct {
 
 func (x *ClosedBounds) Reset() {
 	*x = ClosedBounds{}
-	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[1]
+	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -166,7 +222,7 @@ func (x *ClosedBounds) String() string {
 func (*ClosedBounds) ProtoMessage() {}
 
 func (x *ClosedBounds) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[1]
+	mi := &file_x_go_spatial_pb_spatial_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -179,7 +235,7 @@ func (x *ClosedBounds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClosedBounds.ProtoReflect.Descriptor instead.
 func (*ClosedBounds) Descriptor() ([]byte, []int) {
-	return file_x_go_spatial_pb_spatial_proto_rawDescGZIP(), []int{1}
+	return file_x_go_spatial_pb_spatial_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ClosedBounds) GetLower() float64 {
@@ -203,7 +259,10 @@ const file_x_go_spatial_pb_spatial_proto_rawDesc = "" +
 	"\x1dx/go/spatial/pb/spatial.proto\x12\fx.spatial.pb\" \n" +
 	"\x02XY\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
-	"\x01y\x18\x02 \x01(\x01R\x01y\":\n" +
+	"\x01y\x18\x02 \x01(\x01R\x01y\"7\n" +
+	"\tEndpoints\x12\x14\n" +
+	"\x05lower\x18\x01 \x01(\x01R\x05lower\x12\x14\n" +
+	"\x05upper\x18\x02 \x01(\x01R\x05upper\":\n" +
 	"\fClosedBounds\x12\x14\n" +
 	"\x05lower\x18\x01 \x01(\x01R\x05lower\x12\x14\n" +
 	"\x05upper\x18\x02 \x01(\x01R\x05upper*R\n" +
@@ -226,11 +285,12 @@ func file_x_go_spatial_pb_spatial_proto_rawDescGZIP() []byte {
 }
 
 var file_x_go_spatial_pb_spatial_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_x_go_spatial_pb_spatial_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_x_go_spatial_pb_spatial_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_x_go_spatial_pb_spatial_proto_goTypes = []any{
 	(XLocation)(0),       // 0: x.spatial.pb.XLocation
 	(*XY)(nil),           // 1: x.spatial.pb.XY
-	(*ClosedBounds)(nil), // 2: x.spatial.pb.ClosedBounds
+	(*Endpoints)(nil),    // 2: x.spatial.pb.Endpoints
+	(*ClosedBounds)(nil), // 3: x.spatial.pb.ClosedBounds
 }
 var file_x_go_spatial_pb_spatial_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -251,7 +311,7 @@ func file_x_go_spatial_pb_spatial_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_spatial_pb_spatial_proto_rawDesc), len(file_x_go_spatial_pb_spatial_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

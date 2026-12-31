@@ -38,8 +38,7 @@ const x::json::json CERTIFICATE_DETAILS = {
     {"sha256", "7b42752d0bb377f9c35ac660d491fa8fa46e5b8885fd41a2650f19f8bd52309e"},
 };
 
-/// @brief a certificate that mbedTLS refuses, because its subject holds a
-/// NumericString.
+/// @brief a certificate whose subject holds a NumericString.
 const std::string NUMERIC_CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
 MIIBSjCB8aADAgECAgEIMAoGCCqGSM49BAMCMC8xEDAOBgNVBAMTB251bWVyaWMx
 DTALBgNVBAUSBDQyIDcxDDAKBgMqAwgSAzEyMzAeFw0yNjAxMDEwMDAwMDBaFw0y
@@ -178,9 +177,10 @@ TEST_F(BrowserTest, CertificateDetails) {
     ASSERT_EQ(entry(data, "upper.CRT")["certificate"], CERTIFICATE_DETAILS);
     ASSERT_EQ(entry(data, "bundle.pem")["certificate"], CERTIFICATE_DETAILS);
     ASSERT_FALSE(entry(data, "broken.cer").contains("certificate"));
-    const auto numeric = entry(data, "numeric.pem");
-    ASSERT_EQ(numeric["size"], NUMERIC_CERTIFICATE.size());
-    ASSERT_FALSE(numeric.contains("certificate"));
+    ASSERT_EQ(
+        entry(data, "numeric.pem")["certificate"]["subject"],
+        "SERIALNUMBER=42 7,CN=numeric,1.2.3.8=123"
+    );
     ASSERT_FALSE(entry(data, "server.txt").contains("certificate"));
 }
 
@@ -411,7 +411,7 @@ TEST_F(BrowserTest, PermissionDenied) {
 TEST_F(BrowserTest, RelativePath) {
     const auto [data, err] = this->browser().list("certs");
     ASSERT_MATCHES(err, x::fs::INVALID_PATH);
-    ASSERT_EQ(err.data(), "certs is not an absolute path.");
+    ASSERT_EQ(err.data(), "The path certs is not absolute.");
 }
 
 /// @brief it should reject a path where nothing is.
@@ -419,7 +419,7 @@ TEST_F(BrowserTest, MissingPath) {
     const auto missing = this->dir / "missing";
     const auto [data, err] = this->browser().list(missing.string());
     ASSERT_MATCHES(err, x::fs::NOT_FOUND);
-    ASSERT_EQ(err.data(), missing.string() + " does not exist.");
+    ASSERT_EQ(err.data(), "The folder " + missing.string() + " does not exist.");
 }
 
 /// @brief it should reject the path of a file.
@@ -428,6 +428,6 @@ TEST_F(BrowserTest, FilePath) {
     const auto file = this->dir / "a.txt";
     const auto [data, err] = this->browser().list(file.string());
     ASSERT_MATCHES(err, x::fs::INVALID_PATH);
-    ASSERT_EQ(err.data(), file.string() + " is not a folder.");
+    ASSERT_EQ(err.data(), "The path " + file.string() + " is not a folder.");
 }
 }

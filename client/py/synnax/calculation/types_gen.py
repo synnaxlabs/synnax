@@ -31,14 +31,12 @@ class Window(BaseModel):
     Attributes:
         reset: Is the channel whose samples reset the window. When absent, only the
             duration resets it.
-        duration: Is the interval at which the window resets. Zero resets it on no
-            timer.
+        duration: Is the interval at which the window resets. Absent when no timer
+            resets it.
     """
 
     reset: channel.Key | None = Field(default=None, ge=0, le=4294967295)
-    duration: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807
-    )
+    duration: telem.TimeSpan | None = Field(default=None, gt=0, le=9223372036854775807)
 
 
 class Where(BaseModel):
@@ -151,6 +149,10 @@ class Calculation(BaseModel):
         reads: Are the channels that the expression reads, as its last compile that
             succeeded found them, or as the upgrade from v0.62 set them. A compile
             refuses a bare name that reads a channel in a folder of reads.
+        units: Are the units that the numbers of the expression are in, at most one for
+            each channel. 65535 is no unit: the numbers are from before the channel had
+            one. A channel of reads with none here has the unit of its new samples. The
+            result converts to the unit of the output, except with 65535 for the output.
         status: Is the status of the calculation, joined on retrieve.
     """
 
@@ -162,6 +164,7 @@ class Calculation(BaseModel):
     reads: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    units: list[channel.UnitUse] = Field(default_factory=list)
     status: Status | None = None
 
     @_override

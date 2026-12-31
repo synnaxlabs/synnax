@@ -15,7 +15,7 @@ import { actions } from "@/actions";
 import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
+import { compact, createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -65,6 +65,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   schematics: schematicZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
@@ -91,11 +92,11 @@ export class Client extends actions.Retriever<
    * project also moves the schematic into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move schematics out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
   private readonly configs = new WeakMap<Schematic, Record<string, ElementConfig>>();
+  private readonly names = new WeakMap<Schematic, ReadonlyMap<string, string>>();
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -118,8 +119,9 @@ export class Client extends actions.Retriever<
         dispatchReqZ,
         dispatchResZ,
       ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
@@ -159,39 +161,56 @@ export class Client extends actions.Retriever<
     return configs;
   }
 
+  /**
+   * @returns the name of every node and edge of the schematic, by element key. Calls
+   * with the same schematic object return the same map.
+   */
+  namesOf(schematic: Schematic): ReadonlyMap<string, string> {
+    let names = this.names.get(schematic);
+    if (names == null) {
+      const byKey = new Map<string, string>();
+      for (const n of schematic.nodes) byKey.set(n.key, n.name);
+      for (const e of schematic.edges) byKey.set(e.key, e.name);
+      names = byKey;
+      this.names.set(schematic, names);
+    }
+    return names;
+  }
+
   async create(
     schematic: New,
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic>;
   async create(
     schematics: New[],
-    opts?: query.WriteOptions<Schematic[]>,
+    opts?: query.CreateOptions<Schematic[]>,
   ): Promise<Schematic[]>;
   async create(
     schematics: New | New[],
-    opts: query.WriteOptions<Schematic[]> = {},
+    opts: query.CreateOptions<Schematic[]> = {},
   ): Promise<Schematic | Schematic[]> {
     const isMany = Array.isArray(schematics);
     const optimistic = array
       .toArray(schematics)
       .map((s) => zod.parse(schematicZ, s, { label: "schematic" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/schematic/create",
-              { dispatchKey, schematics: optimistic },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.schematics);
-    return isMany ? res.schematics : res.schematics[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/schematic/create",
+            {
+              dispatchKey,
+              schematics: optimistic,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).schematics,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

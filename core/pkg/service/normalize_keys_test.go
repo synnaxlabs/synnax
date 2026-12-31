@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
@@ -29,7 +28,7 @@ import (
 	ontologyv0 "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
-	kvversions "github.com/synnaxlabs/synnax/pkg/service/ranger/kv/versions"
+	metadataversions "github.com/synnaxlabs/synnax/pkg/service/ranger/metadata/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
 	symbolversions "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
@@ -48,9 +47,9 @@ var _ = DescribeTable("Pre-v0.54 key normalization",
 		Expect(chain).ToNot(BeEmpty())
 		Expect(chain[0].Key()).To(Equal("normalize_keys"))
 	},
-	Entry("arc", arcversions.NewMigrations(uuid.Nil(), parser.Config{})),
+	Entry("arc", arcversions.NewMigrations(uuid.Nil())),
 	Entry("auth", authversions.Migrations),
-	Entry("channel", channelversions.NewMigrations(1, parser.Config{})),
+	Entry("channel", channelversions.NewMigrations(1)),
 	Entry("device", deviceversions.NewMigrations(deviceversions.MigrationsConfig{})),
 	Entry("group", groupversions.Migrations),
 	Entry("label", labelversions.Migrations),
@@ -60,7 +59,8 @@ var _ = DescribeTable("Pre-v0.54 key normalization",
 	Entry("project", projectversions.Migrations),
 	Entry("rack", rackversions.NewMigrations(rackversions.MigrationsConfig{})),
 	Entry("ranger", rangerversions.NewMigrations(rangerversions.MigrationsConfig{})),
-	Entry("ranger kv", kvversions.Migrations),
+	// The table rename moves only rows in the current key format, so it runs first.
+	Entry("range metadata", metadataversions.Migrations[1:]),
 	Entry("relationship", ontologyv0.RelationshipMigrations),
 	Entry("resource", ontologyv0.ResourceMigrations),
 	Entry("role", roleversions.Migrations),

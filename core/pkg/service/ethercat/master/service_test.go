@@ -16,11 +16,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -36,7 +38,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
 		rackKey = env.Rack.EmbeddedKey
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -56,6 +58,66 @@ var _ = Describe("Service", func() {
 		return m
 	}
 
+	Describe("Hash", func() {
+		hash := func(
+			ctx context.Context,
+			key master.Key,
+			positioned ...uuid.UUID,
+		) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key, positioned...)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key master.Key, path string, value any) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, master.NewSetAction(
+				master.SetPayload{Path: []string{path}, Value: value},
+			))).To(Succeed())
+		}
+
+		It("Should read the master table", func() {
+			Expect(master.HashedTables()).To(ConsistOf("ethercat_master"))
+		})
+
+		It("Should change with an edit to the interface", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			before := hash(ctx, m.Key)
+			apply(ctx, m.Key, "interface", "eth1")
+			Expect(hash(ctx, m.Key)).ToNot(Equal(before))
+		})
+
+		It("Should not change with a rename or a new bus order", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			before := hash(ctx, m.Key)
+			apply(ctx, m.Key, "name", "Renamed")
+			apply(ctx, m.Key, "slaves", []uuid.UUID{uuid.New()})
+			Expect(hash(ctx, m.Key)).To(Equal(before))
+		})
+
+		It("Should change when a positioned slave moves on the bus", func(
+			ctx SpecContext,
+		) {
+			m := create(ctx, "eth0")
+			a, b, c := uuid.New(), uuid.New(), uuid.New()
+			apply(ctx, m.Key, "slaves", []uuid.UUID{a, b})
+			before := hash(ctx, m.Key, a)
+			apply(ctx, m.Key, "slaves", []uuid.UUID{a, c, b})
+			Expect(hash(ctx, m.Key, a)).To(Equal(before))
+			apply(ctx, m.Key, "slaves", []uuid.UUID{b, a, c})
+			Expect(hash(ctx, m.Key, a)).ToNot(Equal(before))
+			apply(ctx, m.Key, "slaves", []uuid.UUID{b})
+			Expect(hash(ctx, m.Key, a)).ToNot(Equal(before))
+		})
+
+		It("Should hash every missing master alike", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			missing := hash(ctx, uuid.New())
+			Expect(missing).To(Equal(hash(ctx, uuid.New())))
+			Expect(missing).ToNot(Equal(hash(ctx, m.Key)))
+		})
+	})
+
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {
 			rec := gorp.IdempotencyRecord[master.Key]{
@@ -69,18 +131,18 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(master.OpenService(ctx, master.ServiceConfig{})).Error().
+			Expect(master.OpenService(ctx, hardware.Config{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
 
 		It("Should reject a config missing the status service", func(ctx SpecContext) {
-			Expect(master.OpenService(ctx, master.ServiceConfig{DB: env.DB})).Error().
+			Expect(master.OpenService(ctx, hardware.Config{DB: env.DB})).Error().
 				To(MatchError(ContainSubstring("status: must be non-nil")))
 		})
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := master.ServiceConfig{DB: env.DB}.
-				Override(master.ServiceConfig{Status: env.Status})
+			cfg := hardware.Config{DB: env.DB}.
+				Override(hardware.Config{Status: env.Status})
 			Expect(cfg.DB).To(BeIdenticalTo(env.DB))
 			Expect(cfg.Status).To(BeIdenticalTo(env.Status))
 			Expect(cfg.Validate()).To(Succeed())

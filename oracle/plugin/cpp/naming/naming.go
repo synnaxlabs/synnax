@@ -38,9 +38,9 @@ func QualifiedVariantTypeName(unionCppName, variantValue string) string {
 	return casing.QualifiedVariantTypeName(unionCppName, variantValue, "::")
 }
 
-// Namespace converts a C++ output path to its fully qualified namespace. All
-// three C++ plugins derive namespaces through this one function so a header,
-// its JSON codec, and its proto translators cannot disagree.
+// Namespace converts a C++ output path to its fully qualified namespace. Every C++
+// plugin derives namespaces through this one function, so a header, its JSON codec,
+// its proto translators, its actions, and its constants cannot disagree.
 func Namespace(outputPath string) string {
 	parts := strings.Split(outputPath, "/")
 	var topLevel string
@@ -141,8 +141,6 @@ func EnumValues(enum string) string {
 
 // EnumIs returns the name of the function that reports whether a string is the value
 // of a member of the string enum enum, such as is_integration for Integration.
-func EnumIs(
-	enum string,
-) string {
+func EnumIs(enum string) string {
 	return keywords.Escape("is_" + casing.TypeSnake(enum))
 }

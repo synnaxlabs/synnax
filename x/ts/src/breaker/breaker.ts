@@ -17,7 +17,7 @@ export class Breaker {
   private readonly config: Required<z.infer<typeof configZ>> & {
     sleepFn: (duration: TimeSpan) => Promise<void>;
   };
-  private retries: number;
+  private retries = 0;
   private interval: TimeSpan;
 
   constructor(cfg?: Config) {
@@ -29,8 +29,7 @@ export class Breaker {
       jitter: cfg?.jitter ?? 0,
       sleepFn: cfg?.sleepFn ?? sleep.sleep,
     };
-    this.retries = 0;
-    this.interval = new TimeSpan(this.config.baseInterval);
+    this.interval = this.config.baseInterval;
   }
 
   /**

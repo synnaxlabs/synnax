@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group/versions"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // MoveMembers moves the records in groups that belong to the top parent of their group,
@@ -52,18 +54,35 @@ type NameRule func(name string) (string, error)
 type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the groups.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// MoveMembers runs in each write that moves groups under a new top parent. Nil
 	// means no record belongs to the top parent of its group.
+	//
+	// [OPTIONAL]
 	MoveMembers MoveMembers
 	// NameRules holds the rule of the names of the groups of each scope that has one,
 	// and each namespaced scope needs one. Each create of a group of the scope runs it,
 	// and each change of its name.
+	//
+	// [REQUIRED] - For each namespaced scope.
 	NameRules map[resource.Type]NameRule
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
+	//
+	// [OPTIONAL]
 	DeleteMembers map[resource.Type]DeleteMembers
+	// Builtins holds the groups that the Core ships. Each one keeps its name in
+	// Service.NumberDuplicateNames.
+	//
+	// [OPTIONAL]
+	Builtins []Key
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -75,6 +94,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
 	c.NameRules = override.Nil(c.NameRules, other.NameRules)
 	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
+	c.Builtins = override.Slice(c.Builtins, other.Builtins)
 	return c
 }
 
@@ -95,9 +115,11 @@ type Service struct {
 	signals io.Closer
 	table   *gorp.Table[Key, *Group]
 	indexes indexes
-	// siblings holds the index of the names of the groups of each namespaced scope.
+	// siblings holds the index of the names of the groups of each scope.
 	siblings map[resource.Type]siblingIndex
-	state    *actions.State[Key, Action]
+	// handles holds the index of the handles of the groups of each scope.
+	handles map[resource.Type]siblingIndex
+	state   *actions.State[Key, Action]
 }
 
 func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error) {
@@ -109,11 +131,12 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 		cfg:      cfg,
 		indexes:  newIndexes(),
 		siblings: newSiblingIndexes(),
+		handles:  newHandleIndexes(),
 		state:    actions.NewState[Key, Action](cfg.DB),
 	}
 	indexes := s.indexes.all()
 	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
-		indexes = append(indexes, s.siblings[scope])
+		indexes = append(indexes, s.siblings[scope], s.handles[scope])
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Group]{
 		DB:              cfg.DB,
@@ -143,6 +166,49 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 	)
 }
 
+// ProjectFolderDeleteMigration returns a migration that deletes every project folder: a
+// project group whose chain has no project at its top, such as a group that held
+// projects, a group under one, or a group in a cycle. It logs a warning for each one.
+// The service layer runs it after the project chain drops the group of each project.
+func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
+	return migrate.New(
+		"v63_delete_project_folders",
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			var all []Group
+			if err := gorp.BindValues(s.table.NewRetrieve(), &all).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			parents := make(map[string]*resource.ID, len(all))
+			for _, g := range all {
+				parents[g.Key.String()] = g.Parent
+			}
+			var keys []Key
+			for _, g := range all {
+				if g.Scope != resource.TypeProject {
+					continue
+				}
+				if top, ok := groupv1.TopParent(g.Parent, parents); ok &&
+					top.Type == resource.TypeProject {
+					continue
+				}
+				ins.L.Warn(
+					"deleted a project folder",
+					zap.Stringer("key", g.Key),
+					zap.String("name", g.Name),
+				)
+				keys = append(keys, g.Key)
+			}
+			if len(keys) == 0 {
+				return nil
+			}
+			return s.table.NewDelete().
+				Where(gorp.MatchKeys[Key, *Group](keys...)).
+				Exec(ctx, tx)
+		},
+	)
+}
+
 // CreateOrRetrieve returns the top-level group of scope named name, creating it when no
 // such group exists. The rule of the scope puts name in its stored form first, and
 // CreateOrRetrieve returns the error of the rule when no group can hold it. A create
@@ -157,7 +223,7 @@ func (s *Service) CreateOrRetrieve(
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.NewWriter(tx)
 		named := Group{Name: name, Scope: scope}
-		if err := w.checkName(&named); err != nil {
+		if err := checkName(w.rules, &named); err != nil {
 			return err
 		}
 		found, err := s.retrieveTop(ctx, tx, named.Name, scope, &g)
@@ -208,6 +274,8 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.named,
+		handled:    s.handled,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
 		onDelete:   s.cfg.DeleteMembers,
@@ -246,12 +314,17 @@ func (s *Service) Close() error {
 }
 
 type Writer struct {
-	tx         gorp.Tx
-	table      *gorp.Table[Key, *Group]
-	onMove     MoveMembers
-	rules      map[resource.Type]NameRule
-	onDelete   map[resource.Type]DeleteMembers
-	dispatcher actions.Dispatcher[Key, Action]
+	tx    gorp.Tx
+	table *gorp.Table[Key, *Group]
+	// named returns the table of a scope, which numbers a taken name.
+	named func(resource.Type) NamedTable[Key, *Group]
+	// handled returns the table of a scope, which gives a group its handle.
+	handled       func(resource.Type) HandledTable[Key, *Group]
+	renameIfTaken bool
+	onMove        MoveMembers
+	rules         map[resource.Type]NameRule
+	onDelete      map[resource.Type]DeleteMembers
+	dispatcher    actions.Dispatcher[Key, Action]
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -261,27 +334,38 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a group whose name is taken. A scope with a
+// name rule still refuses the name.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.renameIfTaken = rename
+	return w
+}
+
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
-// The commit carries a create action that holds the stored group. Create returns an
-// error wrapping validate.ErrValidation when a group with g.Key exists.
+// A group of Tiered members that gives its scope can also sit directly under a project.
+// A project group with no parent is a validation error, as a project group sits only
+// under a project. The commit carries a create action that holds the stored group.
+// Create returns an error wrapping validate.ErrValidation when a group with g.Key
+// exists, or another one has its name in its parent.
 func (w Writer) Create(ctx context.Context, g *Group) error {
 	if g.Key == uuid.Nil() {
 		g.Key = uuid.New()
 	}
 	if g.Parent != nil {
-		scope, err := w.parentScope(ctx, *g.Parent)
+		scope, err := w.parentScope(ctx, *g.Parent, g.Scope)
 		if err != nil {
 			return err
 		}
 		if g.Scope == "" {
 			g.Scope = scope
 		}
-		if err = checkScope(*g, scope); err != nil {
+		if err := checkScope(*g, scope); err != nil {
 			return err
 		}
 	}
-	if err := w.checkName(g); err != nil {
+	if err := checkName(w.rules, g); err != nil {
 		return err
 	}
 	return w.insert(ctx, g)
@@ -292,8 +376,17 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
-		return SiblingError(err)
+	if err := checkProjectParent(*g); err != nil {
+		return err
+	}
+	if err := w.handled(g.Scope).Take(ctx, w.tx, g, w.renameIfTaken); err != nil {
+		return err
+	}
+	named := w.named(g.Scope)
+	_, ruled := w.rules[g.Scope]
+	named.RenameIfTaken = w.renameIfTaken && !ruled
+	if err := named.Create(ctx, w.tx, g); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, g.Key, NewCreateAction(CreatePayload{Group: *g}))
 	return nil
@@ -320,20 +413,30 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = w.checkName(&next); err != nil {
+				if err := checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
 			}
+			if err := w.handled(g.Scope).CheckChange(g, &next); err != nil {
+				return nil, err
+			}
 			stored = next.Name
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
 			}
+			if err = checkProjectParent(next); err != nil {
+				return nil, err
+			}
 			var scope resource.Type
 			if next.Parent != nil {
-				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
+				if scope, err = w.parentScope(
+					ctx,
+					*next.Parent,
+					next.Scope,
+				); err != nil {
 					return nil, err
 				}
 			}
@@ -341,7 +444,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if next.Parent != nil {
-				if err = checkScope(next, scope); err != nil {
+				if err := checkScope(next, scope); err != nil {
 					return nil, err
 				}
 			}
@@ -378,11 +481,11 @@ func withName(acts []Action, name string) []Action {
 	return acts
 }
 
-// checkName puts the name of g in the form that the rule of its scope stores, and
-// returns the error of the rule when g cannot hold the name. A scope with no rule takes
-// any name.
-func (w Writer) checkName(g *Group) error {
-	rule, ok := w.rules[g.Scope]
+// checkName puts the name of g in the form that the rule of its scope in rules stores,
+// and returns the error of the rule when g cannot hold the name. A scope with no rule
+// takes any name.
+func checkName(rules map[resource.Type]NameRule, g *Group) error {
+	rule, ok := rules[g.Scope]
 	if !ok {
 		return nil
 	}
@@ -396,8 +499,10 @@ func (w Writer) checkName(g *Group) error {
 
 // SetParent moves the groups with keys under parent, or to the top level when parent is
 // nil, by applying a set parent action to each. Each group's scope must match the scope
-// of parent. A group that holds a rack, device, or project cannot move under a new top
-// parent. A move under a new top parent runs the MoveMembers hook.
+// of parent, except that a group of Tiered members can also move under a project. A
+// project group cannot move to the top level. A group that holds a rack or device
+// cannot move under a new top parent. A move under a new top parent runs the
+// MoveMembers hook.
 func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key) error {
 	act := NewSetParentAction(SetParentPayload{Parent: parent})
 	for _, k := range keys {
@@ -408,14 +513,19 @@ func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key)
 	return nil
 }
 
-// parentScope returns the scope a group takes under parent: the scope of a parent
-// group, project for a project, and device for a rack.
+// parentScope returns the scope that a group of the given scope takes under parent: the
+// scope of a parent group, and device for a rack. Under a project, a group of a tiered
+// scope keeps its scope, and any other group takes project.
 func (w Writer) parentScope(
 	ctx context.Context,
 	parent resource.ID,
+	scope resource.Type,
 ) (resource.Type, error) {
 	switch parent.Type {
 	case resource.TypeProject:
+		if tieredScope(scope) {
+			return scope, nil
+		}
 		return resource.TypeProject, nil
 	case resource.TypeRack:
 		return resource.TypeDevice, nil
@@ -442,12 +552,16 @@ func (w Writer) parentScope(
 		resource.TypePolicy, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,
 		resource.TypeStatus, resource.TypeTable, resource.TypeTask, resource.TypeUser,
-		resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+		resource.TypeVideo, resource.TypeView,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -455,6 +569,8 @@ func (w Writer) parentScope(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
 	default:
@@ -464,6 +580,18 @@ func (w Writer) parentScope(
 			parent.Type,
 		), "parent")
 	}
+}
+
+// checkProjectParent returns a validation error when g is a project group with no
+// parent, as a project group sits only under a project.
+func checkProjectParent(g Group) error {
+	if g.Parent != nil || g.Scope != resource.TypeProject {
+		return nil
+	}
+	return validate.PathedError(errors.Wrap(
+		validate.ErrValidation,
+		"a project group sits only under a project",
+	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {
@@ -481,7 +609,8 @@ func checkScope(g Group, parentScope resource.Type) error {
 // Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
 // scope of the groups. The commit sends no action batch on the deleted groups. It
 // returns a validation error when a group still holds a member or a group that keys
-// does not name.
+// does not name. A record that only uses a group, such as a task that puts its new
+// channels there, is no member: the delete rule of its reference applies.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err := w.deleteMembers(ctx, keys); err != nil {
 		return err
@@ -497,6 +626,9 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
+				if d.Kind == gorp.Use {
+					continue
+				}
 				if d.Holder.Table == string(resource.TypeGroup) &&
 					named.Contains(d.Holder.Key) {
 					continue

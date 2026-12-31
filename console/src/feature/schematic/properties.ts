@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
-import { Schematic, Synnax } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Channel, Schematic, Synnax } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
 import { Session } from "@/session";
@@ -20,9 +21,7 @@ type Config = Schematic.ElementConfig;
  * lock does not stop a paste.
  */
 export const targetsOf = (configs: Map<string, Config>): Map<string, Config> =>
-  new Map(
-    [...configs].filter(([, c]) => c.variant !== Schematic.Node.GroupBox.VARIANT),
-  );
+  new Map([...configs].filter(([, c]) => !Schematic.Node.GroupBox.isConfig(c)));
 
 /** @returns the config that a copy takes: that of the one target, or null. */
 export const sourceOf = (targets: Map<string, Config>): Config | null =>
@@ -51,41 +50,53 @@ export interface Clipboard {
  */
 export const useClipboard = (): Clipboard => {
   const client = Synnax.use();
-  const key = Schematic.useKey();
-  const dispatch = Schematic.useSingleDispatch();
+  const read = Schematic.useRead();
+  const edit = Schematic.useEdit();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
-  const fitted = Schematic.useFittedCoils();
-  const targetsFor = (keys: string[]): Map<string, Config> | null => {
-    if (client == null) return null;
-    const doc = client.schematics.watch(key).getCached();
-    if (!query.isLive(doc)) return null;
-    const all = client.schematics.configsOf(doc);
-    const configs = new Map<string, Config>();
-    keys.forEach((k) => {
-      const cfg = all[k];
-      if (cfg != null) configs.set(k, cfg);
-    });
-    return targetsOf(configs);
+  const handleError = Status.useErrorHandler();
+  const fitted = Schematic.Node.Coil.useFitted();
+  const targetsIn = (s: schematic.Schematic, keys: string[]): Map<string, Config> => {
+    const selected = new Set(keys);
+    const elements = [...s.nodes, ...s.edges].filter(({ key }) => selected.has(key));
+    return targetsOf(new Map(elements.map(({ key, config }) => [key, config])));
   };
   return {
     copy: (keys) => {
-      const targets = targetsFor(keys);
-      const config = targets == null ? null : sourceOf(targets);
-      if (config != null) sessionDispatch(Session.Schematic.copyProperties({ config }));
+      const s = read();
+      const config = s == null ? null : sourceOf(targetsIn(s, keys));
+      if (client == null || config == null) return;
+      const inlines = client.references.inlinesIn(config);
+      sessionDispatch(Session.Schematic.copyProperties({ config, inlines }));
     },
     paste: (keys, categories) => {
       const copied = getCopied();
-      const targets = targetsFor(keys);
-      if (copied == null || targets == null) return;
-      const actions = [...targets].flatMap(([k, base]) =>
-        schematic.setChanged({
-          key: k,
-          base,
-          next: Category.paste(copied, base, categories, fitted.has(k)),
-        }),
-      );
-      if (actions.length > 0) dispatch(actions);
+      const project = read()?.project;
+      if (client == null || copied == null) return;
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => {
+          const ch = client.channels.watch(key).getCached();
+          return query.isLive(ch) ? ch.dataType : undefined;
+        },
+        unitOf: (key) => Channel.cachedUnit(client, key),
+        specOf: (key) => {
+          const symbol = client.schematics.symbols.watch(key).getCached();
+          return query.isLive(symbol) ? symbol.data : undefined;
+        },
+      };
+      handleError(async () => {
+        const { config, inlines } = copied;
+        const source = await client.references.fit(config, project, inlines);
+        edit((s) =>
+          [...targetsIn(s, keys)].flatMap(([key, base]) =>
+            schematic.setChanged({
+              key,
+              base,
+              next: Category.paste(source, base, categories, fitted.has(key), lookup),
+            }),
+          ),
+        );
+      }, "Failed to paste properties");
     },
   };
 };

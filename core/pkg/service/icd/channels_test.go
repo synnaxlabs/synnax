@@ -27,10 +27,12 @@ import (
 
 var _ = Describe("ReadChannels", Ordered, func() {
 	var (
-		core     testutil.Node
-		channels v0.Channels
-		idx      channel.Channel
-		data     channel.Channel
+		core       testutil.Node
+		channels   v0.Channels
+		channelSvc *channel.Service
+		idx        channel.Channel
+		data       channel.Channel
+		virtual    channel.Channel
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -40,35 +42,43 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			DB: core.DB,
 		}))
 		groupSvc := OpenGroups(ctx, core.DB)
-		channelSvc := OpenService(ctx, core, statusSvc, groupSvc)
+		channelSvc = OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: core.Identity.HostKey,
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		data = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float32T,
-			Leaseholder: core.Identity.HostKey,
-			LocalIndex:  idx.LocalKey,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data)
+			if err := channelSvc.NewWriter(tx).Create(ctx, &data); err != nil {
+				return err
+			}
+			StageIndexFacts(ctx, tx, idx.Key(), data.Key())
+			return nil
+		})).To(Succeed())
+		virtual = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &virtual)
 		})).To(Succeed())
 	})
 
 	It(
-		"Should return the name, data type, and index of each channel",
+		"Should return the part of each channel that a field must agree with",
 		func(ctx SpecContext) {
 			found := MustSucceed(channels(
 				ctx,
 				core.DB,
-				[]channel.Key{idx.Key(), data.Key()},
+				[]channel.Key{idx.Key(), data.Key(), virtual.Key()},
 			))
 			Expect(found).To(Equal(map[channel.Key]v0.Channel{
 				idx.Key(): {
@@ -81,6 +91,11 @@ var _ = Describe("ReadChannels", Ordered, func() {
 					Name:     data.Name,
 					DataType: telem.Float32T,
 					IndexKey: idx.Key(),
+				},
+				virtual.Key(): {
+					Name:     virtual.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 			}))
 		},
@@ -96,5 +111,37 @@ var _ = Describe("ReadChannels", Ordered, func() {
 					IndexKey: idx.Key(),
 				},
 			}))
+	})
+
+	It("Should know an index channel that the upgrade removed only for an import", func(
+		ctx SpecContext,
+	) {
+		removed := distchannel.NewKey(core.Identity.HostKey, 60001)
+		Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](core.DB).
+			Set(ctx, &channel.RetiredClock{
+				Key: removed, Path: "daq_time", Users: channel.Keys{virtual.Key()},
+			})).To(Succeed())
+		keys := []channel.Key{removed, virtual.Key()}
+		imported := icd.ImportChannels(channelSvc)
+		Expect(imported(ctx, core.DB, keys)).To(Equal(map[channel.Key]v0.Channel{
+			removed: {
+				Name:     "daq_time",
+				DataType: telem.TimestampT,
+				Index:    true,
+				IndexKey: removed,
+				Removed:  true,
+			},
+			virtual.Key(): {
+				Name:     virtual.Name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				IndexKey: removed,
+			},
+		}))
+		Expect(channels(ctx, core.DB, keys)).To(HaveLen(1))
+		By("Returning the removed channel when none of its channels is asked for")
+		Expect(imported(ctx, core.DB, keys[:1])).To(HaveKeyWithValue(
+			removed, HaveField("Removed", BeTrue()),
+		))
 	})
 })

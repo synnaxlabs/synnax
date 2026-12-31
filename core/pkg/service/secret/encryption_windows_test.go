@@ -88,6 +88,7 @@ var _ = Describe("LoadEncryptionKey", func() {
 	})
 
 	writeKey := func() secret.EncryptionKey {
+		GinkgoHelper()
 		k := secret.NewEncryptionKey()
 		encoded := []byte(base64.StdEncoding.EncodeToString(k[:]))
 		Expect(os.WriteFile(path, encoded, xfs.UserRW)).To(Succeed())
@@ -181,5 +182,19 @@ var _ = Describe("LoadEncryptionKey", func() {
 		protected, _, allowed := readDACL(path)
 		Expect(protected).To(BeTrue())
 		Expect(allowed).To(ConsistOf(user))
+	})
+})
+
+var _ = Describe("WriteFile", func() {
+	It("Should replace the file with one that only its user can open", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "root-password")
+		Expect(os.WriteFile(path, []byte("old"), xfs.UserRW)).To(Succeed())
+		Expect(secret.WriteFile(path, "new")).To(Succeed())
+		Expect(MustSucceed(os.ReadFile(filepath.Clean(path)))).To(Equal([]byte("new")))
+		protected, _, allowed := readDACL(path)
+		Expect(protected).To(BeTrue())
+		user := processUserSID()
+		Expect(allowed).To(ContainElement(user))
+		Expect(allowed).To(HaveEach(BeElementOf(user, systemSID, adminsSID)))
 	})
 })

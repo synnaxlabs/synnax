@@ -589,7 +589,7 @@ class TestCodec:
 
         # Encoder updates - old frame should now fail
         encoder.update(keys=[2], data_types=[sy.DataType.INT64])
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="not in the codec state"):
             encoder.encode(frame)
 
         # New frame with updated channel should work
@@ -666,6 +666,7 @@ class TestGoldenFrames:
                         data=bytes.fromhex(s["data"]),
                         data_type=s["data_type"],
                         clock=s.get("clock", 0),
+                        unit_key=s.get("unit_key", 0),
                         time_range=_time_range_of(s),
                         alignment=_alignment_of(s),
                     )
@@ -680,6 +681,7 @@ class TestGoldenFrames:
                     "decoded_data_type", want["data_type"]
                 ), f["name"]
                 assert got.clock == want.get("clock", 0), f["name"]
+                assert got.unit_key == want.get("unit_key", 0), f["name"]
                 assert got.time_range == _time_range_of(want), f["name"]
                 assert got.alignment == _alignment_of(want), f["name"]
                 assert got.data.hex() == want["data"], f["name"]
@@ -779,8 +781,8 @@ class TestAgreement:
                 "remote sent data type code 0, which this codec does not know",
             ),
             (
-                _set(6, 17),
-                "remote sent data type code 17, which this codec does not know",
+                _set(6, 200),
+                "remote sent data type code 200, which this codec does not know",
             ),
             (
                 _set(6, 13),
@@ -788,8 +790,8 @@ class TestAgreement:
             ),
             (_set(15, 0), "remote sent override kinds of 0 for series 0"),
             (
-                _or(15, 0b100),
-                "remote sent override kinds 00000110 for series 0, which hold a "
+                _or(15, 0b1000),
+                "remote sent override kinds 00001010 for series 0, which hold a "
                 "reserved bit",
             ),
             (_u32(20, 0), "remote sent next override 0, which is not after series 0"),
@@ -863,6 +865,21 @@ class TestAgreement:
             FramePayload(keys=[6, 9], series=[data, stamps])
         )
         assert struct.unpack_from("<II", encoded, 7) == (1, 9)
+
+    def test_decodes_only_declared_clock(self) -> None:
+        """Should decode a frame from the Core that holds only a declared clock."""
+        # The first frame of a state that requests key 6 (float32), with clock 9
+        # declared and one stamp of it, as the Core encodes the stamps that it owes a
+        # streamer with no data beside them.
+        decoded = Codec(keys=[6], data_types=[sy.DataType.FLOAT32]).decode(
+            _hex(
+                "BE 01000000 09 09 01000000 09000000 01000000 09000000 0100000000000000"
+            )
+        )
+        assert list(decoded.keys) == [9]
+        assert decoded.series[0].data_type == sy.DataType.TIMESTAMP
+        assert decoded.series[0].clock == 9
+        assert list(decoded.series[0].to_numpy()) == [1]
 
     @pytest.mark.skipif(
         sys.maxsize < 2**32, reason="a 32-bit process cannot hold a 4 GiB series"

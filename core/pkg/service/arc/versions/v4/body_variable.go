@@ -15,12 +15,13 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
 // DeclareBodyVariables declares a variable for each named top-level body with no ().
-func DeclareBodyVariables(src string, cfgs ...parser.Config) string {
+func DeclareBodyVariables(src string) string {
 	var (
-		tokens = visibleTokens(src, parser.ConfigOf(cfgs...))
+		tokens = visibleTokens(src, channelv1.StoredConfig(src))
 		runes  = []rune(src)
 		out    strings.Builder
 		copied = 0
@@ -37,6 +38,7 @@ func DeclareBodyVariables(src string, cfgs ...parser.Config) string {
 				continue
 			}
 			name := tokens[i+1]
+			// SY-7905: migration fix needs to happen, for a use above the variable.
 			out.WriteString(string(runes[copied:tok.GetStart()]))
 			out.WriteString(name.GetText() + " := " + tok.GetText())
 			// A comment between the keyword and the name stays after the keyword.
@@ -65,7 +67,7 @@ func namesBareBody(tokens []antlr.Token, i int) bool {
 func takesBody(t int) bool {
 	switch t {
 	case parser.ArcLexerARROW, parser.ArcLexerTRANSITION, parser.ArcLexerCOLON,
-		parser.ArcLexerINLINE, parser.ArcLexerDECLARE:
+		parser.ArcLexerDECLARE:
 		return true
 	}
 	return false

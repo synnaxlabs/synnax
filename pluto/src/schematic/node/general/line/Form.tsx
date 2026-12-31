@@ -14,6 +14,7 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 
 const path = deep.path<schematic.LineNodeConfig>();
 
@@ -25,6 +26,7 @@ const STROKE_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
 export const LineForm = (): ReactElement => (
   <Base.Sections x>
     <Base.Section title="Appearance">
+      <Label.NameField />
       <Form.ColorField path={path.strokeColor} label="Stroke" />
       <Base.NumericField
         path={path.strokeWidth}

@@ -22,7 +22,6 @@ import (
 	svcranger "github.com/synnaxlabs/synnax/pkg/service/ranger"
 	rangerpb "github.com/synnaxlabs/synnax/pkg/service/ranger/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -57,18 +56,10 @@ type (
 )
 
 var (
-	_ grpc.Translator[ranger.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = (*dispatchRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[ranger.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[ranger.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -88,7 +79,7 @@ func (createRequestTranslator) Backward(
 ) (ranger.CreateRequest, error) {
 	ranges, err := rangerpb.RangesFromPB(r.Ranges)
 	if err != nil {
-		return ranger.CreateRequest{}, err
+		return ranger.CreateRequest{}, common.Invalid(err, "ranges")
 	}
 	return ranger.CreateRequest{Ranges: ranges}, nil
 }
@@ -142,12 +133,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	r ranger.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(r.Actions))
-	for i, a := range r.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(r.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         r.Key.String(),
@@ -162,7 +150,7 @@ func (dispatchRequestTranslator) Backward(
 ) (ranger.DispatchRequest, error) {
 	key, err := uuid.Parse(r.Key)
 	if err != nil {
-		return ranger.DispatchRequest{}, err
+		return ranger.DispatchRequest{}, common.Invalid(err, "key")
 	}
 	acts, err := common.DecodeActions[svcranger.Action](r.Actions)
 	if err != nil {

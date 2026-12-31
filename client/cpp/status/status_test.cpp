@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/status/json.gen.h"
+#include "client/cpp/status/proto.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/testutil/testutil.h"

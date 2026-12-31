@@ -17,20 +17,23 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type color, deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Channel } from "@/channel";
+import { Color } from "@/color";
 import { CSS } from "@/css";
-import { changeVariant, states } from "@/schematic/edge/common/segmented/states";
 import type { Variant } from "@/schematic/edge/registry";
+import { changeVariant, strokeFallbackOf, VARIANTS } from "@/schematic/edge/variants";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
+import { Text as PText } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
 const path = deep.path<schematic.SegmentedEdgeConfig & { variant: Variant }>();
-
-const LABEL_INPUT_PROPS: Partial<Input.TextProps> = { selectOnFocus: true };
 
 /** Props for the input of a line's width. */
 export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
@@ -38,6 +41,32 @@ export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
   bounds: { lower: 1, upper: 20 },
   integer: true,
   endContent: "px",
+};
+
+/**
+ * Returns a function that gives the color of the name of a line that sets none for it:
+ * the stored color of the line. A vacuum line never draws in its stored color.
+ */
+export const useLabelFallback = (): ((
+  line: Pick<schematic.EdgeConfig, "variant" | "strokeColor">,
+) => color.Color) => {
+  const { colors } = Theming.use();
+  const resolve = Color.useResolve();
+  return ({ variant, strokeColor }) =>
+    (variant === "vacuum" ? undefined : resolve(strokeColor)) ?? colors.gray.l10;
+};
+
+const LabelTextFields = (): ReactElement => {
+  const fallbackOf = useLabelFallback();
+  const variant = Base.useFieldValue(path.variant);
+  const strokeColor =
+    Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
+  return (
+    <PText.FormFields
+      path={path.label}
+      fallback={fallbackOf({ variant, strokeColor })}
+    />
+  );
 };
 
 export interface SelectVariantProps extends Omit<
@@ -52,17 +81,11 @@ export const SelectVariant = (props: SelectVariantProps): ReactElement => (
     resourceName="line type"
     className={CSS.BE("schematic-edge-form", "type")}
   >
-    <Select.Item itemKey="pipe">Pipe</Select.Item>
-    <Select.Item itemKey="hose">Hose</Select.Item>
-    <Select.Item itemKey="jacketed">Jacketed</Select.Item>
-    <Select.Item itemKey="connection">Connection</Select.Item>
-    <Select.Item itemKey="capillary">Capillary</Select.Item>
-    <Select.Item itemKey="vacuum">Vacuum</Select.Item>
-    <Select.Item itemKey="power">Power</Select.Item>
-    <Select.Item itemKey="electric">Electric signal</Select.Item>
-    <Select.Item itemKey="pneumatic">Pneumatic signal</Select.Item>
-    <Select.Item itemKey="hydraulic">Hydraulic signal</Select.Item>
-    <Select.Item itemKey="data">Data</Select.Item>
+    {Object.entries(VARIANTS).map(([key, { name }]) => (
+      <Select.Item key={key} itemKey={key}>
+        {name}
+      </Select.Item>
+    ))}
   </Select.Simple>
 );
 
@@ -119,35 +142,9 @@ const Route = (): ReactElement => {
   return <RouteSection manual={drawn || dragged} onReset={handleReset} />;
 };
 
-interface GlowFieldProps {
-  label?: string;
-  value?: schematic.Glow;
-  onChange: (next: schematic.Glow) => void;
-}
-
-export const GlowField = ({
-  value,
-  onChange,
-  label = "Glow",
-}: GlowFieldProps): ReactElement => (
-  <Input.Item label={label} padHelpText={false}>
-    <Select.Simple<schematic.Glow>
-      value={value}
-      onChange={onChange}
-      resourceName="glow"
-      triggerProps={{ placeholder: "Mixed" }}
-    >
-      <Select.Item itemKey="off">Off</Select.Item>
-      <Select.Item itemKey="flowing">While flowing</Select.Item>
-      <Select.Item itemKey="changing">While changing</Select.Item>
-    </Select.Simple>
-  </Input.Item>
-);
-
 const Style = (): ReactElement => {
   const ctx = Base.useContext<typeof schematic.edgeConfigZ>();
   const variant = Base.useFieldValue(path.variant);
-  const glow = Base.useField(path.glow);
   const handleChange = (next: Variant): void => {
     const config = ctx.value();
     Base.setChanged(ctx, path, config, changeVariant(config, next));
@@ -158,7 +155,11 @@ const Style = (): ReactElement => {
         <SelectVariant value={variant} onChange={handleChange} />
       </Input.Item>
       {variant !== "vacuum" && (
-        <NodeForm.ColorField path={path.strokeColor} label="Color" />
+        <NodeForm.ColorField
+          path={path.strokeColor}
+          label="Color"
+          fallback={strokeFallbackOf(variant)}
+        />
       )}
       <Base.NumericField
         path={path.strokeWidth}
@@ -166,42 +167,69 @@ const Style = (): ReactElement => {
         padHelpText={false}
         inputProps={WIDTH_INPUT_PROPS}
       />
-      {variant !== "capillary" && (
-        <GlowField value={glow.value} onChange={glow.onChange} />
-      )}
     </Base.Section>
   );
 };
 
-const Source = ({ state }: { state: schematic.symbol.State }): ReactElement => {
+interface NumberSourceProps {
+  state: schematic.symbol.NumberState;
+}
+
+const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
   const [binding, onChange] = NodeForm.useBinding(state.key);
+  const units = NodeForm.useUnits(binding);
+  const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  // On moves the line at its nominal rate, so a state channel needs no nominal.
+  const rated = dataType == null || !Flow.showsState(dataType);
   return (
-    <Base.Section title={state.name}>
-      {state.type === "number" ? (
-        <NodeForm.RateFields state={state} binding={binding} onChange={onChange} />
-      ) : (
-        <NodeForm.SourceField
-          binding={binding}
-          onChange={onChange}
-          enumeration={state.enumeration}
-          localDefault={state.default}
+    <Base.Section
+      title={state.name}
+      actions={rated && <NodeForm.ResetNominal binding={binding} onChange={onChange} />}
+    >
+      <NodeForm.SourceField binding={binding} onChange={onChange} />
+      {rated && (
+        <NodeForm.NominalField
+          value={binding.bounds?.upper ?? state.bounds.upper}
+          units={units}
+          onChange={(bounds) => onChange({ bounds })}
         />
       )}
     </Base.Section>
   );
 };
 
+interface EnumerationSourceProps {
+  state: schematic.symbol.EnumerationState;
+}
+
+const EnumerationSource = ({ state }: EnumerationSourceProps): ReactElement => {
+  const [binding, onChange] = NodeForm.useBinding(state.key);
+  return (
+    <Base.Section title={state.name}>
+      <NodeForm.SourceField
+        binding={binding}
+        onChange={onChange}
+        enumeration={state.enumeration}
+        localDefault={state.default}
+      />
+    </Base.Section>
+  );
+};
+
 const Telemetry = (): ReactElement => {
-  const inputs = states(Base.useFieldValue(path.variant));
-  const motion = inputs.includes(Flow.ACTIVE);
+  const { states } = VARIANTS[Base.useFieldValue(path.variant)];
   return (
     <Base.Sections x>
-      {motion && <NodeForm.MotionSources state={Flow.ACTIVE} requiresState={false} />}
-      {inputs
-        .filter((s) => !motion || (s !== Flow.RATE && s !== Flow.ACTIVE))
-        .map((state) => (
-          <Source key={state.key} state={state} />
-        ))}
+      {states.map((state) =>
+        state.type === "number" ? (
+          <NumberSource key={state.key} state={state} />
+        ) : (
+          <EnumerationSource key={state.key} state={state} />
+        ),
+      )}
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>
@@ -223,17 +251,10 @@ export const Form = ({ tab, onTabChange }: Properties.SelectionProps): ReactElem
     <Tabs.Content itemKey="label">
       <Base.Sections x>
         <Base.Section title="Label">
-          <Base.TextField
-            path={path.label.text}
-            label="Text"
-            padHelpText={false}
-            inputProps={LABEL_INPUT_PROPS}
-          />
-          <Base.Field path={path.label.level} label="Size" padHelpText={false}>
-            {({ value, onChange }) => (
-              <Select.Text.Level value={value} onChange={onChange} />
-            )}
-          </Base.Field>
+          <Label.NameField />
+          <Label.TextField path={path.label.text} />
+          <Label.ShowField path={path.label.hidden} />
+          <LabelTextFields />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>

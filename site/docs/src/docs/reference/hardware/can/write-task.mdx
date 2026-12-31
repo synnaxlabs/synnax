@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A CAN write task sends the values of command channels as CAN frames, such as a torque
@@ -32,11 +32,18 @@ Each field sends the commands of a channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **On command** -> with no period, the target sends one frame for each command.
-  Commands written together go out in one frame. Other fields send their last command.
+  Commands written together go out in one frame. Other fields send their last command,
+  but never one that the task dropped.
 - **On a period** -> the target sends the frame each period, with the last command of
   each field. After a stall, it sends one frame, not one for each missed period.
+- **While the bus is closed** -> the task tries each new command for up to 5 seconds,
+  then drops it, with or without a period. When the bus opens again, a target with a
+  period goes on with the last command that it took. See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first frame, or another target
+  fails in a write with a command for it, the task drops each command that waits for
+  that frame. Each of these fields then sends its default, or waits for a new command.
 - **Bad commands** -> the task drops a command that its field cannot hold, such as a
   value outside the field's min and max, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
@@ -51,8 +58,8 @@ Each field sends the commands of a channel, a fixed value, or its
 1. In the devices toolbar, right-click the bus and select **Create write task**. You can
    also run the "Create CAN write task" command.
 2. Click **Add target**.
-3. Select the target. In **Message format**, select the message, or select **New binary
-   message**.
+3. Select the target. In **Message format**, select the message, or select **Create
+   binary message**.
 4. For a new message, under **Frame**, set **Identifier** to **CAN**, and enter the
    **ID**.
 5. Click **Add field** for each value.
@@ -61,28 +68,24 @@ Each field sends the commands of a channel, a fixed value, or its
    to send on each command.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a command channel for each field with the **Channel** source. A
-message needs at least one such field. For a message with a cycle time, such as one from
-a DBC file, the Console sets **Period** to the cycle time.
+The Core creates a command channel for each field with the **Channel** source. A message
+needs at least one such field. For a message with a cycle time, such as one from a DBC
+file, the Console sets **Period** to the cycle time.
 
 <Video id="hardware/can/write-task" label="Create and start a CAN write task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
 from synnax import can
 
 bus = client.can.buses.retrieve(name="Engine")
-time = client.channels.create(
-    name="torque_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-torque_cmd = client.channels.create(
-    name="torque_cmd", index=time.key, data_type=sy.DataType.FLOAT64
-)
+torque_cmd = client.channels.create(name="torque_cmd", data_type=sy.DataType.FLOAT64)
 
 torque = sy.icd.IntegerBinaryField(
     name="torque", start_bit=0, bit_length=16, scale=0.1, units="Nm"
@@ -121,21 +124,16 @@ Leave out `period` to send on each command. To send a fixed value, bind the fiel
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { can } from "@synnaxlabs/client";
 import { TimeSpan } from "@synnaxlabs/x";
 
 const bus = await client.can.buses.retrieve({ name: "Engine" });
-const time = await client.channels.create({
-  name: "torque_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const torqueCmd = await client.channels.create({
   name: "torque_cmd",
-  index: time.key,
   dataType: "float64",
 });
 
@@ -265,7 +263,8 @@ identifier of the message.
 <Problem.Cause>
 
 The Driver could not send the frame, such as when the interface is down or bus-off. The
-task drops the command and does not send it later.
+task tries again for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>

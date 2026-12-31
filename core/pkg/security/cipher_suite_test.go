@@ -48,7 +48,7 @@ var _ = Describe("Cipher suite", func() {
 	// variables env. It returns the first line that the child writes.
 	startCNSA2 := func(env ...string) string {
 		GinkgoHelper()
-		cmd := exec.Command(os.Args[0], "-test.run=^TestSecurity$")
+		cmd := exec.Command(MustSucceed(os.Executable()), "-test.run=^TestSecurity$")
 		cmd.Env = append(os.Environ(), serverCertsEnv+"="+dir)
 		cmd.Env = append(cmd.Env, env...)
 		stdin := MustSucceed(cmd.StdinPipe())

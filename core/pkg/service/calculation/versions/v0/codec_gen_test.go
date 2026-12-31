@@ -18,14 +18,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions/v0"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 var (
-	fullyPopulatedWindow = v0.Window{Reset: new(channel.Key(2)), Duration: telem.TimeSpan(3)}
+	fullyPopulatedWindow = v0.Window{Reset: new(channel.Key(2)), Duration: new(telem.TimeSpan(3))}
 )
 
 var _ = Describe("Codec", func() {
@@ -47,6 +47,7 @@ var _ = Describe("Codec", func() {
 				Operations: []v0.Operation{{Variant: v0.MinOperation{Window: fullyPopulatedWindow}}},
 				Primary:    new(channel.Key(6)),
 				Reads:      []channel.Key{channel.Key(7)},
+				Units:      []channel.UnitUse{{Channel: channel.Key(9), Unit: channel.UnitKey(10)}},
 			}),
 			Entry("zero values", v0.Calculation{
 				Key:        uuid.Nil(),
@@ -55,6 +56,7 @@ var _ = Describe("Codec", func() {
 				Operations: []v0.Operation{},
 				Primary:    nil,
 				Reads:      []channel.Key{},
+				Units:      []channel.UnitUse{},
 			}),
 			Entry("empty collections", v0.Calculation{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -63,6 +65,7 @@ var _ = Describe("Codec", func() {
 				Operations: []v0.Operation{},
 				Primary:    new(channel.Key(6)),
 				Reads:      []channel.Key{},
+				Units:      []channel.UnitUse{},
 			}),
 		)
 	})
@@ -95,7 +98,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", fullyPopulatedWindow),
-			Entry("zero values", v0.Window{Reset: nil, Duration: telem.TimeSpan(0)}),
+			Entry("zero values", v0.Window{Reset: nil, Duration: nil}),
 		)
 	})
 })
@@ -108,6 +111,7 @@ func BenchmarkEncodeDecodeCalculation(b *testing.B) {
 		Operations: []v0.Operation{{Variant: v0.MinOperation{Window: fullyPopulatedWindow}}},
 		Primary:    new(channel.Key(6)),
 		Reads:      []channel.Key{channel.Key(7)},
+		Units:      []channel.UnitUse{{Channel: channel.Key(9), Unit: channel.UnitKey(10)}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -167,6 +171,7 @@ func FuzzDecodeCalculation(f *testing.F) {
 			Operations: []v0.Operation{{Variant: v0.MinOperation{Window: fullyPopulatedWindow}}},
 			Primary:    new(channel.Key(6)),
 			Reads:      []channel.Key{channel.Key(7)},
+			Units:      []channel.UnitUse{{Channel: channel.Key(9), Unit: channel.UnitKey(10)}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -182,6 +187,7 @@ func FuzzDecodeCalculation(f *testing.F) {
 			Operations: []v0.Operation{},
 			Primary:    nil,
 			Reads:      []channel.Key{},
+			Units:      []channel.UnitUse{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -197,6 +203,7 @@ func FuzzDecodeCalculation(f *testing.F) {
 			Operations: []v0.Operation{},
 			Primary:    new(channel.Key(6)),
 			Reads:      []channel.Key{},
+			Units:      []channel.UnitUse{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -291,7 +298,7 @@ func FuzzDecodeWindow(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Window{Reset: nil, Duration: telem.TimeSpan(0)}
+		seed := v0.Window{Reset: nil, Duration: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

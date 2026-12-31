@@ -30,8 +30,8 @@ func notWhole(path string) OmegaMatcher {
 	return SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring(
-			path+": a policy takes only a set of its whole name, objects, actions, "+
-				"or role",
+			path+": a policy takes only a set of its whole handle, name, "+
+				"objects, actions, or role",
 		)),
 	)
 }
@@ -108,6 +108,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(dispatch(ctx, p.Key, acts...)).To(Succeed())
 		Expect(retrieve(ctx, p.Key)).To(Equal(policy.Policy{
 			Key:     p.Key,
+			Handle:  p.Handle,
 			Name:    "edit ranges",
 			Objects: objects,
 			Actions: []access.Action{access.ActionRetrieve, access.ActionUpdate},

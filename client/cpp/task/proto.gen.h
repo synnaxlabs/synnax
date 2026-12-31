@@ -129,7 +129,7 @@ StatusDetails::to_proto() const {
     pb.set_running(this->running);
     pb.set_cmd(this->cmd);
     pb.set_config_hash(this->config_hash);
-    pb.set_rack(this->rack);
+    if (this->rack.has_value()) pb.set_rack(*this->rack);
     if (this->data.has_value()) {
         auto [v, err] = x::json::to_struct(*this->data);
         if (err) return {{}, err};
@@ -144,7 +144,7 @@ StatusDetails::from_proto(const ::service::task::pb::StatusDetails &pb) {
     cpp.running = pb.running();
     cpp.cmd = pb.cmd();
     cpp.config_hash = pb.config_hash();
-    cpp.rack = pb.rack();
+    if (pb.has_rack()) cpp.rack = pb.rack();
     if (pb.has_data()) {
         auto [v, err] = x::json::from_struct(pb.data());
         if (err) return {{}, err};
@@ -153,10 +153,57 @@ StatusDetails::from_proto(const ::service::task::pb::StatusDetails &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::task::pb::Tare, x::errors::Error> Tare::to_proto() const {
+    ::service::task::pb::Tare pb;
+    pb.set_channel(this->channel);
+    pb.set_offset(this->offset);
+    pb.set_input(this->input);
+    pb.set_time(this->time.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Tare, x::errors::Error>
+Tare::from_proto(const ::service::task::pb::Tare &pb) {
+    Tare cpp;
+    cpp.channel = pb.channel();
+    cpp.offset = pb.offset();
+    cpp.input = pb.input();
+    cpp.time = ::x::telem::Timestamp::from_proto(pb.time());
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::task::pb::ChannelSlot, x::errors::Error>
+ChannelSlot::to_proto() const {
+    ::service::task::pb::ChannelSlot pb;
+    for (const auto &item: this->path)
+        pb.add_path(item);
+    pb.set_name(this->name);
+    if (this->data_type.has_value()) pb.set_data_type(this->data_type->to_proto());
+    for (const auto &item: this->accepts) {
+        pb.add_accepts(item.to_proto());
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ChannelSlot, x::errors::Error>
+ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
+    ChannelSlot cpp;
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
+    cpp.name = pb.name();
+    if (pb.has_data_type())
+        cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
+    for (const auto &item: pb.accepts()) {
+        cpp.accepts.push_back(::x::telem::DataType::from_proto(item));
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() const {
     ::service::task::pb::Task pb;
     pb.set_key(this->key.to_string());
-    pb.set_rack(this->rack);
+    pb.set_handle(this->handle);
+    if (this->rack.has_value()) pb.set_rack(*this->rack);
     pb.set_name(this->name);
     pb.set_type(this->type);
     {
@@ -165,6 +212,11 @@ inline std::pair<::service::task::pb::Task, x::errors::Error> Task::to_proto() c
         *pb.mutable_config() = v;
     }
     pb.set_config_hash(this->config_hash);
+    for (const auto &item: this->tares) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_tares() = v;
+    }
     pb.set_internal(this->internal);
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -182,7 +234,8 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
-    cpp.rack = pb.rack();
+    cpp.handle = pb.handle();
+    if (pb.has_rack()) cpp.rack = pb.rack();
     cpp.name = pb.name();
     cpp.type = pb.type();
     {
@@ -191,6 +244,8 @@ Task::from_proto(const ::service::task::pb::Task &pb) {
         cpp.config = v;
     }
     cpp.config_hash = pb.config_hash();
+    if (auto err = x::pb::from_proto_repeated<Tare>(cpp.tares, pb.tares()))
+        return {{}, err};
     cpp.internal = pb.internal();
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
@@ -228,6 +283,11 @@ inline std::pair<::service::task::pb::Where, x::errors::Error> Where::to_proto()
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -243,6 +303,7 @@ inline std::pair<::service::task::pb::Where, x::errors::Error> Where::to_proto()
         if (err) return {{}, err};
         *pb.mutable_rack() = v;
     }
+    if (this->on_rack.has_value()) pb.set_on_rack(*this->on_rack);
     if (this->internal.has_value()) {
         auto [v, err] = this->internal->to_proto();
         if (err) return {{}, err};
@@ -274,6 +335,11 @@ Where::from_proto(const ::service::task::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
+    }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
         if (err) return {{}, err};
@@ -289,6 +355,7 @@ Where::from_proto(const ::service::task::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.rack = v;
     }
+    if (pb.has_on_rack()) cpp.on_rack = pb.on_rack();
     if (pb.has_internal()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.internal());
         if (err) return {{}, err};

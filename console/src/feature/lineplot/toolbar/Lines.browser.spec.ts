@@ -17,7 +17,7 @@ import {
 import { dynamicWindow, staticWindow, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   client,
@@ -26,11 +26,14 @@ import {
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import { findButton } from "@/platform/modals/testutil";
 import {
+  captureBrowserDownloads,
   dragHandle,
   findDialogTriggerByText,
   findIconButton,
+  getBySelector,
   getIconButton,
   isPlutoDisabled,
   queryIcon,
@@ -46,7 +49,6 @@ const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("plot_ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
   });
 
 // renderLinesTab renders the lines tab of a plot of a new index channel against x, a
@@ -72,8 +74,13 @@ const renderLinesTab = async (x?: channel.Channel) => {
   return { ...handle, ch, lineKey };
 };
 
-describe("lineplot download CSV with plotted lines", () => {
-  it("resolves static and dynamic ranges and opens the modal with the line channels", async () => {
+describe("lineplot download with plotted lines", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resolves static and dynamic ranges and downloads the line channels", async () => {
+    const downloads = captureBrowserDownloads();
     const ch = await createChannel();
     const name = uniqueName("plot");
     const { result } = await renderLinePlot(Toolbar, {
@@ -91,9 +98,12 @@ describe("lineplot download CSV with plotted lines", () => {
       preloadedState: (key) => createPreloadedState(key),
     });
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "csv"));
-    expect(await screen.findByText(`Download data for ${name} as CSV`)).toBeDefined();
+    fireEvent.click(getIconButton(result.container, "download-data"));
+    await findDownloadDialog();
     await waitFor(() => expect(isPlutoDisabled(findButton("Download"))).toBe(false));
+    fireEvent.click(findButton("Download"));
+    await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+    expect(downloads.anchors[0].download).toBe(`${name}.csv`);
   });
 });
 
@@ -104,7 +114,7 @@ describe("lineplot/toolbar/Lines", () => {
     const input = await screen.findByDisplayValue(ch.name);
     fireEvent.change(input, { target: { value: "My Line" } });
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.label).toBe("My Line");
     });
   });
@@ -118,7 +128,7 @@ describe("lineplot/toolbar/Lines", () => {
     expect(await screen.findByDisplayValue(ch.name)).toBeDefined();
     expect(queryIconButton(result.container, "sync")).toBeNull();
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.label).toBeUndefined();
     });
   });
@@ -128,7 +138,7 @@ describe("lineplot/toolbar/Lines", () => {
     fireEvent.click(await findDialogTriggerByText("Min/max"));
     fireEvent.click(await screen.findByText("Average"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.aggregation).toBe("average");
     });
   });
@@ -156,7 +166,7 @@ describe("lineplot/toolbar/Lines", () => {
     fireEvent.change(input, { target: { value: "5" } });
     fireEvent.blur(input);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(5);
     });
   });
@@ -170,22 +180,23 @@ describe("lineplot/toolbar/Lines", () => {
     await waitFor(() => expect(input).toHaveProperty("value", "3"));
     release();
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(3);
     });
   });
 
-  it("hides the aggregation for a line whose x channel is not an index", async () => {
-    const index = await createChannel();
-    const x = await client.channels.create({
-      name: uniqueName("plot_x"),
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    });
-    await renderLinesTab(x);
-    await screen.findByText("Medium detail");
-    await waitFor(() => expect(screen.queryByText("Min/max")).toBeNull());
-  });
+  it.each([
+    ["float", DataType.FLOAT32],
+    ["timestamp", DataType.TIMESTAMP],
+  ])(
+    "hides the aggregation for a line against a %s data channel",
+    async (_, dataType) => {
+      const x = await client.channels.create({ name: uniqueName("plot_x"), dataType });
+      await renderLinesTab(x);
+      await screen.findByText("Medium detail");
+      await waitFor(() => expect(screen.queryByText("Min/max")).toBeNull());
+    },
+  );
 
   it("persists a series color picked from a palette as a named color", async () => {
     const series = (
@@ -195,7 +206,7 @@ describe("lineplot/toolbar/Lines", () => {
     await screen.findByText("Min/max");
     await pickNamedColor(result.container, series[2].name);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.color).toEqual({
         type: "named",
         key: series[2].key,
@@ -203,12 +214,25 @@ describe("lineplot/toolbar/Lines", () => {
     });
   });
 
+  it("lists no color of another project", async () => {
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const [shared, foreign] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: other.key },
+    ]);
+    const { result } = await renderLinesTab();
+    await screen.findByText("Min/max");
+    fireEvent.click(getBySelector(result.container, ".lyra-color-swatch"));
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+  });
+
   it("persists a detail change to the server", async () => {
     const { key, lineKey } = await renderLinesTab();
     fireEvent.click(await findDialogTriggerByText("Medium detail"));
     fireEvent.click(await screen.findByText("High"));
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.detail).toBe("high");
     });
   });

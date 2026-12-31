@@ -191,7 +191,9 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if the user has no password.
    * @throws {AuthError} if another user holds the username.
    * @throws {AccessDeniedError} if the caller cannot retrieve or update the user.
-   * @throws {ValidationError} if the username is empty.
+   * @throws {ValidationError} if the username breaks the username rule of the Core.
+   * @throws {Error} if the username is empty, has more than 64 characters, or holds a
+   * space, a control character, or an invisible character.
    */
   async changeUsername(key: Key, username: string): Promise<void> {
     const { passwords } = this.cfg.auth;
@@ -223,6 +225,19 @@ export class Client extends query.Retriever<
         apply: () => query.partialUpdate(this.store, key, { role }),
       })),
     );
+  }
+
+  /**
+   * Disables or enables the user. A disabled user cannot log in with any method, and
+   * the Core ends their sessions and open streams. Their credentials stay, and work
+   * again once the user is enabled.
+   * @throws {ValidationError} if the user is a root user.
+   * @throws {NotFoundError} if the user does not exist.
+   * @throws {AccessDeniedError} if the caller cannot update the user, or cannot delete
+   * the user when this ends a session.
+   */
+  async setDisabled(key: Key, disabled: boolean): Promise<void> {
+    await this.dispatch(key, set({ path: ["disabled"], value: disabled }));
   }
 
   /**

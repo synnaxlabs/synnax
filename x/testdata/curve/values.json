@@ -1,0 +1,72 @@
+[
+  {
+    "name": "linear",
+    "curve": { "type": "linear", "slope": 125, "offset": -62.5 },
+    "readings": [0.5, 2.5, 4.5, -1, 10, null],
+    "values": [0, 250, 500, -187.5, 1187.5, null]
+  },
+  {
+    "name": "linear with a slope of zero",
+    "curve": { "type": "linear", "slope": 0, "offset": 3 },
+    "readings": [-5, 0, 5],
+    "values": [3, 3, 3]
+  },
+  {
+    "name": "map that goes on past both points",
+    "curve": {
+      "type": "map",
+      "raw": { "lower": 0.5, "upper": 2.5 },
+      "scaled": { "lower": 0, "upper": 500 }
+    },
+    "readings": [0.5, 1.5, 2.5, 3.5, 0, null],
+    "values": [0, 250, 500, 750, -125, null]
+  },
+  {
+    "name": "map that falls",
+    "curve": {
+      "type": "map",
+      "raw": { "lower": 0, "upper": 10 },
+      "scaled": { "lower": 100, "upper": -100 }
+    },
+    "readings": [0, 2.5, 10, 12],
+    "values": [100, 50, -100, -140]
+  },
+  {
+    "name": "table that stops at its ends",
+    "curve": {
+      "type": "table",
+      "breakpoints": [
+        { "raw": 0, "scaled": 0 },
+        { "raw": 1, "scaled": 20 },
+        { "raw": 4, "scaled": 50 }
+      ]
+    },
+    "readings": [-1, 0, 0.5, 1, 2.5, 4, 9, null],
+    "values": [0, 0, 10, 20, 35, 50, 50, null]
+  },
+  {
+    "name": "table that falls and turns back",
+    "curve": {
+      "type": "table",
+      "breakpoints": [
+        { "raw": -2, "scaled": 8 },
+        { "raw": 0, "scaled": -8 },
+        { "raw": 2, "scaled": 8 }
+      ]
+    },
+    "readings": [-3, -1, 0, 1, 3],
+    "values": [8, 0, -8, 0, 8]
+  },
+  {
+    "name": "polynomial",
+    "curve": { "type": "polynomial", "coeffs": [1, -2, 0.5, 0.25] },
+    "readings": [0, 1, 2, -2, null],
+    "values": [1, -0.25, 1, 5, null]
+  },
+  {
+    "name": "polynomial with one coefficient",
+    "curve": { "type": "polynomial", "coeffs": [7.5] },
+    "readings": [-4, 0, 4],
+    "values": [7.5, 7.5, 7.5]
+  }
+]

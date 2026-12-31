@@ -11,7 +11,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
-import { useContext } from "@/telem/control/Controller";
+import { useContext, useNeeded } from "@/telem/control/Controller";
 
 export interface ToggleItemProps extends Omit<
   Menu.ItemProps,
@@ -20,7 +20,8 @@ export interface ToggleItemProps extends Omit<
 
 export const ToggleItem = (props: ToggleItemProps): ReactElement | null => {
   const { key, status, acquire, release } = useContext();
-  if (key === "") return null;
+  const needed = useNeeded();
+  if (key === "" || !needed) return null;
   const acquired = status === "acquired";
   return (
     <Menu.Item
@@ -29,7 +30,7 @@ export const ToggleItem = (props: ToggleItemProps): ReactElement | null => {
       {...props}
     >
       <Icon.Control />
-      {acquired ? "Release control" : "Take control"}
+      {acquired ? "Return control" : "Take control"}
     </Menu.Item>
   );
 };

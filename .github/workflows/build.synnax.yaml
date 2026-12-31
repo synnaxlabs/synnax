@@ -161,6 +161,11 @@ on:
         description: Driver release tag whose binaries the Core embeds
         type: string
         default: ""
+      manager:
+        description:
+          Embeds the management tool that build.manager.yaml built in this run
+        type: boolean
+        default: false
       docker_channel:
         description: Extra Docker tag for a release, latest or next
         type: string
@@ -216,13 +221,18 @@ jobs:
     outputs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       PURE_VERSION: ${{ steps.version.outputs.PURE_VERSION }}
+      # The part of an artifact name between the product and the system. The builds of one
+      # release run have the same version, and its tests download the simple names, so a
+      # build for a release tag has its own names.
+      ARTIFACT_LABEL:
+        ${{ !inputs.use_simple_artifact_names && format('{0}v{1}-', inputs.release_tag
+        && 'tag-' || '', steps.version.outputs.VERSION) || '' }}
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       build_matrix: ${{ steps.set-matrix.outputs.build_matrix }}
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-      GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -325,24 +335,6 @@ jobs:
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
 
-      - name: Generate Go build tags
-        id: go-tags
-        env:
-          CONSOLE: ${{ inputs.console }}
-          CONSOLE_RELEASE: ${{ inputs.console_release }}
-          DRIVER: ${{ inputs.driver }}
-          DRIVER_RELEASE: ${{ inputs.driver_release }}
-        run: |
-          TAGS=""
-          if [ "$CONSOLE" = "true" ] || [ -n "$CONSOLE_RELEASE" ]; then
-            TAGS="console"
-          fi
-          if [ "$DRIVER" = "true" ] || [ -n "$DRIVER_RELEASE" ]; then
-            TAGS="${TAGS:+$TAGS,}driver"
-          fi
-          if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi
-          echo "GO_BUILD_TAGS=$TAGS" >> "$GITHUB_OUTPUT"
-
   # The Linux Drivers build in this image.
   driver-image:
     if: inputs.driver && inputs.ubuntu
@@ -426,7 +418,7 @@ jobs:
 
       - name: Install deps on Ubuntu
         if: matrix.os == 'ubuntu-build-bot'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
@@ -462,10 +454,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-windows' ||
-            format('synnax-driver-debug-symbols-v{0}-windows',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}windows
           path: bazel-bin/driver/driver.pdb
           retention-days: 7
           if-no-files-found: error
@@ -477,6 +466,11 @@ jobs:
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           exec bazel build "${flags[@]}" --config=opt-unix //driver
+
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -492,9 +486,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-macos'
-            || format('synnax-driver-debug-symbols-v{0}-macos',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
           path: bazel-bin/driver/driver.dSYM
           retention-days: 7
           if-no-files-found: error
@@ -529,10 +521,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names &&
-            'synnax-driver-debug-symbols-nilinuxrt' ||
-            format('synnax-driver-debug-symbols-v{0}-nilinuxrt',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL
+            }}nilinuxrt
           path: bazel-bin/driver/driver-nilinuxrt.debug
           retention-days: 7
           if-no-files-found: error
@@ -541,9 +531,7 @@ jobs:
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-nilinuxrt' ||
-            format('synnax-driver-v{0}-nilinuxrt', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}nilinuxrt
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
           retention-days: 7
@@ -562,17 +550,10 @@ jobs:
         if:
           inputs.driver && inputs.nilinuxrt && inputs.release_tag != '' && matrix.os ==
           'ubuntu-build-bot'
-        env:
-          BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-nilinuxrt
         run: |
-          cat > install-driver-nilinuxrt.sh <<EOF
-          #!/bin/bash
-          curl -LO "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${BINARY}"
-          chmod +x ${BINARY}
-          ./${BINARY} stop
-          sudo ./${BINARY} install
-          ./${BINARY} start
-          EOF
+          .github/scripts/nilinuxrt_install_script.sh \
+            "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt" \
+            > install-driver-nilinuxrt.sh
           gh release upload --clobber "$RELEASE_TAG" install-driver-nilinuxrt.sh
 
       - name: Build Driver (Linux)
@@ -606,24 +587,66 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-debug-symbols-linux'
-            || format('synnax-driver-debug-symbols-v{0}-linux',
-            needs.setup.outputs.VERSION) }}
+            synnax-driver-debug-symbols-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: bazel-bin/driver/driver.debug
           retention-days: 7
           if-no-files-found: error
 
-      - name: Set up trusted-signing-cli
+      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
+      # extracting the Go archive takes over three minutes there. The Driver needs Go for
+      # its name and icon.
+      - name: Key the Go toolchain cache
+        id: go-toolchain
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        shell: bash
+        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Go toolchain
+        id: go-restore
+        if:
+          matrix.os == 'windows-build-bot' && ((inputs.core && env.CORE_REF_RUN_ID ==
+          '') || (inputs.driver && env.DRIVER_REF_RUN_ID == ''))
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
+      - name: Set up Go
+        if:
+          (inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true') ||
+          (matrix.os == 'windows-build-bot' && inputs.driver && env.DRIVER_REF_RUN_ID ==
+          '')
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          # Don't use GitHub cache. Local cache is faster.
+          cache: false
+
+      # Merge queue caches are unreachable from later runs, so the queue never saves.
+      - name: Save the Go toolchain
+        if:
+          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
+          'true' && github.event_name != 'merge_group'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ steps.go-toolchain.outputs.path }}
+          key: ${{ steps.go-toolchain.outputs.key }}
+
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
-      - name: Remove read-only attribute from Driver for signing
-        if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
-        shell: powershell
+      - name: Set the name and the icon of the Driver (Windows)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'windows-build-bot'
+        shell: bash
         run:
-          Set-ItemProperty -Path bazel-bin/driver/driver.exe -Name IsReadOnly -Value
-          $false
+          .github/scripts/set_windows_resources.sh bazel-bin/driver/driver.exe
+          driver/winres.json "$VERSION"
 
       - name: Sign Driver (Windows)
         if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
@@ -676,9 +699,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             bazel-bin/driver/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -793,6 +815,14 @@ jobs:
               --dir core/pkg/console/update --pattern "$FILE"
           done
 
+      # A Core on Linux holds no tool.
+      - name: Download the management tool
+        if: inputs.manager && inputs.core && matrix.os-name != 'linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-${{ matrix.os-name }}
+          path: core/pkg/manager/assets
+
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
@@ -839,9 +869,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console/dist/
           retention-days: 7
           if-no-files-found: error
@@ -857,7 +886,7 @@ jobs:
         if:
           inputs.console && inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os !=
           'windows-build-bot'
-        run: cp -r console/dist/* core/pkg/console/dist/
+        run: cp -R console/dist/* core/pkg/console/dist/
 
       - name: Copy Console to assets (Windows)
         if:
@@ -866,40 +895,6 @@ jobs:
         shell: powershell
         run: |
           Copy-Item -Recurse -Force console/dist/* core/pkg/console/dist/
-
-      # The Windows bots keep the tool cache on NVMe, which a stop wipes, and
-      # extracting the Go archive takes over three minutes there.
-      - name: Key the Go toolchain cache
-        id: go-toolchain
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        shell: bash
-        run: .github/scripts/go_toolchain_cache.sh core/go.mod >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Go toolchain
-        id: go-restore
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
-
-      - name: Set up Go
-        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: core/go.mod
-          # Don't use GitHub cache. Local cache is faster.
-          cache: false
-
-      # Merge queue caches are unreachable from later runs, so the queue never saves.
-      - name: Save the Go toolchain
-        if:
-          steps.go-restore.outcome == 'success' && steps.go-restore.outputs.cache-hit !=
-          'true' && github.event_name != 'merge_group'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ steps.go-toolchain.outputs.path }}
-          key: ${{ steps.go-toolchain.outputs.key }}
 
       - name: Download the Go modules
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
@@ -927,17 +922,32 @@ jobs:
         working-directory: core
         shell: bash
         env:
-          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
+          CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
+          MANAGER_ENABLED: ${{ inputs.manager && matrix.os-name != 'linux' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
-          read -ra tags <<< "$GO_BUILD_TAGS"
-          ./go.sh build -p 4 "${tags[@]}" \
+          ./require-assets.sh
+          ./go.sh build -p 4 \
             -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
+
+      - name: Set the name and the icon of the Core (Windows)
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && matrix.os == 'windows-build-bot'
+        shell: bash
+        run:
+          .github/scripts/set_windows_resources.sh "core/synnax-v$VERSION.exe"
+          core/winres.json "$VERSION"
 
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
@@ -946,9 +956,9 @@ jobs:
         run: |
           info=$(go version -m "synnax-v$VERSION$EXE")
           echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
-          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
-          echo "$info" | grep -q -- "-tags=.*tlsoverlay"
-          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
+          grep -q "GOFIPS140=$(cat fips140.version)" <<< "$info"
+          grep -q -- "-tags=.*tlsoverlay" <<< "$info"
+          grep -q "DefaultGODEBUG=.*fips140=off" <<< "$info"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -969,9 +979,8 @@ jobs:
         with:
           name:
             ${{ env.SIGNING_DEFERRED == 'true' && 'unsigned-' || '' }}${{
-            inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path: core/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
           if-no-files-found: error
@@ -1026,15 +1035,35 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       RELEASE_ASSET: synnax-driver-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS:
         allow-jit allow-unsigned-executable-memory disable-library-validation
     steps: &sign_macos_steps
       - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/scripts
@@ -1099,13 +1128,10 @@ jobs:
       GODEBUG: http2client=0
       SIGNING_DEFERRED: true
       DRIVER_REF_RUN_ID: ${{ github.run_id }}
-      DRIVER_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-driver-macos' ||
-        format('synnax-driver-v{0}-macos', needs.setup.outputs.VERSION) }}
+      DRIVER_REF_ARTIFACT: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       CONSOLE_REF_RUN_ID: ${{ github.run_id }}
       CONSOLE_REF_ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-macos' ||
-        format('synnax-console-assets-v{0}-macos', needs.setup.outputs.VERSION) }}
+        synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       VERSION: ${{ needs.setup.outputs.VERSION }}
       OS_NAME: ${{ matrix.os-name }}
       EXE: ${{ matrix.executable }}
@@ -1126,9 +1152,7 @@ jobs:
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT:
-        ${{ inputs.use_simple_artifact_names && 'synnax-core-macos' ||
-        format('synnax-core-v{0}-macos', needs.setup.outputs.VERSION) }}
+      ARTIFACT: synnax-core-${{ needs.setup.outputs.ARTIFACT_LABEL }}macos
       BINARY: synnax-v${{ needs.setup.outputs.VERSION }}
       RELEASE_ASSET: synnax-v${{ needs.setup.outputs.VERSION }}-macos
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
@@ -1136,49 +1160,47 @@ jobs:
 
   # Signs a statement of each Core and Driver binary of the release with the Ed25519
   # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
-  # the release add. Each leg reads only its own key and runs only the signing tool of
-  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
-  # a rerun signs no signature file.
-  sign-statements:
-    name: Sign binaries with ${{ matrix.alg }}
-    needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
-    if: >-
+  # the release add. Each key has its own job, which names only that key and runs only
+  # the signing tool of the checkout, so no job holds both keys. A matrix would need
+  # secrets[matrix.secret], which gives each leg every secret. The jobs download the
+  # binaries by exact name, so a rerun signs no signature file.
+  sign-ed25519:
+    name: Sign binaries with Ed25519
+    needs: &sign_needs [setup, build, build-macos, sign-macos-driver, sign-macos-core]
+    if: &sign_if >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
-    timeout-minutes: 15
-    permissions:
+    timeout-minutes: 20
+    permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - alg: Ed25519
-            ext: ed25519
-            secret: RELEASE_ED25519_KEY
-          - alg: ML-DSA-87
-            ext: mldsa
-            secret: RELEASE_ML_DSA_KEY
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: Ed25519
+      EXT: ed25519
     steps:
-      - name: Checkout repository
+      - &sign_checkout
+        name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up Go
+      - &sign_go
+        name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
           cache: false
 
-      - name: Build the signing tool
+      - &sign_tool
+        name: Build the signing tool
         working-directory: core
         run: go build -o "$RUNNER_TEMP/sign" ./cmd/release/sign
 
-      - name: Download binaries
+      - &sign_download
+        name: Download binaries
         env:
           CORE: ${{ inputs.core }}
           DRIVER: ${{ inputs.driver }}
@@ -1205,14 +1227,12 @@ jobs:
           done
 
       # The seed goes to the tool on stdin, since the name of its variable depends on
-      # the leg.
+      # the job.
       - name: Sign binaries
         env:
-          ALG: ${{ matrix.alg }}
-          EXT: ${{ matrix.ext }}
-          SECRET: ${{ matrix.secret }}
-          SEED: ${{ secrets[matrix.secret] }}
-        run: |
+          SECRET: RELEASE_ED25519_KEY
+          SEED: ${{ secrets.RELEASE_ED25519_KEY }}
+        run: &sign_run |
           if [ -z "$SEED" ]; then
             echo "::error::release-signing has no $SECRET"
             exit 1
@@ -1222,10 +1242,34 @@ jobs:
               -version "$VERSION" "$FILE" > "$FILE.$EXT"
           done
 
-      - name: Upload signatures
-        env:
-          EXT: ${{ matrix.ext }}
+      - &sign_upload
+        name: Upload signatures
         run: gh release upload --clobber "$RELEASE_TAG" files/*."$EXT"
+
+  sign-ml-dsa:
+    name: Sign binaries with ML-DSA-87
+    needs: *sign_needs
+    if: *sign_if
+    environment: release-signing
+    timeout-minutes: 20
+    permissions: *sign_permissions
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.setup.outputs.VERSION }}
+      ALG: ML-DSA-87
+      EXT: mldsa
+    steps:
+      - *sign_checkout
+      - *sign_go
+      - *sign_tool
+      - *sign_download
+      - name: Sign binaries
+        env:
+          SECRET: RELEASE_ML_DSA_KEY
+          SEED: ${{ secrets.RELEASE_ML_DSA_KEY }}
+        run: *sign_run
+      - *sign_upload
 
   republish:
     name: Republish cached (${{ matrix.os-name }})
@@ -1251,6 +1295,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the download action
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+
+      - name: Checkout the download action (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -1278,9 +1348,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-driver-{0}',
-            matrix.os-name) || format('synnax-driver-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-driver-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             driver-out/synnax-driver-v${{ needs.setup.outputs.VERSION }}-${{
             matrix.os-name }}${{ matrix.executable }}
@@ -1317,9 +1386,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-console-assets-{0}',
-            matrix.os-name) || format('synnax-console-assets-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-console-assets-{0}{1}',
+            needs.setup.outputs.ARTIFACT_LABEL, matrix.os-name) }}
           path: console-dist/
           retention-days: 7
           if-no-files-found: error
@@ -1343,9 +1411,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name:
-            ${{ inputs.use_simple_artifact_names && format('synnax-core-{0}',
-            matrix.os-name) || format('synnax-core-v{0}-{1}',
-            needs.setup.outputs.VERSION, matrix.os-name) }}
+            ${{ format('synnax-core-{0}{1}', needs.setup.outputs.ARTIFACT_LABEL,
+            matrix.os-name) }}
           path:
             core-out/synnax-v${{ needs.setup.outputs.VERSION }}${{ matrix.executable }}
           retention-days: 7
@@ -1377,9 +1444,7 @@ jobs:
         if: inputs.driver
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-driver-linux' ||
-            format('synnax-driver-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-driver-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: ./driver-artifact/
 
       - name: Prepare Driver binary
@@ -1399,9 +1464,7 @@ jobs:
         if: inputs.console
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name:
-            ${{ inputs.use_simple_artifact_names && 'synnax-console-assets-linux' ||
-            format('synnax-console-assets-v{0}-linux', needs.setup.outputs.VERSION) }}
+          name: synnax-console-assets-${{ needs.setup.outputs.ARTIFACT_LABEL }}linux
           path: core/pkg/console/dist/
 
       - name: Download Driver release
@@ -1443,17 +1506,15 @@ jobs:
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env:
+          TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+        run: .github/scripts/registry_login.sh docker.io "$USERNAME"
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # A rerun after a newer Core release must not move the channel back.
       - name: Resolve the channel
@@ -1466,9 +1527,37 @@ jobs:
             | .github/scripts/image_channel.sh "$CHANNEL" "$VERSION")
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker images
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
+          file: ./core/Dockerfile
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from:
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          cache-to:
+            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          build-args: &build_args |
+            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
+            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
+            VERSION=${{ needs.setup.outputs.VERSION }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.repository.updated_at }}
+
+      # A registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
@@ -1479,21 +1568,25 @@ jobs:
             ${{ inputs.release_tag != '' && format('synnaxlabs/synnax:{0}', needs.setup.outputs.VERSION) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('ghcr.io/synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
-          cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
-          cache-to:
-            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
-            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
-            }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
-          build-args: |
-            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
-            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
-            VERSION=${{ needs.setup.outputs.VERSION }}
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
+          cache-from: *cache
+          build-args: *build_args
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
   build-console-tauri:
     name: Build Console app
@@ -1510,6 +1603,7 @@ jobs:
       sign_binaries: ${{ inputs.sign_binaries }}
       release_tag: ${{ inputs.release_tag }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: &tauri_secrets
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -1542,6 +1636,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets:
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
@@ -1575,6 +1670,7 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets
 
@@ -1597,5 +1693,6 @@ jobs:
       app_version: ${{ inputs.desktop_version }}
       sign_binaries: ${{ inputs.sign_binaries }}
       use_simple_artifact_names: ${{ inputs.use_simple_artifact_names }}
+      artifact_label: ${{ needs.setup.outputs.ARTIFACT_LABEL }}
       updater_channel: ${{ inputs.updater_channel }}
     secrets: *tauri_secrets

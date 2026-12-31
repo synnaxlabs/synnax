@@ -152,11 +152,9 @@ describe("log/aether/Log", () => {
   });
 
   describe("lineHeight", () => {
-    it("should calculate from theme typography and base size", () => {
-      const { leaf } = setup();
-      const expected = THEME.typography[leaf.state.font].size * THEME.sizes.base;
-      expect(leaf.lineHeight).toBe(expected);
-      expect(leaf.lineHeight).toBeGreaterThan(0);
+    it("should be the size of the text", () => {
+      const { leaf } = setup([], REGION_500, { look: { size: 27, weight: 400 } });
+      expect(leaf.lineHeight).toBe(27);
     });
   });
 
@@ -206,30 +204,44 @@ describe("log/aether/Log", () => {
       );
     });
 
-    it("should center the ink box within the row", () => {
+    it("should draw the selection band over the row of its entry", () => {
+      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+      const overrides = { selectionStart: 3, selectionEnd: 3, timestampsHidden: true };
+      const { leaf, recorder } = setup(entries, REGION_500, overrides);
+      recorder.clear();
+      leaf.render();
+      const band = recorder.lower2d.calls.find(
+        ({ op, args }) => op === "rect" && args[2] === box.width(REGION_500),
+      );
+      assert(band != null);
+      const row = leaf.layout().rows.findIndex((r) => r.entry === 3 && r.day !== true);
+      const [x, y, width, height] = band.args as number[];
+      expect({ x, y, width, height }).toEqual({
+        x: box.left(REGION_500),
+        y: box.top(REGION_500) + 6 + row * leaf.lineHeight,
+        width: box.width(REGION_500),
+        height: leaf.lineHeight,
+      });
+    });
+
+    it("should center the ink in its row", () => {
       const { leaf, recorder } = measure(metrics(8, 2));
-      // inkTop = fontAscent - actualAscent = 10 - 8 = 2
-      // inkHeight = actualAscent + actualDescent = 8 + 2 = 10
-      expect(selectionY(recorder)).toBeCloseTo(6 + 2 - (leaf.lineHeight - 10) / 2);
+      const [prefix] = recorder.lower2d.calls.filter(({ op }) => op === "fillText");
+      const inkTop = Number(prefix.args[2]) - 8;
+      expect(inkTop + 10 / 2).toBeCloseTo(selectionY(recorder) + leaf.lineHeight / 2);
     });
 
-    it("should offset by the ink top when the row exactly fits the ink", () => {
-      const { leaf } = setup();
-      const { recorder } = measure(metrics(leaf.lineHeight - 2, 2));
-      expect(selectionY(recorder)).toBeCloseTo(6 + 12 - leaf.lineHeight);
-    });
-
-    it("should set the code font before measuring", () => {
-      const { leaf, recorder, updateState } = setup();
+    it("should measure the code font at the size and weight of the text", () => {
+      const { recorder, updateState } = setup();
       const fonts: string[] = [];
       vi.spyOn(recorder.text, "metrics").mockImplementation((_, font) => {
         fonts.push(font);
         return metrics(8, 2);
       });
-      updateState({});
-      expect(fonts).toContain(
-        theme.fontString(THEME, { level: leaf.state.font, variant: "code" }),
-      );
+      const look = { size: 19, weight: 600 };
+      updateState({ look });
+      const drawn = theme.fontString(THEME, { ...look, variant: "code" });
+      expect(new Set(fonts)).toEqual(new Set([drawn]));
     });
   });
 
@@ -408,7 +420,7 @@ describe("log/aether/Log", () => {
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
       expect(source.resumeCalls).toBe(0);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
 
     it("should clear the loading state of a read that resuming cancels", () => {
@@ -433,68 +445,68 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
       leaf.hold(false);
       expect(leaf.state.scrolling).toBe(false);
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
   });
 
-  describe("newLines", () => {
-    const pausedAfter = (streamedLines: number) => {
+  describe("unseen", () => {
+    const paused = () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const result = setup(entries);
-      result.source.streamedLines = streamedLines;
       result.updateState({ scrolling: false, empty: false });
-      result.updateState({ scrolling: true, empty: false });
+      result.leaf.hold(true);
       return result;
     };
 
-    it("should count the lines that stream in while paused", () => {
-      const { leaf, source } = pausedAfter(40);
-      expect(leaf.state.newLines).toBe(0);
-      source.streamedLines = 47;
+    const arrive = (source: logTest.MockSource): void => {
+      source.streamedIn = true;
       source.notify();
-      expect(leaf.state.newLines).toBe(7);
+    };
+
+    it("should mark lines that stream in while paused", () => {
+      const { leaf, source } = paused();
+      expect(leaf.state.unseen).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
     });
 
-    it("should stay at zero while live", () => {
+    it("should stay clear while live", () => {
       const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(0);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(false);
     });
 
-    it("should clear the count on resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
+    it("should stay marked after a change without new lines", () => {
+      const { leaf, source } = paused();
+      arrive(source);
       source.notify();
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should clear on resume", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      leaf.hold(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should clear when a scroll reaches the newest line", () => {
+      const { leaf, source } = paused();
+      leaf.wheel(-10 * leaf.lineHeight);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+      leaf.wheel(20 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should not mark lines that arrived before the pause", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      expect(leaf.state.newLines).toBe(0);
-    });
-
-    it("should count from a source that replaces the one it paused on", () => {
-      const { h } = pausedAfter(40);
-      const testId = `log-test-${++testIdCounter}`;
-      const replaced = new logTest.MockSource();
-      logTest.registerMockSource(testId, replaced);
-      h.setState(() =>
-        log.logStateZ.parse(
-          baseInput(testId, REGION_500, { scrolling: true, empty: false }),
-        ),
-      );
-      replaced.streamedLines = 3;
-      replaced.notify();
-      expect(h.component.state.newLines).toBe(3);
-    });
-
-    it("should count from the next pause after a resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
-      source.notify();
-      updateState({ scrolling: false, empty: false });
-      updateState({ scrolling: true, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(2);
+      arrive(source);
+      leaf.hold(true);
+      expect(leaf.state.unseen).toBe(false);
     });
   });
 
@@ -528,7 +540,7 @@ describe("log/aether/Log", () => {
         visible: true,
       });
       expect(parsed.channelNamesHidden).toBe(false);
-      expect(parsed.timestampPrecision).toBe(0);
+      expect(parsed.timestampPrecision).toBe(3);
       expect(parsed.channelNames).toEqual({});
       expect(parsed.channels).toEqual([]);
     });
@@ -633,14 +645,24 @@ describe("log/aether/Log", () => {
   });
 
   describe("color handling", () => {
-    it("should use gray.l11 as text color when no custom color is set", () => {
-      const { leaf } = setup([makeEntry(0)]);
-      expect(leaf.state.color).toBeUndefined();
+    // fills returns the fill colors of a frame with one line, in the look.
+    const fills = (look?: Record<string, unknown>): string[] => {
+      const { leaf, recorder } = setup([makeEntry(0)], REGION_500, look && { look });
+      recorder.lower2d.calls.length = 0;
+      leaf.render();
+      return recorder.lower2d.calls
+        .filter((c) => c.op === "set:fillStyle")
+        .map((c) => String(c.args[0]));
+    };
+
+    it("should draw text with no color of its own in gray.l11", () => {
+      expect(fills()).toContain(color.hex(THEME.colors.gray.l11));
     });
 
-    it("should accept a custom text color", () => {
-      const { leaf } = setup([], REGION_500, { color: "#ff0000" });
-      expect(leaf.state.color).toEqual(color.construct("#ff0000"));
+    it("should draw text in the color of its look", () => {
+      const drawn = fills({ size: 14, weight: 400, color: "#ff0000" });
+      expect(drawn).toContain("#ff0000");
+      expect(drawn).not.toContain(color.hex(THEME.colors.gray.l11));
     });
   });
 
@@ -800,6 +822,26 @@ describe("log/aether/Log", () => {
 
       expect(leaf.state.selectionStart).toBe(5);
       expect(leaf.state.selectionEnd).toBe(10);
+    });
+
+    it("should keep an end evicted with the newest entries on the newest entry", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
+
+      // An older page adds 3 entries, and the entries past 7 are evicted.
+      const older = [-3, -2, -1].map((i) => makeEntry(i));
+      source.setEntries([...older, ...entries.slice(0, 8)]);
+      source.notify();
+
+      expect(leaf.state.selectionStart).toBe(8);
+      expect(leaf.state.selectionEnd).toBe(10);
+      expect(leaf.selection().lines.map(({ text }) => text.at(-1))).toEqual([
+        "5",
+        "6",
+        "7",
+      ]);
     });
 
     it("should clamp selectionStart to 0 when partially evicted", () => {
@@ -1270,7 +1312,7 @@ describe("log/aether/Log", () => {
         selectionEnd: 0,
       });
       leaf.render();
-      expect(selectedText(leaf)).toMatch(/\d{2}:\d{2}:\d{2} {2}log {3}v$/);
+      expect(selectedText(leaf)).toMatch(/\d{2}:\d{2}:\d{2}\.\d{3} {2}log {3}v$/);
     });
 
     describe("timestamp channels", () => {
@@ -1996,6 +2038,20 @@ describe("log/aether/Log", () => {
       leaf.hold(true);
       source.push(makeEntry(100));
       source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries that a log paused while empty reads", () => {
+      const { leaf, source } = setup();
+      leaf.hold(true);
+      source.setEntries(Array.from({ length: 100 }, (_, i) => makeEntry(i)));
+      source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries of a log that mounts paused at no position", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { scrolling: true });
       expect(rowEntries(leaf).at(-1)).toBe(99);
     });
   });

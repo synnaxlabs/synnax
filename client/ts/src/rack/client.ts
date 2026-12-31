@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, filter } from "@synnaxlabs/x";
+import { array, deep } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
+import { NotFoundError } from "@/errors";
 import { group } from "@/group";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/rack/actions";
@@ -25,6 +26,7 @@ import {
 } from "@/rack/actions.gen";
 import {
   type Integration,
+  integrationZ,
   type Key,
   keyZ,
   type New,
@@ -55,10 +57,7 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_rack_action_set";
 export const DELETE_CHANNEL_NAME = "sy_rack_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 export const rackZ = payloadZ;
 
 const singleRetrieveParamsZ = z.union([
@@ -134,11 +133,11 @@ export class Client extends query.Retriever<
   Key | string
 > {
   private readonly cfg: ClientConfig;
-  private readonly store: query.Table<Key, Omit<Payload, "status">>;
+  /** The rack record table; injected into sibling clients at wiring. */
+  readonly store: query.Table<Key, Omit<Payload, "status">>;
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
@@ -269,6 +268,31 @@ export class Client extends query.Retriever<
     this.store.set(res.racks.map(stripStatus));
     const sugared = this.sugar(res.racks);
     return isSingle ? sugared[0] : sugared;
+  }
+
+  /**
+   * Retrieves a rack embedded in the Core.
+   * @param integration - Keeps only an embedded rack that runs this integration.
+   * @returns The embedded rack with the lowest key that matches.
+   * @throws {NotFoundError} if no embedded rack matches.
+   */
+  async retrieveEmbedded(integration?: Integration): Promise<Rack> {
+    let racks: Rack[] = [];
+    if (integration == null) racks = await this.retrieve({ embedded: true, limit: 1 });
+    // An unknown name fails request validation, so it never reaches the Core.
+    else if (integrationZ.safeParse(integration).success)
+      racks = await this.retrieve({
+        embedded: true,
+        integrations: integration,
+        limit: 1,
+      });
+    if (racks.length === 0)
+      throw new NotFoundError(
+        integration == null
+          ? "Embedded rack not found"
+          : `No embedded rack runs the ${integration} integration`,
+      );
+    return racks[0];
   }
 
   sugar(payload: Payload): Rack;

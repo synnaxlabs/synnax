@@ -9,45 +9,67 @@
 
 import "@/schematic/node/common/indicator/Indicator.css";
 
-import { Badge } from "@synnaxlabs/lyra/badge";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Grid } from "@/schematic/node/common/grid";
-import { Staleness } from "@/vis/staleness";
+import { Problem } from "@/vis/problem";
 
-/** Unknown shows that a state of a symbol has no data, or names no entry. */
-const Unknown = (): ReactElement => (
-  <Badge.Badge
-    status="warning"
-    className={CSS.B("unknown-badge")}
-    role="img"
-    aria-label="Unknown"
-  >
-    <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("unknown-badge", "icon")} />
-    </Status.Indicator>
-  </Badge.Badge>
-);
+type Problems = Problem.Lost & Pick<Problem.Report, "unset">;
 
-export interface SlotProps {
-  stale: boolean;
-  unknown?: boolean;
+export interface NamedProps extends Problems {
+  /** What the badges sit beside. Defaults to the name. */
+  beside?: "name" | "body";
 }
 
-/** Slot shows the indicators of a symbol side by side below it, or nothing. */
-export const Slot = Grid.createItem(({ stale, unknown = false }: SlotProps) => {
-  if (!stale && !unknown) return null;
+/**
+ * Named shows the badges of a symbol beside its name, on the side away from the symbol.
+ * Render it in the item that holds the name. A name inside the drawing has no room
+ * beside it, so render it beside the body there. It takes no room, so a badge that
+ * comes or goes moves nothing.
+ */
+export const Named = ({ beside = "name", ...problems }: NamedProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.B("node-indicator"),
+      CSS.BM("node-indicator", `beside-${beside}`),
+    )}
+  >
+    <Problem.Badges {...Problem.badgesOf(problems)} />
+  </div>
+);
+
+/**
+ * Unnamed shows the badges of a symbol that shows no name at the right of its body. It
+ * leaves out a problem that a named symbol shows for the same channel.
+ */
+export const Unnamed = ({
+  stale,
+  missing,
+  unmatched,
+  unreadable,
+  deleted,
+  unset = false,
+}: Problems): ReactElement | null => {
+  const showsStale = !Problem.useIsRepeated("stale", stale);
+  const showsMissing = !Problem.useIsRepeated("missing", missing);
+  const showsUnmatched = !Problem.useIsRepeated("unmatched", unmatched);
+  const showsUnreadable = !Problem.useIsRepeated("unreadable", unreadable);
+  const showsDeleted = !Problem.useIsRepeated("deleted", deleted);
+  const showsUnknown = showsMissing || showsUnmatched || showsUnreadable;
+  if (!showsStale && !showsUnknown && !showsDeleted && !unset) return null;
   return (
-    <Grid.Item itemKey="indicator" location="bottom">
-      <Flex.Box x align="center" gap="tiny">
-        {stale && <Staleness.Badge />}
-        {unknown && <Unknown />}
-      </Flex.Box>
-    </Grid.Item>
+    <div
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", "beside-body"),
+      )}
+    >
+      <Problem.Badges
+        stale={showsStale}
+        deleted={showsDeleted}
+        unknown={showsUnknown}
+        unset={unset}
+      />
+    </div>
   );
-});
-Slot.displayName = "Indicator.Slot";
+};

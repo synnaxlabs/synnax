@@ -142,9 +142,9 @@ class FormMixin:
         """
         if value is not None:
             value = console_label(value)
-            # A single-option dropdown (e.g. sound pressure units) already shows its
-            # only value, and opening it renders no selectable list, so selecting the
-            # value it already holds would hang.
+            # A single-option dropdown already shows its only value, and opening it
+            # renders no selectable list, so selecting the value it already holds would
+            # hang.
             if self.layout.get_dropdown_value(label) != value:
                 self.layout.click_btn(label)
                 self.layout.select_from_dropdown(value, exact=True)
@@ -166,9 +166,7 @@ class FormMixin:
             self.layout.fill_input_field(label, str(value))
             # Blur the input to trigger UI normalization (e.g., "4.0" -> "4")
             self.layout.press_key("Escape")
-            if track:
-                self.form_values[label] = self.layout.get_input_field(label)
-        elif track:
+        if track:
             self.form_values[label] = self.layout.get_input_field(label)
 
     def _configure_toggle(

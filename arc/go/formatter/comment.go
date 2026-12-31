@@ -13,51 +13,61 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 )
 
+// commentAttacher binds each comment to a visible token by source position. It binds
+// before the printer reorders tokens, so a comment moves with its token.
 type commentAttacher struct {
-	comments   []antlr.Token
-	nextUnused int
+	leading   map[antlr.Token][]antlr.Token
+	trailing  map[antlr.Token]antlr.Token
+	remaining []antlr.Token
 }
 
-func newCommentAttacher(comments []antlr.Token) *commentAttacher {
-	return &commentAttacher{comments: comments}
+// newCommentAttacher binds comments to tokens, which must be in source order. A
+// comment on a line before a token leads that token. A comment after the last token
+// on a line trails that token. Other comments remain for the end of the output.
+func newCommentAttacher(tokens, comments []antlr.Token) *commentAttacher {
+	ca := &commentAttacher{
+		leading:  make(map[antlr.Token][]antlr.Token),
+		trailing: make(map[antlr.Token]antlr.Token),
+	}
+	next := 0
+	for i, tok := range tokens {
+		if tok.GetTokenType() == antlr.TokenEOF {
+			break
+		}
+		start := next
+		for next < len(comments) && comments[next].GetLine() < tok.GetLine() {
+			next++
+		}
+		if next > start {
+			ca.leading[tok] = comments[start:next]
+		}
+		if next < len(comments) && isLastTokenOnLine(tok, i, tokens) {
+			comment := comments[next]
+			if comment.GetLine() == lastLine(tok) &&
+				comment.GetStart() > tok.GetStop() {
+				ca.trailing[tok] = comment
+				next++
+			}
+		}
+	}
+	ca.remaining = comments[next:]
+	return ca
 }
 
 func (ca *commentAttacher) getLeadingComments(tok antlr.Token) []antlr.Token {
-	if tok == nil || ca.nextUnused >= len(ca.comments) {
-		return nil
-	}
-	tokLine := tok.GetLine()
-	var leading []antlr.Token
-
-	for ca.nextUnused < len(ca.comments) {
-		comment := ca.comments[ca.nextUnused]
-		if comment.GetLine() >= tokLine {
-			break
-		}
-		leading = append(leading, comment)
-		ca.nextUnused++
-	}
+	leading := ca.leading[tok]
+	delete(ca.leading, tok)
 	return leading
 }
 
 func (ca *commentAttacher) getTrailingComment(tok antlr.Token) antlr.Token {
-	if tok == nil || ca.nextUnused >= len(ca.comments) {
-		return nil
-	}
-	tokEnd := tok.GetStop()
-	comment := ca.comments[ca.nextUnused]
-	if comment.GetLine() == lastLine(tok) && comment.GetStart() > tokEnd {
-		ca.nextUnused++
-		return comment
-	}
-	return nil
+	trailing := ca.trailing[tok]
+	delete(ca.trailing, tok)
+	return trailing
 }
 
 func (ca *commentAttacher) getRemainingComments() []antlr.Token {
-	if ca.nextUnused >= len(ca.comments) {
-		return nil
-	}
-	remaining := ca.comments[ca.nextUnused:]
-	ca.nextUnused = len(ca.comments)
+	remaining := ca.remaining
+	ca.remaining = nil
 	return remaining
 }

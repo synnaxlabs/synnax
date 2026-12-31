@@ -468,7 +468,8 @@ var _ = Describe("Patch", func() {
 				return false, err
 			}
 			var filled bool
-			return filled, doc.Patch(c.Partial(&filled))
+			err = doc.Patch(c.Partial(&filled))
+			return filled, err
 		}
 		doc := func() gain { return gain{Factor: 3, Lower: 2, Upper: 5} }
 

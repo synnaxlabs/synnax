@@ -10,6 +10,7 @@
 package console_test
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -28,8 +29,17 @@ func TestConsole(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-func serve(h http.Handler, req *http.Request) *http.Response {
+// response is a response that a handler finished.
+type response struct {
+	Header     http.Header
+	Body       *bytes.Buffer
+	StatusCode int
+}
+
+// serve serves req on h and returns the response.
+func serve(h http.Handler, req *http.Request) response {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	return rec.Result()
+	res := rec.Result()
+	return response{Header: res.Header, Body: rec.Body, StatusCode: res.StatusCode}
 }

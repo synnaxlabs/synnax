@@ -10,20 +10,19 @@
 import "@/schematic/node/common/primitive/primitive.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, dimensions, type text, xy } from "@synnaxlabs/x";
+import { box, dimensions, primitive, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Deleted } from "@/schematic/node/common/deleted";
-import { Grid } from "@/schematic/node/common/grid";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
+import { Lens } from "@/schematic/lens";
+import { Shell } from "@/schematic/node/common/shell";
 import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { telem } from "@/telem/aether";
 import { Gauge as BaseGauge } from "@/vis/gauge";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
   h1: dimensions.construct(220),
@@ -38,48 +37,56 @@ const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
 
 const DEFAULT_DIMENSIONS = dimensions.construct(100);
 
-export const Symbol = ({
-  nodeKey,
-  position,
-  onConfigChange,
-  selected,
-  config: {
-    label,
-    level = "p",
-    strokeColor,
-    channel,
-    rollingAverage,
-    precision,
-    units,
-    notation,
-    bounds,
-    barWidth,
-    stalenessTimeout,
-  },
-}: NodeProps<schematic.GaugeNodeConfig>): ReactElement => {
+export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElement => {
+  const {
+    nodeKey,
+    position,
+    config: {
+      level,
+      strokeColor,
+      channel,
+      rollingAverage,
+      precision,
+      units,
+      notation,
+      bounds,
+      barWidth,
+      stalenessTimeout,
+    },
+  } = props;
   const resolve = Color.useResolve();
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
-  const telem = Value.stringSource({ channel, rollingAverage, precision, notation });
-  const { stale } = BaseGauge.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = BaseGauge.use({
+    faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
-    telem,
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     color: resolve(strokeColor),
     level,
-    units,
+    units: Readout.useUnit(channel, units).unit,
     bounds,
+    precision,
     notation,
     barWidth,
     stalenessTimeout,
   });
   const deleted = Channel.useDeleted(channel);
+  Lens.useReport(nodeKey, {
+    reading: true,
+    lost: Lens.isLost({ channel, stale, received, deleted }),
+  });
   return (
-    <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false}>
-      <Label.Label config={label} onChange={onConfigChange} />
-      <Indicator.Slot stale={stale} />
-      {deleted && <Deleted.Item />}
+    <Shell.Shell
+      {...props}
+      grid={{ allowRotate: false }}
+      stale={stale ? [channel] : []}
+      missing={received ? [] : [channel]}
+      deleted={deleted ? [channel] : []}
+      unset={primitive.isZero(channel)}
+    >
       <div style={dims} className={CSS.B("symbol-primitive")} />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 
