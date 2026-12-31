@@ -29,7 +29,10 @@ const CASES: [string, (c: Synnax) => Records, () => Promise<{ key: string }>][] 
   [
     "Arc directory",
     (c) => c.arcs.directories,
-    async () => await client.arcs.directories.create({ name: unique() }),
+    async () => {
+      const { key: parent } = await client.arcs.directories.retrieveRoot();
+      return await client.arcs.directories.create({ name: unique(), parent });
+    },
   ],
   [
     "color",
