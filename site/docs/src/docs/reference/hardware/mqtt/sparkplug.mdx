@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Sparkplug B is a specification on top of MQTT that SCADA systems and industrial gateways
@@ -46,8 +46,8 @@ The IDs cannot hold `/`, `+`, or `#`.
 
 The **Sparkplug B** settings of the broker control the host application:
 
-- **Sparkplug mode** -> **Passive**, the default, makes Synnax a host that publishes
-  nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
+- **Role** -> **Passive**, the default, makes Synnax a host that publishes nothing.
+  **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
   connection to the broker.
 - **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with

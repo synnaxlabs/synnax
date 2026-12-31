@@ -389,9 +389,9 @@ describe("Certificate.Field", () => {
     for (const value of [c.details.subject, fingerprintOf(c)])
       for (const el of screen.getAllByText(value))
         expect(treatment(el), value).toBe("prose");
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details", expanded: true }));
     expect(screen.queryByRole("term")).toBeNull();
-    screen.getByRole("button", { name: "Details" });
+    screen.getByRole("button", { name: "Details", expanded: false });
   });
 
   it("clears the certificate on Delete when it allows none", async () => {
@@ -568,7 +568,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "empty.crt is empty.",
+          description: '"empty.crt" is empty.',
         }),
       ),
     );
@@ -606,7 +606,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "client.der is not a PEM file.",
+          description: '"client.der" is not a PEM file.',
         }),
       ),
     );

@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, hasClass } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Reliability from "@/pages/reliability.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, hasClass } from "@/testutil/hast";
 import { createReleases } from "@/testutil/releases";
 import { ROOT } from "@/util/version";
 

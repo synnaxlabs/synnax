@@ -7,15 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/secret/LoginField.css";
-
 import type { rack, secret } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
 import { Field, Select } from "@/platform/secret/Field";
 
 interface LayoutProps extends PropsWithChildren {
@@ -26,10 +23,10 @@ interface LayoutProps extends PropsWithChildren {
 const Layout = ({ username, children }: LayoutProps): ReactElement => (
   <Form.Field<string> path={username} label="Username" padHelpText={false} emptiable>
     {({ value, onChange }) => (
-      <div className={CSS.B("login-field")}>
+      <Form.Halves>
         <Input.Text value={value} onChange={onChange} />
         {children}
-      </div>
+      </Form.Halves>
     )}
   </Form.Field>
 );

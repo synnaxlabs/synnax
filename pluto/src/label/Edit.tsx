@@ -31,7 +31,7 @@ const EditView = ({ itemKey }: EditViewProps): ReactElement => {
       <Text.Text level="small" color={9}>
         Changes every use of this label.
       </Text.Text>
-      <Fields />
+      <Fields placeholder="Name" />
     </Form.Form>
   );
 };

@@ -10,3 +10,4 @@
 export * from "@/platform/address/Field";
 export * from "@/platform/address/loopback";
 export * from "@/platform/address/Port";
+export * from "@/platform/address/toURL";
