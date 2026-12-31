@@ -28,8 +28,8 @@ mod macos {
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
     use rustls::{DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 
-    /// The check of the operating system. macOS refuses each ML-DSA key, so a
-    /// certificate with one is also valid when an extra root signed it.
+    /// The check of the operating system. macOS refuses ML-DSA, so a certificate that
+    /// uses it is also valid when it passes the full check against the extra roots.
     #[derive(Debug)]
     pub struct Verifier {
         system: rustls_platform_verifier::Verifier,
@@ -59,11 +59,16 @@ mod macos {
         }
     }
 
-    /// Returns true when the certificate has an ML-DSA key.
-    fn has_ml_dsa_key(certificate: &CertificateDer<'_>) -> bool {
-        X509::from_der(certificate)
-            .and_then(|certificate| certificate.public_key())
-            .is_ok_and(|key| {
+    /// Returns true when the certificate has an ML-DSA key or an ML-DSA signature.
+    fn uses_ml_dsa(certificate: &CertificateDer<'_>) -> bool {
+        let Ok(certificate) = X509::from_der(certificate) else {
+            return false;
+        };
+        let signature = certificate.signature_algorithm().object().nid();
+        signature
+            .long_name()
+            .is_ok_and(|name| name.starts_with("ML-DSA-"))
+            || certificate.public_key().is_ok_and(|key| {
                 [KeyType::ML_DSA_44, KeyType::ML_DSA_65, KeyType::ML_DSA_87]
                     .into_iter()
                     .any(|kind| key.is_a(kind))
@@ -89,9 +94,9 @@ mod macos {
                 )
             };
             match &self.extra {
-                // macOS gives the same error for each ML-DSA key, so the error of the
-                // extra roots says more.
-                Some(extra) if has_ml_dsa_key(end_entity) => {
+                // macOS gives the same error for each ML-DSA certificate, so the error of
+                // the extra roots says more.
+                Some(extra) if uses_ml_dsa(end_entity) => {
                     check(extra.as_ref()).or_else(|e| check(&self.system).map_err(|_| e))
                 }
                 _ => check(&self.system),
@@ -130,7 +135,7 @@ mod tests {
 
     use openssl::x509::X509;
     use rcgen::{ExtendedKeyUsagePurpose, PKCS_ECDSA_P384_SHA384, PKCS_ML_DSA_87};
-    use rustls::crypto::aws_lc_rs;
+    use rustls::crypto::{CryptoProvider, aws_lc_rs};
     use rustls::{CertificateError, Error, ServerConfig};
     use tokio::net::{TcpListener, TcpStream};
     use tokio_rustls::{TlsAcceptor, TlsConnector};
@@ -140,10 +145,17 @@ mod tests {
 
     const HOST: &str = "127.0.0.1";
 
+    /// macOS limits the life of a certificate that is valid from July 2019 or later.
+    const FIRST_YEAR: i32 = 2019;
+
     /// Connects to a Core with the identity, with the CNSA 2.0 TLS of the proxy and the
     /// CA in the file that `SYNNAX_CLIENT_CA_CERT` names.
     async fn connect(ca: Option<&Authority>, Identity { chain, key }: Identity) -> io::Result<()> {
-        let config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        let provider = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::MLKEM1024],
+            ..aws_lc_rs::default_provider()
+        };
+        let config = ServerConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
             .with_no_client_auth()
@@ -186,10 +198,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn trusts_certificates_of_an_extra_ca_with_another_algorithm() {
+        for (ca, host) in [
+            (&PKCS_ML_DSA_87, &PKCS_ECDSA_P384_SHA384),
+            (&PKCS_ECDSA_P384_SHA384, &PKCS_ML_DSA_87),
+        ] {
+            let ca = Authority::with(ca).with_host_keys(host);
+            let identity = ca.sign_for(&[HOST], FIRST_YEAR, 2120);
+            connect(Some(&ca), identity).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn trusts_a_p384_certificate_of_the_extra_ca() {
         let ca = Authority::with(&PKCS_ECDSA_P384_SHA384);
-        // macOS limits the life of a certificate that is valid from July 2019 or later.
-        let identity = ca.sign_for(&[HOST], 2019, 2120);
+        let identity = ca.sign_for(&[HOST], FIRST_YEAR, 2120);
         connect(Some(&ca), identity).await.unwrap();
     }
 
@@ -207,7 +230,7 @@ mod tests {
     async fn refuses_a_p384_certificate_of_another_ca() {
         let ca = Authority::with(&PKCS_ML_DSA_87);
         let other = Authority::with(&PKCS_ECDSA_P384_SHA384);
-        let identity = other.sign_for(&[HOST], 2019, 2120);
+        let identity = other.sign_for(&[HOST], FIRST_YEAR, 2120);
         refusal(Some(&ca), identity).await;
     }
 

@@ -385,6 +385,11 @@ pub(crate) mod testutil {
             Fingerprint::of(&self.certificate)
         }
 
+        /// Makes the keys of its hosts with the algorithm.
+        pub(crate) fn with_host_keys(self, algorithm: &'static SignatureAlgorithm) -> Self {
+            Self { algorithm, ..self }
+        }
+
         /// Signs a certificate for the hosts that is valid in the years between first
         /// and last. The identity sends the CA with it, as a Core does.
         pub(crate) fn sign_for(&self, hosts: &[&str], first: i32, last: i32) -> Identity {
