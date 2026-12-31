@@ -286,7 +286,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * data type's density, or when the length prefixes of an encoded variable length
    * buffer do not cover its bytes exactly.
    * @throws TypeError when the data type is UUID and a string sample is not a valid
-   * UUID, or when the data type is BYTES and a sample is not a Uint8Array.
+   * UUID, or when the data type is BYTES or VIDEO and a sample is not a Uint8Array.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -1028,7 +1028,7 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if the series has a data type of BYTES.
+   * @throws if the series has a data type of BYTES or VIDEO.
    */
   as(jsType: "string"): Series<string>;
 
@@ -1452,7 +1452,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if a series has a data type of BYTES.
+   * @throws if a series has a data type of BYTES or VIDEO.
    */
   as(jsType: "string"): MultiSeries<string>;
 

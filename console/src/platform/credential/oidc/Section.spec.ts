@@ -54,6 +54,7 @@ import {
   serveOIDC,
   type ServeOIDCParams,
 } from "@/platform/core/server/testutil";
+import { OIDC_SECRETS } from "@/platform/core/testutil";
 import { OIDC } from "@/platform/credential/oidc";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
@@ -120,7 +121,7 @@ const renderSection = (
       wrapper,
       null,
       createElement(OIDC.Section, { subject, onMessage }),
-      createElement(OIDC.Invite, { subject, onMessage }),
+      createElement(OIDC.Invite, { subject, onMessage, onIssuedChange: () => {} }),
       onStatuses != null && createElement(CaptureStatuses, { onStatuses }),
     ),
   );
@@ -454,6 +455,7 @@ describe("OIDC section", () => {
       runtime.engine = "tauri";
       mockWindows("main");
       mockIPC((cmd, args) => {
+        if (cmd === "oidc_secrets") return OIDC_SECRETS;
         if (cmd === "oidc_listen") return 4242;
         if (cmd === "oidc_wait")
           return `${redirect}&state=${(args as { state: string }).state}`;

@@ -5466,7 +5466,7 @@ describe("Kafka read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: expect.stringContaining("the task reads no fields of message"),
+            description: expect.stringContaining("The task reads no fields of message"),
           }),
         ),
       );

@@ -12,6 +12,7 @@ import "@/modal/Body.css";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 
 export interface BodyProps extends Flex.BoxProps {}
@@ -27,6 +28,7 @@ export const Body = ({ className, ...rest }: BodyProps): ReactElement => (
     grow
     className={CSS.cls(
       CSS.BE("modal", "body"),
+      Dialog.STACK_CLASS,
       rest.gap == null &&
         rest.pack !== true &&
         rest.empty !== true &&

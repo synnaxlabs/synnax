@@ -199,18 +199,20 @@ vent_cmd == 1 => lib.tank_a.vent
 		server, docURI = SetupTestServer(lsp.Config{
 			NewRoot: func() *symbol.Symbol {
 				loader := text.NewLoader(text.LoaderConfig{
-					Source: func(_ context.Context, path string) (text.Text, error) {
+					Source: func(_ context.Context, path string) (text.Module, error) {
 						if path != "lib" {
-							return text.Text{}, errors.Wrapf(
+							return text.Module{}, errors.Wrapf(
 								symbol.ErrModuleNotFound, "%q", path,
 							)
 						}
-						return text.Text{
-							Raw: "export " + body + "export " + declaration,
+						return text.Module{
+							Text: text.Text{
+								Raw: "export " + body + "export " + declaration,
+							},
+							Channels: channels,
 						}, nil
 					},
-					Channels: channels,
-					Ambient:  stl.NewSymbols,
+					Ambient: stl.NewSymbols,
 				})
 				return symbol.NewRoot(
 					channels, stl.NewSymbols(), symbol.WithModules(loader),

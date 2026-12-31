@@ -114,9 +114,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 
 ## Agents
 
-- `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####` — sends an
-  `agent-task` dispatch that asks a remote agent to fix a Linear issue, then prints the
-  run link. Used by the `bug-from-email` skill.
+- `dispatch_agent_task.sh [--dry-run] [--agent claude|codex] [--repo owner/name] SY-####`
+  — sends an `agent-task` dispatch that asks a remote agent to fix a Linear issue, then
+  prints the run link. Used by the `bug-from-email` skill.
 
 ## Versioning and release
 
