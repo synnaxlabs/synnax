@@ -173,8 +173,7 @@ type Config struct {
 	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout is the longest time from the first launch of the Driver process to
 	// its successful start. The time before that launch does not count: the check of
-	// the
-	// API key, the write of the config, and the extraction of the binary.
+	// the API key, the write of the config, and the extraction of the binary.
 	//
 	// [OPTIONAL] - Defaults to 10s.
 	StartTimeout time.Duration `json:"start_timeout"`
