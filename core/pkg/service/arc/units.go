@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -37,6 +38,8 @@ const (
 	programChange = "the program, or a module that it imports, converts other numbers"
 	// programRefusal is the message of such a refusal.
 	programRefusal = "a module that the program imports does not compile"
+	// moduleChange is programChange for a module.
+	moduleChange = "the module converts other numbers, or exports one in another unit"
 )
 
 // AdoptUnits makes each Arc that uses a channel of labels which gets its first unit
@@ -76,49 +79,49 @@ func (s *Service) AdoptUnits(
 	return nil
 }
 
-// settle sets b.settled when the Arc of b ignores the unit of a channel and gets the
+// settle sets b.followed when the Arc of b ignores the unit of a channel and gets the
 // same numbers and does the same with the unit. It reads through snap and records each
 // lookup in b.
 func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) error {
 	base := b.entry.Base()
-	units := channel.FollowUnits(base.Units)
-	if len(units) == len(base.Units) {
+	next := base
+	next.Units = channel.FollowUnits(base.Units)
+	if len(next.Units) == len(base.Units) {
 		return nil
 	}
-	followed := base
-	followed.Units = units
 	text := b.text("")
 	taken, err := s.checkedUnits(ctx, snap, b.lookups, b.named, []programText{text})
 	if err != nil {
 		return err
 	}
-	text.units = units
+	text.units = next.Units
 	after, err := s.readUnits(ctx, snap, b.named, []programText{text})
 	if err != nil || !slices.Equal(taken.all, after.all) {
 		return err
 	}
-	switch v := b.entry.Variant.(type) {
+	var same bool
+	switch b.entry.Variant.(type) {
 	case AutomationArc:
 		program, compiled, err := s.compileUnits(
-			ctx, snap, b.lookups, v, followed, unitView{},
+			ctx, snap, b.lookups, b.entry, next, unitView{},
 		)
 		if err != nil || !compiled {
 			return err
 		}
-		b.settled, err = sameProgram(b.program, program)
-		return err
-	case ModuleArc:
-		before, err := s.analyzeUnits(ctx, snap, b.lookups, b.entry, base, unitView{})
-		if err != nil {
+		if same, err = sameProgram(b.program, program); err != nil {
 			return err
 		}
-		after, err := s.analyzeUnits(
-			ctx, snap, b.lookups, b.entry, followed, unitView{},
+	case ModuleArc:
+		changes, err := s.compareUnits(
+			ctx, snap, b.lookups, b.entry, next, unitView{},
 		)
 		if err != nil {
 			return err
 		}
-		b.settled = len(unitChanges(before, after)) == 0
+		same = len(changes) == 0
+	}
+	if same {
+		b.followed = lo.Without(base.Units, next.Units...)
 	}
 	return nil
 }
@@ -131,13 +134,13 @@ type unitView struct {
 	reported bool
 }
 
-// compileUnits compiles a as if base were its base, with the units of view. It returns
-// false when a does not compile.
+// compileUnits compiles a as if base were its base, with the units of view, and a
+// module on its own. It returns false when a does not compile.
 func (s *Service) compileUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
-	a AutomationArc,
+	a Arc,
 	base Base,
 	view unitView,
 ) (program arc.Program, compiled bool, err error) {
@@ -145,7 +148,17 @@ func (s *Service) compileUnits(
 	if err != nil {
 		return arc.Program{}, false, err
 	}
-	program, compileErr := s.compileWith(ctx, scope.root, a)
+	var compileErr error
+	switch v := a.Variant.(type) {
+	case AutomationArc:
+		program, compileErr = s.compileWith(ctx, scope.root, v)
+	case ModuleArc:
+		src, ok := v.Source.Variant.(TextSource)
+		if !ok {
+			return arc.Program{}, false, nil
+		}
+		program, compileErr = arc.CompileModule(ctx, src.Text.Materialize(), scope.root)
+	}
 	return program, compileErr == nil, nil
 }
 
@@ -352,7 +365,7 @@ func (s *Service) changesOf(
 }
 
 // compareUnits returns what changes in a as if next were its base, with the units of
-// view.
+// view, each change once.
 func (s *Service) compareUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -370,15 +383,15 @@ func (s *Service) compareUnits(
 		return nil, err
 	}
 	changes := unitChanges(before, after)
-	if automation, ok := a.Variant.(AutomationArc); ok && len(changes) == 0 {
-		return s.programChanges(ctx, snap, lookups, automation, next, view)
+	if len(changes) == 0 {
+		return s.programChanges(ctx, snap, lookups, a, next, view)
 	}
 	if _, isGraph := next.Source.Variant.(GraphSource); isGraph {
 		for i := range changes {
 			changes[i].Line = 0
 		}
 	}
-	return changes, nil
+	return lo.Uniq(changes), nil
 }
 
 // programChanges returns one change when a does something else with base and view, such
@@ -387,12 +400,12 @@ func (s *Service) programChanges(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
-	a AutomationArc,
+	a Arc,
 	base Base,
 	view unitView,
 ) ([]channel.UnitChange, error) {
 	before, compiled, err := s.compileUnits(
-		ctx, snap, lookups, a, a.Base, unitView{},
+		ctx, snap, lookups, a, a.Base(), unitView{},
 	)
 	if err != nil || !compiled {
 		return nil, err
@@ -405,8 +418,16 @@ func (s *Service) programChanges(
 		return []channel.UnitChange{{Message: programRefusal, Refused: true}}, nil
 	}
 	same, err := sameProgram(before, after)
-	if err != nil || same {
+	if err != nil {
 		return nil, err
 	}
-	return []channel.UnitChange{{Message: programChange}}, nil
+	message := programChange
+	if a.Type() == TypeModule {
+		message = moduleChange
+		same = same && symbol.SameExports(before.Symbols, after.Symbols)
+	}
+	if same {
+		return nil, nil
+	}
+	return []channel.UnitChange{{Message: message}}, nil
 }

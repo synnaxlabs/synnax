@@ -494,7 +494,9 @@ entry for a channel in `units` of the Arc or calculation sets what the compiler 
 - The Core drops the entries of 65535 of a program on its own when the program does the
   same without them. It checks that after a save and after a label. So a calculation
   whose output got the wrong first label converts to its unit once a person corrects the
-  label to the unit that the results are in, and then sets the unit to show.
+  label to the unit that the results are in, and then sets the unit to show. A module
+  also keeps its entries when a value that it exports would get another unit, because an
+  automation that imports the value then converts other numbers.
 - Otherwise **Redeploy** asks. It lists each number that changes, with its line, and the
   person uses the units or keeps the numbers. The entries of a program go together or
   not at all. A program that does not compile with the units keeps them, and the

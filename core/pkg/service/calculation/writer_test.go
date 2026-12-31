@@ -785,11 +785,14 @@ var _ = Describe("Writer", func() {
 					Where(channel.MatchKeys(ch)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				return MustSucceed(svc.LabelChanges(
+				effects, hidden := MustSucceed2(svc.LabelChanges(
 					ctx,
 					node.DB,
 					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
+					func(resource.ID) bool { return true },
 				))
+				Expect(hidden).To(BeZero())
+				return effects
 			}
 			effect := func(name string, matcher types.GomegaMatcher) types.GomegaMatcher {
 				return ConsistOf(SatisfyAll(
@@ -911,8 +914,8 @@ var _ = Describe("Writer", func() {
 				c := MustSucceed(output(ctx, "calc", expression))
 				label(ctx, in, "", "bar", nil)
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
-				_, err := output(ctx, "refused", "return in + 5K")
-				Expect(err).To(MatchError(ContainSubstring("incompatible dimensions")))
+				Expect(output(ctx, "refused", "return in + 5K")).Error().
+					To(MatchError(ContainSubstring("incompatible dimensions")))
 			},
 			Entry("in a number with no unit", "return in * 2.0"),
 			Entry("in a comparison with a number with no unit",

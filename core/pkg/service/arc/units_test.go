@@ -532,6 +532,14 @@ var _ = Describe("Units", func() {
 				"au_first > 50K -> au_out"),
 			Entry("in a function of a module", arc.TypeModule,
 				"export func hot() bool { return au_first > 50bar }"),
+			Entry("beside a call in a module", arc.TypeModule,
+				"import math\nexport func hot() bool { "+
+					"return math.abs(au_first) > 50bar }"),
+			Entry("in a value that a module exports", arc.TypeModule,
+				"export gain := au_first * 2.0"),
+			Entry("in a struct that a module exports", arc.TypeModule,
+				"export struct tank { pt chan f64, }\n"+
+					"export ox := tank{pt = au_first}"),
 			Entry("where a module does not compile with the unit", arc.TypeModule,
 				"export func hot() bool { return au_first > 50K }"),
 			Entry("in the name that a module gives a channel", arc.TypeAutomation,
@@ -650,6 +658,27 @@ var _ = Describe("Units", func() {
 				return err
 			})).To(Succeed())
 			Expect(again.ConfigHash).To(Equal(tsk.ConfigHash))
+		})
+
+		It("Should keep ignoring a unit that a channel gets after the build", func(
+			ctx SpecContext,
+		) {
+			later := late(ctx, "bu_later")
+			key, ch := ignoring(ctx, arc.TypeAutomation, "bu_race",
+				"%s > 50psi or bu_later > 50psi -> au_out")
+			used(ctx, key, ch.Key(), later.Key())
+			b := MustSucceed(svc.BuildWithUnits(ctx, key))
+			label(ctx, &later, "bar")
+			adopt(ctx, first(later), nil)
+			Expect(write(ctx, func(w arc.Writer) error {
+				_, err := w.UpdateTask(
+					ctx, key, arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
+				)
+				return err
+			})).To(Succeed())
+			Expect(units(ctx, key)).To(ConsistOf(
+				channel.UnitUse{Channel: later.Key(), Unit: ignored},
+			))
 		})
 
 		It("Should refuse an Arc that does not compile with the units", func(
@@ -896,6 +925,11 @@ var _ = Describe("Units", func() {
 				ConsistOf(HaveField("Changes", ConsistOf(
 					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
 				)))),
+			Entry("a number that a line holds twice",
+				"(lc_input > 50psi) and not (lc_input > 50psi) -> au_out", "bar",
+				ConsistOf(HaveField("Changes", ConsistOf(
+					channel.UnitChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				)))),
 			Entry("a write", "lc_input -> au_bar", "kPa",
 				ConsistOf(HaveField("Changes", ConsistOf(
 					channel.UnitChange{
@@ -940,6 +974,27 @@ var _ = Describe("Units", func() {
 					Changes: []channel.UnitChange{{
 						Message: "the program, or a module that it imports, " +
 							"converts other numbers",
+					}},
+				},
+			))
+		})
+
+		It("Should name a module that exports a number in the unit", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_exported")
+			label(ctx, &ch, "psi")
+			module := create(
+				ctx, arc.TypeModule, "lc_exporter", "export gain := lc_exported * 2.0",
+			)
+			used(ctx, module, ch.Key())
+			Expect(svc.LabelChanges(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.UnitEffect{
+					Record: arc.ResourceID(module),
+					Name:   "lc_exporter",
+					Changes: []channel.UnitChange{{
+						Message: "the module converts other numbers, or exports one " +
+							"in another unit",
 					}},
 				},
 			))

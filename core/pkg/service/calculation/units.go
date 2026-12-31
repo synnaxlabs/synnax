@@ -100,38 +100,45 @@ const valuesChange = "the calculation gives other numbers"
 
 // LabelChanges returns the calculations that give other numbers when the units of ch
 // have the texts that ch holds, in place of the ones in snap. Those are calculations
-// that read ch, and the one that writes it.
+// that read ch, and the one that writes it. It only counts the ones that Denied refuses
+// with allowed. It compiles each calculation, so snap must not be an open snapshot,
+// which blocks every write.
 func (s *Service) LabelChanges(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	ch channel.Channel,
-) ([]channel.UnitEffect, error) {
+	allowed func(resource.ID) bool,
+) (effects []channel.UnitEffect, hidden int, err error) {
 	var calcs []Calculation
 	if err := s.NewRetrieve().
 		Where(Or(MatchReads(ch.Key()), MatchOutputs(ch.Key()))).
 		Entries(&calcs).
 		Exec(ctx, snap); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var effects []channel.UnitEffect
 	for _, c := range calcs {
 		output, err := s.output(ctx, snap, c)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		change, err := s.labelChange(ctx, snap, output, c, ch)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		if change != nil {
-			effects = append(effects, channel.UnitEffect{
-				Record:  output.ResourceID(),
-				Name:    output.Name,
-				Changes: []channel.UnitChange{*change},
-			})
+		if change == nil {
+			continue
 		}
+		if _, refused := s.Denied(c, allowed); refused {
+			hidden++
+			continue
+		}
+		effects = append(effects, channel.UnitEffect{
+			Record:  output.ResourceID(),
+			Name:    output.Name,
+			Changes: []channel.UnitChange{*change},
+		})
 	}
-	return effects, nil
+	return effects, hidden, nil
 }
 
 // labelChange returns what c, which writes output, does once the units of ch have the

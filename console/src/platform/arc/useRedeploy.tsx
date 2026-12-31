@@ -70,7 +70,8 @@ const usePrompt = Modals.createPrompt<Choice, ConfirmParams>(Confirm);
 /**
  * @param params - The hooks of the start commands that it sends.
  * @returns a function that deploys running automations again. When one ignores the unit
- * of a channel, it first asks whether to use the units, with the numbers that change.
+ * of a channel and has numbers that change with it, the function first asks whether to
+ * use the units.
  */
 export const useRedeploy = (
   params?: Flux.UseDirectUpdateParams<Task.CommandParams>,
@@ -92,10 +93,11 @@ export const useRedeploy = (
         ),
       );
       const drifted = targets.filter((t) => t.drifted);
-      const choice = await prompt({
-        effects: changes.flatMap(({ effects }) => effects),
-        canKeep: drifted.length > 0,
-      });
+      const effects = changes.flatMap(({ effects }) => effects);
+      const choice =
+        effects.length === 0
+          ? "use"
+          : await prompt({ effects, canKeep: drifted.length > 0 });
       if (choice == null) return;
       if (choice === "keep") return start(drifted);
       const updated = await Promise.all(

@@ -22,6 +22,8 @@ import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
+const FAILED_NOTE =
+  " Synnax could not find the automations and calculations that change.";
 
 interface Choice {
   label: string;
@@ -96,13 +98,13 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   const query = changesQuery(ch, choices);
   const { data, variant } = Arc.useResultUnitChanges(query);
   const { effects = [], hidden = 0 } = data ?? {};
-  const reading = query != null && variant === "loading";
   return (
     <>
       <Text.Text level="small" color={9} className={CSS.BE("channel-overview", "note")}>
         {known != null && spell(known)}
         {note}
         {known == null && next !== "" && UNKNOWN_NOTE}
+        {variant === "error" && FAILED_NOTE}
         {(effects.length > 0 || hidden > 0) &&
           " These automations and calculations change:"}
       </Text.Text>
@@ -125,7 +127,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           <Button.Button
             key={label}
             variant={i === choices.length - 1 ? "filled" : "outlined"}
-            disabled={saving || reading}
+            disabled={saving || variant === "loading"}
             onClick={() => onSave(edit)}
           >
             {label}
@@ -141,10 +143,15 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
   // A failed change keeps the text, so the user can try again.
   const { update, variant } = Channel.useEdit({ afterSuccess: () => setDraft(null) });
+  const invalidateChanges = Arc.useInvalidateUnitChanges();
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);
-    setDraft(typed === ch.unit ? null : typed);
+    if (typed === ch.unit) return setDraft(null);
+    // The programs can be others than when the user last typed this unit.
+    const query = changesQuery(ch, propose(ch, typed).choices);
+    if (query != null) invalidateChanges(query);
+    setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.
   const next = draft === ch.unit ? null : draft;
