@@ -14,16 +14,24 @@ import {
   type label,
   type retention,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Panel } from "@synnaxlabs/pluto";
+import { Size, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { waitFor } from "@testing-library/react";
+import {
+  act,
+  renderHook,
+  type RenderHookResult,
+  waitFor,
+} from "@testing-library/react";
+import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { Retention } from "@/platform/retention";
-import { renderHookWithConsole } from "@/testutil";
+import { Session } from "@/session";
+import { createConsoleWrapper, renderHookWithConsole } from "@/testutil";
 
 const client = createTestClient();
 
@@ -73,6 +81,61 @@ const loadTrend = async (keys: channel.Key[]): Promise<Retention.Trend> => {
     if (trend == null) throw new Error("no trend yet");
     return trend;
   });
+};
+
+interface TabTrend extends Pick<
+  RenderHookResult<Retention.TrendResult, unknown>,
+  "result"
+> {
+  /** @returns the channels of each request for sizes, since the last call. */
+  takeAsked: () => string[];
+  show: () => void;
+}
+
+/** Loads the forecast in a hidden tab, for the rules and channels as they are now. */
+const renderInTab = async (keys: channel.Key[]): Promise<TabTrend> => {
+  const usage = await client.diskUsage(keys);
+  // Specs of other files change the rules of the same Core.
+  const { result: loaded } = await renderHookWithConsole(() => Retention.useTree(), {
+    client,
+  });
+  const tree = await waitFor(() => {
+    if (loaded.current.tree == null) throw new Error("no tree yet");
+    return loaded.current.tree;
+  });
+  const { wrapper: Console, store } = await createConsoleWrapper({ client });
+  const [panel, tab] = [uuid.create(), uuid.create()];
+  const Tab = ({ children }: PropsWithChildren): ReactElement =>
+    createElement(
+      Console,
+      null,
+      createElement(Panel.TabScope.Provider, { value: tab }, children),
+    );
+  const send = spyOnSend(client);
+  onTestFinished(() => send.mockRestore());
+  const { result } = renderHook(() => Retention.useTrend(tree, usage), {
+    wrapper: Tab,
+  });
+  await waitFor(() => expect(result.current.trend).toBeDefined());
+  return {
+    result,
+    takeAsked: () => {
+      const asked = requestsTo(send, "/frame/disk-usage") as framer.DiskUsageRequest[];
+      send.mockClear();
+      return asked.map(({ keys }) => keys.toSorted().join());
+    },
+    show: () =>
+      act(() => {
+        store.dispatch(Session.Panel.select({ key: panel }));
+        store.dispatch(
+          Session.Panel.internalSelectTab({
+            key: panel,
+            tabKey: tab,
+            otherTabKeys: [],
+          }),
+        );
+      }),
+  };
 };
 
 /** Names the time until 16 B a day fill the room for the days. */
@@ -227,6 +290,20 @@ describe("useTrend", () => {
       });
       expect(Retention.nameGrowth(await loadTrend(keys))).toBe(
         "About 24 B of new data a day. Retention rules will delete 8 B a day.",
+      );
+    });
+
+    it("should ask the Core once about each set of channels", async () => {
+      const [keys, tag] = await createShared();
+      const now = TimeStamp.now();
+      await createTestRange(client, {
+        timeRange: new TimeRange(now.sub(TimeSpan.days(50)), now.add(TimeSpan.DAY)),
+        labels: [tag],
+      });
+      const { takeAsked } = await renderInTab(keys);
+      const [first, second] = keys.toSorted();
+      expect(takeAsked().toSorted()).toEqual(
+        [`${first}`, `${first},${second}`, `${second}`].toSorted(),
       );
     });
 
