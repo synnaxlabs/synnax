@@ -393,6 +393,7 @@ describe("CounterRead ports", () => {
     const dev = await createNIDevice(client, { hardware: createHardware() });
     const { container } = await renderCounterRead(
       createConfig([
+        createChannel("ci_frequency", 0, { device: dev.key }),
         createChannel("ci_frequency", 1, { device: dev.key, name: "tank.pressure" }),
       ]),
     );

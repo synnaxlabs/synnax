@@ -96,7 +96,10 @@ describe("AnalogWrite", () => {
     const dev = await createNIDevice(client, { hardware: createHardware() });
     const { container } = await renderAnalogWrite(
       createConfig(
-        [createChannel("ao_voltage", 1, { cmdChannelName: "tank.pressure" })],
+        [
+          createChannel("ao_voltage", 0),
+          createChannel("ao_voltage", 1, { cmdChannelName: "tank.pressure" }),
+        ],
         dev.key,
       ),
     );

@@ -87,7 +87,12 @@ export const ListAndDetails = <C extends Channel>({
           {...rest}
           grow
           header={null}
-          rowErrors={{ rowName, devices, fields: CHANNEL_FIELDS }}
+          rowErrors={{
+            rowName,
+            devices,
+            fields: CHANNEL_FIELDS,
+            detailed: selected[0],
+          }}
           ports={
             ports != null && view === "ports"
               ? ports({ path, selected, onSelect: setSelected })

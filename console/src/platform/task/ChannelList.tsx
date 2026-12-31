@@ -129,7 +129,7 @@ const ContextMenu = <C extends Channel>({
 /** Names the fields of the rows that show no help text, for the line under the list. */
 export interface RowErrors<C extends Channel> extends Pick<
   Form.RowsProps<C>,
-  "rowName" | "fields"
+  "rowName" | "fields" | "detailed"
 > {
   /**
    * The fields that hold the channels that the rows name. Defaults to those of
