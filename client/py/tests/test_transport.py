@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import pytest
 import trustme
@@ -198,6 +198,42 @@ async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> No
 
 
 class TestTransport:
+    @pytest.mark.parametrize(
+        "given, connect, stream", [(None, 5, 10), (2, 2, 2), (TimeSpan.SECOND, 1, 1)]
+    )
+    def test_open_timeout(
+        self,
+        given: CrudeTimeSpan | None,
+        connect: float,
+        stream: float,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should limit a connection and a stream by their own defaults, and both by a
+        given value."""
+        timeouts: dict[str, Any] = {}
+
+        def record(name: str, option: str) -> None:
+            real = getattr(transport, name)
+
+            def build(**kwargs: Any) -> object:
+                timeouts[name] = kwargs[option]
+                return real(**kwargs)
+
+            monkeypatch.setattr(transport, name, build)
+
+        record("HTTPClient", "timeout")
+        record("WebsocketClient", "open_timeout")
+        record("AsyncWebsocketClient", "open_timeout")
+        Transport(
+            url=URL(host=_HOST, port=1),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            **({} if given is None else {"open_timeout": given}),
+        )
+        assert timeouts["HTTPClient"].connect_timeout == connect
+        assert timeouts["WebsocketClient"] == stream
+        assert timeouts["AsyncWebsocketClient"] == stream
+
     def test_ca_cert_insecure(self) -> None:
         """Should reject a CA certificate for an insecure connection."""
         with pytest.raises(ValueError, match="secure"):

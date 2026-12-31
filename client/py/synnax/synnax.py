@@ -272,10 +272,11 @@ class Synnax(framer.Client):
             ca_cert is None.
         :param secure: Deprecated: the inverse of insecure. It stops working in Synnax
             0.64.
-        :param open_timeout: The time to wait for a connection, and for a stream to
-            open, from the dial to the Core's reply. A stream that takes longer raises
-            TimeoutError. None is 5 seconds for a connection and 10 seconds for a
-            stream. A bare number is seconds.
+        :param open_timeout: The time to wait for a connection, and from the dial of a
+            stream until the Core accepts it. A stream that takes longer raises
+            TimeoutError. The time that the Core then takes to set up a writer, a
+            streamer, or an iterator has no limit. None is 5 seconds for a connection
+            and 10 seconds for a stream. A bare number is seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.

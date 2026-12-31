@@ -53,9 +53,9 @@ from x.net import host_port
 # long because websockets stops reading pongs while a paused reader's queue is full.
 _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
-# The shortest keep-alive interval that the Core accepts.
 _CONNECT_TIMEOUT = TimeSpan.SECOND * 5
 _STREAM_OPEN_TIMEOUT = TimeSpan.SECOND * 10
+# The shortest keep-alive interval that the Core accepts.
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
 # The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
 _MIN_POST_QUANTUM_OPENSSL = (3, 5)
@@ -355,10 +355,11 @@ class Transport:
         :param secure: Whether to use TLS. The client then verifies the Core's
             certificate against only ca_cert, or against the operating system
             certificate store when ca_cert is None.
-        :param open_timeout: The time to wait for a connection, and for a stream to
-            open, from the dial to the Core's reply. A stream that takes longer raises
-            TimeoutError. None is 5 seconds for a connection and 10 seconds for a
-            stream. A bare number is seconds.
+        :param open_timeout: The time to wait for a connection, and from the dial of a
+            stream until the Core accepts it. A stream that takes longer raises
+            TimeoutError. The time that the Core then takes to set up a writer, a
+            streamer, or an iterator has no limit. None is 5 seconds for a connection
+            and 10 seconds for a stream. A bare number is seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.

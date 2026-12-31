@@ -1091,8 +1091,9 @@ A Node.js script does not exit until you close the client.
   type="TimeSpan | float"
   default="5 s, or 10 s for a stream"
 >
-  How long to wait to open a connection, or a stream such as a streamer or a writer. A
-  stream that does not open in time raises `TimeoutError`. A number is seconds.
+  How long to wait to open a connection, and how long the Core can take to accept a
+  stream, such as a streamer or a writer. A stream that the Core does not accept in time
+  raises `TimeoutError`. A number is seconds.
 </Field.Item>
 
 <Field.Item
