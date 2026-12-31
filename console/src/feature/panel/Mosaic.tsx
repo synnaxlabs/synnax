@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { NotFoundError, panel, resource } from "@synnaxlabs/client";
+import { NotFoundError, panel, resource, TooLargeError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -91,6 +91,8 @@ const Tombstone = ({
   </Flex.Box>
 );
 
+const TOO_LARGE = "The resource is larger than the Core takes.";
+
 // Renders the deleted state of a resource tab: the corpse's name plus Close and,
 // for restorable document types, Restore. Every delete lands here, local or
 // remote; the tab is never closed out from under the user.
@@ -100,15 +102,19 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
+  const addStatus = Status.useAdder();
   const name = corpse ?? "This resource";
   const handleRestore = (): void => {
-    handleError(
-      async () => {
-        if (client == null || restore == null) return;
+    const heading = { message: "Failed to restore resource", name: corpse ?? "" };
+    handleError(async () => {
+      if (client == null || restore == null) return;
+      try {
         await restore({ client, resource });
-      },
-      { message: "Failed to restore resource", name: corpse ?? "" },
-    );
+      } catch (e) {
+        if (!TooLargeError.matches(e)) throw e;
+        addStatus({ ...heading, variant: "error", description: TOO_LARGE });
+      }
+    }, heading);
   };
   const restorable = client != null && restore != null;
   return (
