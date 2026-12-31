@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/env/env.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -353,6 +354,32 @@ INSTANTIATE_TEST_SUITE_P(
                (info.param.hangup == testutil::Hangup::CLOSE ? "Close" : "Reset");
     }
 );
+
+/// @brief it should send a request that is not idempotent once when the proxy tunnel
+/// that it reuses ends with no response. The response of the proxy that opens a new
+/// tunnel is not a response of the server.
+TEST(ProcessorTest, SendsRequestThatIsNotIdempotentOnceThroughProxy) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            .answers = {testutil::OK_ANSWER},
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .tunnel = true,
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r", Method::POST);
+    req.tls.verification_disabled = true;
+    ASSERT_EQ(x::env::set("https_proxy", "http" + server.base_url().substr(5)), 0);
+    const x::defer::defer restore([] { x::env::unset("https_proxy"); });
+
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(req));
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server.requests(), 2);
+}
 
 /// @brief it should mark a request that times out after it reached the server as sent.
 TEST(ProcessorTest, TimeoutAfterSendIsSent) {

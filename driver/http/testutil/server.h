@@ -136,6 +136,9 @@ struct HangupConfig {
     std::string cert_path;
     /// @brief path to the TLS private key.
     std::string key_path;
+    /// @brief when true, each connection starts with a CONNECT request, as if the
+    /// server were its own HTTP proxy. The server answers it and does not count it.
+    bool tunnel = false;
 };
 
 /// @brief a server that reads each request and then ends the connection with no

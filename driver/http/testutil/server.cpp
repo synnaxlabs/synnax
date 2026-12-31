@@ -324,6 +324,10 @@ struct HangupServer::Impl {
 
     /// @brief reads requests from conn and answers them until the answers run out.
     void answer(Connection &conn) {
+        if (this->config.tunnel) {
+            if (!read_request(conn)) return;
+            conn.write("HTTP/1.1 200 Connection established\r\n\r\n");
+        }
         if (this->tls) {
             conn.ssl.reset(SSL_new(this->tls.get()));
             SSL_set_fd(conn.ssl.get(), static_cast<int>(conn.socket));

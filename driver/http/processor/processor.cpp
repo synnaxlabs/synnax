@@ -147,13 +147,13 @@ int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
 }
 
 bool Processor::repeats_request(ActiveTransfer &t) {
-    // Both totals cover every request and response of the transfer.
     long request_size = 0;
-    long header_size = 0;
+    // Counts each request that follows a response, but not one that curl repeats.
+    long follows = 0;
     curl_easy_getinfo(t.handle, CURLINFO_REQUEST_SIZE, &request_size);
-    curl_easy_getinfo(t.handle, CURLINFO_HEADER_SIZE, &header_size);
+    curl_easy_getinfo(t.handle, CURLINFO_REDIRECT_COUNT, &follows);
     const bool sent = request_size > std::exchange(t.request_size, request_size);
-    const bool answered = header_size > std::exchange(t.header_size, header_size);
+    const bool answered = follows > std::exchange(t.follows, follows);
     return sent && !answered;
 }
 

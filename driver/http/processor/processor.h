@@ -86,8 +86,8 @@ private:
         bool sends_get = false;
         /// @brief bytes of requests sent before the latest request.
         long request_size = 0;
-        /// @brief bytes of response headers received before the latest request.
-        long header_size = 0;
+        /// @brief responses that led to another request before the latest request.
+        long follows = 0;
         /// @brief true when the transfer refused to send a request that is not
         /// idempotent again.
         bool refused_repeat = false;
