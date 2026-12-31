@@ -150,7 +150,10 @@ Position struct {
         @doc value "are the channels on this Core that are copied this far."
     }
 
-    @doc value "is how far a copy has reached on some channels."
+    @doc value  "is how far a copy has reached on some channels."
+    @go marshal
+    @py omit
+    @ts omit
 }
 
 Span struct {
@@ -161,10 +164,17 @@ Span struct {
         @doc value "holds every sample of the span."
     }
 
-    @doc value "is a span of time of some channels."
+    @doc value  "is a span of time of some channels."
+    @go marshal
+    @py omit
+    @ts omit
 }
 
-Details struct {
+Memory struct {
+    core      uuid             {
+        @doc value "is the cluster key of the other Core."
+        @key
+    }
     task      task.Key         {
         @doc value "is the key of the task that copies to the other Core."
     }
@@ -223,9 +233,45 @@ Details struct {
         """
     }
 
+    @doc value  """
+        is what this Core knows of its copies on one other Core. Only the Core writes
+        it, and it goes with its task. Without it, the copy asks the other Core what it
+        holds and sends the rest, also what a person deleted there.
+    """
+    @go entry   "link_copy_memory"
+    @go marshal
+    @py omit
+    @ts omit
+}
+
+Details struct {
+    task      task.Key         {
+        @doc value "is the key of the task that copies to the other Core."
+    }
+    link      link.Key         {
+        @doc value "is the key of the link by which the task reached that Core."
+    }
+    newest    telem.TimeStamp? {
+        @doc value """
+            is the time before which the other Core has the samples of the channel that
+            is copied the furthest. Absent before the first sample.
+        """
+    }
+    projects  ProjectPair[]    {
+        @doc value """
+            are the projects on the other Core that the task found by name or created.
+        """
+    }
+    read_back telem.TimeRange? {
+        @doc value """
+            holds the samples that a person asked to read back from the other Core.
+            Absent when they are back.
+        """
+    }
+
     @doc value """
-        is the progress of all copies to one other Core, held in the details of a
-        status.
+        are the details of the status that tells a person how far the copy to another
+        Core is. The Core never reads them back.
     """
 }
 

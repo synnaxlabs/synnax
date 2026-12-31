@@ -13,6 +13,7 @@ package testutil
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"time"
 	"uuid"
 
@@ -211,4 +212,24 @@ func (c *Core) Listen(
 func (c *Core) Held(ctx context.Context, key channel.Key) []telem.TimeRange {
 	GinkgoHelper()
 	return MustSucceed(c.Channel.TimesWithData(ctx, key, telem.TimeRangeMax))
+}
+
+// Corrupt overwrites each stored entry of the table of E, so that no read decodes it.
+func Corrupt[K gorp.Key, E gorp.Entry[K]](ctx context.Context, db *gorp.DB) {
+	GinkgoHelper()
+	var keys [][]byte
+	iter := MustSucceed(gorp.WrapReader[K, E](db).OpenIterator(gorp.IterOptions{}))
+	for iter.First(); iter.Valid(); iter.Next() {
+		keys = append(keys, slices.Clone(iter.Key()))
+	}
+	Expect(iter.Close()).To(Succeed())
+	Expect(keys).ToNot(BeEmpty())
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		for _, key := range keys {
+			if err := tx.Set(ctx, key, []byte("corrupt")); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
 }

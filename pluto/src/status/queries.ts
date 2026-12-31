@@ -37,23 +37,46 @@ export const { useUpdate: useDelete } = Flux.createUpdate<status.Key | status.Ke
 
 export type RetrieveQuery = status.SingleRetrieveParams;
 
-// Cached answers are untyped; a details schema only validates the fetch, so
-// schema-typed reads cast the shared cache entries.
+/**
+ * Returns a parse of the details of cached statuses, which the cache holds as the Core
+ * sent them. A record gives the same object each time, so a reader renders again only
+ * when the record changes.
+ */
+const createDetailsParser = <DetailsSchema extends z.ZodType>(
+  detailsSchema?: DetailsSchema,
+) => {
+  type Typed = status.Status<DetailsSchema>;
+  const parsed = new WeakMap<status.Status, Typed>();
+  return (cached?: query.Cached<status.Status>): query.Cached<Typed> | undefined => {
+    if (detailsSchema == null || !query.isLive(cached))
+      return cached as query.Cached<Typed> | undefined;
+    const held = parsed.get(cached);
+    if (held != null) return held;
+    const { details } = cached as status.Status<z.ZodUnknown>;
+    const { success, data } = detailsSchema.safeParse(details);
+    // With nothing cached, a reader fetches, and the fetch gives the error.
+    if (!success) return undefined;
+    const typed = { ...cached, details: data } as Typed;
+    parsed.set(cached, typed);
+    return typed;
+  };
+};
+
 export const createRetrieve = <DetailsSchema extends z.ZodType = z.ZodNever>(
   detailsSchema?: DetailsSchema,
-) =>
-  Flux.createRetrieve<RetrieveQuery, status.Status<DetailsSchema>>({
+) => {
+  const parse = createDetailsParser(detailsSchema);
+  return Flux.createRetrieve<RetrieveQuery, status.Status<DetailsSchema>>({
     name: RESOURCE_NAME,
     retrieve: async ({ client, query }) =>
       await client.statuses.retrieve({ ...query, detailsSchema }),
     onChange: ({ client, query }, handler) =>
       client.statuses
         .watch(query)
-        .onChange(handler as query.ChangeHandler<status.Status>),
-    getCached: ({ client, query }) =>
-      client.statuses.watch(query).getCached() as
-        query.Cached<status.Status<DetailsSchema>> | undefined,
+        .onChange((result, error) => handler(parse(result), error)),
+    getCached: ({ client, query }) => parse(client.statuses.watch(query).getCached()),
   });
+};
 
 export type RetrieveMultipleQuery = {
   keys: status.Key[];

@@ -296,7 +296,7 @@ built-in roles get new policies for links, which the Core creates at its start.
 - While the disk of a Core is full, its new samples reach only the copy.
 - Changes made after the last backup are lost.
 - A store that lost samples but kept its identity, such as an old image of a disk, is
-  not seen. A person deletes the progress to send everything again.
+  not seen. To send everything again, a person deletes the task and makes it again.
 
 ## 6 Out of scope
 

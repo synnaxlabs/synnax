@@ -18,3 +18,9 @@ func (Config) CustomTypeName() string { return "link_copy_config" }
 
 // GorpKey implements gorp.Entry.
 func (c Config) GorpKey() uuid.UUID { return c.Key }
+
+// CustomTypeName returns the name of the Gorp table that stores Memory.
+func (Memory) CustomTypeName() string { return "link_copy_memory" }
+
+// GorpKey implements gorp.Entry.
+func (m Memory) GorpKey() uuid.UUID { return m.Core }
