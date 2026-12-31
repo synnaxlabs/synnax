@@ -118,7 +118,7 @@ func AddFlags(cmd *cobra.Command) {
 		flagKeyExchange,
 		string(security.KeyExchangeAny),
 		"TLS key exchange groups the Core accepts: any (Go defaults), hybrid "+
-			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
+			"(ML-KEM groups only), or cnsa2 (MLKEM1024 and "+
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, DefaultUsername, "Username for the admin user")

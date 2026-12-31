@@ -236,7 +236,7 @@ const isHandshakeFailure = (err: object): boolean =>
 /**
  * @param proxied - True when a proxy can open the connection, so a certificate error
  * can be the proxy's.
- * @param missingGroups - Why the client offers none of the groups of a Core in cnsa2
+ * @param missingGroups - Why the client does not offer the group of a Core in cnsa2
  * mode, if it does not.
  * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
  * a certificate that the runtime does not trust, a NoTLS when it is a target that does
@@ -268,7 +268,7 @@ export const asTLSFailure = (
   if (missingGroups != null && causedBy(err, isHandshakeFailure))
     return new KeyExchangeRefused(
       `${target.toString()} refused the TLS key exchange. The Core may accept only ` +
-        `the CNSA 2.0 groups SecP384r1MLKEM1024 and MLKEM1024. ${missingGroups}`,
+        `the CNSA 2.0 group MLKEM1024. ${missingGroups}`,
       { cause: err },
     );
   return null;

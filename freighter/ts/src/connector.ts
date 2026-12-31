@@ -69,9 +69,9 @@ export interface Connector {
    */
   ready?: () => Promise<void>;
   /**
-   * Why the connector offers none of the ML-KEM-1024 key exchange groups that a Core in
-   * cnsa2 mode accepts, and what to do. A refused handshake throws a KeyExchangeRefused
-   * that ends with it.
+   * Why the connector does not offer MLKEM1024, the only key exchange group that a Core
+   * in cnsa2 mode accepts, and what to do. A refused handshake throws a
+   * KeyExchangeRefused that ends with it.
    */
   missingGroups?: string;
   /**
@@ -128,7 +128,7 @@ const trustedCAs = (ca?: string): string[] => {
   return [...getCACertificates("default"), ...getCACertificates("system")];
 };
 
-// The OpenSSL defaults, then the ML-KEM-1024 groups that a Core in cnsa2 mode accepts.
+// The OpenSSL defaults, then ML-KEM-1024. A Core in cnsa2 mode accepts only MLKEM1024.
 // The defaults keep their order and key shares, so only a cnsa2 Core adds a round trip.
 const OPENSSL_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024";
 
@@ -318,7 +318,7 @@ const nodeConnector = (ca?: string): Connector => {
 };
 
 // The BoringSSL of Bun has no SecP384r1MLKEM1024. These are the Bun defaults, then
-// MLKEM1024, which a Core in cnsa2 mode also accepts.
+// MLKEM1024, the only group that a Core in cnsa2 mode accepts.
 const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
 
 // A Bun whose BoringSSL lacks a group rejects the whole list, so it keeps its defaults.
@@ -383,7 +383,7 @@ const isNode = (): boolean =>
  * trusts the operating system certificate store and Node's default certificates, and
  * sends connections through the proxy that HTTP_PROXY or HTTPS_PROXY names, except to
  * the hosts in NO_PROXY. In Node with OpenSSL 3.5 or later and in Bun, the connector
- * also offers the ML-KEM-1024 key exchange groups that a Core in cnsa2 mode accepts.
+ * also offers MLKEM1024, the only key exchange group that a Core in cnsa2 mode accepts.
  * In Node with an older OpenSSL, a request that such a Core refuses throws a
  * KeyExchangeRefused that names the cause.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
