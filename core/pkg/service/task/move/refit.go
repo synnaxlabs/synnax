@@ -78,8 +78,8 @@ type judged struct {
 func (j *judged) same(e *entry) bool { return e.task == j.task && e.key == j.key }
 
 // Refit changes the enabled entries of the tasks that use r.Device to fit the ports of
-// r.Replacement. An entry that fits keeps its address. It writes no device, so call it
-// before r.Device gets the ports.
+// r.Replacement. An entry that fits keeps its address, and so does one with no channel
+// yet. It writes no device, so call it before r.Device gets the ports.
 //
 // Refit returns the validation errors of Apply for r.Changes, and one that names each
 // channel that does not fit when r names neither an address for it nor to switch it
@@ -179,6 +179,10 @@ func (m *mover) judge(ctx context.Context, users []*loaded) ([]judged, error) {
 			j := judged{
 				entry:     newEntry(-1, l, p.Entry, Spot{Address: p.Address}),
 				exclusive: l.store.Sharing() == config.NotShared,
+			}
+			if len(j.channels) == 0 {
+				// Neither Refit.Changes nor Refit.Disable can name the entry.
+				continue
 			}
 			fit, err := m.place(ctx, l, j.entry)
 			switch {

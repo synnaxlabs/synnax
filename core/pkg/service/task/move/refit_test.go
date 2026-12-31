@@ -104,6 +104,18 @@ var _ = Describe("Refit", func() {
 		Expect(refit(ctx, move.Refit{})).To(BeZero())
 	})
 
+	It("Should leave an entry that has no channel yet alone", func(ctx SpecContext) {
+		key := readOn(ctx, dev,
+			input("a", "AIN0", keys[0], fields{"range": 1}),
+			input("b", "AIN12", 0),
+		)
+		before := retrieve(ctx, key)
+		res := MustSucceed(refit(ctx, move.Refit{}))
+		Expect(res.Unfit).To(BeEmpty())
+		Expect(res.AllOff).To(BeEmpty())
+		Expect(retrieve(ctx, key)).To(Equal(before))
+	})
+
 	It("Should name every channel that does not fit and change nothing", func(
 		ctx SpecContext,
 	) {
