@@ -145,15 +145,18 @@ var _ = Describe("ImEx", func() {
 		Expect(got.Project).To(Equal(&proj.Key))
 	})
 
-	It("Should update the record of the options and keep its key", func(
+	It("Should update the record of the options and keep its key and handle", func(
 		ctx SpecContext,
 	) {
 		id := MustSucceed(importOne(ctx, read(trip), imex.ImportOptions{}))
+		made := retrieve(ctx, id).Handle
+		Expect(made).ToNot(BeEmpty())
 		Expect(importOne(ctx, read(
-			`{"version":1,"type":"color","name":"Trip","light":"#00ff00"}`,
+			`{"version":1,"type":"color","name":"Abort","light":"#00ff00"}`,
 		), imex.ImportOptions{Record: &id})).To(Equal(id))
-		Expect(retrieve(ctx, id).Light).
-			To(Equal(MustSucceed(xcolor.Parse("#00ff00"))))
+		got := retrieve(ctx, id)
+		Expect(got.Light).To(Equal(MustSucceed(xcolor.Parse("#00ff00"))))
+		Expect(got.Handle).To(Equal(made))
 	})
 
 	It("Should refuse to move a built-in color into a project", func(
