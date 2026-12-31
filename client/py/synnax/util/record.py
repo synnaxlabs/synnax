@@ -34,7 +34,9 @@ def key_of[K](kind: str, record: _Record[K]) -> K:
     # A default key can be random, so only the set fields tell it from a real one.
     if "key" in record.model_fields_set and record.key not in (0, NIL):
         return record.key
+    # A channel can have a handle and no name.
+    shown = record.name or getattr(record, "handle", "")
     raise ValidationError(
-        f"{kind} {record.name!r} has no key, so it names no {kind} in the Core. Use "
+        f"{kind} {shown!r} has no key, so it names no {kind} in the Core. Use "
         "the one that create or retrieve returns."
     )

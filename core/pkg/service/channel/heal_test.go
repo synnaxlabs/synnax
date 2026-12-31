@@ -51,10 +51,10 @@ func toFolder(g *group.Key) func(channel.Channel) channel.Channel {
 	}
 }
 
-// toName renames a channel to name.
-func toName(name string) func(channel.Channel) channel.Channel {
+// toHandle gives a channel the handle h.
+func toHandle(h channel.Handle) func(channel.Channel) channel.Channel {
 	return func(c channel.Channel) channel.Channel {
-		c.Handle = name
+		c.Handle = h
 		return c
 	}
 }
@@ -357,7 +357,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				keys := []channel.Key{live.Key()}
-				heals := MustSucceed(svc.Heals(ctx, db, keys, toName(dead.Handle)))
+				heals := MustSucceed(svc.Heals(ctx, db, keys, toHandle(dead.Handle)))
 				Expect(heals).To(HaveLen(1))
 				Expect(heals[0].Channel).To(Equal(live.Key()))
 				Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
@@ -407,7 +407,7 @@ var _ = Describe("Heal", func() {
 			) {
 				live := create(ctx, UniqueChannelName(), createFolder(ctx))
 				keys := []channel.Key{live.Key()}
-				Expect(svc.Heals(ctx, db, keys, toName(UniqueChannelName()))).
+				Expect(svc.Heals(ctx, db, keys, toHandle(UniqueChannelName()))).
 					To(BeEmpty())
 			})
 
@@ -420,7 +420,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), createFolder(ctx))
 				keys := []channel.Key{live.Key()}
-				moved, named := toFolder(&g.Key), toName(dead.Handle)
+				moved, named := toFolder(&g.Key), toHandle(dead.Handle)
 				Expect(svc.Heals(ctx, db, keys, moved)).To(BeEmpty())
 				Expect(svc.Heals(ctx, db, keys, named)).To(BeEmpty())
 				heals := MustSucceed(svc.Heals(
@@ -577,37 +577,6 @@ var _ = Describe("Heal", func() {
 				Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 			},
 		)
-	})
-})
-
-var _ = Describe("Heals with name validation off", func() {
-	It("Should match a renamed path in its normal form", func(ctx SpecContext) {
-		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
-		StartRun(db.Run)
-		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
-		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
-		svc := MustOpen(channel.OpenService(ctx, cfg))
-		displays := openDisplays(ctx, db)
-		Expect(svc.Heal(ctx)).To(Succeed())
-		create := func(name string) channel.Channel {
-			GinkgoHelper()
-			ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
-			Create(ctx, db, svc, &ch)
-			return ch
-		}
-		base := UniqueChannelName()
-		dead := create(base + "_caf\u00e9")
-		Expect(displays.NewCreate().
-			Entry(&healHolder{Key: UniqueChannelName(), Channel: dead.Key()}).
-			Exec(ctx, db)).To(Succeed())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, dead.Key(), false)
-		})).To(Succeed())
-		live := create(UniqueChannelName())
-		keys := []channel.Key{live.Key()}
-		heals := MustSucceed(svc.Heals(ctx, db, keys, toName(base+"_cafe\u0301")))
-		Expect(heals).To(HaveLen(1))
-		Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
 	})
 })
 

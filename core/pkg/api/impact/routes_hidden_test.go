@@ -317,7 +317,8 @@ var _ = Describe(
 					impact.PlanOptions{},
 				))
 				Expect(planned.Entries).To(BeEmpty())
-				// Channel names are unique, so live takes the name of dead only now.
+				// Channels of a folder share no handle, so live takes the one of dead
+				// only now.
 				// The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).

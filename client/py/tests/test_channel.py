@@ -1213,6 +1213,12 @@ class TestChannelLookups:
         with pytest.raises(sy.ValidationError, match="channel 'pressure' has no key"):
             sy.channel.lookups([1048577, ch])
 
+    def test_names_channel_with_no_name_by_handle(self) -> None:
+        """Should name a channel with no name by its handle in the error."""
+        ch = sy.Channel(handle="pt_01", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'pt_01' has no key"):
+            sy.channel.lookups(ch)
+
     def test_reads_channel_as_key(self) -> None:
         """Should read a channel with a key as its key."""
         ch = sy.Channel(key=1048577, name="pressure", data_type="float32")
