@@ -278,27 +278,17 @@ func parseWithContext[T antlr.Tree](
 ) (T, *diagnostics.Diagnostics) {
 	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
 	if len(f.tokens) > 0 && !cfg.FreeLines {
-		var (
-			runes = []rune(source)
-			found []violation
-		)
+		var found []violation
 		if diag == nil {
-			found = checkLayout(result, runes, f.tokens, position != nil, bodyStart > 0)
+			found = checkLayout(
+				result, []rune(source), f.tokens, position != nil, bodyStart > 0,
+			)
 		}
-		// A line that starts with '-' or '[' can be meant to continue the line above.
-		// The parse with free lines tells, and gives the edits that join the two.
 		if (diag != nil || len(found) > 0) && hasLineEnd(f.tokens) {
-			free := cfg
-			free.FreeLines = true
-			tree, f, freeDiag := parseSource(source, free, position, bodyStart, parseFn)
-			if freeDiag == nil {
-				found = joined(found, checkLayout(
-					tree, runes, f.tokens, position != nil, bodyStart > 0,
-				))
-			}
+			found = joined(found, checkFree(source, cfg, position, bodyStart, parseFn))
 		}
 		if len(found) > 0 {
-			return result, layoutDiagnostics(found, runes, position)
+			return result, layoutDiagnostics(found, []rune(source), position)
 		}
 	}
 	if diag == nil || f.token == nil {
@@ -318,6 +308,24 @@ func parseWithContext[T antlr.Tree](
 		return result, &names
 	}
 	return result, diag
+}
+
+// checkFree returns each break of a layout rule in source, read with free lines. A line
+// that starts with '-' or '[' can be meant to continue the line above, and the edits of
+// its violation join the two. It returns nil for a source that does not parse so.
+func checkFree[T antlr.Tree](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) []violation {
+	cfg.FreeLines = true
+	tree, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if diag != nil {
+		return nil
+	}
+	return checkLayout(tree, []rune(source), f.tokens, position != nil, bodyStart > 0)
 }
 
 // parseSource sets up the lexer, the parser, and the error listener, and then invokes

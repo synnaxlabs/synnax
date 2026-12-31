@@ -114,7 +114,7 @@ var _ = Describe("Lines", func() {
 		Entry("a line that ends with '=>'", "a =>\n    b()", codes.LineBreak,
 			"cannot end with an operator", "a => b()"),
 		Entry("a '.' that starts a line", "x := a\n    .b", codes.LineBreak,
-			"cannot start with '.'", "x := (a.b)"),
+			"cannot start with '.'", "x := a.b"),
 		Entry("an operator that starts a line in parentheses", "x := (a\n    - b)",
 			codes.LineBreak, "in brackets", "x := (a -\n    b)"),
 		Entry("a comma that starts a line in brackets", "x := [1\n    , 2]",
