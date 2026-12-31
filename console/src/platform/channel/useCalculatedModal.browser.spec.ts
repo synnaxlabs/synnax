@@ -256,6 +256,13 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(within(trigger).getAllByText(/Auto/)).toHaveLength(1);
     });
 
+    it("should say that a new expression reads no channels", async () => {
+      await openModal();
+      fireEvent.click(await findDialogTriggerByText("Auto"));
+      expect(await screen.findByText("The expression reads no channels")).toBeDefined();
+      expect(screen.queryByText("Did not retrieve channels")).toBeNull();
+    });
+
     it("should name no primary input for a stored calculation that has none", async () => {
       const [first, second] = await createInputs();
       const calc = await client.calculations.create({
