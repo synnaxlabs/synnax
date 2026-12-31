@@ -10,11 +10,13 @@
 package arc_test
 
 import (
+	"math/rand/v2"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -23,8 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -32,7 +37,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("UnitChanges", func() {
+var _ = Describe("AffectedPrograms", func() {
 	// newName returns the name of a channel that no other spec uses.
 	newName := func() string {
 		return "uc_" + strings.ReplaceAll(uuid.New().String(), "-", "_")
@@ -59,15 +64,17 @@ var _ = Describe("UnitChanges", func() {
 		pressure, limit = chs[0], chs[1]
 		reader = CreateUser(ctx, db, svc)
 	})
-	// program creates an automation that compares pressure with 50 psi, and waits until
-	// the Core has stored the channels that it uses.
-	program := func(ctx SpecContext, name string) arc.Arc {
+	// textArc creates an automation of source, which reads ch, and waits until the Core
+	// has stored the channels that it uses.
+	textArc := func(
+		ctx SpecContext, name, source string, ch channel.Channel,
+	) arc.Arc {
 		GinkgoHelper()
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: name,
-			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: pressure.Name + " > 50psi -> " + limit.Name,
-			}}},
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: source},
+			}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return arcSvc.NewWriter(tx).Create(ctx, &a)
@@ -78,9 +85,16 @@ var _ = Describe("UnitChanges", func() {
 				Where(arc.MatchKeys(a.Base().Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			g.Expect(stored.Base().Reads).To(ConsistOf(pressure.Key()))
+			g.Expect(stored.Base().Reads).To(ConsistOf(ch.Key()))
 		}).Should(Succeed())
 		return a
+	}
+	// program creates an automation that compares pressure with 50 psi.
+	program := func(ctx SpecContext, name string) arc.Arc {
+		GinkgoHelper()
+		return textArc(
+			ctx, name, pressure.Name+" > 50psi -> "+limit.Name, pressure,
+		)
 	}
 	unitsOf := func(ctx SpecContext, a arc.Arc) []channel.UnitUse {
 		GinkgoHelper()
@@ -91,10 +105,12 @@ var _ = Describe("UnitChanges", func() {
 			Exec(ctx, db)).To(Succeed())
 		return stored.Base().Units
 	}
-	label := func(text string) apiarc.UnitChangesRequest {
-		return apiarc.UnitChangesRequest{
+	label := func(text string) apiarc.AffectedProgramsRequest {
+		return apiarc.AffectedProgramsRequest{
 			Channel: pressure.Key(),
-			Labels:  []channel.LabelUnitPayload{{Unit: text}},
+			Actions: []channel.Action{
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: text}),
+			},
 		}
 	}
 
@@ -109,8 +125,8 @@ var _ = Describe("UnitChanges", func() {
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
 			resource.ID{Type: resource.TypeCalculation})
-		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{
+		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
+			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(),
 					Name:   "unit_changes_label",
@@ -139,24 +155,155 @@ var _ = Describe("UnitChanges", func() {
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
 			resource.ID{Type: resource.TypeCalculation})
-		to := func(text string) (apiarc.UnitChangesResponse, error) {
-			return apiSvc.UnitChanges(AuthedCtx(ctx, reader), apiarc.UnitChangesRequest{
-				Channel: pressure.Key(), Unit: &text,
-			})
+		to := func(text string) (apiarc.AffectedProgramsResponse, error) {
+			return apiSvc.AffectedPrograms(
+				AuthedCtx(ctx, reader),
+				apiarc.AffectedProgramsRequest{
+					Channel: pressure.Key(),
+					Actions: []channel.Action{
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+					},
+				},
+			)
 		}
 		skips := []channel.ProgramChange{
 			{Message: "skips each new sample, since V does not convert to psi"},
 		}
 		Expect(to("V")).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{
+			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(), Name: "unit_changes_move", Changes: skips,
 				},
 				{Record: out.ResourceID(), Name: out.Name, Changes: skips},
 			}}))
 		Expect(to("bar")).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{}}))
+			To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{}}))
 		Expect(to("p\nsi")).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	Describe("Another data type", func() {
+		var (
+			whole, copied channel.Channel
+			copier        arc.Arc
+		)
+		BeforeEach(func(ctx SpecContext) {
+			chs := []channel.Channel{{Name: newName()}, {Name: newName()}}
+			for i := range chs {
+				chs[i].Virtual, chs[i].DataType = true, telem.Int16T
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			whole, copied = chs[0], chs[1]
+			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, whole.ResourceID())
+		})
+		// deployed creates an automation of source, which reads ch.
+		deployed := func(
+			ctx SpecContext, name, source string, ch channel.Channel,
+		) arc.Arc {
+			GinkgoHelper()
+			a := textArc(ctx, name, source, ch)
+			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, a.ResourceID())
+			return a
+		}
+		refuses := func(a arc.Arc) types.GomegaMatcher {
+			return ConsistOf(SatisfyAll(
+				HaveField("Record", a.ResourceID()),
+				HaveField("Changes", ConsistOf(HaveField("Refused", BeTrue()))),
+			))
+		}
+		retype := func(dt telem.DataType) apiarc.AffectedProgramsRequest {
+			return apiarc.AffectedProgramsRequest{
+				Channel: whole.Key(),
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path: []string{"data_type"}, Value: dt,
+				})},
+			}
+		}
+
+		It("Should return an Arc that does not compile with it", func(ctx SpecContext) {
+			copier = deployed(
+				ctx, newName(), whole.Name+" -> "+copied.Name, whole,
+			)
+			deployed(ctx, newName(), whole.Name+" > 5 -> "+limit.Name, whole)
+			res := MustSucceed(apiSvc.AffectedPrograms(
+				AuthedCtx(ctx, reader), retype(telem.Float64T),
+			))
+			Expect(res.Programs).To(refuses(copier))
+			Expect(res.Hidden).To(BeZero())
+			Expect(apiSvc.AffectedPrograms(
+				AuthedCtx(ctx, reader), retype(telem.Int16T),
+			)).To(Equal(apiarc.AffectedProgramsResponse{
+				Programs: []channel.AffectedProgram{},
+			}))
+		})
+
+		It("Should return an Arc after a calculation", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: newName(), Expression: "return " + whole.Name + " * 2",
+			}))
+			copier = deployed(ctx, newName(), out.Name+" -> "+copied.Name, out)
+			Expect(MustSucceed(apiSvc.AffectedPrograms(
+				AuthedCtx(ctx, reader), retype(telem.Float64T),
+			)).Programs).To(refuses(copier))
+		})
+
+		Describe("From a deploy", func() {
+			var read task.Task
+			BeforeEach(func(ctx SpecContext) {
+				dev := ljdevice.Device{
+					Rack:       svc.Rack.EmbeddedKey,
+					Name:       newName(),
+					Serial:     rand.Uint32(),
+					Connection: ljdevice.ConnectionUSB,
+					Model:      ljdevice.ModelT7,
+					Identifier: "p" + uuid.New().String()[:8],
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
+				})).To(Succeed())
+				read = task.Task{
+					Name: newName(),
+					Type: "labjack_read",
+					Config: msgpack.EncodedJSON{
+						"device": dev.Key.String(),
+						"channels": []any{map[string]any{
+							"key":     "a",
+							"type":    "analog",
+							"port":    "AIN0",
+							"channel": whole.Key(),
+						}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskSvc.NewWriter(tx).Create(ctx, &read)
+				})).To(Succeed())
+				copier = deployed(
+					ctx, newName(), whole.Name+" -> "+copied.Name, whole,
+				)
+			})
+			request := func() apiarc.AffectedProgramsRequest {
+				return apiarc.AffectedProgramsRequest{Tasks: []task.Key{read.Key}}
+			}
+
+			It("Should return the Arcs that a deploy of the task stops", func(
+				ctx SpecContext,
+			) {
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key))
+				Expect(MustSucceed(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Programs).To(refuses(copier))
+			})
+
+			It("Should refuse a subject that cannot retrieve the task", func(
+				ctx SpecContext,
+			) {
+				Expect(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Error().To(MatchError(access.ErrDenied))
+			})
+		})
 	})
 
 	It("Should only count the records that the subject cannot retrieve", func(
@@ -164,9 +311,9 @@ var _ = Describe("UnitChanges", func() {
 	) {
 		program(ctx, "unit_changes_hidden")
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, pressure.ResourceID())
-		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
-			To(Equal(apiarc.UnitChangesResponse{
-				Effects: []channel.AffectedProgram{}, Hidden: 1,
+		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
+			To(Equal(apiarc.AffectedProgramsResponse{
+				Programs: []channel.AffectedProgram{}, Hidden: 1,
 			}))
 	})
 
@@ -178,9 +325,9 @@ var _ = Describe("UnitChanges", func() {
 			}))
 			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
 				pressure.ResourceID(), granted(out))
-			Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
-				To(Equal(apiarc.UnitChangesResponse{
-					Effects: []channel.AffectedProgram{}, Hidden: 1,
+			Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).
+				To(Equal(apiarc.AffectedProgramsResponse{
+					Programs: []channel.AffectedProgram{}, Hidden: 1,
 				}))
 		},
 		Entry("with its output", channel.Channel.ResourceID),
@@ -213,22 +360,22 @@ var _ = Describe("UnitChanges", func() {
 	It("Should return nothing for an Arc that ignores no unit", func(ctx SpecContext) {
 		a := program(ctx, "unit_changes_follows")
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, a.ResourceID())
-		Expect(apiSvc.UnitChanges(
-			AuthedCtx(ctx, reader), apiarc.UnitChangesRequest{Arc: a.Base().Key},
-		)).To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{}}))
+		Expect(apiSvc.AffectedPrograms(
+			AuthedCtx(ctx, reader), apiarc.AffectedProgramsRequest{Arc: a.Base().Key},
+		)).To(Equal(apiarc.AffectedProgramsResponse{Programs: []channel.AffectedProgram{}}))
 	})
 
 	It("Should refuse a subject that cannot retrieve the channel", func(
 		ctx SpecContext,
 	) {
-		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).Error().
+		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).Error().
 			To(MatchError(access.ErrDenied))
 	})
 
 	It("Should refuse a subject that cannot retrieve the Arc", func(ctx SpecContext) {
 		a := program(ctx, "unit_changes_denied")
-		Expect(apiSvc.UnitChanges(
-			AuthedCtx(ctx, reader), apiarc.UnitChangesRequest{Arc: a.Base().Key},
+		Expect(apiSvc.AffectedPrograms(
+			AuthedCtx(ctx, reader), apiarc.AffectedProgramsRequest{Arc: a.Base().Key},
 		)).Error().To(MatchError(access.ErrDenied))
 	})
 
@@ -237,41 +384,36 @@ var _ = Describe("UnitChanges", func() {
 			return channelSvc.NewWriter(tx).Delete(ctx, pressure.Key(), false)
 		})).To(Succeed())
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, pressure.ResourceID())
-		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).Error().
+		Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), label("bar"))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
 
-	DescribeTable("Should refuse a request that is not valid",
-		func(ctx SpecContext, request func() apiarc.UnitChangesRequest, path string) {
+	DescribeTable(
+		"Should refuse a request that is not valid",
+		func(ctx SpecContext, request func() apiarc.AffectedProgramsRequest, path string) {
 			grantOn(
 				ctx, reader.ResourceID(), access.ActionRetrieve, pressure.ResourceID(),
 			)
-			Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), request())).Error().
+			Expect(apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), request())).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(path)),
 				))
 		},
-		Entry("no record", func() apiarc.UnitChangesRequest {
-			return apiarc.UnitChangesRequest{}
-		}, "must name an Arc or a channel"),
-		Entry("an Arc and a channel", func() apiarc.UnitChangesRequest {
-			return apiarc.UnitChangesRequest{Arc: uuid.New(), Channel: pressure.Key()}
-		}, "must name an Arc or a channel"),
-		Entry("an Arc with labels", func() apiarc.UnitChangesRequest {
-			return apiarc.UnitChangesRequest{
-				Arc: uuid.New(), Labels: []channel.LabelUnitPayload{{Unit: "bar"}},
+		Entry("no record", func() apiarc.AffectedProgramsRequest {
+			return apiarc.AffectedProgramsRequest{}
+		}, "must name an Arc, a channel, or tasks"),
+		Entry("an Arc and a channel", func() apiarc.AffectedProgramsRequest {
+			return apiarc.AffectedProgramsRequest{
+				Arc: uuid.New(), Channel: pressure.Key(),
 			}
-		}, "must be empty for an Arc"),
-		Entry("an Arc with a unit", func() apiarc.UnitChangesRequest {
-			return apiarc.UnitChangesRequest{Arc: uuid.New(), Unit: new("bar")}
-		}, "must be empty for an Arc"),
-		Entry("labels and a unit", func() apiarc.UnitChangesRequest {
+		}, "must name an Arc, a channel, or tasks"),
+		Entry("an Arc with actions", func() apiarc.AffectedProgramsRequest {
 			req := label("bar")
-			req.Unit = new("bar")
+			req.Arc, req.Channel = uuid.New(), 0
 			return req
-		}, "must be empty with labels"),
-		Entry("a label of two lines", func() apiarc.UnitChangesRequest {
+		}, "must be empty for no channel"),
+		Entry("a label of two lines", func() apiarc.AffectedProgramsRequest {
 			return label("p\nsi")
 		}, "must be one line of text"),
 	)

@@ -341,9 +341,8 @@ func (s *Service) UnitChanges(
 // AffectedBy returns the Arcs that take other numbers after changes. For a corrected
 // unit, those are the Arcs that do something else with the new text. For another unit
 // of the new samples, or another data type, those are the Arcs that cannot take the
-// channel
-// as they did. The others convert those samples, or keep the unit that they had. It
-// changes nothing.
+// channel as they did. The others convert those samples, or keep the unit that they
+// had. It changes nothing.
 func (s *Service) AffectedBy(
 	ctx context.Context,
 	changes channel.Changes,
