@@ -1500,6 +1500,26 @@ var _ = Describe("Service", func() {
 				}
 				MustSucceed(svc.Authenticate(ctx, bobToken))
 			})
+			It("Should delete the origins of the sessions", func(ctx SpecContext) {
+				session, _ := logIn(ctx)
+				Expect(session.Origin).ToNot(BeNil())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).RevokeSubject(ctx, alice)
+				})).To(Succeed())
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+					return svc.LoadOrigins(ctx, snap, &session)
+				})).To(Succeed())
+				Expect(session.Origin).To(BeNil())
+			})
+			It("Should end no session for a subject that has none", func(
+				ctx SpecContext,
+			) {
+				_, token := logIn(ctx)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).RevokeSubject(ctx, subject())
+				})).To(Succeed())
+				MustSucceed(svc.Authenticate(ctx, token))
+			})
 		})
 		Describe("SetCredentialVersion", func() {
 			It("Should keep the sessions of the credential at its new version", func(

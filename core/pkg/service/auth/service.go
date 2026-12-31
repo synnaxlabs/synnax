@@ -878,16 +878,16 @@ func (w Writer) RevokeCredential(
 	return w.revoke(ctx, reason, MatchCredentials(credentials...))
 }
 
-func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) error {
+func (w Writer) retrieve(ctx context.Context, filter Filter) ([]Session, error) {
 	var sessions []Session
-	if err := w.svc.NewRetrieve().
-		Where(filter).
-		Entries(&sessions).
-		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+	err := w.svc.NewRetrieve().Where(filter).Entries(&sessions).Exec(ctx, w.tx)
+	return sessions, errors.Skip(err, query.ErrNotFound)
+}
+
+func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) error {
+	sessions, err := w.retrieve(ctx, filter)
+	if err != nil || len(sessions) == 0 {
 		return err
-	}
-	if len(sessions) == 0 {
-		return nil
 	}
 	now := w.svc.now()
 	ended := lo.Map(sessions, func(s Session, _ int) *EndedSession {
@@ -903,9 +903,13 @@ func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) err
 
 // RevokeSubject ends every session of the subject.
 func (w Writer) RevokeSubject(ctx context.Context, subject resource.ID) error {
-	return w.svc.table.NewDelete().
-		Where(MatchSubjects(subject)(w.svc.NewRetrieve())).
-		Exec(ctx, w.tx)
+	sessions, err := w.retrieve(ctx, MatchSubjects(subject))
+	if err != nil {
+		return err
+	}
+	return w.Delete(ctx, lo.Map(sessions, func(s Session, _ int) SessionKey {
+		return s.Key
+	})...)
 }
 
 // SetCredentialVersion keeps every session of the credential open across a change of
