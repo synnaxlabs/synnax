@@ -316,9 +316,8 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first. An import makes a new key, and a new handle, as the
-	// record
-	// that the file came from can still hold its own.
+	// The headers come first. An import makes a new key and a new handle, because the
+	// record that the file came from can still hold its own.
 	members := make([]member, 3, len(fields)+3)
 	var left []member
 	for _, f := range fields {
