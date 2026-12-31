@@ -16,7 +16,7 @@ import {
   type Size,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  type TimeStamp,
   unique,
 } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -356,10 +356,7 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
   const rules = [...(tree?.rules.values() ?? [])];
   const stored = usage == null ? undefined : SavedData.storedIn(usage);
   const excepts = rules.some(({ keepLonger }) => keepLonger.length > 0);
-  // With no end, the query stays the same while the newest data comes in.
-  const { ranges, error } = SavedData.useRangesIn(
-    stored == null || !excepts ? undefined : new TimeRange(stored.start, TimeStamp.MAX),
-  );
+  const { ranges, error } = SavedData.useRangesIn(excepts ? stored : undefined);
   const ready = client != null && usage != null && (ranges != null || !excepts);
   const key = [
     tree?.shape,

@@ -9,7 +9,7 @@
 
 import type { label, ranger } from "@synnaxlabs/client";
 import { Ranger, Synnax } from "@synnaxlabs/pluto";
-import { destructor, type TimeRange } from "@synnaxlabs/x";
+import { destructor, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
 import type { DrawnRange } from "@/platform/saved-data/layout";
@@ -51,10 +51,16 @@ const useChanges = (ranges?: ranger.Range[]): number => {
   return count;
 };
 
-/** Reads the ranges in the time, and follows each change. No time reads nothing. */
-export const useRangesIn = (time?: TimeRange): RangesResult => {
+/**
+ * Reads the ranges from the first saved sample on, and follows each change. No saved
+ * data reads nothing.
+ */
+export const useRangesIn = (stored?: TimeRange): RangesResult => {
+  // The end of live data moves on, and each new end would load every range again.
   const near = Ranger.useResultList(
-    time == null ? null : { where: { overlaps: time } },
+    stored == null
+      ? null
+      : { where: { overlaps: new TimeRange(stored.start, TimeStamp.MAX) } },
   );
   // Another time is another query. The last answer stays until the next one loads, so
   // that what is drawn from it does too.
