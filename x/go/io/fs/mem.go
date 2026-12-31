@@ -380,6 +380,8 @@ func (f *memNode) writeChunk(i, at int, p []byte) {
 	}
 	if n := i + 1 - len(f.mu.chunks); n > 0 {
 		f.mu.chunks = append(f.mu.chunks, make([][]byte, n)...)
+		// A list that moved off first must not keep the old bytes of its chunk alive.
+		f.mu.first[0] = nil
 	}
 	if end := at + len(p); end > held {
 		f.mu.chunks[i] = append(f.mu.chunks[i], make([]byte, end-held)...)

@@ -11,6 +11,7 @@ package fs_test
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"os"
 	"runtime"
@@ -194,12 +195,47 @@ var _ = Describe("Mem", func() {
 			files[i] = MustOpen(fsys.Open(name, os.O_CREATE|os.O_RDWR))
 		}
 		for write := range writes {
-			next := 0
+			var (
+				next   int
+				failed error
+			)
 			Expect(testing.AllocsPerRun(runs, func() {
-				MustSucceed(files[next].WriteAt(block, int64(write*len(block))))
+				// MustSucceed allocates, so the check of the error waits.
+				_, err := files[next].WriteAt(block, int64(write*len(block)))
+				failed = cmp.Or(failed, err)
 				next++
 			})).To(BeNumerically("<=", 1), "write %d", write)
+			Expect(failed).ToNot(HaveOccurred())
 		}
+	})
+
+	It("Should free the old bytes of the first part of a file that grew", func() {
+		const (
+			count = 16
+			part  = 1 << 20
+			held  = part - 1<<10
+		)
+		fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, held)
+		files := make([]fs.File, count)
+		live := func() int64 {
+			runtime.GC()
+			runtime.GC()
+			var s runtime.MemStats
+			runtime.ReadMemStats(&s)
+			return int64(s.HeapAlloc)
+		}
+		before := live()
+		for i := range files {
+			f := MustOpen(fsys.Open(strconv.Itoa(i)+".bin", os.O_CREATE|os.O_RDWR))
+			MustSucceed(f.WriteAt(block, 0))
+			MustSucceed(f.WriteAt([]byte{1}, part))
+			// This write moves the first part to new bytes.
+			MustSucceed(f.WriteAt(block[:part-held], held))
+			files[i] = f
+		}
+		// Twice the parts would be the old bytes and the new ones.
+		Expect(live() - before).To(BeNumerically("<", count*part*7/4))
+		runtime.KeepAlive(files)
 	})
 
 	It("Should not copy the held bytes of a file when it grows", func() {
