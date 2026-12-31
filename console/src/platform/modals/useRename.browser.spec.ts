@@ -90,6 +90,7 @@ describe("Rename", () => {
     await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith("tank"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(save).toHaveBeenCalledOnce();
+    fireEvent.click(findDismissButton());
     expect(screen.getByRole("textbox")).toBeTruthy();
     finish();
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());

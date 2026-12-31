@@ -73,7 +73,7 @@ const clientOf = (client: Synnax, { type }: resource.ID): HandledClient => {
 };
 
 /**
- * Retrieves the handle that files and Arc programs name a record by.
+ * Retrieves the handle that files, scripts, and Arc imports name a record by.
  * @throws {NotFoundError} if the record does not exist.
  */
 export const retrieveHandle = async (
@@ -100,7 +100,7 @@ export const changeHandle = async (
     );
   } catch (e) {
     const cause = PathError.matchExact(e) ? e.error : e;
-    const { description, message } = status.fromException(cause, "");
-    throw new Error(strings.startSentence(description || message), { cause: e });
+    const { description = "" } = status.fromException(cause, "");
+    throw new Error(strings.startSentence(description), { cause: e });
   }
 };

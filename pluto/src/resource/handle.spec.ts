@@ -11,9 +11,11 @@ import {
   arc,
   group,
   lineplot,
+  ni,
   NotFoundError,
   project,
   type resource,
+  task,
   UnexpectedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -69,6 +71,32 @@ describe("Resource handles", () => {
         return arc.resourceID(created.key);
       },
     ],
+    [
+      "ni_device",
+      async () => {
+        const rack = await client.racks.create({ name: randomHandle() });
+        const created = await client.ni.devices.create({
+          rack: rack.key,
+          name: randomHandle(),
+          resourceName: id.create(),
+          model: "pxi",
+          alias: "dev1",
+        });
+        return ni.device.resourceID(created.key);
+      },
+    ],
+    [
+      "task",
+      async () => {
+        const rack = await client.racks.create({ name: randomHandle() });
+        const created = await rack.createTask({
+          name: randomHandle(),
+          type: "pagerduty_alert",
+          config: {},
+        });
+        return task.resourceID(created.key);
+      },
+    ],
   ])("should change the handle of a %s", async (_, create) => {
     const target = await create();
     const next = randomHandle();
@@ -100,7 +128,7 @@ describe("Resource handles", () => {
     const before = randomHandle();
     const plot = await createPlot(before);
     await expect(Resource.changeHandle(client, plot, "Bad Handle")).rejects.toThrow(
-      /^[A-Z][^[]*/,
+      /^Handle must hold only lowercase letters, digits, and underscores/,
     );
     await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(before);
   });

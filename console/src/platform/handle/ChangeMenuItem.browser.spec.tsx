@@ -47,7 +47,7 @@ describe("Handle.ChangeMenuItem", () => {
     const key = await createPlot(handle);
     const input = await open(key);
     expect(input.value).toEqual(handle);
-    expect(screen.getByText(/^Files and Arc point at it by this handle/)).toBeTruthy();
+    expect(screen.getByText(/^Files and scripts name it by this handle/)).toBeTruthy();
     const next = randomHandle();
     save(input, next);
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());

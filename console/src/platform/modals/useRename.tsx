@@ -17,6 +17,7 @@ import { errors, strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
+import { useBusy } from "@/platform/modals/Modal";
 import type { Session } from "@/session";
 
 /** An action offered in place of a name, such as an import from a file. */
@@ -64,6 +65,7 @@ const Rename = ({
   const trimmed = strings.trimSpace(name);
   const blank = trimmed === "";
   const [saving, setSaving] = useState(false);
+  useBusy(saving);
   const handleSave = async (save: (value: string) => Promise<void>) => {
     setSaving(true);
     let reason: string | undefined;

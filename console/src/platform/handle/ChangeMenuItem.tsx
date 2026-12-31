@@ -16,6 +16,8 @@ import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
 
+const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_directory"];
+
 export interface ChangeMenuItemProps {
   id: resource.ID;
 }
@@ -36,8 +38,7 @@ export const ChangeMenuItem = ({ id }: ChangeMenuItemProps): ReactElement => {
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
-        description:
-          "Files and Arc point at it by this handle. The old one stops working.",
+        description: `Files and ${ARC_TYPES.includes(id.type) ? "Arc imports" : "scripts"} name it by this handle. The old one stops working.`,
         save: async (handle) => await Resource.changeHandle(client, id, handle),
       });
     }, "Failed to change handle");
