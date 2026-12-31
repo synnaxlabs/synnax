@@ -51,7 +51,8 @@ function Assert([bool]$condition, [string]$message) {
 function Invoke-Program([string]$path, [string]$arguments) {
     Write-Host "> $(Split-Path $path -Leaf) $arguments"
     $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
-    Assert ($code -eq 0) "$(Split-Path $path -Leaf) exited with $code"
+    # 3010 is a success that needs a restart.
+    Assert ($code -in 0, 3010) "$(Split-Path $path -Leaf) exited with $code"
 }
 
 function Install-Setup([string]$folder, [string]$arguments) {
