@@ -30,7 +30,7 @@ type Cast struct {
 	Text    string `json:"text"`
 	NewText string `json:"new_text,omitempty"`
 	// From is the unit that the cast dropped, and To the unit that it gave to the same
-	// number, or empty for none. Both are empty for a cast that the upgrade kept.
+	// number, or empty for none. Both are empty for a cast that dropped no unit.
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
 	// Rate is true for a cast from a rate to a time span.
@@ -114,7 +114,7 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 			results[i].Parsed = false
 			continue
 		}
-		w := newCastWriter(src.Text, a.Shift)
+		w := newCastWriter(src.Text, a.Shift, newCastSharing(a))
 		loops := newCastLoops(src, a, c.Renames)
 		var (
 			// before holds the loops, which stand before the statement of their cast.
@@ -177,11 +177,18 @@ type castWriter struct {
 	// lines holds the offset in runes of the start of each line.
 	lines []int
 	// shift is how many characters stand before the first line in the parsed text.
-	shift int
+	shift   int
+	sharing castSharing
 }
 
-func newCastWriter(src string, shift int) castWriter {
-	w := castWriter{src: src, runes: []rune(src), lines: []int{0}, shift: shift}
+func newCastWriter(src string, shift int, sharing castSharing) castWriter {
+	w := castWriter{
+		src:     src,
+		runes:   []rune(src),
+		lines:   []int{0},
+		shift:   shift,
+		sharing: sharing,
+	}
 	for i, r := range w.runes {
 		if r == '\n' {
 			w.lines = append(w.lines, i+1)
@@ -228,7 +235,7 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 	}
 	edits := w.scale(cast, untyped)
 	copied := drops(from.Unit, to.Unit) || drops(to.Unit, from.Unit)
-	return edits, w.copied(cast, copied && writesShared(cast))
+	return edits, w.copied(cast, copied && w.sharing.written(cast))
 }
 
 // copied returns the warning about cast, whose new text can make a copy of the series,
@@ -282,7 +289,7 @@ func (w castWriter) replace(
 ) ([]text.Edit, *Cast) {
 	start, end := w.span(cast.AST)
 	edits := []text.Edit{{Start: start, End: end, Text: name}}
-	warning := w.copied(cast, writesShared(cast))
+	warning := w.copied(cast, w.sharing.written(cast))
 	if warning != nil {
 		warning.NewText = element + " for each element"
 	}

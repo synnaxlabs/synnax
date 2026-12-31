@@ -213,8 +213,8 @@ func (s *Service) writePaths(
 
 // upgradeText rewrites, in the texts of a, each name with a '-' that channels resolve
 // (channelv1.Dashes) and then each cast that Arc now reads in another way
-// (channelv1.Casts). It writes a warning status for each cast that dropped a unit or
-// that it kept, and for each name that it kept or that has a second reading.
+// (channelv1.Casts). It writes a warning status for each cast that Casts warns
+// about, and for each name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,

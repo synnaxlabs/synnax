@@ -123,7 +123,8 @@ var _ = Describe("Casts", func() {
 	DescribeTable("Should write a loop for a cast to the other sign",
 		func(ctx SpecContext, before, expr, loops, expected string, dropped ...string) {
 			program := func(lines, last string) string {
-				return "func f() f64 {\n" + before + lines + "    " + last + "\n}"
+				return "func total(s series u32) f64 { return f64(s[0]) }\n" +
+					"func f() f64 {\n" + before + lines + "    " + last + "\n}"
 			}
 			res := rewrite(
 				ctx, v1.Source{Text: program("", expr), Form: v1.FormProgram},
@@ -182,6 +183,14 @@ var _ = Describe("Casts", func() {
 				"        cast_out[cast_i] = u32(cast_v)\n"+
 				"    }\n",
 			"s $= cast_out"),
+		Entry("an argument of a call", "    a series i32 := [3]\n",
+			"return total(series u32(a))",
+			"    cast_in := a\n"+
+				"    cast_out := [u32(0)][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = u32(cast_v)\n"+
+				"    }\n",
+			"return total(cast_out)"),
 		Entry("the series of a loop", "    a series i32 := [3]\n    n := u32(0)\n",
 			"for i, v := series u32(a) { n += v }",
 			"    cast_in := a\n"+
@@ -235,7 +244,12 @@ var _ = Describe("Casts", func() {
 			res := rewrite(ctx, v1.Source{
 				Text: "func f() {\n    n := 0\n    a series i64 := [3, 4]\n    " +
 					strings.ReplaceAll(lines, "\n", "\n    ") + "\n}\n" +
-					"func g() {\n    a series i64 := [3]\n    a[0] = 1\n}",
+					"func g() {\n    a series i64 := [3]\n    a[0] = 1\n}\n" +
+					"func fill(s series i64) {\n    b := s\n    b[0] = 1\n}\n" +
+					"func pass(n i64, s series i64) {\n    fill(s)\n}\n" +
+					"func put(s series u64) i64 {\n    s[0] = 1\n    return 1\n}\n" +
+					"func first(s series i64) i64 {\n    return s[0]\n}\n" +
+					"func get(s series u64) i64 {\n    return i64(s[0])\n}",
 				Form: v1.FormProgram,
 			})
 			var texts []string
@@ -271,6 +285,14 @@ var _ = Describe("Casts", func() {
 			"for i, v := series u64(a) { a[1] = 9 }", true),
 		Entry("a write in the next run",
 			"s $= a\ns[0] = n\nt $= series u64(s)", true),
+		Entry("a function that writes the source",
+			"t := series u64(a)\nfill(a)", true),
+		Entry("a function that writes its input through another one",
+			"t := series i64 ms(a)\npass(1, a)", true),
+		Entry("a function that writes the cast itself",
+			"n = put(series u64(a))", true),
+		Entry("a function that only reads", "t := series u64(a)\nn = first(a)", false),
+		Entry("a function that reads the cast itself", "n = get(series u64(a))", false),
 		Entry("an Arc that only reads", "t := series u64(a)\nn = i64(t[0])", false),
 		Entry("a write before the cast", "a[0] = 9\nt := series u64(a)", false),
 		Entry("a write to another series",
@@ -346,6 +368,18 @@ var _ = Describe("Casts", func() {
 			Text: "series u64 ms(a)", NewText: "u64 ms(u64(cast_v)) for each element",
 			From: "hz", To: "ms", Rate: true, Line: 8, Column: 9,
 		}}))
+	})
+
+	It("Should warn when a series goes to a module of another text", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "import other\nfunc f() {\n    a := [1]\n" +
+				"    t := series i64 ms(a)\n    other.fill(a)\n}",
+		})
+		Expect(res.Casts).To(HaveLen(1))
+		Expect(res.Casts[0].Shared).To(BeTrue())
 	})
 
 	It("Should give one warning for a unit and a shared series", func(ctx SpecContext) {

@@ -43,35 +43,37 @@ func BenchmarkRewrite(b *testing.B) {
 	}
 }
 
-// BenchmarkCasts rewrites a calculation of lines statements, 100 of which cast a
-// rate to a time span.
+// BenchmarkCasts rewrites a calculation of lines statements, 100 of which cast a rate
+// to
+// a time span, or a series whose elements the text writes.
 func BenchmarkCasts(b *testing.B) {
 	ctx := context.Background()
-	for _, lines := range []int{100, 1_000, 10_000} {
-		b.Run(fmt.Sprintf("lines=%d", lines), func(b *testing.B) {
-			w, src := benchRewrite(ctx, b, lines-100, 0)
-			src.Text = strings.Repeat("_ := i64 ms(10hz)\n", 100) + src.Text
-			for i := range 100 {
-				src.Text = strings.Replace(
-					src.Text,
-					"_ :=",
-					fmt.Sprintf("d%d :=", i),
-					1,
-				)
-			}
-			c := v1.Casts{Renames: w.Renames, Ambient: w.Ambient}
-			b.ReportAllocs()
-			b.ResetTimer()
-			for range b.N {
-				res, err := c.RewriteAll(ctx, []v1.Source{src})
-				if err != nil {
-					b.Fatal(err)
+	for _, cast := range []struct{ kind, text string }{
+		{kind: "rate", text: "i64 ms(10hz)"},
+		{kind: "series", text: "series i64 ms(xs)"},
+	} {
+		for _, lines := range []int{100, 1_000, 10_000} {
+			b.Run(fmt.Sprintf("%s/lines=%d", cast.kind, lines), func(b *testing.B) {
+				w, src := benchRewrite(ctx, b, lines-100, 0)
+				head := "xs series i64 := [1, 2]\n"
+				for i := range 100 {
+					head += fmt.Sprintf("d%d := %s\n", i, cast.text)
 				}
-				if len(res[0].Casts) != 100 {
-					b.Fatalf("rewrote %d casts, not 100", len(res[0].Casts))
+				src.Text = head + "xs[0] = 3\n" + src.Text
+				c := v1.Casts{Renames: w.Renames, Ambient: w.Ambient}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					res, err := c.RewriteAll(ctx, []v1.Source{src})
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(res[0].Casts) != 100 {
+						b.Fatalf("rewrote %d casts, not 100", len(res[0].Casts))
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

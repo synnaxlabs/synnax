@@ -203,12 +203,13 @@ func isUnder(node, root antlr.Tree) bool {
 	return false
 }
 
-// callsBefore reports whether node has a call of a function other than len that starts
+// callsBefore reports whether node has a call of a function other than len that runs
 // before the token at index. With an index under 0, it reports any such call.
 func callsBefore(node antlr.Tree, index int) bool {
 	if call, ok := node.(parser.IPostfixExpressionContext); ok &&
-		(index < 0 || call.GetStart().GetTokenIndex() < index) &&
 		len(call.AllFunctionCallSuffix()) > 0 &&
+		(index < 0 ||
+			call.FunctionCallSuffix(0).GetStop().GetTokenIndex() < index) &&
 		call.PrimaryExpression().GetText() != "len" {
 		return true
 	}
