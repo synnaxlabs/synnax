@@ -536,6 +536,27 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
+		DescribeTable("Should connect to a Core that accepts only one group",
+			func(ctx SpecContext, group tls.CurveID) {
+				server.Close()
+				server = httptest.NewUnstartedServer(router)
+				server.TLS = &tls.Config{CurvePreferences: []tls.CurveID{group}}
+				server.StartTLS()
+				cfg.TrustAnchorsPEM = func() ([]byte, error) {
+					return pem.EncodeToMemory(&pem.Block{
+						Type:  "CERTIFICATE",
+						Bytes: server.Certificate().Raw,
+					}), nil
+				}
+				serve(ctx, server, "127.0.0.1")
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+				Expect(logIn(ctx, "my-long-password")).To(Succeed())
+			},
+			Entry("MLKEM1024, as cnsa2 does", tls.MLKEM1024, SpecTimeout(time.Minute)),
+			Entry("X25519MLKEM768", tls.X25519MLKEM768, SpecTimeout(time.Minute)),
+			Entry("X25519", tls.X25519, SpecTimeout(time.Minute)),
+		)
+
 		It("Should send nothing to a server with a certificate from another CA", func(
 			ctx SpecContext,
 		) {
