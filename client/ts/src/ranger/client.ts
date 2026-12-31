@@ -323,6 +323,9 @@ export class Client extends query.Retriever<
   /** The sequence of the last mark of each parent, so a read keeps newer marks. */
   private readonly marks = new Map<Key, number>();
   private markSeq = 0;
+  private readingParents = false;
+  /** A change needs a read of the parents that begins after it. */
+  private parentsStale = false;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -360,8 +363,8 @@ export class Client extends query.Retriever<
     // places under a parent marks the parent here. A move or a delete can take the last
     // child from a parent, so either reads the marked ranges again. The read runs off
     // the stream, so it does not hold back later changes.
-    const readParents = () =>
-      void this.readParents().catch((exc: unknown) => {
+    const refreshParents = () =>
+      void this.refreshParents((exc) => {
         // The next reconnect reads the ranges again.
         if (query.isOffline(exc)) return;
         cache.onError(
@@ -384,7 +387,7 @@ export class Client extends query.Retriever<
             if (actions.changesField(action, ["parent"])) moved = true;
           }),
         );
-        if (moved) readParents();
+        if (moved) refreshParents();
         // An attach announces no commits, as they can name projects that this user
         // cannot see. A read returns the ones that they can.
         attached.onChange(
@@ -400,7 +403,7 @@ export class Client extends query.Retriever<
       channel: DELETE_CHANNEL_NAME,
       records: "ranges",
       schema: keyZ,
-      onChange: readParents,
+      onChange: refreshParents,
     });
     const single = cache.queries<Key, Range, Key, Range>({
       name: "range",
@@ -590,6 +593,23 @@ export class Client extends query.Retriever<
   private markParent(key: Key): void {
     this.marks.set(key, ++this.markSeq);
     this.setHasChildren(key, true);
+  }
+
+  // One read runs at a time, so replies stay in order. The calls that come during a read
+  // share one more read after it, which runs even when the first fails.
+  private async refreshParents(onError: (exc: unknown) => void): Promise<void> {
+    this.parentsStale = true;
+    if (this.readingParents) return;
+    this.readingParents = true;
+    while (this.parentsStale) {
+      this.parentsStale = false;
+      try {
+        await this.readParents();
+      } catch (exc) {
+        onError(exc);
+      }
+    }
+    this.readingParents = false;
   }
 
   // A mark made during the read is newer than what the read returns for that range.

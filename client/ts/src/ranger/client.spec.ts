@@ -122,6 +122,54 @@ describe("ranger.Client", () => {
       expect((await ranges.retrieve(parent.key)).hasChildren).toBe(true);
       expect(send).toHaveBeenCalledTimes(2);
     });
+
+    // Moves two children out of a parent, and holds the reply of the read that the
+    // first move causes until after the second move.
+    const moveTwoDuringRead = async () => {
+      const parent = createPayload({ name: "Parent", hasChildren: true });
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce({ ranges: [parent] })
+        .mockReturnValueOnce(promise)
+        .mockResolvedValue({ ranges: [{ ...parent, hasChildren: false }] });
+      const { ranges, push } = await createStreamedClient(send);
+      await ranges.retrieve(parent.key);
+      const move = async () =>
+        await push(
+          new framer.Frame({
+            [ranger.ACTION_CHANNEL_NAME]: new Series([
+              {
+                key: uuid.create(),
+                dispatchKey: uuid.create(),
+                seq: 1,
+                actions: [ranger.remove({ path: [], key: "parent" })],
+              },
+            ]),
+          }),
+        );
+      await move();
+      await move();
+      const hasChildren = async () => (await ranges.retrieve(parent.key)).hasChildren;
+      return { parent, send, hasChildren, resolve, reject };
+    };
+
+    it("should clear the mark when a second move comes during the read", async () => {
+      const { parent, send, hasChildren, resolve } = await moveTwoDuringRead();
+      resolve({ ranges: [parent] });
+      // The client applies the reply in the microtasks that follow it.
+      await new Promise((resolve) => setTimeout(resolve));
+      await expect.poll(hasChildren).toBe(false);
+      expect(send).toHaveBeenCalledTimes(3);
+    });
+
+    it("should read again after a failed read when a move came during it", async () => {
+      const { send, hasChildren, reject } = await moveTwoDuringRead();
+      expect(send).toHaveBeenCalledTimes(2);
+      reject(new MissingCredentialsError("logged out"));
+      await expect.poll(hasChildren).toBe(false);
+      expect(send).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe("configuration", () => {
