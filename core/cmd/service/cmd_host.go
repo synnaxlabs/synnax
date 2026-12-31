@@ -306,6 +306,9 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 	if err := viper.BindPFlags(cmd.Flags()); err != nil {
 		return err
 	}
+	if err := checkInstallFlags(cmd.Flags()); err != nil {
+		return err
+	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
 	viper.SetDefault(
 		instrumentation.FlagLogFilePath,

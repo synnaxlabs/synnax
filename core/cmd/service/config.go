@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/value"
 	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -41,6 +43,18 @@ var configKeysToExclude = set.New("auto-start", "delayed-start", flagEncrypt)
 // programs on this computer. No key of the config file has that name.
 const flagEncrypt = "encrypt"
 
+// checkInstallFlags returns validate.ErrValidation when a flag that only the install
+// command has gets a value of another type, such as from an environment variable.
+func checkInstallFlags(flags *pflag.FlagSet) error {
+	var err error
+	flags.VisitAll(func(flag *pflag.Flag) {
+		if err == nil && configKeysToExclude.Contains(flag.Name) {
+			err = value.Check(flag)
+		}
+	})
+	return err
+}
+
 // configKeysIfSet contains keys whose value the Core picks at each start when the
 // config file has no line for them: FIPS from the mode of the system, the disk reserve
 // from the size of the disk, and the background disk rate from its version.
@@ -56,6 +70,7 @@ var configKeysIfSet = set.New(
 // disk-reserve, and background-disk-rate only when a flag, an environment variable, or
 // a config file sets them. With --encrypt, the Core serves TLS with a certificate that
 // it makes, and only to programs on this computer, which can also connect without TLS.
+// A setting with a value of another type is an error, because the Core would not start.
 // If a config file already exists, it is preserved to avoid overwriting user-customized
 // settings during reinstallation.
 //
@@ -77,6 +92,9 @@ func WriteConfig(out io.Writer, path string) error {
 		return xfs.OwnByAdmins(path)
 	}
 
+	if err = cmdstart.CheckSettings(); err != nil {
+		return err
+	}
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each
 	// key is read with viper.Get.
 	settings := make(map[string]any)
