@@ -491,7 +491,14 @@ func (s *Service) LogIn(
 			return err
 		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
-		return err
+		if err != nil || method != MethodAPIKey {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(
+			ctx,
+			tx,
+			map[uuid.UUID]telem.TimeStamp{identity.Credential: session.LastActive},
+		)
 	}); err != nil {
 		return Session{}, "", err
 	}
@@ -717,6 +724,8 @@ func (s *Service) rehash(
 	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
 }
 
+// touch stores marks as the last activity of the sessions, and as the last use of the
+// API keys that opened them.
 func (s *Service) touch(
 	ctx context.Context,
 	marks map[SessionKey]telem.TimeStamp,
@@ -733,10 +742,18 @@ func (s *Service) touch(
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
+		uses := make(map[uuid.UUID]telem.TimeStamp, len(sessions))
 		for i := range sessions {
-			sessions[i].LastActive = marks[sessions[i].Key]
+			mark, credential := marks[sessions[i].Key], sessions[i].Credential
+			sessions[i].LastActive = mark
+			uses[credential] = max(uses[credential], mark)
 		}
-		return s.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, tx)
+		if err := s.table.NewCreate().
+			Entries(new(lo.ToSlicePtr(sessions))).
+			Exec(ctx, tx); err != nil || s.cfg.Authenticators.APIKey == nil {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(ctx, tx, uses)
 	})
 }
 

@@ -136,6 +136,9 @@ APIKey struct {
     name          string
     created       timestamp
     expires       timestamp    // the maximum for a key that never expires
+    rotated       timestamp    // when the secret was set
+    last_used     timestamp    // absent when the Core recorded no use
+    created_by    resource.ID  // absent when the Core made the key
 }
 
 OIDCLink struct {
@@ -155,9 +158,12 @@ Invite struct {
 ```
 
 A subject holds one password, any number of API keys, and one link per issuer. A hash
-never leaves the Core. `created` is when the secret of a password or an API key was set,
-and it is the version of that credential (§4.4). A link has no lifecycle of its own, so
-it carries no date.
+never leaves the Core. `created` of a password and `rotated` of an API key are when the
+secret was set, and they are the version of that credential (§4.4). `created` of an API
+key stays as it was at its creation. An API key also records `created_by` and
+`last_used`. The Core writes `last_used` in the transaction that stores a login or the
+activity of a session, at most once an hour for each key. A link has no lifecycle of its
+own, so it carries no date.
 
 **Passwords.** The username lives here, so a rename edits one field. New passwords use
 PBKDF2 with HMAC-SHA-512 in both modes, and the secrets key of the Core encrypts each

@@ -1314,18 +1314,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
-	pick := func(m auth.Method, a auth.Authenticator) auth.Authenticator {
-		if len(cfg.AuthMethods) > 0 && !slices.Contains(cfg.AuthMethods, m) {
-			return nil
-		}
-		return a
+	accepts := func(m auth.Method) bool {
+		return len(cfg.AuthMethods) == 0 || slices.Contains(cfg.AuthMethods, m)
 	}
-	authenticators := auth.Authenticators{
-		Password: pick(auth.MethodPassword, l.Password),
-		APIKey:   pick(auth.MethodAPIKey, l.APIKey),
+	var authenticators auth.Authenticators
+	if accepts(auth.MethodPassword) {
+		authenticators.Password = l.Password
 	}
-	if len(cfg.OIDCProviders) > 0 {
-		authenticators.OIDC = pick(auth.MethodOIDC, l.OIDC)
+	if accepts(auth.MethodAPIKey) {
+		authenticators.APIKey = l.APIKey
+	}
+	if len(cfg.OIDCProviders) > 0 && accepts(auth.MethodOIDC) {
+		authenticators.OIDC = l.OIDC
 	}
 	if len(authenticators.Methods()) == 0 {
 		return nil, errors.Wrap(
