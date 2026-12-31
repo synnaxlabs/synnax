@@ -16,8 +16,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apilink "github.com/synnaxlabs/synnax/pkg/api/link"
+	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
@@ -412,8 +416,22 @@ var _ = Describe("Service", func() {
 		})
 
 		Describe("The secret", func() {
-			var key link.Key
+			var (
+				key link.Key
+				// checked dispatches through a binder that knows where a change sends
+				// a secret, as the one of the Core does.
+				checked freighter.UnaryHandler[apilink.DispatchRequest, struct{}]
+			)
 			BeforeEach(func(ctx SpecContext) {
+				checked = bind.Write(MustSucceed(bind.NewService(bind.ServiceConfig{
+					IdempotencySecret: svc.IdempotencySecret,
+					Holders:           svc.TaskHolders,
+					DB:                db,
+					RBAC:              svc.RBAC,
+					Held:              apiauth.HeldTables(),
+					Vouched:           apisecret.Vouched(svc.Certificate),
+					Redirects:         MustSucceed(svc.SecretRedirects(db)),
+				})), apiSvc.Dispatch)
 				key = createLink(ctx, func(l *link.Link) {
 					l.Route.Variant = link.DialRoute{
 						Address: net.Address{Host: "core-a.example.com"},
@@ -427,7 +445,7 @@ var _ = Describe("Service", func() {
 				testutil.GrantWrites(ctx, db, svc, u, linkType)
 			})
 			set := func(ctx context.Context, path []string, value any) error {
-				_, err := dispatch(testutil.AuthedCtx(ctx, u), apilink.DispatchRequest{
+				_, err := checked(testutil.AuthedCtx(ctx, u), apilink.DispatchRequest{
 					Key:         key,
 					DispatchKey: "dk-1",
 					Actions: []link.Action{
