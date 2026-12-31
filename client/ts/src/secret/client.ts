@@ -132,7 +132,6 @@ export class Client extends query.Retriever<
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Secret>;
   private readonly dispatcher: actions.Controller<Key, Secret, Action>;
-  private readonly uses: query.Uses<Key, Secret, RetrieveRequest>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -140,15 +139,6 @@ export class Client extends query.Retriever<
       name: "secrets",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    const uses = new query.Uses<Key, Secret, RetrieveRequest>({
-      name: "secret",
-      cache,
-      table: store,
-      key: keyZ,
-      retrieve: async (req) => await this.execRetrieve(req),
-      request: (key) => ({ where: { key }, includeUses: true }),
-      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to a secret reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Secret, Action>({
@@ -167,21 +157,15 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => await uses.fetch(req),
-        // A matching secret whose uses the client does not hold fetches the query
-        // again.
-        matches: (secret, req) =>
-          uses.match(secret, req, matches(LINES, secret, req.where)),
+        fetch: async (req) => await this.execRetrieve(req),
+        matches: (secret, req) => matches(LINES, secret, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
-        triggers: [uses.trigger],
       },
-      compose: (record, q) => uses.compose(record, q),
-      single: uses.single,
+      uses: { key: keyZ, type: TYPE_RESOURCE_ID.type },
     });
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.uses = uses;
   }
 
   /**
@@ -209,7 +193,7 @@ export class Client extends query.Retriever<
       return { ...s, key };
     });
     const res = await query.optimistic({
-      rollbacks: [this.uses.created(created)],
+      rollbacks: [this.created(created)],
       commit: async () =>
         await this.cfg.unary.send(
           "/secret/create",
