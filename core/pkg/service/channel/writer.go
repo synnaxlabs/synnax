@@ -581,8 +581,9 @@ func validateName(ch Channel) error {
 }
 
 // takeHandle gives ch, a new channel with a name and no handle, the handle that its
-// name gives. It returns a validation error when ch has neither, or when the name holds
-// no letter or digit of a handle.
+// name gives. It adds no number to a taken handle, as other records do: a second
+// channel would split the data of a test. It returns a validation error when ch has
+// neither, or when the name holds no letter or digit of a handle.
 func takeHandle(ch *Channel) error {
 	if ch.Handle != "" {
 		return nil
