@@ -1085,15 +1085,22 @@ func (s *Service) buildAutomation(
 		b.err = scope.guard.Check(ctx, nil)
 	}
 	reads, writes := channelKeys(held)
-	b.named = named(scope.named, held)
+	used := held
+	if graph {
+		// The lists of a graph leave out the channels that its nodes hold, but the
+		// program takes those in a unit too.
+		used = programChannels(program.IR, false)
+	}
+	b.named = named(scope.named, used)
 	if b.err == nil {
 		texts, err := s.buildModules(ctx, snap, b)
 		if err != nil {
 			return err
 		}
 		if b.err == nil {
+			usedReads, usedWrites := channelKeys(used)
 			if b.units, err = s.checkedUnits(
-				ctx, snap, b.lookups, slices.Concat(reads, writes), texts,
+				ctx, snap, b.lookups, slices.Concat(usedReads, usedWrites), texts,
 			); err != nil {
 				return err
 			}
