@@ -228,6 +228,61 @@ class TestFailedOpen:
 
 
 @asynccontextmanager
+async def _silent_server(host: str) -> AsyncIterator[tuple[URL, asyncio.Event]]:
+    """Serves streams that it never acks, and stops reading, so it never answers the
+    closing handshake. Sets the event once the client drops the connection."""
+    dropped = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handler(ws: AsyncServerConnection) -> None:
+        ws.transport.pause_reading()
+        await release.wait()
+        ws.transport.resume_reading()
+        await ws.wait_closed()
+        dropped.set()
+
+    async with async_serve(handler, host, 0) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        try:
+            yield URL(host=host, port=port), dropped
+        finally:
+            release.set()
+            async with asyncio.timeout(5):
+                await dropped.wait()
+
+
+@pytest.mark.asyncio
+class TestOpenTimeout:
+    async def test_async(self, host: str) -> None:
+        """Should raise TimeoutError and drop the connection at once when the server
+        does not ack the open in time."""
+        async with _silent_server(host) as (url, _):
+            client = create_async_ws_client(url, open_timeout=0.5)
+            # Less than the time that the closing handshake waits for the server.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError, match="to open the stream"):
+                    await client.stream("/", Empty, Empty)
+
+    async def test_sync(self, host: str) -> None:
+        """Should raise TimeoutError and drop the connection at once when the server
+        does not ack the open in time."""
+        async with _silent_server(host) as (url, _):
+            client = create_ws_client(url, open_timeout=0.5)
+            # Less than the time that the closing handshake waits for the server.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError, match="to open the stream"):
+                    await asyncio.to_thread(client.stream, "/", Empty, Empty)
+
+    async def test_with_codec(self, host: str) -> None:
+        """Should keep the limit in a client with another codec."""
+        async with _silent_server(host) as (url, _):
+            client = create_async_ws_client(url, open_timeout=0.5)
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError, match="to open the stream"):
+                    await client.with_codec(JSONCodec()).stream("/", Empty, Empty)
+
+
+@asynccontextmanager
 async def _stalled_stream(
     host: str,
 ) -> AsyncIterator[tuple[Stream[Empty, Empty], AsyncServerConnection]]:

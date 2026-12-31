@@ -247,10 +247,16 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
 
-    async def receive_open_ack(self) -> None:
-        """Waits for the server to ack the open. Closes the connection on failure."""
+    async def receive_open_ack(self, end: float | None) -> None:
+        """Waits until end, in time.monotonic seconds, for the server to ack the open.
+        None sets no limit. Closes the connection on failure."""
         try:
-            msg = await self._next(None)
+            try:
+                msg = await self._next(end)
+            except TimeoutError as e:
+                # The closing handshake would hold the caller on a hung server.
+                self._internal.transport.abort()
+                raise TimeoutError(_OPEN_TIMEOUT_MSG) from e
             _check_open_ack(self._registry, self._encoder.decode(msg, Message))
             _drop_ping_timeout(self._internal, self._liveness)
         except asyncio.CancelledError:
@@ -420,6 +426,12 @@ def _drop_ping_timeout(
             event.set()
 
 
+def _deadline(timeout: float | None) -> float | None:
+    return None if timeout is None else time.monotonic() + timeout
+
+
+_OPEN_TIMEOUT_MSG = "timed out while waiting for the server to open the stream"
+_DEFAULT_OPEN_TIMEOUT = 10.0
 _DEFAULT_MAX_SIZE = 2**20
 _DEFAULT_RECEIVE_LIMIT = 2**28
 _NO_KEEP_ALIVE = KeepAlive(interval=0)
@@ -510,10 +522,16 @@ class SyncWebsocketStream(Stream[RQ, RS]):
                 self._fail(e)
         return bool(self._inbox)
 
-    def receive_open_ack(self) -> None:
-        """Waits for the server to ack the open. Closes the connection on failure."""
+    def receive_open_ack(self, end: float | None) -> None:
+        """Waits until end, in time.monotonic seconds, for the server to ack the open.
+        None sets no limit. Closes the connection on failure."""
         try:
-            msg = self._next(None)
+            try:
+                msg = self._next(None if end is None else end - time.monotonic())
+            except TimeoutError as e:
+                # The closing handshake would hold the caller on a hung server.
+                self._internal.close_socket()
+                raise TimeoutError(_OPEN_TIMEOUT_MSG) from e
             _check_open_ack(self._registry, self._encoder.decode(msg, self._res_msg_t))
             _drop_ping_timeout(self._internal, self._liveness)
         except BaseException:
@@ -705,6 +723,7 @@ class _Base:
     _ssl_context: ssl.SSLContext | None
     _proxy: str | None
     _keep_alive: KeepAlive
+    _open_timeout: float | None
     _kwargs: dict[str, Any]
 
     def __init__(
@@ -717,6 +736,7 @@ class _Base:
         receive_limit: int = _DEFAULT_RECEIVE_LIMIT,
         ssl_context: ssl.SSLContext | None = None,
         keep_alive: KeepAlive = _NO_KEEP_ALIVE,
+        open_timeout: float | None = _DEFAULT_OPEN_TIMEOUT,
         **kwargs: Any,
     ) -> None:
         """
@@ -733,6 +753,9 @@ class _Base:
         :param keep_alive: Detects a stream that stalls. Defaults to no keep-alives. A
             stream to a server that sends keep-alives ignores the ping timeout in
             kwargs.
+        :param open_timeout: The seconds that a stream may take to open, from the dial
+            to the server's open ack. A stream that takes longer raises TimeoutError.
+            None sets no limit.
         :param kwargs: Options for the websockets connect function.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
@@ -741,6 +764,7 @@ class _Base:
         # Runs the init of the middleware collector that the subclass mixes in.
         super().__init__()
         self._keep_alive = keep_alive
+        self._open_timeout = open_timeout
         self._encoder = encoder
         self._registry = registry
         self._ssl_context = ssl_context
@@ -761,6 +785,7 @@ class _Base:
             receive_limit=self._receive_limit,
             ssl_context=self._ssl_context,
             keep_alive=self._keep_alive,
+            open_timeout=self._open_timeout,
             **self._kwargs,
         )
 
@@ -789,12 +814,14 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
 
         async def finalizer(ctx: Context) -> Context:
             out_ctx = Context(protocol="websocket", target=target, role="client")
+            end = _deadline(self._open_timeout)
             ws = await connect(
                 self._url(target),
                 additional_headers=self.additional_headers(ctx.params),
                 max_size=self._max_message_size,
                 ssl=self._ssl_context,
                 proxy=self._proxy,
+                open_timeout=self._open_timeout,
                 **self._kwargs,
             )
             socket = AsyncWebsocketStream[RQ, RS](
@@ -805,7 +832,7 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
                 liveness=self._liveness(target),
                 receive_limit=self._receive_limit,
             )
-            await socket.receive_open_ack()
+            await socket.receive_open_ack(end)
             socket_container[0] = socket
             return out_ctx
 
@@ -843,6 +870,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
 
         def finalizer(ctx: Context) -> Context:
             out_ctx = Context(protocol="websocket", target=target, role="client")
+            end = _deadline(self._open_timeout)
             connector = sync_connect(
                 self._url(target),
                 additional_headers=self.additional_headers(ctx.params),
@@ -850,6 +878,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
                 legacy=False,
                 ssl=self._ssl_context,
                 proxy=self._proxy,
+                open_timeout=self._open_timeout,
                 create_connection=_SyncConnection,
                 **self._kwargs,
             )
@@ -861,7 +890,7 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
                 liveness=self._liveness(target),
                 receive_limit=self._receive_limit,
             )
-            socket.receive_open_ack()
+            socket.receive_open_ack(end)
             socket_container[0] = socket
             return out_ctx
 
