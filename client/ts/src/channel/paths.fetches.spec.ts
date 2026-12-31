@@ -111,7 +111,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       const name = `path_${id.create()}`;
       await remote.channels.rename(outside.key, name);
       await expect
-        .poll(() => client.channels.store.get(outside.key)?.name)
+        .poll(() => client.channels.store.get(outside.key)?.handle)
         .toEqual(name);
       await sleep.sleep(SETTLE);
     }
@@ -151,7 +151,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     ]);
     await client.groups.retrieve({ key: other.key });
     const live = client.channels.watch({
-      where: { path: { eq: `${folder.name}.${ch.name}` } },
+      where: { path: { eq: `${folder.name}.${ch.handle}` } },
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
@@ -173,7 +173,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       channel.resourceID(ch.key),
     ]);
     const live = client.channels.watch({
-      where: { path: { eq: `${folder.name}.${ch.name}` } },
+      where: { path: { eq: `${folder.name}.${ch.handle}` } },
     });
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
@@ -196,7 +196,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     });
     const count = await countRequests(client);
     const got = await client.channels.retrieve({ key: ch.key, includePath: true });
-    expect(got.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(got.path).toEqual(`${folder.name}.${ch.handle}`);
     expect(retrievesOf(count, [ch.key])).toEqual([]);
   });
 
@@ -211,7 +211,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       keys.map((key) => client.channels.retrieve({ key, includePath: true })),
     );
     expect(got.map(({ path }) => path)).toEqual(
-      chs.map((ch, i) => `${folders[i].name}.${ch.name}`),
+      chs.map((ch, i) => `${folders[i].name}.${ch.handle}`),
     );
     expect(retrievesOf(count, keys)).toHaveLength(1);
   });
@@ -228,9 +228,9 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       }),
     );
     latest = await live.retrieve();
-    expect(latest.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(latest.path).toEqual(`${folder.name}.${ch.handle}`);
     const renamed = id.create();
     await remote.groups.rename(folder.key, renamed);
-    await expect.poll(() => latest?.path).toEqual(`${renamed}.${ch.name}`);
+    await expect.poll(() => latest?.path).toEqual(`${renamed}.${ch.handle}`);
   });
 });

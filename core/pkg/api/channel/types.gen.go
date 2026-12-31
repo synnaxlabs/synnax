@@ -26,7 +26,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
+var validatePattern0 = regexp.MustCompile("^([A-Za-z_][A-Za-z0-9_-]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
@@ -34,8 +36,12 @@ var validatePattern0 = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_-]*$")
 type Channel struct {
 	// Key is the unique identifier for this channel, automatically assigned by Synnax.
 	Key servicechannel.Key `json:"key" msgpack:"key"`
-	// Handle names the channel in paths, Arc programs, files, and scripts.
-	Handle servicechannel.Handle `json:"handle" msgpack:"handle"`
+	// Handle names the channel in paths, Arc programs, files, and scripts. In a create,
+	// an empty handle asks the Core to make one from the name.
+	Handle string `json:"handle" msgpack:"handle"`
+	// Name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel. Mostly for
 	// internal use.
 	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
@@ -60,8 +66,6 @@ type Channel struct {
 	// joined by '.'. It is filled only when a retrieve request asks for it, and only
 	// when the caller can retrieve every folder on it.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
-	// Description is free text that says what the channel holds.
-	Description string `json:"description" msgpack:"description"`
 	// Calculated is true if a calculation writes the channel, whether or not the caller
 	// can retrieve the calculation.
 	Calculated bool `json:"calculated" msgpack:"calculated"`
@@ -87,8 +91,8 @@ func (c Channel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.MaxLength("handle", c.Handle, 128)
-	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
-	v.MaxLength("description", c.Description, 1024)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^([A-Za-z_][A-Za-z0-9_-]*)?$")
+	v.MaxLength("name", c.Name, 1024)
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
 	}
@@ -164,7 +168,7 @@ func (c Cursor) Validate() error {
 		v.MaxLength("handle", *c.Handle, 128)
 	}
 	if c.Handle != nil {
-		v.Ternary("handle", !validatePattern0.MatchString(string(*c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
+		v.Ternary("handle", !validatePattern1.MatchString(string(*c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
 	}
 	return v.Error()
 }

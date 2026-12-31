@@ -47,11 +47,11 @@ describe("framer.Frame", () => {
       const SERIES = new Series({ data: new Float32Array([1, 2, 3]) });
 
       test.each<[string, channel.PrimitiveParams, Series | Series[], number, string]>([
-        ["names", ["a", "b"], [SERIES, SERIES], 6, "name"],
+        ["names", ["a", "b"], [SERIES, SERIES], 6, "path"],
         ["keys", [12, 13], [SERIES, SERIES], 6, "key"],
-        ["a name and a list", "a", [SERIES], 3, "name"],
+        ["a name and a list", "a", [SERIES], 3, "path"],
         ["a key and a list", 12, [SERIES], 3, "key"],
-        ["a name and one series", "a", SERIES, 3, "name"],
+        ["a name and one series", "a", SERIES, 3, "path"],
         ["a key and one series", 12, SERIES, 3, "key"],
       ])("from %s", (_, columns, series, length, colType) => {
         const f = new framer.Frame(columns, series);

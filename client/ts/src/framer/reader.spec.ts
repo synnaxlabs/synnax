@@ -41,9 +41,9 @@ describe("Reader", () => {
     it("should read channels by name in the order given, each with its own times", async () => {
       const a = await createSamples(0, 1, 3, 4);
       const b = await createSamples(2, 4);
-      const csv = await client.readCSV(timeRange(0, 10), [b.name, a.name]);
+      const csv = await client.readCSV(timeRange(0, 10), [b.handle, a.handle]);
       expect(await new Response(csv).text()).toBe(
-        `time,${b.name},${a.name}\n` +
+        `time,${b.handle},${a.handle}\n` +
           "0,,0\n" +
           "1000000001,,1\n" +
           "2000000002,2,\n" +
@@ -108,7 +108,7 @@ describe("Reader", () => {
       ]);
       const lines = (await new Response(csv).text()).split("\n");
       const expected = [
-        `time,${dense.name},${sparse.name}`,
+        `time,${dense.handle},${sparse.handle}`,
         ...Array.from({ length: COUNT }, (_, i) => {
           const s = i + 1;
           return `${stamp(s)},${s},${s % STEP === 0 ? s : ""}`;

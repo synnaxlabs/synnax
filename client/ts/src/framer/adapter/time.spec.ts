@@ -54,7 +54,7 @@ const retrieveChannels: ChannelRetriever = async (params) => {
     channel.Key | channel.Path
   >;
   return [CLOCK, DATA, CALC].filter(
-    (ch) => wanted.includes(ch.key) || wanted.includes(ch.name),
+    (ch) => wanted.includes(ch.key) || wanted.includes(ch.handle),
   );
 };
 

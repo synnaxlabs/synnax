@@ -98,9 +98,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const local = await createCurrentClient();
     const ch = await createChannel(local);
     const count = await countRequests(local);
-    const found = await local.channels.lookUp([ch.name, ch.key, ch.name]);
+    const found = await local.channels.lookUp([ch.handle, ch.key, ch.handle]);
     expect(found.map(({ key }) => key)).toEqual([ch.key, ch.key, ch.key]);
-    expect((await local.channels.retrieve(ch.name)).key).toEqual(ch.key);
+    expect((await local.channels.retrieve(ch.handle)).key).toEqual(ch.key);
     expect(retrieves(count)).toEqual(0);
   });
 
@@ -122,9 +122,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       scope: "channel",
     });
     const ch = await createChannel(local, undefined, folder);
-    await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.name}`]);
+    await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.handle}`]);
     const count = await countRequests(local);
-    const [found] = await local.channels.lookUp([`Cafe\u0301_${suffix}.${ch.name}`]);
+    const [found] = await local.channels.lookUp([`Cafe\u0301_${suffix}.${ch.handle}`]);
     expect(found.key).toEqual(ch.key);
     expect(retrieves(count)).toEqual(0);
   });
@@ -132,7 +132,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
   it("should send a path through a folder that the client does not hold to the Core once", async () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
-    const path = `${folder.name}.${ch.name}`;
+    const path = `${folder.name}.${ch.handle}`;
     // This client holds the channel, but not its folder.
     const local = await createCurrentClient();
     await local.channels.retrieve(ch.key);
@@ -154,10 +154,10 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     await local.channels.retrieve(ch.key);
     const top = await createChannel(local);
     const count = await countRequests(local);
-    const [, found] = await local.channels.lookUp([top.name, ch.key], {
+    const [, found] = await local.channels.lookUp([top.handle, ch.key], {
       includePath: true,
     });
-    expect(found.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(found.path).toEqual(`${folder.name}.${ch.handle}`);
     expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);
   });
@@ -165,7 +165,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
   it("should report no failed read of the folders while the client is offline", async () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
-    const path = `${folder.name}.${ch.name}`;
+    const path = `${folder.name}.${ch.handle}`;
     const onInternalError = vi.fn();
     const local = await createCurrentClient({ onInternalError });
     let offline = true;
@@ -193,8 +193,8 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const local = createTestClient({ cache: false });
     const ch = await createChannel(local);
     const send = spyOnSend(local);
-    await local.channels.lookUp([ch.name]);
-    await local.channels.lookUp([ch.name]);
+    await local.channels.lookUp([ch.handle]);
+    await local.channels.lookUp([ch.handle]);
     expect(requestsTo(send, "/channel/retrieve")).toHaveLength(2);
   });
 
@@ -203,12 +203,12 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const first = await createChannel(remote, undefined, folder);
     const second = await createChannel(remote, undefined, folder);
     const local = await createCurrentClient();
-    await local.channels.lookUp([`${folder.name}.${first.name}`]);
+    await local.channels.lookUp([`${folder.name}.${first.handle}`]);
     await waitForFolders(local, folder);
     // The client holds the folder, and holds the second channel only by its key.
     await local.channels.retrieve(second.key);
     const count = await countRequests(local);
-    const path = `${folder.name}.${second.name}`;
+    const path = `${folder.name}.${second.handle}`;
     await local.channels.lookUp([path]);
     expect(retrieves(count)).toEqual(1);
     await count.clear();
@@ -220,7 +220,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
   it("should keep the answer of the Core when the read of the folders fails", async () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
-    const path = `${folder.name}.${ch.name}`;
+    const path = `${folder.name}.${ch.handle}`;
     const onInternalError = vi.fn();
     const local = await createCurrentClient({ onInternalError });
     const refused = new Error("refused");
@@ -253,9 +253,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     // A Core with no name rule can hold two channels of one name, and a cache that lags
     // can too.
     local.channels.store.set([
-      new channel.Channel({ ...other.payload, name: ch.name }),
+      new channel.Channel({ ...other.payload, name: ch.handle }),
     ]);
-    const [found] = await local.channels.lookUp([ch.name]);
+    const [found] = await local.channels.lookUp([ch.handle]);
     expect(found.key).toEqual(ch.key);
     expect(retrieves(count)).toEqual(1);
   });
@@ -266,15 +266,15 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const local = await createCurrentClient();
     const cached = await createChannel(local);
     const count = await countRequests(local);
-    const lookups = [cached.name, missed.name, cached.key];
+    const lookups = [cached.handle, missed.handle, cached.key];
     const found = await local.channels.lookUp(lookups);
     expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key, cached.key]);
     expect(ownRetrieves(count)).toEqual([
       {
         where: {
           or: [
-            { path: { eq: cached.name } },
-            { path: { eq: missed.name } },
+            { path: { eq: cached.handle } },
+            { path: { eq: missed.handle } },
             { key: { eq: cached.key } },
           ],
         },
@@ -292,9 +292,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const top = await createChannel(remote);
       const local = await createCurrentClient();
       const paths = [
-        `${folder.name}.${first.name}`,
-        top.name,
-        `${folder.name}.${second.name}`,
+        `${folder.name}.${first.handle}`,
+        top.handle,
+        `${folder.name}.${second.handle}`,
       ];
       const count = await countRequests(local);
       const fromCore = await local.channels.retrieve(paths);
@@ -320,12 +320,12 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const last = await createChannel(remote, undefined, folder);
       // The Core does not keep the order of the lookups.
       const lookups = [
-        `Cafe\u0301_${suffix}.${first.name}`,
+        `Cafe\u0301_${suffix}.${first.handle}`,
         last.key,
-        top.name,
-        `${folder.name}.${first.name}`,
-        `${folder.name}.${last.name}`,
-        top.name,
+        top.handle,
+        `${folder.name}.${first.handle}`,
+        `${folder.name}.${last.handle}`,
+        top.handle,
       ];
       const want = [first.key, last.key, top.key];
       const keysOf = async (c: Synnax) =>
@@ -345,11 +345,11 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const cached = await createChannel(local);
       const absent = `ch_${id.create()}`;
       const count = await countRequests(local);
-      const found = await local.channels.retrieve([cached.name, missed.name, absent]);
+      const found = await local.channels.retrieve([cached.handle, missed.handle, absent]);
       expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key]);
       expect(ownRetrieves(count)).toEqual([
         {
-          where: { path: { in: [cached.name, missed.name, absent] } },
+          where: { path: { in: [cached.handle, missed.handle, absent] } },
           includePath: true,
         },
       ]);
@@ -362,9 +362,9 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const top = await createChannel(local);
       const count = await countRequests(local);
       local.channels.store.set([
-        new channel.Channel({ ...other.payload, name: ch.name }),
+        new channel.Channel({ ...other.payload, name: ch.handle }),
       ]);
-      const found = await local.channels.retrieve([top.name, ch.name]);
+      const found = await local.channels.retrieve([top.handle, ch.handle]);
       expect(found.map(({ key }) => key)).toEqual([top.key, ch.key]);
       expect(retrieves(count)).toEqual(1);
     });
@@ -375,19 +375,19 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const ch = await createChannel(local);
       const top = await createChannel(local);
       const hold = holdRequests(local, "/channel/dispatch");
-      const renaming = local.channels.rename(ch.key, other.name);
+      const renaming = local.channels.rename(ch.key, other.handle);
       await expect
-        .poll(() => local.channels.store.get(ch.key)?.name)
-        .toEqual(other.name);
+        .poll(() => local.channels.store.get(ch.key)?.handle)
+        .toEqual(other.handle);
       const count = await countRequests(local);
-      const found = await local.channels.retrieve([top.name, other.name]);
+      const found = await local.channels.retrieve([top.handle, other.handle]);
       expect(found.map(({ key }) => key)).toEqual([top.key, other.key]);
       expect(retrieves(count)).toEqual(1);
       hold.release();
       await expect(renaming).rejects.toThrow(
         new PathError(
           ["0", "name"],
-          new ValidationError(`a channel named ${other.name} already exists`),
+          new ValidationError(`a channel named ${other.handle} already exists`),
         ),
       );
     });
@@ -396,8 +396,8 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const local = createTestClient({ cache: false });
       const ch = await createChannel(local);
       const send = spyOnSend(local);
-      await local.channels.retrieve([ch.name]);
-      await local.channels.retrieve([ch.name]);
+      await local.channels.retrieve([ch.handle]);
+      await local.channels.retrieve([ch.handle]);
       expect(requestsTo(send, "/channel/retrieve")).toHaveLength(2);
     });
   });
@@ -408,19 +408,19 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const local = await createCurrentClient();
       const ch = await createChannel(local);
       const hold = holdRequests(local, "/channel/dispatch");
-      const renaming = local.channels.rename(ch.key, other.name);
+      const renaming = local.channels.rename(ch.key, other.handle);
       await expect
-        .poll(() => local.channels.store.get(ch.key)?.name)
-        .toEqual(other.name);
+        .poll(() => local.channels.store.get(ch.key)?.handle)
+        .toEqual(other.handle);
       const count = await countRequests(local);
-      const [found] = await local.channels.lookUp([other.name]);
+      const [found] = await local.channels.lookUp([other.handle]);
       expect(found.key).toEqual(other.key);
       expect(retrieves(count)).toEqual(1);
       hold.release();
       await expect(renaming).rejects.toThrow(
         new PathError(
           ["0", "name"],
-          new ValidationError(`a channel named ${other.name} already exists`),
+          new ValidationError(`a channel named ${other.handle} already exists`),
         ),
       );
     });
@@ -428,7 +428,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     it("should send a path that a pending folder rename gives to the Core", async () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
-      const path = `${folder.name}.${ch.name}`;
+      const path = `${folder.name}.${ch.handle}`;
       const local = await createCurrentClient();
       await local.channels.lookUp([path]);
       await waitForFolders(local, folder);
@@ -439,7 +439,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         .poll(() => local.groups.store.get(folder.key)?.name)
         .toEqual(renamed);
       const count = await countRequests(local);
-      const moved = `${renamed}.${ch.name}`;
+      const moved = `${renamed}.${ch.handle}`;
       await expect(local.channels.lookUp([moved])).rejects.toThrow(
         new NotFoundError(`${moved} does not exist. Did you mean ${path}?`),
       );
@@ -458,7 +458,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
       const local = await createCurrentClient();
-      const path = `${folder.name}.${ch.name}`;
+      const path = `${folder.name}.${ch.handle}`;
       expect((await local.channels.lookUp([path]))[0].key).toEqual(ch.key);
       await waitForFolders(local, folder);
       return { local, folder, ch, path };
@@ -468,7 +468,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const { local, folder, ch, path } = await createLookedUp();
       const renamed = `ch_${id.create()}`;
       await remote.channels.rename(ch.key, renamed);
-      await expect.poll(() => local.channels.store.get(ch.key)?.name).toEqual(renamed);
+      await expect.poll(() => local.channels.store.get(ch.key)?.handle).toEqual(renamed);
       const count = await countRequests(local);
       const [found] = await local.channels.lookUp([`${folder.name}.${renamed}`]);
       expect(found.key).toEqual(ch.key);
@@ -482,7 +482,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     it("should send the old path of a channel moved to another folder to the Core, where it fails", async () => {
       const { local, ch, path } = await createLookedUp();
       const into = await createFolder(remote);
-      const moved = `${into.name}.${ch.name}`;
+      const moved = `${into.name}.${ch.handle}`;
       await remote.batch.send(remote.channels.setGroupRequest(ch.key, into.key));
       await expect
         .poll(() => local.channels.store.get(ch.key)?.group)
@@ -510,12 +510,12 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(
-          `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
+          `${path} does not exist. Did you mean ${renamed}.${ch.handle}?`,
         ),
       );
       expect(retrieves(count)).toEqual(1);
       await count.clear();
-      const [found] = await local.channels.lookUp([`${renamed}.${ch.name}`]);
+      const [found] = await local.channels.lookUp([`${renamed}.${ch.handle}`]);
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
     });
@@ -565,7 +565,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     it("should open a streamer on a path again with no lookup", async () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
-      const path = `${folder.name}.${ch.name}`;
+      const path = `${folder.name}.${ch.handle}`;
       const local = await createCurrentClient();
       (await local.openStreamer([path])).close();
       await waitForFolders(local, folder);

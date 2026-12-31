@@ -140,25 +140,25 @@ class MoveChannelsChange(BaseModel):
     group: group_.Key | None = None
 
 
-class RenameChannelChange(BaseModel):
-    """Renames a channel, and heals the tombstone at its new path. In the same write, it
-    can set the description and the data type of the channel. When the Core refuses one
-    of the three, none changes.
+class EditChannelChange(BaseModel):
+    """Changes the handle of a channel, and heals the tombstone at its new path. In the
+    same write, it can set the name and the data type of the channel. When the Core
+    refuses one of the three, none changes.
     """
 
-    type: Literal["rename_channel"] = "rename_channel"
+    type: Literal["edit_channel"] = "edit_channel"
     channel: channel_.Key = Field(ge=0, le=4294967295)
-    name: str
-    description: str | None = None
+    handle: str
+    name: str | None = None
     data_type: telem.DataType | None = None
 
 
-class RenameGroupChange(BaseModel):
-    """Renames a channel folder."""
+class EditGroupChange(BaseModel):
+    """Changes the handle of a channel folder, and so each path below it."""
 
-    type: Literal["rename_group"] = "rename_group"
+    type: Literal["edit_group"] = "edit_group"
     group: group_.Key
-    name: str
+    handle: str
 
 
 class MoveGroupsChange(BaseModel):
@@ -190,8 +190,8 @@ Change = Annotated[
     | DeleteGroupsChange
     | UngroupGroupsChange
     | MoveChannelsChange
-    | RenameChannelChange
-    | RenameGroupChange
+    | EditChannelChange
+    | EditGroupChange
     | MoveGroupsChange
     | MoveToTierChange,
     Field(discriminator="type"),
@@ -282,17 +282,17 @@ class MoveChannelsResponse(BaseModel):
     plan: Plan
 
 
-class RenameChannelResponse(BaseModel):
-    """Answers a rename of a channel."""
+class EditChannelResponse(BaseModel):
+    """Answers an edit of a channel."""
 
-    type: Literal["rename_channel"] = "rename_channel"
+    type: Literal["edit_channel"] = "edit_channel"
     plan: Plan
 
 
-class RenameGroupResponse(BaseModel):
-    """Answers a rename of a channel folder."""
+class EditGroupResponse(BaseModel):
+    """Answers a change of the handle of a channel folder."""
 
-    type: Literal["rename_group"] = "rename_group"
+    type: Literal["edit_group"] = "edit_group"
     plan: Plan
 
 
@@ -323,8 +323,8 @@ Response = Annotated[
     | DeleteGroupsResponse
     | UngroupGroupsResponse
     | MoveChannelsResponse
-    | RenameChannelResponse
-    | RenameGroupResponse
+    | EditChannelResponse
+    | EditGroupResponse
     | MoveGroupsResponse
     | MoveToTierResponse
     | ImportResponse,

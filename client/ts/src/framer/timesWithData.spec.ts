@@ -35,7 +35,7 @@ describe("timesWithData", () => {
       held(50, 52),
     ]);
     const after = { start: TimeStamp.seconds(6), end: TimeStamp.seconds(40) };
-    expect(await client.timesWithData(after, ch.name)).toEqual([held(6, 7)]);
+    expect(await client.timesWithData(after, ch.handle)).toEqual([held(6, 7)]);
   });
 
   it("should give no time ranges for a channel with no stored samples", async () => {
@@ -47,7 +47,7 @@ describe("timesWithData", () => {
     const ch = await newStoredChannel(client);
     const { output } = await client.calculations.create({
       name: id.create(),
-      expression: `return ${ch.name} * 2`,
+      expression: `return ${ch.handle} * 2`,
     });
     await expect(client.timesWithData(TimeRange.MAX, output)).rejects.toThrow(
       "key: a calculated channel stores no samples",

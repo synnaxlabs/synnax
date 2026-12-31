@@ -180,8 +180,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 export const LIST_FIELDS: readonly string[] = [
   "key",
   "handle",
+  "name",
   "data_type",
-  "description",
   "group",
   "project",
 ];

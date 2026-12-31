@@ -100,7 +100,7 @@ export class ReadAdapter {
     const fetched = await retrieveChannels(lookups);
     const adapter = new ReadAdapter(
       retrieveChannels,
-      await ReadUnits.open(unit, lookups, fetched, retrieveChannels),
+      await ReadUnits.open(unit, fetched, retrieveChannels),
     );
     adapter.set(lookups, fetched);
     adapter.advance();
@@ -336,7 +336,6 @@ export class WriteAdapter {
   async adaptUnits(params: UnitParams): Promise<Record<channel.Key, string>> {
     return await unitsOfWrite(
       params,
-      [...this.byLookup.keys()],
       [...this.byKey.values()],
       this.retrieveChannels,
     );

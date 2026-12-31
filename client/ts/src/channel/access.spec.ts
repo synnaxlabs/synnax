@@ -164,7 +164,7 @@ describe("channel", () => {
       const r = await createEmptyRole(client);
       const [, cut] = await client.access.policies.create(
         [kept, lost].map((ch): policy.New => ({
-          name: ch.name,
+          name: ch.handle,
           role: r.key,
           objects: [channel.resourceID(ch.key)],
           actions: ["retrieve"],
@@ -179,7 +179,7 @@ describe("channel", () => {
         new channel.Channel({ ...kept.payload, name: `ch_${id.create()}` }),
       ]);
       await userClient.channels.store.reconcile();
-      expect(userClient.channels.store.get(kept.key)?.name).toEqual(kept.name);
+      expect(userClient.channels.store.get(kept.key)?.name).toEqual(kept.handle);
       expect(userClient.channels.store.status(lost.key)).toEqual("unknown");
     });
   });
@@ -211,7 +211,7 @@ describe("channel", () => {
       await client.channels.rename(ch.key, renamed);
       await grant();
       await expect
-        .poll(async () => (await restricted.channels.retrieve(ch.key)).name, {
+        .poll(async () => (await restricted.channels.retrieve(ch.key)).handle, {
           timeout: 5000,
         })
         .toEqual(renamed);

@@ -188,6 +188,7 @@ Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
     pb.set_key(this->key);
     pb.set_handle(this->handle);
+    pb.set_name(this->name);
     pb.set_leaseholder(this->leaseholder);
     pb.set_data_type(this->data_type.to_proto());
     pb.set_virtual_(this->is_virtual);
@@ -198,7 +199,6 @@ Channel::to_proto() const {
         pb.set_concurrency(v);
     }
     if (this->path.has_value()) pb.set_path(*this->path);
-    pb.set_description(this->description);
     pb.set_unit(this->unit);
     pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
@@ -209,6 +209,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     Channel cpp;
     cpp.key = pb.key();
     cpp.handle = pb.handle();
+    cpp.name = pb.name();
     {
         auto [v, err] = x::pb::narrow<std::uint16_t>(pb.leaseholder());
         if (err) return {{}, err};
@@ -223,7 +224,6 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.concurrency = v;
     }
     if (pb.has_path()) cpp.path = pb.path();
-    cpp.description = pb.description();
     cpp.unit = pb.unit();
     {
         auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());

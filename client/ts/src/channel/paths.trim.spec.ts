@@ -29,7 +29,7 @@ describe("channel paths after a trim", () => {
     });
     onTestFinished(live.onChange(() => {}));
     const { records } = await live.retrieve();
-    expect(records[0].path).toEqual(`${outer.name}.${inner.name}.${ch.name}`);
+    expect(records[0].path).toEqual(`${outer.name}.${inner.name}.${ch.handle}`);
     await client.groups.retrieve({ key: other.key });
     // A trim spares each record read since the last one, so the second trim is the one
     // that drops.

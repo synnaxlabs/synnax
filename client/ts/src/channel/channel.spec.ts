@@ -246,7 +246,7 @@ describe("Channel", () => {
           ],
           { retrieveIfExists: true },
         );
-        expect(created.map((c) => c.name)).toEqual([newName, name]);
+        expect(created.map((c) => c.handle)).toEqual([newName, name]);
         expect(created[1].key).toEqual(channel.key);
       });
     });
@@ -357,7 +357,7 @@ describe("Channel", () => {
         names.map((name) => ({ name, virtual: true, dataType: DataType.FLOAT32 })),
       );
       const results = await client.channels.retrieve({ searchTerm: prefix });
-      expect(results.map((c) => c.name).sort()).toEqual(names);
+      expect(results.map((c) => c.handle).sort()).toEqual(names);
     });
     test("retrieve by where", async () => {
       const prefix = `qry_${id.create()}`;
@@ -390,7 +390,7 @@ describe("Channel", () => {
         { name: `${prefix}_a`, virtual: true, dataType: DataType.FLOAT32 },
         { name: `${prefix}_b`, virtual: true, dataType: DataType.FLOAT32 },
       ]);
-      const res = await client.channels.retrieve([a.name, `${prefix}_[ab]`]);
+      const res = await client.channels.retrieve([a.handle, `${prefix}_[ab]`]);
       expect(res.map((ch) => ch.key)).toEqual([a.key]);
     });
     test("retrieve the output of a calculation as a virtual channel", async () => {
@@ -597,7 +597,7 @@ describe("Channel", () => {
         calculation.setExpression({ expression: "return 2" }),
       );
       const fresh = createTestClient();
-      const channelsWithName = await fresh.channels.retrieve([ch.name]);
+      const channelsWithName = await fresh.channels.retrieve([ch.handle]);
       expect(channelsWithName.length).toEqual(1);
       expect(await expressionOf(fresh, ch)).toEqual("return 2");
     });
@@ -659,7 +659,7 @@ describe("cached reads", () => {
       // Unsubscribed queries hold no frozen answer: repeat retrieves refetch
       // and converge on the remote change once it streams in.
       await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).name)
+        .poll(async () => (await client.channels.retrieve(ch.key)).handle)
         .toBe(renamed);
     });
 
@@ -925,7 +925,7 @@ describe("cached reads", () => {
         await expect
           .poll(() => {
             const cached = client.channels.watch(ch.key).getCached();
-            return query.isLive(cached) && cached.name === renamed;
+            return query.isLive(cached) && cached.handle === renamed;
           })
           .toBe(true);
         expect(handler).toHaveBeenCalled();

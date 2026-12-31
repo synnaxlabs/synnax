@@ -242,40 +242,40 @@ describe("impact", () => {
         .toEqual(g.key);
     });
 
-    it("should rename a channel", async () => {
+    it("should change the handle of a channel", async () => {
       const ch = await newStoredChannel(client);
-      const name = id.create();
-      const change = impact.renameChannel(ch.key, name);
+      const handle = id.create();
+      const change = impact.editChannel(ch.key, handle);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([channel.resourceID(ch.key)]);
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
       await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).name)
-        .toEqual(name);
+        .poll(async () => (await client.channels.retrieve(ch.key)).handle)
+        .toEqual(handle);
     });
 
-    it("should refuse the token of a channel rename to another name", async () => {
+    it("should refuse the token of a change to another channel handle", async () => {
       const ch = await newStoredChannel(client);
       const planned = await client.impact.plan(
-        impact.renameChannel(ch.key, id.create()),
+        impact.editChannel(ch.key, id.create()),
       );
       await expect(
-        client.impact.apply(impact.renameChannel(ch.key, id.create()), {
+        client.impact.apply(impact.editChannel(ch.key, id.create()), {
           token: planned.token,
         }),
       ).rejects.toThrow(PlanChangedError);
     });
 
-    it("should edit the expression of a calculation that names a renamed channel", async () => {
+    it("should edit the expression of a calculation that names a channel with a new handle", async () => {
       const source = await createChannel();
       const calc = await client.calculations.create({
         name: id.create(),
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
-      const name = id.create();
-      const change = impact.renameChannel(source.key, name);
+      const handle = id.create();
+      const change = impact.editChannel(source.key, handle);
       const planned = await client.impact.plan(change);
       expect(planned.entries).toEqual([
         {
@@ -291,21 +291,21 @@ describe("impact", () => {
           async () =>
             (await client.calculations.retrieve({ key: calc.key })).expression,
         )
-        .toEqual(`return ${name} * 2`);
+        .toEqual(`return ${handle} * 2`);
     });
 
-    it("should rename a channel folder", async () => {
+    it("should change the handle of a channel folder", async () => {
       const g = await createFolder();
-      const name = id.create();
-      const change = impact.renameGroup(g.key, name);
+      const handle = id.create().toLowerCase();
+      const change = impact.editGroup(g.key, handle);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([group.resourceID(g.key)]);
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
       await expect
-        .poll(async () => (await client.groups.retrieve({ key: g.key })).name)
-        .toEqual(name);
+        .poll(async () => (await client.groups.retrieve({ key: g.key })).handle)
+        .toEqual(handle);
     });
 
     it("should move a channel folder into a channel folder", async () => {
@@ -356,23 +356,23 @@ describe("impact", () => {
       const source = await createChannel();
       await client.calculations.create({
         name: id.create(),
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
       const { key: proj } = await client.projects.create({ name: id.create() });
       const err = await client.impact
         .apply(impact.moveToTier({ channels: [source.key], project: proj }))
         .catch((e: unknown) => e);
       expect(GlobalLinkError.matches(err)).toBe(true);
-      expect((err as Error).message).toContain(source.name);
+      expect((err as Error).message).toContain(source.handle);
       const read = await createTestClient().channels.retrieve(source.key);
       expect(read.project).toBeUndefined();
     });
 
-    it("should refuse the token of a folder rename to another name", async () => {
+    it("should refuse the token of a change to another folder handle", async () => {
       const g = await createFolder();
-      const planned = await client.impact.plan(impact.renameGroup(g.key, id.create()));
+      const planned = await client.impact.plan(impact.editGroup(g.key, id.create().toLowerCase()));
       await expect(
-        client.impact.apply(impact.renameGroup(g.key, id.create()), {
+        client.impact.apply(impact.editGroup(g.key, id.create().toLowerCase()), {
           token: planned.token,
         }),
       ).rejects.toThrow(PlanChangedError);
@@ -414,7 +414,7 @@ describe("impact", () => {
         effect: "keep",
         choices: ["keep", "drop"],
         default: "keep",
-        path: kept.name,
+        path: kept.handle,
         notes: [],
       });
       expect(plan.entries).toContainEqual({
@@ -422,7 +422,7 @@ describe("impact", () => {
         effect: "drop",
         choices: ["keep", "drop"],
         default: "keep",
-        path: dropped.name,
+        path: dropped.handle,
         notes: [],
       });
       const applied = await client.impact.apply(change, { token: plan.token, picks });

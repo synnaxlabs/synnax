@@ -55,7 +55,7 @@ describe("recordStream", () => {
   describe("side stream", () => {
     it("should log a frame on a given channel with only the key of a JSON sample", async () => {
       const ch = await createChannel(DataType.JSON);
-      const stream = await recordStream(client, [ch.name]);
+      const stream = await recordStream(client, [ch.handle]);
       await write(
         ch,
         new Series({
@@ -63,15 +63,15 @@ describe("recordStream", () => {
           dataType: DataType.JSON,
         }),
       );
-      await expect.poll(stream.report).toContain(`frame ${ch.name} ["k1"]`);
+      await expect.poll(stream.report).toContain(`frame ${ch.handle} ["k1"]`);
       expect(await stream.report()).not.toContain("hidden");
     });
 
     it("should log a frame of bigint samples", async () => {
       const ch = await createChannel(DataType.UINT64);
-      const stream = await recordStream(client, [ch.name]);
+      const stream = await recordStream(client, [ch.handle]);
       await write(ch, new Series({ data: new BigUint64Array([7n, 8n]) }));
-      await expect.poll(stream.report).toContain(`frame ${ch.name} [7n, 8n]`);
+      await expect.poll(stream.report).toContain(`frame ${ch.handle} [7n, 8n]`);
       expect(await stream.report()).not.toContain("side stream failed");
     });
   });

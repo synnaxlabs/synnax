@@ -66,7 +66,7 @@ describe("Iterator", () => {
       [b.key]: [3, 4],
       [c.key]: [5, 6],
     });
-    await using iter = await client.openIterator(TimeRange.MAX, [a, b.name, c.key]);
+    await using iter = await client.openIterator(TimeRange.MAX, [a, b.handle, c.key]);
     expect(await iter.seekFirst()).toBe(true);
     expect(await iter.next()).toBe(true);
     expect(Array.from(iter.value.get(a.key))).toEqual([1, 2]);

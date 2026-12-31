@@ -34,10 +34,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
 		Key:         uint32(r.Key),
 		Handle:      r.Handle,
+		Name:        r.Name,
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
-		Description: r.Description,
 		Calculated:  r.Calculated,
 		Unit:        r.Unit,
 		Leaseholder: uint32(r.Leaseholder),
@@ -93,10 +93,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	r.Key = servicechannel.Key(pb.Key)
 	r.Handle = pb.Handle
+	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
-	r.Description = pb.Description
 	r.Calculated = pb.Calculated
 	r.Unit = pb.Unit
 	if pb.Group != nil {

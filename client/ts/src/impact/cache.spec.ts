@@ -43,13 +43,13 @@ const parentOf = async (client: Synnax, key: group.Key) =>
   (await client.groups.retrieve({ key })).parent;
 
 const placeOf = async (client: Synnax, key: channel.Key) => {
-  const { name, group, project } = await client.channels.retrieve(key);
-  return { name, group, project };
+  const { handle, group, project } = await client.channels.retrieve(key);
+  return { handle, group, project };
 };
 
 const folderOf = async (client: Synnax, key: group.Key) => {
-  const { name, parent } = await client.groups.retrieve({ key });
-  return { name, parent };
+  const { handle, parent } = await client.groups.retrieve({ key });
+  return { handle, parent };
 };
 
 interface Edit {
@@ -71,8 +71,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await newVirtualChannel(client);
       return {
-        change: impact.renameChannel(key, id.create()),
-        later: impact.renameChannel(key, id.create()),
+        change: impact.editChannel(key, id.create()),
+        later: impact.editChannel(key, id.create()),
         read: async (c) => await placeOf(c, key),
       };
     },
@@ -94,8 +94,8 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
     async (client) => {
       const { key } = await createChannelGroup(client);
       return {
-        change: impact.renameGroup(key, id.create()),
-        later: impact.renameGroup(key, id.create()),
+        change: impact.editGroup(key, id.create().toLowerCase()),
+        later: impact.editGroup(key, id.create().toLowerCase()),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -183,21 +183,21 @@ describe("impact cache", () => {
     expect(await parentOf(client, child.key)).toBeUndefined();
   });
 
-  it("should move and rename channels and folders before the stream does", async () => {
+  it("should move channels and folders and change their handles before the stream does", async () => {
     const { client, hold } = await createHeldClient();
     const parent = await createChannelGroup(client);
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client);
-    const names = { channel: id.create(), folder: id.create() };
+    const handles = { channel: id.create(), folder: id.create().toLowerCase() };
     hold();
     await client.impact.apply(impact.moveChannels([ch.key], folder.key));
-    await client.impact.apply(impact.renameChannel(ch.key, names.channel));
+    await client.impact.apply(impact.editChannel(ch.key, handles.channel));
     await client.impact.apply(impact.moveGroups([folder.key], parent.key));
-    await client.impact.apply(impact.renameGroup(folder.key, names.folder));
+    await client.impact.apply(impact.editGroup(folder.key, handles.folder));
     expect(await groupOf(client, ch.key)).toEqual(folder.key);
-    expect((await client.channels.retrieve(ch.key)).name).toEqual(names.channel);
+    expect((await client.channels.retrieve(ch.key)).handle).toEqual(handles.channel);
     expect(await client.groups.retrieve({ key: folder.key })).toMatchObject({
-      name: names.folder,
+      handle: handles.folder,
       parent: group.resourceID(parent.key),
     });
     await client.impact.apply(impact.moveChannels([ch.key]));
@@ -221,27 +221,27 @@ describe("impact cache", () => {
     expect(await parentOf(client, folder.key)).toBeUndefined();
   });
 
-  it("should make the edits of a channel rename before the stream does", async () => {
+  it("should make the edits of a new channel handle before the stream does", async () => {
     const { client, hold } = await createHeldClient();
     const ch = await newVirtualChannel(client);
-    const name = id.create();
+    const handle = id.create();
     hold();
     await client.impact.apply(
-      impact.renameChannel(ch.key, name, {
-        description: "Inlet pressure",
+      impact.editChannel(ch.key, handle, {
+        name: "Inlet pressure",
         dataType: DataType.FLOAT32,
       }),
     );
     const edited = await client.channels.retrieve(ch.key);
-    expect(edited.name).toEqual(name);
-    expect(edited.description).toEqual("Inlet pressure");
+    expect(edited.handle).toEqual(handle);
+    expect(edited.name).toEqual("Inlet pressure");
     expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
-    // An empty description removes it, and an absent edit leaves its field.
+    // An empty name removes it, and an absent edit leaves its field.
     await client.impact.apply(
-      impact.renameChannel(ch.key, id.create(), { description: "" }),
+      impact.editChannel(ch.key, id.create(), { name: "" }),
     );
     const cleared = await client.channels.retrieve(ch.key);
-    expect(cleared.description).toEqual("");
+    expect(cleared.name).toEqual("");
     expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
   });
 
@@ -276,16 +276,16 @@ describe("impact cache", () => {
   it("should show no change until the Core answers", async () => {
     const { client, hold } = await createHeldClient();
     const ch = await newVirtualChannel(client);
-    const name = id.create();
-    const nameOf = async () => (await client.channels.retrieve(ch.key)).name;
+    const handle = id.create();
+    const handleOf = async () => (await client.channels.retrieve(ch.key)).handle;
     const response = holdApply(client);
     hold();
-    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
+    const applied = client.impact.apply(impact.editChannel(ch.key, handle));
     await response.responded;
-    expect(await nameOf()).toEqual(ch.name);
+    expect(await handleOf()).toEqual(ch.handle);
     response.release();
     await applied;
-    expect(await nameOf()).toEqual(name);
+    expect(await handleOf()).toEqual(handle);
   });
 
   it("should keep another field that a read changes before the Core commits", async () => {
@@ -333,8 +333,8 @@ describe("impact cache", () => {
     const ch = await newVirtualChannel(client);
     const [earlier, name] = [id.create(), id.create()];
     request.engage();
-    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
-    await createTestClient().impact.apply(impact.renameChannel(ch.key, earlier));
+    const applied = client.impact.apply(impact.editChannel(ch.key, name));
+    await createTestClient().impact.apply(impact.editChannel(ch.key, earlier));
     await expect
       .poll(async () => (await placeOf(client, ch.key)).name)
       .toEqual(earlier);

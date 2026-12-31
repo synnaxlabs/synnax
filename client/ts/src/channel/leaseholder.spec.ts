@@ -31,7 +31,7 @@ describe("the leaseholder of a channel that another client creates", () => {
     });
     // Only the stream brings the channel to the reader, which never retrieves it.
     await expect
-      .poll(() => reader.channels.store.get(created.key)?.name)
+      .poll(() => reader.channels.store.get(created.key)?.handle)
       .toEqual(created.name);
     expect(reader.channels.store.get(created.key)?.leaseholder).toEqual(
       created.leaseholder,

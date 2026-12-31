@@ -41,7 +41,6 @@ test("a delete that keeps ranges fails on a Core that cannot keep them", async (
     unary,
     file,
     retrieveChannels: async () => [],
-    retrieveTopLevel: async () => [],
     lookUpProject: async () => "",
   });
   const keepRanges = newClient.delete(1, TimeRange.MAX, { keepRanges: true });

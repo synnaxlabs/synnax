@@ -88,8 +88,12 @@ type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the unique identifier for this channel, automatically assigned by Synnax.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
-	// handle names the channel in paths, Arc programs, files, and scripts.
+	// handle names the channel in paths, Arc programs, files, and scripts. In a create,
+	// an empty handle asks the Core to make one from the name.
 	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	// name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `protobuf:"bytes,13,opt,name=name,proto3" json:"name,omitempty"`
 	// leaseholder is the node that holds the lease for this channel. Mostly for internal
 	// use.
 	Leaseholder uint32 `protobuf:"varint,3,opt,name=leaseholder,proto3" json:"leaseholder,omitempty"`
@@ -110,8 +114,6 @@ type Channel struct {
 	// by '.'. It is filled only when a retrieve request asks for it, and only when the
 	// caller can retrieve every folder on it.
 	Path *string `protobuf:"bytes,12,opt,name=path,proto3,oneof" json:"path,omitempty"`
-	// description is free text that says what the channel holds.
-	Description string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
 	// calculated is true if a calculation writes the channel, whether or not the caller
 	// can retrieve the calculation.
 	Calculated bool `protobuf:"varint,14,opt,name=calculated,proto3" json:"calculated,omitempty"`
@@ -177,6 +179,13 @@ func (x *Channel) GetHandle() string {
 	return ""
 }
 
+func (x *Channel) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 func (x *Channel) GetLeaseholder() uint32 {
 	if x != nil {
 		return x.Leaseholder
@@ -222,13 +231,6 @@ func (x *Channel) GetGroup() string {
 func (x *Channel) GetPath() string {
 	if x != nil && x.Path != nil {
 		return *x.Path
-	}
-	return ""
-}
-
-func (x *Channel) GetDescription() string {
-	if x != nil {
-		return x.Description
 	}
 	return ""
 }
@@ -561,10 +563,11 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\x83\x05\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xf5\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x16\n" +
-	"\x06handle\x18\x02 \x01(\tR\x06handle\x12 \n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\r \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x03 \x01(\rR\vleaseholder\x12\x1b\n" +
 	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x18\n" +
 	"\avirtual\x18\a \x01(\bR\avirtual\x12\x18\n" +
@@ -572,8 +575,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\vconcurrency\x18\t \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x19\n" +
 	"\x05group\x18\n" +
 	" \x01(\tH\x00R\x05group\x88\x01\x01\x12\x17\n" +
-	"\x04path\x18\f \x01(\tH\x01R\x04path\x88\x01\x01\x12 \n" +
-	"\vdescription\x18\r \x01(\tR\vdescription\x12\x1e\n" +
+	"\x04path\x18\f \x01(\tH\x01R\x04path\x88\x01\x01\x12\x1e\n" +
 	"\n" +
 	"calculated\x18\x0e \x01(\bR\n" +
 	"calculated\x12%\n" +

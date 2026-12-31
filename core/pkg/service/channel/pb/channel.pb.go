@@ -42,13 +42,14 @@ type Channel struct {
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
 	// handle names the channel in paths, Arc programs, files, and scripts.
 	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
+	// name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// data_type is the data type of samples stored in this channel.
-	DataType string `protobuf:"bytes,3,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
+	DataType string `protobuf:"bytes,4,opt,name=data_type,json=dataType,proto3" json:"data_type,omitempty"`
 	// virtual is true if this channel does not persist data and is used only for
 	// streaming.
-	Virtual bool `protobuf:"varint,4,opt,name=virtual,proto3" json:"virtual,omitempty"`
-	// description is free text that says what the channel holds.
-	Description string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
+	Virtual bool `protobuf:"varint,5,opt,name=virtual,proto3" json:"virtual,omitempty"`
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// project is the project that holds the channel. Absent when global.
@@ -108,6 +109,13 @@ func (x *Channel) GetHandle() string {
 	return ""
 }
 
+func (x *Channel) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 func (x *Channel) GetDataType() string {
 	if x != nil {
 		return x.DataType
@@ -120,13 +128,6 @@ func (x *Channel) GetVirtual() bool {
 		return x.Virtual
 	}
 	return false
-}
-
-func (x *Channel) GetDescription() string {
-	if x != nil {
-		return x.Description
-	}
-	return ""
 }
 
 func (x *Channel) GetGroup() string {
@@ -941,13 +942,13 @@ var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xe8\x02\n" +
+	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xda\x02\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x16\n" +
-	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x1b\n" +
-	"\tdata_type\x18\x03 \x01(\tR\bdataType\x12\x18\n" +
-	"\avirtual\x18\x04 \x01(\bR\avirtual\x12 \n" +
-	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x19\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1b\n" +
+	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x18\n" +
+	"\avirtual\x18\x05 \x01(\bR\avirtual\x12\x19\n" +
 	"\x05group\x18\x06 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
 	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01\x12\x12\n" +
 	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +

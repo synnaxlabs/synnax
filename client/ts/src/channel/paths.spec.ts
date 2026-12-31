@@ -59,8 +59,8 @@ describe("channel paths", () => {
         includePath: true,
       });
       expect(res.map((ch) => ch.path)).toEqual([
-        top.name,
-        `${outer.name}.${inner.name}.${nested.name}`,
+        top.handle,
+        `${outer.name}.${inner.name}.${nested.handle}`,
       ]);
     });
 
@@ -73,7 +73,7 @@ describe("channel paths", () => {
         includePath: true,
         includeUses: true,
       });
-      expect(res.path).toEqual(`${folder.name}.${ch.name}`);
+      expect(res.path).toEqual(`${folder.name}.${ch.handle}`);
     });
 
     it("should leave the path absent on a retrieve that does not ask for it", async () => {
@@ -92,7 +92,7 @@ describe("channel paths", () => {
       const later = await connectLater();
       await later.channels.retrieve(ch.key);
       const res = await later.channels.retrieve({ key: ch.key, includePath: true });
-      expect(res.path).toEqual(`${folder.name}.${ch.name}`);
+      expect(res.path).toEqual(`${folder.name}.${ch.handle}`);
     });
 
     it("should return the new path on a repeat retrieve after a folder rename", async () => {
@@ -104,7 +104,7 @@ describe("channel paths", () => {
       await remote.groups.rename(folder.key, renamed);
       await expect
         .poll(async () => (await client.channels.retrieve(request))[0].path)
-        .toEqual(`${renamed}.${ch.name}`);
+        .toEqual(`${renamed}.${ch.handle}`);
     });
 
     it("should return the new path from the cache of an unwatched key read after a folder rename", async () => {
@@ -118,11 +118,11 @@ describe("channel paths", () => {
         expectLive(
           client.channels.watch({ key: ch.key, includePath: true }).getCached(),
         ).path;
-      expect(cached()).toEqual(`${folder.name}.${ch.name}`);
+      expect(cached()).toEqual(`${folder.name}.${ch.handle}`);
       await waitForStreamLive(client.connection);
       const renamed = id.create();
       await remote.groups.rename(folder.key, renamed);
-      await expect.poll(cached).toEqual(`${renamed}.${ch.name}`);
+      await expect.poll(cached).toEqual(`${renamed}.${ch.handle}`);
     });
 
     it("should leave the path absent when the caller cannot retrieve a folder on it", async () => {
@@ -137,7 +137,7 @@ describe("channel paths", () => {
         key: ch.key,
         includePath: true,
       });
-      expect(res.name).toEqual(ch.name);
+      expect(res.name).toEqual(ch.handle);
       expect(res.path).toBeUndefined();
     });
   });
@@ -170,10 +170,10 @@ describe("channel paths", () => {
       const inner = await createFolder(outer);
       const ch = await createChannel(inner);
       const paths = await watchPaths([ch.key]);
-      expect(paths()).toEqual([`${outer.name}.${inner.name}.${ch.name}`]);
+      expect(paths()).toEqual([`${outer.name}.${inner.name}.${ch.handle}`]);
       const renamed = id.create();
       await remote.groups.rename(outer.key, renamed);
-      await expect.poll(paths).toEqual([`${renamed}.${inner.name}.${ch.name}`]);
+      await expect.poll(paths).toEqual([`${renamed}.${inner.name}.${ch.handle}`]);
     });
 
     it("should show the new path after another client moves a folder", async () => {
@@ -182,7 +182,7 @@ describe("channel paths", () => {
       const ch = await createChannel(inner);
       const paths = await watchPaths([ch.key]);
       await remote.groups.setParent(inner.key, group.resourceID(to.key));
-      await expect.poll(paths).toEqual([`${to.name}.${inner.name}.${ch.name}`]);
+      await expect.poll(paths).toEqual([`${to.name}.${inner.name}.${ch.handle}`]);
     });
 
     it("should show the new path after another client renames the channel", async () => {
@@ -199,9 +199,9 @@ describe("channel paths", () => {
       const outer = await createFolder();
       const inner = await createFolder(outer);
       const paths = await watchPaths([ch.key], await connectLater());
-      expect(paths()).toEqual([ch.name]);
+      expect(paths()).toEqual([ch.handle]);
       await remote.batch.send(remote.channels.setGroupRequest(ch.key, inner.key));
-      await expect.poll(paths).toEqual([`${outer.name}.${inner.name}.${ch.name}`]);
+      await expect.poll(paths).toEqual([`${outer.name}.${inner.name}.${ch.handle}`]);
     });
 
     it("should show the path after this client moves the channel into a folder it has not read", async () => {
@@ -210,7 +210,7 @@ describe("channel paths", () => {
       const later = await connectLater();
       const paths = await watchPaths([ch.key], later);
       await later.batch.send(later.channels.setGroupRequest(ch.key, folder.key));
-      await expect.poll(paths).toEqual([`${folder.name}.${ch.name}`]);
+      await expect.poll(paths).toEqual([`${folder.name}.${ch.handle}`]);
     });
 
     it("should show the name alone after the channel moves to the top", async () => {
@@ -218,7 +218,7 @@ describe("channel paths", () => {
       const ch = await createChannel(folder);
       const paths = await watchPaths([ch.key]);
       await remote.batch.send(remote.channels.setGroupRequest(ch.key));
-      await expect.poll(paths).toEqual([ch.name]);
+      await expect.poll(paths).toEqual([ch.handle]);
     });
 
     it("should not notify a watched answer when a channel folder off its paths changes", async () => {
@@ -249,7 +249,7 @@ describe("channel paths", () => {
       const folder = await createFolder();
       const ch = await createChannel(folder);
       const live = client.channels.watch({
-        where: { path: { eq: `${folder.name}.${ch.name}` } },
+        where: { path: { eq: `${folder.name}.${ch.handle}` } },
       });
       let keys: channel.Key[] = [];
       onTestFinished(live.onChange((w) => (keys = w?.records.map((c) => c.key) ?? [])));

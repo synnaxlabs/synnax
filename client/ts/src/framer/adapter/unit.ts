@@ -57,7 +57,6 @@ const textOf = (crude: string): string => {
 
 const keyUnits = async (
   params: UnitParams,
-  lookups: channel.Lookup[],
   payloads: channel.Payload[],
   retrieveChannels: ChannelRetriever,
 ): Promise<KeyedUnits> => {
@@ -88,21 +87,19 @@ const keyUnits = async (
 };
 
 /**
- * @param lookups - The channels of the write.
- * @param payloads - The channel of each lookup.
+ * @param payloads - The channels of the write.
  * @returns the unit of each key that params names. One unit for every channel leaves
  * out the channels that hold no numbers.
  * @throws {NotFoundError} if params names a channel that does not exist.
- * @throws {ValidationError} if params names a channel that is not in lookups, or if a
+ * @throws {ValidationError} if params names a channel that is not in payloads, or if a
  * unit is empty.
  */
 export const unitsOfWrite = async (
   params: UnitParams,
-  lookups: channel.Lookup[],
   payloads: channel.Payload[],
   retrieveChannels: ChannelRetriever,
 ): Promise<Record<channel.Key, string>> => {
-  const units = await keyUnits(params, lookups, payloads, retrieveChannels);
+  const units = await keyUnits(params, payloads, retrieveChannels);
   if (units instanceof Map) return Object.fromEntries(units);
   if (units === STORED)
     throw new ValidationError(`cannot write samples in the unit "${STORED}"`);
@@ -138,15 +135,13 @@ export class ReadUnits {
   }
 
   /**
-   * @param lookups - The channels of the reader.
-   * @param payloads - The channel of each lookup.
+   * @param payloads - The channels of the reader.
    * @throws {NotFoundError} if params names a channel that does not exist.
-   * @throws {ValidationError} if params names a channel that is not in lookups, if it
+   * @throws {ValidationError} if params names a channel that is not in payloads, if it
    * names "stored" for one channel, or if a unit is empty.
    */
   static async open(
     params: UnitParams | undefined,
-    lookups: channel.Lookup[],
     payloads: channel.Payload[],
     retrieveChannels: ChannelRetriever,
   ): Promise<ReadUnits> {
@@ -154,7 +149,7 @@ export class ReadUnits {
       retrieveChannels,
       params == null
         ? undefined
-        : await keyUnits(params, lookups, payloads, retrieveChannels),
+        : await keyUnits(params, payloads, retrieveChannels),
     );
   }
 

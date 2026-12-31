@@ -25,13 +25,14 @@ message Channel {
   uint32 key = 1;
   // handle names the channel in paths, Arc programs, files, and scripts.
   string handle = 2;
+  // name is free text that people read in place of the handle. It can repeat, and
+  // nothing names the channel by it. Empty shows the handle.
+  string name = 3;
   // data_type is the data type of samples stored in this channel.
-  string data_type = 3;
+  string data_type = 4;
   // virtual is true if this channel does not persist data and is used only for
   // streaming.
-  bool virtual = 4;
-  // description is free text that says what the channel holds.
-  string description = 5;
+  bool virtual = 5;
   // group is the group the channel sits in, if any.
   optional string group = 6;
   // project is the project that holds the channel. Absent when global.

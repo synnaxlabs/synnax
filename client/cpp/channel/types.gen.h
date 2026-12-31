@@ -127,8 +127,12 @@ struct Channel {
     /// @brief key is the unique identifier for this channel, automatically assigned by
     /// Synnax.
     Key key = Key(0);
-    /// @brief handle names the channel in paths, Arc programs, files, and scripts.
-    Handle handle;
+    /// @brief handle names the channel in paths, Arc programs, files, and scripts. In a
+    /// create, an empty handle asks the Core to make one from the name.
+    std::string handle = "";
+    /// @brief name is free text that people read in place of the handle. It can repeat,
+    /// and nothing names the channel by it. Empty shows the handle.
+    std::string name = "";
     /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
     /// internal use.
     ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
@@ -147,8 +151,6 @@ struct Channel {
     /// handle, joined by '.'. It is filled only when a retrieve request asks for it,
     /// and only when the caller can retrieve every folder on it.
     std::optional<std::string> path;
-    /// @brief description is free text that says what the channel holds.
-    std::string description = "";
     /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
     /// unit.
     std::string unit = "";

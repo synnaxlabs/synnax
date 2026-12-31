@@ -239,7 +239,7 @@ describe("a channel lookup in a project", () => {
       await waitForStreamLive(client.connection);
       const ch = await client.channels.create(virtual(`ch_${id.create()}`));
       const lists = [true, false].map((global) =>
-        client.channels.watch({ where: { name: { in: [ch.name] }, global } }),
+        client.channels.watch({ where: { name: { in: [ch.handle] }, global } }),
       );
       const offs = lists.map((list) => list.onChange(() => {}));
       const keys = () =>

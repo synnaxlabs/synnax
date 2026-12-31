@@ -68,13 +68,14 @@ type Channel struct {
 	RawKey Key `json:"key" msgpack:"key"`
 	// Handle names the channel in paths, Arc programs, files, and scripts.
 	Handle Handle `json:"handle" msgpack:"handle"`
+	// Name is free text that people read in place of the handle. It can repeat, and
+	// nothing names the channel by it. Empty shows the handle.
+	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// Description is free text that says what the channel holds.
-	Description string `json:"description" msgpack:"description"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
@@ -95,8 +96,8 @@ func (c Channel) Validate() error {
 	v := validate.New()
 	v.MaxLength("handle", c.Handle, 128)
 	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
+	v.MaxLength("name", c.Name, 1024)
 	v.NotEmptyString("data_type", c.DataType)
-	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
 }
 

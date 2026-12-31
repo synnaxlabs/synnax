@@ -27,11 +27,11 @@ describe("channel paths on a client with no change stream", () => {
     const bare = createTestClient({ cache: false });
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     const [before] = await bare.channels.retrieve(request);
-    expect(before.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(before.path).toEqual(`${folder.name}.${ch.handle}`);
     const renamed = id.create();
     await remote.groups.rename(folder.key, renamed);
     const [after] = await bare.channels.retrieve(request);
-    expect(after.path).toEqual(`${renamed}.${ch.name}`);
+    expect(after.path).toEqual(`${renamed}.${ch.handle}`);
   });
 
   // Has another client move a folder that holds a channel, after a client without a
@@ -50,7 +50,7 @@ describe("channel paths on a client with no change stream", () => {
   it("should return the path that the Core gives after another client moves a folder", async () => {
     const { to, inner, ch, bare, request } = await moveFolder();
     const [after] = await bare.channels.retrieve(request);
-    expect(after.path).toEqual(`${to.name}.${inner.name}.${ch.name}`);
+    expect(after.path).toEqual(`${to.name}.${inner.name}.${ch.handle}`);
   });
 
   it("should read the folders above a moved folder once", async () => {

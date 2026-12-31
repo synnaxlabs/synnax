@@ -120,8 +120,8 @@ export class SyntheticCore {
   /** The node the feeds of the Core connect to, or undefined before it is known. */
   node: number | undefined = NODE;
   readonly channels = {
-    retrieve: async (key: channel.Key | channel.Name): Promise<channel.Channel> => {
-      const ch = this.visible().find((c) => c.key === key || c.name === key);
+    retrieve: async (key: channel.Key | channel.Path): Promise<channel.Channel> => {
+      const ch = this.visible().find((c) => c.key === key || c.handle === key);
       if (ch == null || this.deleted.has(ch.key))
         throw new NotFoundError(`channel ${key} not found`);
       return ch;
@@ -235,13 +235,13 @@ export class SyntheticCore {
   now = (): TimeStamp => this.clock;
 
   /**
-   * Looks up the payload of each of the Core's channels with the given keys or names,
-   * in order. A string is the name of a channel.
+   * Looks up the payload of each of the Core's channels with the given keys or
+   * handles, in order. A string is the handle of a channel.
    * @throws {NotFoundError} if a lookup finds no channel.
    */
   retrieveChannels: framer.ChannelRetriever = async (lookups) =>
     lookups.map((l) => {
-      const ch = this.visible().find((c) => c.key === l || c.name === l);
+      const ch = this.visible().find((c) => c.key === l || c.handle === l);
       if (ch == null) throw new NotFoundError(`channel ${l} not found`);
       return ch.payload;
     });

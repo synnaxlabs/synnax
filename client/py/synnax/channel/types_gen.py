@@ -263,7 +263,10 @@ class Payload(BaseModel):
     Attributes:
         key: Is the unique identifier for this channel, automatically assigned by
             Synnax.
-        handle: Names the channel in paths, Arc programs, files, and scripts.
+        handle: Names the channel in paths, Arc programs, files, and scripts. In a
+            create, an empty handle asks the Core to make one from the name.
+        name: Is free text that people read in place of the handle. It can repeat, and
+            nothing names the channel by it. Empty shows the handle.
         leaseholder: Is the node that holds the lease for this channel. Mostly for
             internal use.
         data_type: Is the data type of samples stored in this channel (e.g., float64,
@@ -280,7 +283,6 @@ class Payload(BaseModel):
         path: Is the handles of the channel's folders from the top, then its handle,
             joined by '.'. It is filled only when a retrieve request asks for it, and
             only when the caller can retrieve every folder on it.
-        description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
         project: Is the project that holds the channel. Absent when global.
@@ -293,7 +295,10 @@ class Payload(BaseModel):
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    handle: Handle = Field(max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_-]*$")
+    handle: str = Field(
+        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_-]*)?$", default=""
+    )
+    name: str = Field(max_length=1024, default="")
     leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
     data_type: telem.DataType
     virtual: bool = False
@@ -302,7 +307,6 @@ class Payload(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
-    description: str = Field(max_length=1024, default="")
     calculated: bool = False
     project: project_.Key | None = None
     unit: str = ""

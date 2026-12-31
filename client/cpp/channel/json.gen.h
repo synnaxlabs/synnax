@@ -36,7 +36,8 @@ namespace synnax::channel {
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
         .key = parser.field<Key>("key", Key(0)),
-        .handle = parser.field<Handle>("handle"),
+        .handle = parser.field<std::string>("handle", ""),
+        .name = parser.field<std::string>("name", ""),
         .leaseholder = parser.field<::synnax::node::Key>(
             "leaseholder",
             ::synnax::node::Key(0)
@@ -49,19 +50,17 @@ inline Channel Channel::parse(x::json::Parser parser) {
             ::x::control::Concurrency::Exclusive
         ),
         .path = parser.field<std::optional<std::string>>("path"),
-        .description = parser.field<std::string>("description", ""),
         .unit = parser.field<std::string>("unit", ""),
         .unit_key = parser.field<UnitKey>("unit_key", UnitKey(0)),
     };
-    static const std::regex handle_pattern(R"re(^[A-Za-z_][A-Za-z0-9_-]*$)re");
+    static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_-]*)?$)re");
     if (!parser.field_has_err("handle") &&
         !std::regex_search(result.handle, handle_pattern))
-        parser.field_err("handle", "must match ^[A-Za-z_][A-Za-z0-9_-]*$");
+        parser.field_err("handle", "must match ^([A-Za-z_][A-Za-z0-9_-]*)?$");
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 128)
         parser.field_err("handle", "must be at most 128 characters long");
-    if (!parser.field_has_err("description") &&
-        x::json::code_points(result.description) > 1024)
-        parser.field_err("description", "must be at most 1024 characters long");
+    if (!parser.field_has_err("name") && x::json::code_points(result.name) > 1024)
+        parser.field_err("name", "must be at most 1024 characters long");
     return result;
 }
 
@@ -69,13 +68,13 @@ inline x::json::json Channel::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["handle"] = this->handle;
+    j["name"] = this->name;
     j["leaseholder"] = this->leaseholder;
     j["data_type"] = this->data_type;
     j["virtual"] = this->is_virtual;
     j["builtin"] = this->builtin;
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
-    j["description"] = this->description;
     j["unit"] = this->unit;
     j["unit_key"] = this->unit_key;
     return j;

@@ -65,7 +65,7 @@ const createReading = async (): Promise<{
   const source = await newVirtualChannel(client);
   const calc = await client.calculations.create({
     name: id.create(),
-    expression: `return ${source.name} * 2`,
+    expression: `return ${source.handle} * 2`,
   });
   return { calc, source };
 };
@@ -140,15 +140,17 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.name}.${name}`);
     });
 
-    it("should give the output it makes a description", async () => {
+    it("should give the output it makes a handle and a name", async () => {
+      const handle = id.create();
       const c = await client.calculations.create({
-        name: id.create(),
-        description: "Twice one",
+        handle,
+        name: "Twice one",
         expression: "return 2",
       });
-      expect((await client.channels.retrieve(c.output)).description).toEqual(
-        "Twice one",
-      );
+      expect(await client.channels.retrieve(c.output)).toMatchObject({
+        handle,
+        name: "Twice one",
+      });
     });
 
     it("should create several calculations in one request", async () => {
@@ -158,7 +160,7 @@ describe("calculation", () => {
       );
       expect(created).toHaveLength(2);
       const outputs = await client.channels.retrieve(created.map((c) => c.output));
-      expect(outputs.map((ch) => ch.name)).toEqual(names);
+      expect(outputs.map((ch) => ch.handle)).toEqual(names);
     });
 
     it("should cache an input that names both an output and a name until the Core refuses it", async () => {
@@ -189,7 +191,7 @@ describe("calculation", () => {
       ).rejects.toThrow(PathError);
     });
 
-    it("should refuse an input that names an output and a description", async () => {
+    it("should refuse an input that names an output and a name", async () => {
       const output = await client.channels.create({
         name: id.create(),
         virtual: true,
@@ -197,20 +199,17 @@ describe("calculation", () => {
       });
       const made = id.create();
       const create = client.calculations.create([
-        { name: made, expression: "return i32(1)", description: "Made" },
-        { output: output.key, expression: "return i32(1)", description: "Two" },
+        { name: made, expression: "return i32(1)" },
+        { output: output.key, expression: "return i32(1)", name: "Two" },
       ]);
       const err = await create.then(() => null).catch((e: unknown) => e);
       expect(ValidationError.matches(err)).toBe(true);
       expect(err).toHaveProperty(
         "message",
-        "calculations.1.description: only a calculation that names no output makes one",
+        "calculations.1.name: only a calculation that names no output makes one",
       );
       // The refused create makes no output, though its first input made one.
       expect(await createTestClient().channels.retrieve([made])).toHaveLength(0);
-      expect((await createTestClient().channels.retrieve(output.key)).description).toBe(
-        "",
-      );
     });
 
     it("should leave no calculation in the cache when the Core refuses it", async () => {
@@ -277,7 +276,7 @@ describe("calculation", () => {
 
     it("should show the status to a watcher that never retrieves the output channel", async () => {
       const { calc: up } = await createReading();
-      const upName = (await client.channels.retrieve(up.output)).name;
+      const upName = (await client.channels.retrieve(up.output)).handle;
       const down = await createCalculation(`return ${upName} + 1`);
       const watcher = createTestClient();
       await waitForStreamLive(watcher.connection);
@@ -371,7 +370,7 @@ describe("calculation", () => {
       await watcher.calculations.retrieve({ key: calc.key });
       const live = watcher.calculations.watch({ key: calc.key });
       await client.calculations.dispatch(calc.key, [
-        calculation.setExpression({ expression: `return ${next.name}` }),
+        calculation.setExpression({ expression: `return ${next.handle}` }),
         calculation.set({
           path: ["operations"],
           value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
@@ -389,7 +388,7 @@ describe("calculation", () => {
         const second = await newVirtualChannel(client);
         const c = await client.calculations.create({
           name: id.create(),
-          expression: `return ${first.name} + ${second.name}`,
+          expression: `return ${first.handle} + ${second.handle}`,
         });
         const watcher = createTestClient();
         await watcher.connect();
@@ -425,7 +424,7 @@ describe("calculation", () => {
       const live = watcher.calculations.watch({ key: calc.key });
       expect(live.getCached()).toMatchObject({ reads: [source.key] });
       const send = spyOnSend(watcher);
-      const expression = `return ${next.name}`;
+      const expression = `return ${next.handle}`;
       await client.calculations.dispatch(
         calc.key,
         calculation.setExpression({ expression }),
@@ -445,7 +444,7 @@ describe("calculation", () => {
       const calcs = reader.calculations.watch({ key: calc.key });
       const chans = reader.channels.watch({ key: calc.output });
       [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
-      const next = `return ${source.name} > 1`;
+      const next = `return ${source.handle} > 1`;
       await client.calculations.setExpression(calc.key, next);
       await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);
       await expect
@@ -547,7 +546,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(calc.output);
       const watched = reader.channels.watch({ key: calc.output });
       onTestFinished(watched.onChange(() => {}));
-      await client.calculations.setExpression(calc.key, `return i64(${source.name})`);
+      await client.calculations.setExpression(calc.key, `return i64(${source.handle})`);
       await expect
         .poll(() => expectLive(watched.getCached()).dataType.toString())
         .toEqual(DataType.INT64.toString());

@@ -163,10 +163,10 @@ describe("unit", () => {
       create: {
         channel: {
           key: channel.MIN_KEY + 5,
-          name: "pt_01",
+          handle: "pt_01",
+          name: "",
           dataType: "float32",
           virtual: true,
-          description: "",
           unit: 2,
           units: { 1: "psi", 2: "bar" },
         },

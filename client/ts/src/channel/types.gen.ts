@@ -203,8 +203,23 @@ const payloadZSchema = z.object({
    * key is the unique identifier for this channel, automatically assigned by Synnax.
    */
   key: keyZ.default(0),
-  /** handle names the channel in paths, Arc programs, files, and scripts. */
-  handle: handleZ,
+  /**
+   * handle names the channel in paths, Arc programs, files, and scripts. In a create,
+   * an empty handle asks the Core to make one from the name.
+   */
+  handle: z
+    .string()
+    .check(zod.maxLength(128, { label: "Handle" }))
+    .regex(/^([A-Za-z_][A-Za-z0-9_-]*)?$/u)
+    .default(""),
+  /**
+   * name is free text that people read in place of the handle. It can repeat, and
+   * nothing names the channel by it. Empty shows the handle.
+   */
+  name: z
+    .string()
+    .check(zod.maxLength(1024, { label: "Name" }))
+    .default(""),
   /**
    * leaseholder is the node that holds the lease for this channel. Mostly for internal
    * use.
@@ -241,11 +256,6 @@ const payloadZSchema = z.object({
    * caller can retrieve every folder on it.
    */
   path: z.string().optional(),
-  /** description is free text that says what the channel holds. */
-  description: z
-    .string()
-    .check(zod.maxLength(1024, { label: "Description" }))
-    .default(""),
   /**
    * calculated is true if a calculation writes the channel, whether or not the caller
    * can retrieve the calculation.

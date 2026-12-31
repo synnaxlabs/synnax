@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -35,6 +36,7 @@ type indexes struct {
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
 	project *gorp.KeyReference[Key, *Channel, project.Key]
 	search  *gorp.SearchIndex[Key, *Channel]
+	sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -104,10 +106,24 @@ func newIndexes() indexes {
 				return []string{string(e.Handle)}
 			},
 			func(e *Channel) []string {
-				if e.Description == "" {
+				if e.Name == "" {
 					return nil
 				}
-				return []string{e.Description}
+				return []string{e.Name}
+			},
+		),
+		sibling: group.NewMemberIndex[Key, *Channel](
+			resource.TypeChannel,
+			func(e *Channel) group.Sibling {
+				var s group.Sibling
+				if e.Group != nil {
+					s.Parent = *e.Group
+				}
+				if e.Group == nil && e.Project != nil {
+					s.Project = *e.Project
+				}
+				s.Name = e.Handle
+				return s
 			},
 		),
 	}
@@ -119,6 +135,7 @@ func (i indexes) all() []gorp.Index[Key, *Channel] {
 	return []gorp.Index[Key, *Channel]{
 		i.handle,
 		i.search,
+		i.sibling,
 	}
 }
 

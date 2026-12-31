@@ -60,7 +60,7 @@ describe("channel paths after one batch makes a folder and moves a channel into 
           : remote.groups.createRequest({ key, name, scope: "channel" }),
         ...remote.channels.setGroupRequest(ch.key, key),
       ]);
-      const path = nested ? `${outer.name}.${name}.${ch.name}` : `${name}.${ch.name}`;
+      const path = nested ? `${outer.name}.${name}.${ch.handle}` : `${name}.${ch.handle}`;
       await expect.poll(() => latest[0]?.path).toEqual(path);
       await sleep.sleep(SETTLE);
       // The change stream carries the new folder and the move, so the client builds the
