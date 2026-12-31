@@ -23,7 +23,7 @@ use std::process::Command;
 use std::sync::LazyLock;
 use std::{env, fs, io, ptr, thread};
 
-use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
 use desktop::{background::Background, crypto, failure, fips, tls_proxy};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
@@ -117,6 +117,23 @@ fn hashes_and_verifies_an_update() {
     signature[100] ^= 1;
     assert!(!verify(&signature));
     read(include_bytes!("../src/release/ml_dsa_87.pub")).unwrap();
+}
+
+#[test]
+fn verifies_the_ed25519_signature_of_an_update() {
+    LazyLock::force(&MODULE);
+    let pair = Ed25519KeyPair::generate().unwrap();
+    let signature = pair.sign(b"statement");
+    let verify = |key: &[u8], message: &[u8]| {
+        crypto::verify(KeyType::ED25519, key, message, signature.as_ref()).unwrap_or(false)
+    };
+    let key = pair.public_key().as_ref();
+    assert!(verify(key, b"statement"));
+    assert!(!verify(key, b"another"));
+    assert!(!verify(
+        include_bytes!("../src/release/ed25519.pub"),
+        b"statement"
+    ));
 }
 
 /// Returns the one folder in dir, which the setup made.

@@ -281,9 +281,10 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
   webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has
-  no 1024-bit DH. The build drops `ring`. The updater checks the Ed25519 and ML-DSA-87
-  signatures of phase 8 (`console/src-tauri/src/release.rs`) before the plugin's
-  minisign check, which is not relied on.
+  no 1024-bit DH. The build drops `ring`. The updater installs a file only when the
+  Ed25519 and ML-DSA-87 signatures of phase 8 are valid
+  (`console/src-tauri/src/release.rs`). The plugin checks the minisign signature first,
+  inside its download. That check can only refuse a file, so nothing relies on it.
 
 A Console in a plain browser, and the Python and TypeScript clients, use the
 cryptography of the user's browser, Python, or Node, which we do not choose.
