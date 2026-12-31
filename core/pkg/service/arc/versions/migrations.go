@@ -25,7 +25,7 @@ import (
 )
 
 // NewMigrations returns the ordered migration chain for stored arcs. root is the
-// directory that holds each Arc stored in no directory. The migration that corrects the
+// folder that holds each Arc stored in no folder. The migration that corrects the
 // names of Arcs renames their statuses in statuses.
 func NewMigrations(root uuid.UUID, statuses *status.Service) []gorp.Migration {
 	return slices.Concat(
@@ -39,6 +39,7 @@ func NewMigrations(root uuid.UUID, statuses *status.Service) []gorp.Migration {
 			v4.NameMigration,
 			v4.ApplyNameMigration,
 			v5.Migration,
+			v5.HoldStructMigration,
 			v5.ParenMigration,
 			v5.BodyVariableMigration,
 			v5.HoistMigration,

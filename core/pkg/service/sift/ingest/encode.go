@@ -110,6 +110,8 @@ type batch struct {
 	// when it has none. The position of the channel moves there once requests are sent.
 	channels []channel.Channel
 	last     []telem.TimeStamp
+	// back holds the positions that go back before requests are sent.
+	back Positions
 	// live is set once the reader sends live samples.
 	live bool
 	// checkpoint asks the sender to wait for Sift to confirm, once requests are sent.

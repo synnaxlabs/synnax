@@ -11,6 +11,7 @@ import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 
 Key = uuid {
     @doc value "uniquely identifies a CAN bus."
@@ -197,6 +198,12 @@ Bus struct {
     key         Key = create {
         @doc value "uniquely identifies the bus."
         @key
+    }
+    handle      handle.Handle = "" {
+        @doc value """
+            names the bus in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
     }
     rack        rack.Key      {
         @doc value "is the key of the rack whose Driver opens the bus."

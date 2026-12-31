@@ -876,8 +876,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		fault.Store(false)
 		tr := (20 * telem.SecondTS).Range(21*telem.SecondTS + 1)
 		Expect(changes).To(ConsistOf(
-			cesium.HistoryChange{Key: idx, TimeRange: tr},
-			cesium.HistoryChange{Key: data, TimeRange: tr},
+			cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+			cesium.HistoryChange{Key: data, TimeRange: tr, Kind: cesium.HistoryLost},
 		))
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12}))
 		if restart {
@@ -921,8 +921,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			// The change starts right after the last sample that stays.
 			tr := (10*telem.SecondTS + 1).Range(21*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: tr},
-				cesium.HistoryChange{Key: data, TimeRange: tr},
+				cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: tr,
+					Kind:      cesium.HistoryLost,
+				},
 			))
 			// A failed file is never synced again, and the close reports it.
 			fault.Store(false)
@@ -1139,8 +1143,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		faults.segmentSyncs.Store(false)
 		tr := (10 * telem.SecondTS).Range(10*telem.SecondTS + 1)
 		Expect(changes).To(ConsistOf(
-			cesium.HistoryChange{Key: idx, TimeRange: tr},
-			cesium.HistoryChange{Key: data, TimeRange: tr},
+			cesium.HistoryChange{Key: idx, TimeRange: tr, Kind: cesium.HistoryLost},
+			cesium.HistoryChange{Key: data, TimeRange: tr, Kind: cesium.HistoryLost},
 		))
 		Expect(values.Sync(ctx)).To(MatchError(
 			ContainSubstring("took back the stamps"),

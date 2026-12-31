@@ -240,6 +240,15 @@ func compileCompoundValue(
 		expr = ctx.AST.Expression()
 		elem = target.Unwrap()
 	)
+	if op == "%" && target.Kind != types.KindSeries {
+		calc, ok, err := expression.CompileRemainder(ctx, target, expr)
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
+		if ok {
+			return elem, calc, nil
+		}
+	}
 	if op == "*" || op == "/" {
 		right, err := expression.CompileOperand(
 			ctx, op, target, expr, expression.Compile,
@@ -252,15 +261,6 @@ func compileCompoundValue(
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
-		if op == "%" && target.Kind != types.KindSeries {
-			calc, ok, err := expression.CompileRemainder(ctx, target, expr)
-			if err != nil {
-				return types.Type{}, types.Type{}, err
-			}
-			if ok {
-				return elem, calc, nil
-			}
-		}
 		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
 		if err != nil {
 			return types.Type{}, types.Type{}, err
@@ -604,7 +604,7 @@ func compileOutputAssignment(
 func outputOffset(outputs types.Params, base uint32, index int) uint32 {
 	offset := base + 8
 	for i := range index {
-		if outputs[i].Type.Kind == types.KindString {
+		if outputs[i].Type.IsHandle() {
 			offset += 4
 		} else {
 			offset += xmath.MustNarrow[uint32](outputs[i].Type.Density())
@@ -628,9 +628,9 @@ func emitOutputStore(w *wasm.Writer, t types.Type) error {
 		w.WriteMemoryOp(wasm.OpF32Store, 2, 0)
 	case types.KindF64:
 		w.WriteMemoryOp(wasm.OpF64Store, 3, 0)
-	case types.KindString:
+	case types.KindString, types.KindSeries:
 		w.WriteMemoryOp(wasm.OpI32Store, 2, 0)
-	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
+	case types.KindInvalid, types.KindChan, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindStruct:

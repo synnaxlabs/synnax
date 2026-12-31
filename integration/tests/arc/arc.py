@@ -56,8 +56,8 @@ class ModuleHandle:
 
 
 @dataclass
-class DirectoryHandle:
-    """A created directory of Arcs and the import path it prefixes."""
+class FolderHandle:
+    """A created folder of Arcs and the import path it prefixes."""
 
     path: str
     key: UUID
@@ -82,13 +82,13 @@ class ArcCase(SimDaqCase, TestCase):
     arc_name: str
     _arcs: list[ArcTaskHandle]
     _modules: list[ModuleHandle]
-    _directories: list[DirectoryHandle]
+    _folders: list[FolderHandle]
 
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self._arcs = []
         self._modules = []
-        self._directories = []
+        self._folders = []
 
     def setup(self) -> None:
         required = [
@@ -126,16 +126,23 @@ class ArcCase(SimDaqCase, TestCase):
         trigger: str | None = None,
         performance: Performance | None = None,
         rack: sy.Rack | None = None,
+        units: list[sy.channel.UnitUse] | None = None,
     ) -> str:
         """Create an Arc, bind it to rack, and return its name. A rack of None binds it
-        to the selected rack.
+        to the selected rack. The Arc keeps the channels of units in those units.
 
         When ``start`` is True, a start command deploys it and this blocks until the
         runtime reports it running. A performance of None keeps the default level.
         """
         name = f"{name_prefix}_{random_name()}"
         self.log(f"Creating Arc: {name}")
-        arc = self.client.arcs.create(name=name, text=sy.Text(raw=source), mode="text")
+        arc = self.client.arcs.create(
+            sy.arc.Automation(
+                name=name,
+                source=sy.arc.TextSource(text=sy.Text(raw=source)),
+                units=units or [],
+            )
+        )
         task = self.client.arcs.update_task(
             arc.key, rack=(rack or self.rack).key, performance=performance
         )
@@ -148,21 +155,21 @@ class ArcCase(SimDaqCase, TestCase):
             self.writer.write(trigger, 1)
         return name
 
-    def create_directory(
-        self, name_prefix: str, *, parent: DirectoryHandle | None = None
-    ) -> DirectoryHandle:
-        """Create a directory of Arcs below parent, or below Arcs, and return it.
+    def create_folder(
+        self, name_prefix: str, *, parent: FolderHandle | None = None
+    ) -> FolderHandle:
+        """Create a folder of Arcs below parent, or below Arcs, and return it.
 
-        Teardown deletes directories after the modules in them, newest first.
+        Teardown deletes folders after the modules in them, newest first.
         """
         name = f"{name_prefix}_{random_name()}"
-        directories = self.client.arcs.directories
-        parent_key = parent.key if parent is not None else directories.root()
-        self.log(f"Creating Arc directory: {name}")
-        directory = directories.create(name, parent=parent_key)
+        folders = self.client.arcs.folders
+        parent_key = parent.key if parent is not None else folders.root()
+        self.log(f"Creating Arc folder: {name}")
+        folder = folders.create(name, parent=parent_key)
         path = name if parent is None else f"{parent.path}.{name}"
-        handle = DirectoryHandle(path=path, key=directory.key)
-        self._directories.append(handle)
+        handle = FolderHandle(path=path, key=folder.key)
+        self._folders.append(handle)
         return handle
 
     def load_module(
@@ -170,7 +177,7 @@ class ArcCase(SimDaqCase, TestCase):
         source: str,
         *,
         name_prefix: str,
-        parent: DirectoryHandle | None = None,
+        parent: FolderHandle | None = None,
     ) -> str:
         """Create an Arc module below parent, or below Arcs, and return its path.
 
@@ -185,7 +192,7 @@ class ArcCase(SimDaqCase, TestCase):
         )
         path = name
         if parent is not None:
-            self.client.arcs.directories.move(parent.key, module.resource_id)
+            self.client.arcs.folders.move(parent.key, module.resource_id)
             path = f"{parent.path}.{name}"
         self._modules.append(ModuleHandle(path=path, arc_key=module.key))
         return path
@@ -348,9 +355,9 @@ class ArcCase(SimDaqCase, TestCase):
             for module in reversed(self._modules):
                 with self._try_to(f"delete module {module.path}"):
                     self.client.arcs.delete(module.arc_key)
-            for directory in reversed(self._directories):
-                with self._try_to(f"delete directory {directory.path}"):
-                    self.client.arcs.directories.delete(directory.key)
+            for folder in reversed(self._folders):
+                with self._try_to(f"delete folder {folder.path}"):
+                    self.client.arcs.folders.delete(folder.key)
             if self.end_cmd_channel and self.sim_daq is not None:
                 self.log(f"Signaling simulator to stop via {self.end_cmd_channel}")
                 with self._try_to("signal simulator stop"):

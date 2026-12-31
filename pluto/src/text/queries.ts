@@ -83,6 +83,7 @@ export const createFormSchema = text.styleZ.omit({ uses: true }).partial({ key: 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
 const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   size: 14,
   weight: 400,
@@ -111,7 +112,7 @@ export const useForm = Flux.createDocumentForm<text.Key, text.Style, typeof form
     schema: formSchema,
     domain: (client) => client.textStyles,
     useEnsure,
-    toValues: ({ key: _, project: __, ...values }) => values,
+    toValues: ({ name, size, weight, color }) => ({ name, size, weight, color }),
   },
 );
 

@@ -26,6 +26,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -33,7 +34,9 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for an ICD.
 type Key = v0.Key
@@ -2792,10 +2795,10 @@ func (u Framing) Validate() error {
 type ICD struct {
 	// Key is the unique identifier for the ICD.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the ICD in files, links, and scripts. It is unique in its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the ICD.
 	Name resource.Name `json:"name" msgpack:"name"`
-	// Messages are the messages the ICD holds.
-	Messages []Message `json:"messages" msgpack:"messages"`
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
@@ -2804,21 +2807,25 @@ type ICD struct {
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
 	// Project is the project that holds the ICD. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Messages are the messages the ICD holds.
+	Messages []Message `json:"messages" msgpack:"messages"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ic ICD) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", ic.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(ic.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", ic.Name)
 	if ic.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(ic.Name)), "Name must contain text and must not start or end with a space")
-	}
-	for i := range ic.Messages {
-		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
+		v.Ternary("name", !validatePattern1.MatchString(string(ic.Name)), "Name must contain text and must not start or end with a space")
 	}
 	if ic.Framing != nil {
 		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
+	}
+	for i := range ic.Messages {
+		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

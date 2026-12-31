@@ -13,6 +13,7 @@ import "schemas/synnax/rack"
 import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/ni/chassis"
@@ -25,6 +26,16 @@ Chassis struct {
     key           Key = create {
         @doc value "uniquely identifies the chassis."
         @key
+    }
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the chassis in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
     }
     rack          rack.Key      {
         @doc value     "is the key of the rack the chassis is connected to."
@@ -55,6 +66,14 @@ Chassis struct {
         """
         @filter
         @index lookup
+        @patch
+    }
+    alias         string = "" {
+        @doc value """
+            is the NI-MAX alias of the chassis, such as cDAQ1. The scanner sets it on
+            every scan, so it follows a rename. Empty when NI MAX has none.
+        """
+        @filter
         @patch
     }
     model         string        {
@@ -120,9 +139,11 @@ Key = uuid {
 
 Where filter Chassis {
     key
+    handle
     name
     serial
     resource_name
+    alias
     model
     rack
     groups        group.Key[]   {
@@ -174,6 +195,9 @@ Identity struct {
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
         @validate required
+    }
+    alias         string = "" {
+        @doc value "is the NI-MAX alias of the chassis, such as cDAQ1."
     }
     model         string   {
         @doc value         "is the product name of the chassis."

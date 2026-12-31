@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/color"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/color"
@@ -28,6 +29,14 @@ Named struct {
     key      Key = create {
         @doc value "is the key of the named color."
         @key
+    }
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the color in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
     }
     name     resource.Name {
         @doc value     "is the name of the color."
@@ -102,6 +111,7 @@ Named struct {
 
 Where filter Named {
     key
+    handle
     name
     groups   group.Key[]   {
         @doc value "matches the named colors in any of the given palettes."

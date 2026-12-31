@@ -13,6 +13,7 @@ import "schemas/synnax/rack"
 import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -48,6 +49,16 @@ Controller struct {
     key     Key = create {
         @doc value "uniquely identifies the controller."
         @key
+    }
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the controller in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
     }
     rack    rack.Key      {
         @doc value         """
@@ -140,6 +151,7 @@ Controller struct {
 
 Where filter Controller {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

@@ -21,6 +21,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/mem",
         "//x/cpp/telem",
+        "//x/cpp/unit",
     ],
 )
 
@@ -43,6 +44,7 @@ cc_library(
         "//arc/cpp/runtime/node",
         "//arc/cpp/stl",
         "//arc/cpp/stl/channels:state",
+        "//arc/cpp/stl/series:state",
         "//arc/cpp/stl/strings:state",
         "//x/cpp/errors",
         "//x/cpp/mem",

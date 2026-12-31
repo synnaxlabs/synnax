@@ -409,27 +409,7 @@ class TestLabJackWriteTask:
             ],
         )
 
-        created_task = task_targets.create(original_task, "test-round-trip")
-
-        retrieved_task = sy.labjack.WriteTask(created_task)
-        assert retrieved_task.config.device == original_task.config.device
-        assert retrieved_task.config.state_rate == original_task.config.state_rate
-        assert (
-            retrieved_task.config.data_saving_disabled
-            == original_task.config.data_saving_disabled
-        )
-        assert retrieved_task.config.auto_start == original_task.config.auto_start
-        assert len(retrieved_task.config.channels) == len(original_task.config.channels)
-
-        for orig_ch, retr_ch in zip(
-            original_task.config.channels, retrieved_task.config.channels, strict=True
-        ):
-            assert retr_ch.key == orig_ch.key
-            assert retr_ch.type == orig_ch.type
-            assert retr_ch.port == orig_ch.port
-            assert retr_ch.cmd_channel == orig_ch.cmd_channel
-            assert retr_ch.state_channel == orig_ch.state_channel
-            assert retr_ch.disabled == orig_ch.disabled
+        task_targets.assert_round_trip(original_task, "test-round-trip")
 
 
 @pytest.mark.labjack

@@ -23,6 +23,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
@@ -88,6 +89,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
 
@@ -151,6 +154,9 @@ struct Cursor {
 struct Enumeration {
     /// @brief key is the key of the enumeration.
     Key key;
+    /// @brief handle names the enumeration in files, links, and scripts. It is unique
+    /// in its project.
+    ::x::handle::Handle handle = "";
     /// @brief name is the name of the enumeration.
     ::synnax::resource::Name name;
     /// @brief entries are the states of the enumeration.
