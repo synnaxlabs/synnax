@@ -288,11 +288,19 @@ func (s *Server) republishChanges(ctx context.Context) {
 			return
 		case <-s.externalChanges:
 			cancel()
-			var republishCtx context.Context
-			republishCtx, cancel = context.WithTimeout(ctx, s.cfg.RepublishTimeout)
-			wg.Go(func() { s.republishAllDiagnostics(republishCtx) })
+			cancel = s.startRepublish(ctx, &wg)
 		}
 	}
+}
+
+// startRepublish starts a republish in wg and returns the function that cancels it.
+func (s *Server) startRepublish(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+) context.CancelFunc {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RepublishTimeout)
+	wg.Go(func() { s.republishAllDiagnostics(ctx) })
+	return cancel
 }
 
 // sendRefreshes sends the refreshes that analyses ask for until ctx ends. A refresh
