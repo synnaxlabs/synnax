@@ -471,6 +471,11 @@ export default class Synnax extends framer.Client {
   readonly groups: group.Client;
   readonly batch: batch.Client;
   readonly imex: imex.Client;
+  /**
+   * Carries named colors and text styles from one document to another.
+   * @internal
+   */
+  readonly references: query.References;
   private readonly cache: query.Cache;
   private readonly transport: Transport;
   private readonly conn: connection.Client;
@@ -630,6 +635,7 @@ export default class Synnax extends framer.Client {
       clock: parsedParams.clock,
     });
     this.cache = cache;
+    this.references = cache;
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
       tokenless: tokenless.unaryNoRetry,

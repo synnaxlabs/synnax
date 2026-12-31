@@ -20,7 +20,6 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Enumeration, Flux } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { createContext, type ReactElement, use, useState } from "react";
@@ -86,12 +85,7 @@ const Item = ({
         <>
           {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
           {builtin != null && edited(e, builtin) && (
-            <Tooltip.Dialog location="bottom">
-              <Text.Text level="small">
-                This built-in enumeration differs from the one that Synnax ships.
-              </Text.Text>
-              <Badge.Badge status="warning">Edited</Badge.Badge>
-            </Tooltip.Dialog>
+            <Collection.EditedBadge kind="enumeration" />
           )}
         </>
       }
@@ -216,10 +210,7 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
         />
       )}
       {single != null && builtin != null && edited(single, builtin) && canUpdate && (
-        <Menu.Item itemKey="restore" onClick={() => restore(builtin)}>
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        <ContextMenu.RestoreItem onClick={() => restore(builtin)} />
       )}
       <Menu.Divider />
       {deletable && canDelete && <ContextMenu.DeleteItem onClick={handleDelete} />}

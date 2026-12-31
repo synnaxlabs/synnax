@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, uuid } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ClipboardEvent, createElement, type PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -149,7 +150,7 @@ describe("table clipboard", () => {
   ) => await renderClipboardOf((await createTable()).key, selected, props);
 
   const pasteEvent = (cells: unknown[], version = 3) =>
-    makeClipboardEvent({ [MIME]: JSON.stringify({ version, cells, looks: {} }) });
+    makeClipboardEvent({ [MIME]: JSON.stringify({ version, cells, inlines: {} }) });
 
   describe("copy", () => {
     it("writes a payload to clipboardData normalized to the top-left of the selection", async () => {
@@ -440,6 +441,19 @@ describe("table clipboard", () => {
       expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
     });
 
+    it("reports a cell whose config it cannot read", async () => {
+      const onPaste = vi.fn<(keys: string[]) => void>();
+      const result = await renderClipboard(["a"], { onPaste });
+      const config = { variant: "from_a_newer_console" };
+      const ev = pasteEvent([{ row: 0, col: 0, config, borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      expect(result.current.notifications.statuses).toMatchObject([
+        { variant: "error", message: "Failed to paste cells" },
+      ]);
+      expect(onPaste).not.toHaveBeenCalled();
+      expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
+    });
+
     it("fires onPaste with the keys that were overwritten", async () => {
       const created = await createTable();
       await loadTable(created.key);
@@ -515,6 +529,49 @@ describe("table clipboard", () => {
       );
       expect(cellOf(result.current.retrieve, "d")?.borders.bottom).toEqual(THICK);
       expect(cellOf(result.current.retrieve, "e")?.fillColor).toBeUndefined();
+    });
+
+    it("pastes the value of a named color of another project", async () => {
+      const from = await client.projects.create({ name: `from_${uuid.create()}` });
+      const { key, light } = await client.colors.create({
+        name: `owned_${uuid.create()}`,
+        light: "#00ff00",
+        project: from.key,
+      });
+      const owned = { type: "named", key } as const;
+      const source = await createTable({
+        project: from.key,
+        rows: [
+          {
+            size: 30,
+            cells: [
+              {
+                key: "s",
+                config: table.cellConfigZ.parse({ variant: "text", textColor: owned }),
+                fillColor: owned,
+                borders: { bottom: table.lineZ.parse({ color: owned }) },
+              },
+            ],
+          },
+        ],
+        columns: [{ size: 80 }],
+      });
+      const copied = await renderClipboardOf(source.key, ["s"]);
+      const ev = makeClipboardEvent();
+      act(() => copied.current.clipboard.onCopy(ev));
+      const into = await createTable();
+      const result = await renderClipboardOf(into.key, ["d"]);
+      const pasted = makeClipboardEvent({ [MIME]: ev._data[MIME] });
+      await act(async () => result.current.clipboard.onPaste(pasted));
+      const fixed = { type: "fixed", value: light };
+      await waitFor(async () => {
+        const saved = await createTestClient().tables.retrieve(into.key);
+        expect(cellOf(saved, "d")).toMatchObject({
+          config: { textColor: fixed },
+          fillColor: fixed,
+          borders: { bottom: { color: fixed } },
+        });
+      });
     });
 
     it("copies and pastes the whole look, and clears one that it does not bring", async () => {
@@ -617,7 +674,11 @@ describe("table clipboard", () => {
       await act(async () =>
         result.current.clipboard.onPaste(makeClipboardEvent({ [MIME]: raw })),
       );
-      const [keys] = onPaste.mock.lastCall ?? [[]];
+      const keys = await waitFor(() => {
+        const { lastCall } = onPaste.mock;
+        assertDefined(lastCall);
+        return lastCall[0];
+      });
       const saved = await waitFor(async () => {
         const saved = await createTestClient().tables.retrieve(key);
         expect(configOf(saved, keys[1])?.variant).toBe("readout");
@@ -662,6 +723,16 @@ describe("table clipboard", () => {
       // Another Core holds the same document and another set of styles.
       const elsewhere = raw.replaceAll(style.key, uuid.create());
       expect(await pasted(elsewhere, await createTable(), "d")).toEqual([FIXED, FIXED]);
+    });
+
+    it("pastes the default for a style that nothing knows", async () => {
+      const style = await createStyle();
+      const payload = JSON.parse(await copyOf(await createStyled(style)));
+      payload.inlines = {};
+      const raw = JSON.stringify(payload).replaceAll(style.key, uuid.create());
+      const text = table.textCellConfigZ.parse({ variant: "text" }).textStyle;
+      const readout = table.readoutCellConfigZ.parse({ variant: "readout" }).textStyle;
+      expect(await pasted(raw, await createTable(), "d")).toEqual([text, readout]);
     });
   });
 
