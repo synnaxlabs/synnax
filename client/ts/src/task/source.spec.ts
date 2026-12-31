@@ -318,17 +318,17 @@ describe("changeSource", () => {
     const other = await createDevice();
     const next = await createRead(other.key, [text]);
     await setRunning(old.key, true);
-    await expect(
-      client.tasks.changeSource(
-        { channel: ch.key, address: 4, device: other.name },
-        { deploy: true },
-      ),
-    ).rejects.toThrow(`channel ${text.name} holds string`);
-    const { status } = await client.tasks.retrieve({
-      key: old.key,
-      includeStatus: true,
+    const sent = await drive([old.key, next.key], 1, async () => {
+      await expect(
+        client.tasks.changeSource(
+          { channel: ch.key, address: 4, device: other.name },
+          { deploy: true },
+        ),
+      ).rejects.toThrow(`channel ${text.name} holds string`);
+      await client.tasks.executeCommand({ task: next.key, type: "start" });
     });
-    expect(status?.details.running).toBe(true);
+    // Commands arrive in order, so a stop would come before this start.
+    expect(sent).toEqual([[next.key, "start"]]);
     expect(await ports(next.key)).toEqual(["AIN0", "AIN4"]);
   });
 

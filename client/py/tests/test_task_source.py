@@ -35,7 +35,7 @@ class Rig:
             for _ in range(2)
         )
 
-    def running(self, task: UUID) -> None:
+    def set_running(self, task: UUID) -> None:
         """Sets the status that a Driver sends for a task that runs."""
         self.client.statuses.set(
             sy.task.Status(
@@ -46,8 +46,8 @@ class Rig:
             )
         )
 
-    def stored(self, data_type: sy.DataType) -> tuple[sy.Channel, UUID]:
-        """Stores a task that reads a channel of the data type, and does not deploy
+    def create_read(self, data_type: sy.DataType) -> tuple[sy.Channel, UUID]:
+        """Creates a task that reads a new channel of the data type, and does not deploy
         it."""
         ch = self.client.channels.create(
             name=random_name(), data_type=data_type, virtual=True
@@ -199,7 +199,7 @@ class TestChangeSource:
             channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=rig.b.key)],
         )
         client.tasks.configure(new)
-        rig.running(old.key)
+        rig.set_running(old.key)
         commands: list[tuple[UUID, str]] = []
 
         def driver(ready: threading.Event) -> None:
@@ -222,8 +222,8 @@ class TestChangeSource:
 
     def test_deploy_before_start(self, client: sy.Synnax, rig: Rig) -> None:
         """Should deploy a task before it starts it."""
-        ch, task = rig.stored(sy.DataType.INT32)
-        rig.running(task)
+        ch, task = rig.create_read(sy.DataType.INT32)
+        rig.set_running(task)
         types: list[sy.DataType] = []
 
         def driver(ready: threading.Event) -> None:
@@ -239,16 +239,21 @@ class TestChangeSource:
 
     def test_deploy_refused(self, client: sy.Synnax, rig: Rig) -> None:
         """Should stop no task when the Core refuses a deploy."""
-        text, _ = rig.stored(sy.DataType.STRING)
-        other = rig.device()
-        old = rig.read(other.key, AIN0=rig.a)
-        rig.running(old.key)
+        text, new = rig.create_read(sy.DataType.STRING)
+        old = rig.read(rig.device().key, AIN0=rig.a)
+        rig.set_running(old.key)
+
+        def driver(ready: threading.Event) -> None:
+            cmd = read_command(client, ready)
+            # Commands arrive in order, so a stop would come before this start.
+            assert (cmd.task, cmd.type) == (new, "start")
+
+        d = Driver(driver)
         with pytest.raises(ValidationError, match=f"{text.name} holds string"):
             client.tasks.change_source(rig.a, 4, device=rig.daq.name, deploy=True)
-        stored = client.tasks.retrieve(old.key, include_status=True)
-        assert stored.status is not None
-        assert stored.status.details is not None
-        assert stored.status.details.running
+        client.tasks.execute_commands([sy.task.NewCommand(task=new, type="start")])
+        d.join()
+        assert rig.ports(new) == {text.key: "AIN0", rig.a.key: "AIN4"}
 
     def test_unknown(self, client: sy.Synnax, rig: Rig) -> None:
         """Should fail for a channel and for a device that do not exist."""

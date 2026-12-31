@@ -109,8 +109,9 @@ export const sourceChangesZ = z.object({
   deploy: keyZ.array(),
 });
 /**
- * What a change of source did. The running tasks take it once each task of `stop`
- * stops, and then each task of `deploy` starts, in order.
+ * What a change of source did. The running tasks take it once `client.tasks.redeploy`
+ * deploys each task of `deploy`, stops each task of `stop`, then starts each task of
+ * `deploy`, in order.
  */
 export interface SourceChanges extends z.infer<typeof sourceChangesZ> {}
 
