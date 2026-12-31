@@ -24,6 +24,9 @@ type LocalKey = v3.LocalKey
 // UnitKey is the number of a unit in the units of its channel.
 type UnitKey = v3.UnitKey
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = v3.UnitUse
+
 // Handle is the text that paths, Arc programs, files, and scripts name a channel by. It
 // holds letters, digits, '_', and '-', and does not start with a digit or a '-'. A
 // handle is unique in its folder.

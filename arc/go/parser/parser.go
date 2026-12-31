@@ -182,11 +182,14 @@ func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnos
 	return ParseBlock(WrapBlock(body), cfgs...)
 }
 
+// blockOpen is the text that WrapBlock puts before a body.
+const blockOpen = "{"
+
 // WrapBlock returns body, the statements of a block with no braces, as a block that
 // ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
 // last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
 // positions in the result back to body.
-func WrapBlock(body string) string { return "{" + body + "\n}" }
+func WrapBlock(body string) string { return blockOpen + body + "\n}" }
 
 // UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
 // position on the line of the closing brace, which is past the end of body, moves to

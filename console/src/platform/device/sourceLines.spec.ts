@@ -28,6 +28,7 @@ const usedBy = (
 const ch = (key: channel.Key, name: string, ...uses: channel.Use[]) => ({
   key,
   name,
+  handle: `ch_${key}`,
   uses,
 });
 
@@ -65,6 +66,11 @@ describe("sourceLines", () => {
         ch(1, "ox_valve", usedBy("w", "DIO4", { direction: "read" })),
       ]);
       expect(Device.nameOfLine(first)).toBe("ox_valve, ox_open");
+    });
+
+    it("should show the handle of a channel with no name", () => {
+      const lines = Device.sourceLinesOf([ch(1, "", usedBy("a", "AIN0"))]);
+      expect(lines[0].channels).toEqual([{ key: 1, name: "ch_1" }]);
     });
 
     it("should name a channel once that a task reads and writes", () => {
