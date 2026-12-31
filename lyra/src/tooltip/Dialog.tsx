@@ -15,10 +15,11 @@ import {
   type Ref,
   useEffect,
   useId,
+  useRef,
 } from "react";
 
 import { CSS } from "@/css";
-import { useSyncedRef } from "@/hooks";
+import { useCombinedRefs, useSyncedRef } from "@/hooks";
 import type { position } from "@/position";
 import { Text } from "@/text";
 import { Frame } from "@/tooltip/Frame";
@@ -41,6 +42,12 @@ export interface DialogProps {
   location?: position.LocationPreference;
   /** Keeps the tooltip hidden. A function decides on each hover or focus. */
   hide?: boolean | ((anchor: HTMLElement) => boolean);
+  /**
+   * Opens the tooltip at once while true, as a keyboard focus does, and closes it when
+   * it turns false. For an anchor that shows keyboard focus without taking DOM focus,
+   * such as the item that the keys of a tree move to.
+   */
+  open?: boolean;
   children: [ReactNode, ReactElement<ChildProps>];
 }
 
@@ -74,11 +81,13 @@ const Anchor = ({ element, ...props }: AnchorProps): ReactElement =>
  * @param props.hide - Force the tooltip to remain hidden, or decide on each hover or
  * focus from the anchor.
  * @default false.
+ * @param props.open - Open the tooltip at once while true.
  */
 export const Dialog = ({
   children,
   location: locationProp,
   hide = false,
+  open: openProp,
 }: DialogProps): ReactElement => {
   const { anchor, closing, hover, open, close } = useVisibility();
   const visible = anchor != null;
@@ -105,6 +114,18 @@ export const Dialog = ({
   }, [hide, close]);
 
   const [tip, children_] = children;
+  const anchorRef = useRef<HTMLElement | null>(null);
+  const ref = useCombinedRefs(children_.props.ref, anchorRef);
+  // Only a tooltip that opens on demand needs its anchor, so the others keep the ref
+  // of their anchor as it is.
+  const refProps = openProp == null ? {} : { ref };
+
+  useEffect(() => {
+    const el = anchorRef.current;
+    if (openProp !== true || el == null || hidden(el)) return;
+    open(el);
+    return () => close(true);
+  }, [openProp]);
 
   return (
     <>
@@ -121,6 +142,7 @@ export const Dialog = ({
       )}
       <Anchor
         element={children_}
+        {...refProps}
         aria-describedby={
           visible
             ? [children_.props["aria-describedby"], id].filter(Boolean).join(" ")

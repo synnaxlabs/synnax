@@ -18,8 +18,8 @@ import { Search } from "@/platform/search";
 
 const ICON = <Icon.Log />;
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { channels, project } = Log.use({ key: resourceKey });
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { channels } = Log.use({ key: resourceKey });
   const resolve = Color.useResolve();
   const colors = new Map<channel.Key, color.Color | undefined>(
     channels.map((c) => [c.channel, resolve(c.color)]),
@@ -38,9 +38,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
               <Search.Entry icon={<Icon.Channel />}>No channels</Search.Entry>
             ),
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -51,6 +48,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Log",
   useRename: Log.useRename,
   Fields,
+  useProject: Log.useProject,
   ContextMenu,
 });
 

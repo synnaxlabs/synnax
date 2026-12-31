@@ -316,6 +316,78 @@ describe("Tooltip.Dialog", () => {
     });
   });
 
+  describe("open", () => {
+    const Opened = ({ open }: { open: boolean }): ReactElement => (
+      <Tooltip.Dialog open={open}>
+        Keyed tip
+        <button>Keyed</button>
+      </Tooltip.Dialog>
+    );
+
+    it("should open at once while open is true and close when it turns false", () => {
+      const res = render(<Opened open={false} />, { wrapper: Wrapper });
+      mockRect(res.getByText("Keyed"));
+      expect(getTooltip()).toBeNull();
+      res.rerender(<Opened open />);
+      expect(getTooltip()?.textContent).toBe("Keyed tip");
+      res.rerender(<Opened open={false} />);
+      expect(getTooltip()).toBeNull();
+    });
+
+    it("should close a hovered tooltip, so only one shows", () => {
+      const res = render(
+        <>
+          <Tooltip.Dialog>
+            Hover tip<button>Hovered</button>
+          </Tooltip.Dialog>
+          <Opened open={false} />
+        </>,
+        { wrapper: Wrapper },
+      );
+      const hovered = res.getByText("Hovered");
+      mockRect(hovered);
+      mockRect(res.getByText("Keyed"));
+      hover(hovered);
+      advance(PAST_DELAY);
+      expect(getTooltip()?.textContent).toBe("Hover tip");
+      res.rerender(
+        <>
+          <Tooltip.Dialog>
+            Hover tip<button>Hovered</button>
+          </Tooltip.Dialog>
+          <Opened open />
+        </>,
+      );
+      const tooltips = document.querySelectorAll(".lyra-tooltip");
+      expect(tooltips).toHaveLength(1);
+      expect(tooltips[0].textContent).toBe("Keyed tip");
+    });
+
+    it("should stay closed while hide is set", () => {
+      const res = render(
+        <Tooltip.Dialog open hide>
+          Keyed tip
+          <button>Keyed</button>
+        </Tooltip.Dialog>,
+        { wrapper: Wrapper },
+      );
+      mockRect(res.getByText("Keyed"));
+      expect(getTooltip()).toBeNull();
+    });
+
+    it("should keep the anchor's own ref", () => {
+      const ref = vi.fn();
+      const res = render(
+        <Tooltip.Dialog open={false}>
+          Keyed tip
+          <button ref={ref}>Keyed</button>
+        </Tooltip.Dialog>,
+        { wrapper: Wrapper },
+      );
+      expect(ref).toHaveBeenCalledWith(res.getByText("Keyed"));
+    });
+  });
+
   describe("accessibility", () => {
     it("should describe the trigger with the tooltip while open", () => {
       const { btn } = mountButton();
