@@ -1187,6 +1187,8 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 			})
 		}
 		return bnc.ButtonSymbolConfig.Control.Patch(c)
+	case "confirm_required":
+		return patch.Value(&bnc.ButtonSymbolConfig.ConfirmRequired, c.Next())
 	default:
 		return c.UnknownField()
 	}

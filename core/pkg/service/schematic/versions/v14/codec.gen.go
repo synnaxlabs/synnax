@@ -52,6 +52,7 @@ func (bsc ButtonSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	if err := bsc.Control.EncodeOrc(w); err != nil {
 		return err
 	}
+	w.Bool(bsc.ConfirmRequired)
 	return nil
 }
 
@@ -113,6 +114,9 @@ func (bsc *ButtonSymbolConfig) DecodeOrc(r *orc.Reader) error {
 		bsc.Size = ComponentSize(rawV)
 	}
 	if err = bsc.Control.DecodeOrc(r); err != nil {
+		return err
+	}
+	if bsc.ConfirmRequired, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil

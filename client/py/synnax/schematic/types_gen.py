@@ -626,10 +626,13 @@ class ButtonSymbolConfig(LabeledConfig, vis.ButtonConfig):
     Attributes:
         size: Is the rendered size preset of the button.
         control: Is the control state display configuration.
+        confirm_required: Is true when a press asks for a confirm before the button
+            writes. A momentary button never asks.
     """
 
     size: ComponentSize = "medium"
     control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
+    confirm_required: bool = False
 
 
 class InputSymbolConfig(LabeledConfig, vis.SettableConfig):

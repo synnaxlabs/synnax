@@ -1353,10 +1353,10 @@ Places struct {
 }
 
 ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
-    size    ComponentSize = ComponentSizeMedium {
+    size             ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the button."
     }
-    control ControlStateConfig = {} {
+    control          ControlStateConfig = {} {
         @doc value "is the control state display configuration."
     }
     confirm_required bool = false {

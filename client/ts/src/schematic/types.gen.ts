@@ -559,6 +559,7 @@ const buttonSymbolConfigZSchema = labeledConfigZ
   .extend({
     size: componentSizeZ.default("medium"),
     control: controlStateConfigZ.prefault({}),
+    confirmRequired: z.boolean().default(false),
   });
 type ButtonSymbolConfigZSchema = typeof buttonSymbolConfigZSchema;
 export interface ButtonSymbolConfigZ extends ButtonSymbolConfigZSchema {}
