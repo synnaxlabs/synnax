@@ -29,6 +29,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/thread/thread.h"
 
 #include "driver/common/status.h"
@@ -60,8 +61,9 @@ struct ServerKey {
     }
 };
 
-/// @brief sets statuses, named after their servers. It drops each status whose server
-/// is not in current, as a server can move or go away during a slow probe.
+/// @brief sets statuses, named after their servers, and starts each description with a
+/// capital. It drops each status whose server is not in current, as a server can move
+/// or go away during a slow probe.
 /// @param key_of reads the key of the server that a status is about.
 template<typename Server, typename Status, typename KeyOf = ServerKey>
 x::errors::Error set_server_statuses(
@@ -77,6 +79,7 @@ x::errors::Error set_server_statuses(
         const auto it = by_key.find(key_of(status).to_string());
         if (it == by_key.end()) return true;
         status.name = it->second->name;
+        status.description = x::strings::start_sentence(std::move(status.description));
         return false;
     });
     if (statuses.empty()) return x::errors::NIL;
