@@ -169,7 +169,7 @@ export const Table = ({
   const total = totalOf(sizes);
   const {
     path,
-    canvasRef,
+    scrollRef,
     view,
     offset,
     scroll,
@@ -367,7 +367,6 @@ export const Table = ({
       onContextMenu={handleContextMenu}
       {...rest}
     >
-      <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
       {!editable && <HoverReason tableRef={tableElRef} />}
       {editable && (
         <>
@@ -397,6 +396,7 @@ export const Table = ({
         </>
       )}
       <div
+        ref={scrollRef}
         className={SCROLL_CLASS}
         onScroll={onScroll}
         onPointerDownCapture={handlePress}

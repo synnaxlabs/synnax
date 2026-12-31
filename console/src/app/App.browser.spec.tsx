@@ -33,4 +33,14 @@ describe("App", () => {
     const plain = getByLabelText("plain", { exact: true }).element();
     expect(textWidth(pair)).toBe(textWidth(plain));
   });
+
+  it("should draw nothing where two scroll bars meet", async () => {
+    const { container } = await renderThemed(
+      <div style={{ width: 50, height: 50, overflow: "scroll" }} />,
+    );
+    const el = container.firstElementChild;
+    if (el == null) throw new Error("the box did not render");
+    const { backgroundColor } = getComputedStyle(el, "::-webkit-scrollbar-corner");
+    expect(backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  });
 });

@@ -65,9 +65,9 @@ export interface ScrollSource {
 export interface UseSurfaceReturn {
   /** The path of the table in the worker, for the cells below it. */
   path: readonly string[];
-  /** Goes on the element that the canvas covers. */
-  canvasRef: RefCallback<HTMLElement>;
-  /** The size of the container, or zero before it is measured. */
+  /** Goes on the element that scrolls the table. */
+  scrollRef: RefCallback<HTMLElement>;
+  /** The size of the container without its scroll bars, or zero before it is measured. */
   view: dimensions.Dimensions;
   /** Where the table starts in its container. */
   offset: xy.XY;
@@ -77,7 +77,7 @@ export interface UseSurfaceReturn {
   send: Aether.UseLifecycleReturn<typeof table.Table.stateZ>["setState"];
   /** Asks the worker for the values that cells draw, by the key of the cell. */
   requestTexts: Methods["texts"];
-  /** Goes on the element that scrolls the table. */
+  /** Goes on the same element as {@link scrollRef}. */
   onScroll: UIEventHandler<HTMLElement>;
   /** Goes on the table, which holds its place until the press ends. */
   onPointerDown: PointerEventHandler<HTMLElement>;
@@ -114,7 +114,10 @@ export const useSurface = ({
   const height = useSyncExternalStore(subscribe, () =>
     box.height(getSnapshot().region),
   );
-  const canvasRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
+  // No cell shows under a scroll bar, so the canvas draws none there.
+  const scrollRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })), {
+    inner: true,
+  });
 
   const live = centered
     ? { x: center(width, size.width, inset), y: center(height, size.height, inset) }
@@ -156,7 +159,7 @@ export const useSurface = ({
 
   return {
     path,
-    canvasRef,
+    scrollRef,
     view: { width, height },
     offset,
     scroll: { subscribe, get: () => getSnapshot().scroll },

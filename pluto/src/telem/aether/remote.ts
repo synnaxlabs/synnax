@@ -361,6 +361,11 @@ abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
 const channelNumberPropsZ = streamChannelValuePropsZ.extend({
   /** How many of the last samples to average. Below 2, the newest sample shows. */
   rollingAverage: z.number().default(1),
+  /**
+   * True to read a float32 sample as the shortest number that names it, 4.2 and not
+   * 4.199999809265137, for a number that a person reads whole or edits.
+   */
+  shortest: z.boolean().default(false),
 });
 
 /**
@@ -382,7 +387,8 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   /** Takes a new average in place. */
   update(props: unknown): boolean {
     const next = this.parseProps(props);
-    if (next.channel !== this.props.channel) return false;
+    const { channel, shortest } = this.props;
+    if (next.channel !== channel || next.shortest !== shortest) return false;
     this.setProps(next);
     this.trim();
     return true;
@@ -396,11 +402,11 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   }
 
   protected convert(series: Series): number {
-    return Number(
-      series.dataType.equals(DataType.BYTES)
-        ? series.asString(-1, true)
-        : series.at(-1, true),
-    );
+    const { dataType } = series;
+    const isText =
+      dataType.equals(DataType.BYTES) ||
+      (this.props.shortest && dataType.equals(DataType.FLOAT32));
+    return Number(isText ? series.asString(-1, true) : series.at(-1, true));
   }
 
   // A rewrite of the newest sample keeps the appended count, and adds no sample.

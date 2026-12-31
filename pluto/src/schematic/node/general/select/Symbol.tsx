@@ -40,7 +40,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   const resolve = Color.useResolve();
   const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
-  const source = telem.streamChannelValue({ channel: commandChannel });
+  const source = telem.streamChannelValue({ channel: commandChannel, shortest: true });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const {
     key: readbackKey,

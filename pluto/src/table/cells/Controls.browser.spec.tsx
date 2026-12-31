@@ -448,6 +448,17 @@ describe("Cell.Setpoint", () => {
     },
   );
 
+  it("should show a typed number whole in the narrowest cell with a state", async () => {
+    const s = await setup(SETPOINT, {
+      values: { [COMMAND]: 70, [STATE]: 68 },
+      width: Cell.MIN_WIDTHS.setpoint,
+    });
+    await typeAndPressSet(s, "1000.5");
+    const { scrollWidth, clientWidth } = s.getByRole("textbox");
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    expect(s.find(".pluto-table__control-state")).toBeTruthy();
+  });
+
   it("should send the last commanded number again", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70, [STATE]: 68 } });
     const set = await typeAndPressSet(s, "7", "70");
@@ -502,13 +513,15 @@ describe("Cell.Setpoint", () => {
     await expect.poll(s.number).toBe("68.00");
   });
 
-  it("should leave out the state and the units in a narrow cell", async () => {
-    const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
-    expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
-    await wide.unmount();
-    const narrow = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint - 1 });
-    expect(narrow.container.querySelector(".pluto-table__control-state")).toBeNull();
-    expect(narrow.queryByText("psi")).toBeNull();
+  it.each([
+    ["both", Cell.MIN_WIDTHS.setpoint, true, true],
+    ["only the units", Cell.MIN_WIDTHS.setpoint - 1, false, true],
+    ["neither", 100, false, false],
+  ])("should show %s in a cell of %d px", async (_, width, hasState, hasUnits) => {
+    const s = await setup(SETPOINT, { width });
+    const state = s.container.querySelector(".pluto-table__control-state");
+    expect(state != null).toBe(hasState);
+    expect(s.queryByText("psi") != null).toBe(hasUnits);
   });
 });
 

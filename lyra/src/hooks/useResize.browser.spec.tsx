@@ -11,10 +11,10 @@ import { box, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, server } from "vitest/browser";
 
 import { useResize, type UseResizeHandler } from "@/hooks";
-import { renderThemed } from "@/styletest";
+import { renderThemed, withScrollbars } from "@/styletest";
 import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
@@ -109,6 +109,24 @@ const Toggle = ({
   );
 };
 
+/** Scrolls its content once a press on Fill makes it taller than the box. */
+const Scroller = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
+  const [height, setHeight] = useState(10);
+  const ref = useResize(onResize, { inner: true });
+  return (
+    <>
+      <button onClick={() => setHeight(500)}>Fill</button>
+      <div
+        data-testid="box"
+        ref={ref}
+        style={{ ...BOX, border: "3px solid", overflow: "auto" }}
+      >
+        <div style={{ height }} />
+      </div>
+    </>
+  );
+};
+
 const byTestId = (id: string): Element => page.getByTestId(id).element();
 
 /**
@@ -146,6 +164,31 @@ describe("useResize", () => {
     await expectReports(onResize, 1);
     await clickInPage(page.getByRole("button", { name: "Swap" }));
     await expectReports(onResize, 2);
+  });
+
+  it("should report the box inside the borders, and again when a bar shows", async () => {
+    await withScrollbars(async () => {
+      const onResize = vi.fn();
+      await renderThemed(<Scroller onResize={onResize} />);
+      const el = byTestId("box");
+      const inner = (): box.Box => {
+        const { left, top } = el.getBoundingClientRect();
+        const { clientWidth, clientHeight } = el;
+        return box.construct(
+          { x: left + 3, y: top + 3 },
+          { width: clientWidth, height: clientHeight },
+        );
+      };
+      await expectReports(onResize, 1);
+      expect(onResize.mock.lastCall?.[0]).toEqual(inner());
+      const { width } = box.dims(inner());
+      await clickInPage(page.getByRole("button", { name: "Fill" }));
+      // Only WebKit shows a scroll bar here.
+      const hasBar = server.browser === "webkit";
+      if (hasBar) expect(el.clientWidth).toBeLessThan(width);
+      await expectReports(onResize, hasBar ? 2 : 1);
+      expect(onResize.mock.lastCall?.[0]).toEqual(inner());
+    });
   });
 
   it("should drop a pending report when the element changes", async () => {

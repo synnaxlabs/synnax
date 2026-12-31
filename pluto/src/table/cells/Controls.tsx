@@ -66,9 +66,13 @@ const STATE_WEIGHT = 450;
 export const MIN_WIDTHS = {
   button: 100,
   switch: 100,
-  setpoint: 150,
+  // Holds a typed number such as 1000.5 whole, with Set and the state beside it.
+  setpoint: 240,
   select: 180,
 } as const satisfies Record<Variant, number>;
+
+// The least width in px of a setpoint that shows its units. Its state needs more.
+const UNITS_WIDTH = 150;
 
 const COLOR = CSS.variable("symbol-color");
 
@@ -143,7 +147,7 @@ const useSettable = (variant: Variant, props: UseCommandProps): UseSettableRetur
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel, shortest: true }),
   });
   return { ...command, value, send: command.guard(set) };
 };
@@ -406,7 +410,7 @@ export const Setpoint = (
       <Command.NumberField
         value={value}
         onSend={send}
-        units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
+        units={box.width(props.box) < UNITS_WIDTH ? undefined : units}
         fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}

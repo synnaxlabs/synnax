@@ -9,7 +9,6 @@
 
 import { type channel, schematic } from "@synnaxlabs/client";
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
-import type { Component } from "@synnaxlabs/lyra/component";
 import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -35,7 +34,9 @@ const Wrapper = createSynnaxWrapper({
   renderContext: canvasTest.record(),
 });
 
-const createNode = (size?: Component.Size): ReactElement => (
+const createNode = (
+  config: Partial<schematic.SetpointNodeConfig> = {},
+): ReactElement => (
   <Setpoint.spec.Node
     nodeKey={NODE_KEY}
     selected={false}
@@ -45,15 +46,15 @@ const createNode = (size?: Component.Size): ReactElement => (
     config={schematic.setpointNodeConfigZ.parse({
       variant: "setpoint",
       stateChannel: 7,
-      size,
+      ...config,
     })}
   />
 );
 
 describe("Setpoint.Symbol", () => {
   it("should size the readout from the field's size", async () => {
-    expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
-    expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
+    expect(await readoutTag(Wrapper, createNode({ size: "medium" }))).toBe("P");
+    expect(await readoutTag(Wrapper, createNode({ size: "large" }))).toBe("H4");
   });
 
   // A setpoint with no data stays blank, as a readout with no data does not.
@@ -89,6 +90,32 @@ const StaleWrapper = createSynnaxWrapper({
   telemFactories: [new telemTest.TestFactory()],
   controlled: true,
   renderContext: canvasTest.record(),
+});
+
+describe("Setpoint.Symbol number", () => {
+  it("should show a float32 command as the number that a person sent", async () => {
+    const now = TimeStamp.now();
+    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+    const [{ key: commandChannel }] = core.data;
+    const FeedWrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+      telemFactories: [telemTest.createRemoteFactory(core)],
+      controlled: true,
+      renderContext: canvasTest.record(),
+    });
+    const { getByRole } = renderNode(FeedWrapper, createNode({ commandChannel }));
+    await act(
+      async () =>
+        await vi.waitFor(() => expect(core.streams(commandChannel)).toBe(true)),
+    );
+    await act(async () => core.advance(TimeSpan.seconds(1)));
+    const [sent] = core.readLatest([commandChannel], 1).get(commandChannel).series;
+    await vi.waitFor(() =>
+      expect(getByRole<HTMLInputElement>("textbox").value).toBe(sent.asString(-1)),
+    );
+    expect(sent.asString(-1)).not.toBe(String(sent.at(-1)));
+  });
 });
 
 describe("Setpoint.Symbol staleness", () => {
