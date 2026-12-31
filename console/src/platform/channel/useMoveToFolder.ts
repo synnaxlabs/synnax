@@ -7,28 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  DisconnectedError,
-  group,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { channel, DisconnectedError, group } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
+import { retrieveChain } from "@/platform/channel/folders";
 import { Impact } from "@/platform/impact";
-
-/** @returns the folder, then each folder above it, nearest first. */
-const retrieveChain = async (
-  client: Client,
-  key: group.Key,
-): Promise<group.Group[]> => {
-  await Promise.all([
-    client.groups.retrieve(key),
-    client.groups.retrieve({ ancestorsOf: [key] }),
-  ]);
-  return client.groups.getCachedChain(key).groups;
-};
 
 /**
  * @returns a function that moves channels into a folder, or out of every folder with

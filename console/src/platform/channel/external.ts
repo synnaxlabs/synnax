@@ -17,9 +17,17 @@ export {
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
 export * from "@/platform/channel/ChooserField";
 export { DescriptionInput } from "@/platform/channel/DescriptionField";
+export {
+  newFolder,
+  retrieveChain,
+  SEPARATOR,
+  splitPath,
+  useFolders,
+} from "@/platform/channel/folders";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
-export { MoveToFolder } from "@/platform/channel/MoveToFolder";
+export { FolderMenu, MoveToFolder } from "@/platform/channel/MoveToFolder";
+export { PathInput } from "@/platform/channel/PathInput";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
