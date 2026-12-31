@@ -29,7 +29,7 @@ describe("Select.Dialog", () => {
 
   describe("closed", () => {
     it("should add no listeners off the page for each select after the first", () => {
-      render(<Mode />);
+      render(<Mode />).unmount();
       const add = vi.spyOn(EventTarget.prototype, "addEventListener");
       const { container } = render(
         Array.from({ length: 20 }, (_, i) => <Mode key={i} />),
