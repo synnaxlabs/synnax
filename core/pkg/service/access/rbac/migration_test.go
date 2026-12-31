@@ -126,7 +126,13 @@ var _ = Describe("Migration chain", func() {
 			"v61_policy_role",
 			"v63_add_handle",
 		)
-		markApplied(ctx, db, types.Name[user.User](), userversions.Migrations)
+		markApplied(
+			ctx,
+			db,
+			types.Name[user.User](),
+			userversions.Migrations,
+			"user_disabled",
+		)
 		markApplied(
 			ctx,
 			db,

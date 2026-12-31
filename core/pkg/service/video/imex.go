@@ -31,10 +31,21 @@ func (*Service) Match(map[string]any) bool { return false }
 // RequiresLinks reports false: the import clears a channel that the Core never issued.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeVideo,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Video that its Write creates under opts.Parent, which must
-// be a project. A group must be in the parent project. The key on the wire is discarded
-// so every import mints a new resource. A channel that the Core never issued is
-// cleared. An unknown envelope version is a path-scoped validation error.
+// be a project. A group must be in the parent project. The key on the wire is
+// discarded: a new record gets a new key, and opts.Record keeps its own. A channel that
+// the Core never issued is cleared. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	v, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -60,7 +71,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		v.Group, v.Project = opts.Group, &proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if err = w.Create(ctx, &v); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &v)
+		} else {
+			err = w.Create(ctx, &v)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return v.ResourceID(), nil

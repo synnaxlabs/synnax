@@ -4739,11 +4739,12 @@ sensor -> math.avg() -> output`
 							ID:   200,
 						},
 					}
-					// The juxtaposition `(1 > 0) select()` never wires the comparison
-					// into select's selector, leaving select's required bool input with
-					// no source. Previously this compiled and panicked at runtime when
-					// the node state tried to materialize a series from a nil value.
-					source := `trigger -> (1 > 0) select() -> { true: "hello" + "!" -> log,}`
+					// A comparison on the line above `select()` is not wired into
+					// select's selector, so select's required bool input has no source.
+					// Previously this compiled and panicked at runtime when the node
+					// state tried to materialize a series from a nil value.
+					source := "trigger -> (1 > 0)\n" +
+						`select() -> { true: "hello" + "!" -> log,}`
 					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(
 						diags.String(),
@@ -8798,6 +8799,19 @@ time.wait(duration=500ms) -> output`
 					},
 					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
 				),
+				Entry(
+					"a func with no output in a step of a sequence",
+					"func sink() {v f32} {\n}\nsequence main() {\n    input -> sink() -> input\n}",
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+					},
+					"[E5004]: invalid flow connection: function 'sink' has no output to connect in flow chain",
+				),
 			)
 		})
 
@@ -9778,7 +9792,9 @@ time.wait(duration=500ms) -> output`
 			stage {
 			    main()
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+			parsedText := MustSucceed(text.Parse(
+				text.Text{Raw: source}, parser.Config{FreeLines: true},
+			))
 			inter, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 			Expect(diagnostics).To(HaveNoDiagnostics())
 
@@ -13177,5 +13193,34 @@ sequence main() {
 	x -> out
 }
 x > 0.0 => main()`, "a step cannot end with a series f64"),
+	)
+})
+
+var _ = Describe("Series writes", func() {
+	DescribeTable("Should give the write of a channel the whole series",
+		func(ctx SpecContext, source string) {
+			prog := mustAnalyze(ctx, source,
+				symbol.Symbol{
+					Name: "x",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   1,
+				},
+				symbol.Symbol{
+					Name: "out",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   2,
+				},
+			)
+			write := findNodeByType(prog.Nodes, "write")
+			Expect(write.Inputs[0].Type).To(Equal(types.Series(types.F64())))
+		},
+		Entry("at the end of a flow", `
+func pair() {v f64} series f64 { return [v, v] }
+x -> pair() -> out`),
+		Entry("in a routing table", `
+func routed() {v f64} (o series f64) { o = [v] }
+x -> routed() -> {o: out}`),
 	)
 })

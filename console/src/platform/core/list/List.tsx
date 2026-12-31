@@ -127,7 +127,7 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
           onClick={() => {
             const core = cores.find((c) => c.key === key);
             if (core == null) return;
-            handleLink({ clusterKey: core.clusterKey, name: core.name });
+            handleLink({ core, name: core.name });
           }}
         />
         <Menu.Divider />

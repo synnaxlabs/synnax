@@ -32,6 +32,7 @@ import {
   commitTextEdit,
   createConsoleWrapper,
   createTestClientWithGrants,
+  getBySelector,
   openContextMenu,
   searchList,
 } from "@/testutil";
@@ -102,7 +103,7 @@ describe("Text.Settings", () => {
     await renderStyles();
     await clickAndSettle("Create text style");
     const name = uniqueName("style");
-    const field = await screen.findByPlaceholderText("Text style name");
+    const field = await screen.findByLabelText("Text style name");
     fireEvent.change(field, { target: { value: name } });
     const size = screen.getAllByRole("textbox", { name: "Size" })[0];
     fireEvent.change(size, { target: { value: "32" } });
@@ -171,6 +172,21 @@ describe("Text.Settings", () => {
       screen.getByText(heading).getBoundingClientRect().left;
     expect(rightOf(weight)).toBeLessThanOrEqual(leftOf("Color"));
     expect(rightOf(color)).toBeLessThanOrEqual(leftOf("Used by"));
+  });
+
+  it("should offer a global style no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const { name } = await createStyle();
+    await renderStyles();
+    fireEvent.click(
+      getBySelector<HTMLElement>(await findStyle(name), ".lyra-color-swatch"),
+    );
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
   });
 
   it("should save an edit of the size, and move on to the weight with Tab", async () => {

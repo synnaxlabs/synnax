@@ -25,6 +25,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
@@ -296,6 +297,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief serial selects by serial.
@@ -859,6 +862,9 @@ struct Settings {
 struct Slave {
     /// @brief key uniquely identifies the slave.
     Key key;
+    /// @brief handle names the slave in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack the slave is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the slave.

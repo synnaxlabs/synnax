@@ -937,6 +937,43 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("The handle of a module", func() {
+		createIn := func(
+			ctx context.Context,
+			key rack.Key,
+			slot string,
+		) (chassis.Chassis, device.Device) {
+			GinkgoHelper()
+			c := chassis.Chassis{
+				Rack:         key,
+				Name:         "NI PXIe-1071",
+				Alias:        "PXI1",
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+			}
+			Expect(chassisSvc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &c)).
+				To(Succeed())
+			d := newDevice()
+			d.Rack, d.Chassis = key, &c.Key
+			d.Name, d.Alias = "NI "+d.Model, "PXI1"+slot
+			Expect(svc.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &d)).
+				To(Succeed())
+			return c, d
+		}
+		It("Should have the name of the rack when its chassis has it", func(
+			ctx SpecContext,
+		) {
+			other := rack.Rack{Name: "Stand 2"}
+			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			c, d := createIn(ctx, rackKey, "Slot2")
+			Expect(c.Handle).To(BeEquivalentTo("pxi1"))
+			Expect(d.Handle).To(BeEquivalentTo("pxi1slot2"))
+			// No other record has pxi1slot3, but the chassis of this one was second.
+			c, d = createIn(ctx, other.Key, "Slot3")
+			Expect(c.Handle).To(BeEquivalentTo("pxi1_stand_2"))
+			Expect(d.Handle).To(BeEquivalentTo("pxi1slot3_stand_2"))
+		})
+	})
 	racktestutil.DescribeGroups(
 		"device",
 		func() racktestutil.Groups[device.Key, device.Action] {
