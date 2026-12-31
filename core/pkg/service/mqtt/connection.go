@@ -1203,6 +1203,24 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	return conn.mu.loop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
+// holds reports whether an open connection logs in with the client ID of cfg, either to
+// the broker key or at the address of cfg.
+func (p *pool) holds(key broker.Key, cfg clientConfig) bool {
+	p.mu.Lock()
+	conns := maps.Clone(p.conns)
+	p.mu.Unlock()
+	for k, conn := range conns {
+		conn.mu.Lock()
+		held := conn.mu.loop != nil && conn.mu.cfg.clientID == cfg.clientID &&
+			(k == key || conn.mu.cfg.url == cfg.url)
+		conn.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 // keys returns the keys of the brokers that have an open connection.
 func (p *pool) keys() []broker.Key {
 	p.mu.Lock()

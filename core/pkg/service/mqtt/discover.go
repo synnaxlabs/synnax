@@ -27,7 +27,6 @@ import (
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -106,14 +105,9 @@ func (s *scanner) connect(
 	return nil, nil, err
 }
 
-// settingsFailure returns the failure of a browse whose broker settings are not valid,
-// for err, an error that names its subject.
-func settingsFailure(err error) error {
-	return driver.Failure{
-		Message:     "Invalid broker settings",
-		Description: task.Sentences(err) + " Edit the broker settings.",
-	}
-}
+// settingsFailure returns the failure for err, the reason that the broker settings
+// cannot open a client.
+func settingsFailure(err error) error { return driver.SettingsFailure("broker", err) }
 
 func connectFailure(err error) error {
 	reason := stringer.Sentence(err.Error())

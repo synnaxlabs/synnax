@@ -29,6 +29,9 @@ import (
 )
 
 const (
+	// testConnectionCommand tests the connection to a Sift environment, which need not
+	// be stored.
+	testConnectionCommand = "test_connection"
 	// listAssetsCommand lists the assets that a Sift environment can see.
 	listAssetsCommand = "list_assets"
 	// uploadCommand queues an upload of the data of a range or a time range.
@@ -94,6 +97,8 @@ func (s scanner) Exec(
 	cmd task.Command,
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
+	case testConnectionCommand:
+		return nil, s.testConnection(ctx, cmd)
 	case listAssetsCommand:
 		return s.listAssets(ctx, cmd)
 	case uploadCommand:

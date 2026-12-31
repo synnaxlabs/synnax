@@ -218,8 +218,12 @@ func (f *factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		camera.Key, camera.Camera, *camera.Camera, camera.StatusDetails,
 	]{
-		Instrumentation:    f.cfg.Child("scan"),
-		Scanner:            scanner{cameras: f.cameras, timeout: f.cfg.Timeout},
+		Instrumentation: f.cfg.Child("scan"),
+		Scanner: scanner{
+			cameras: f.cameras,
+			rack:    *t.Rack,
+			timeout: f.cfg.Timeout,
+		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,

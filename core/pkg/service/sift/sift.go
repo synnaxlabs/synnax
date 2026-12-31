@@ -67,7 +67,7 @@ func connectionOf(
 	e environment.Environment,
 ) (c connection, err error) {
 	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		c, err = environmentConnection(ctx, snap, cfg, e)
+		c, err = environmentConnection(ctx, snap, cfg, e, cfg.Secret.Lookup(ctx, snap))
 		return err
 	})
 	return c, err
