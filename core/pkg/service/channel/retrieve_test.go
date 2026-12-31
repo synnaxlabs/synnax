@@ -74,6 +74,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 			})
 		}
 		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
 			tank = virtualIn("pt_01", nil)
 			tank.Name = "Tank pressure"
 			valve = virtualIn("ov_01", nil)

@@ -44,8 +44,8 @@ import {
 } from "@/feature/channel/testutil";
 import { Group } from "@/feature/group";
 import { findDownloadDialog } from "@/platform/framer/testutil";
-import { Modals } from "@/platform/modals";
 import { findHandleField } from "@/platform/handle/testutil";
+import { Modals } from "@/platform/modals";
 import { findButton, findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";

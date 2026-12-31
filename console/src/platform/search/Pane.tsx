@@ -33,7 +33,6 @@ import { Fragment, type ReactElement, type ReactNode } from "react";
 
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
-import { Palette } from "@/platform/palette";
 
 // A result can be deleted while it is highlighted, and a read can fail.
 const Failed = ({ error }: Errors.FallbackProps): ReactElement => {
@@ -123,25 +122,6 @@ export const Fields = ({ fields }: { fields: Field[] }): ReactElement => (
     })}
   </>
 );
-
-/**
- * The description of a result, first among its facts: the line breaks its author typed,
- * up to three lines, with the matched words marked.
- */
-const Description = ({ children }: { children: string }): ReactElement => {
-  const term = Palette.useTerm();
-  return (
-    <Text.Text
-      level="small"
-      color={10}
-      highlight={term}
-      lineClamp={3}
-      className={CSS.BE("palette", "pane-description")}
-    >
-      {children}
-    </Text.Text>
-  );
-};
 
 /** The most entries a list shows before it counts the rest. */
 const SHOWN = 4;
