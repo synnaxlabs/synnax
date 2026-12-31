@@ -66,12 +66,12 @@ describe("Handle.ChangeMenuItem", () => {
     [
       "an Arc folder",
       async () => {
-        const { key: parent } = await client.arcs.directories.retrieveRoot();
-        const created = await client.arcs.directories.create({
+        const { key: parent } = await client.arcs.folders.retrieveRoot();
+        const created = await client.arcs.folders.create({
           name: randomHandle(),
           parent,
         });
-        return arc.directory.resourceID(created.key);
+        return arc.folder.resourceID(created.key);
       },
     ],
   ])("should say that imports name %s by its handle", async (_, create) => {
