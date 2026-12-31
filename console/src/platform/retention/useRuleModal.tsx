@@ -78,12 +78,12 @@ const loadPlan = async (
   { id }: Target,
   { own, above }: Scope,
   { follows, draft }: Edited,
-  opened: TimeStamp,
+  now: TimeStamp,
 ): Promise<Plan> => {
   if (!follows)
     return await client.retentionRules.preview({ target: id, ...timesOf(draft) });
   // The Core waits a day before it deletes from channels that are new to a rule.
-  if (own != null || above == null) return { starts: opened.add(TimeSpan.DAY) };
+  if (own != null || above == null) return { starts: now.add(TimeSpan.DAY) };
   const { target = null, keep, keepLonger } = above.rule;
   const { starts } = await client.retentionRules.preview({ target, keep, keepLonger });
   return { starts };
@@ -172,6 +172,7 @@ const RetentionRule = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const [opened] = useState(() => clock());
+  const [planned, setPlanned] = useState(opened);
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -193,8 +194,8 @@ const RetentionRule = ({
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null
-      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around}`,
-    async () => await loadPlan(client!, target, scope!, current, opened),
+      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around} ${planned.valueOf()}`,
+    async () => await loadPlan(client!, target, scope!, current, planned),
   );
   const { starts: next } = plan.value ?? {};
   const now = useNow((now) => {
@@ -202,8 +203,11 @@ const RetentionRule = ({
     return next?.after(now) === true ? TimeStamp.min(next, midnight) : midnight;
   });
   const starts = next?.after(now) === true ? next : undefined;
+  // A rule that is not saved starts a day after its save, so its plan loads again once
+  // its start passes. A saved rule keeps its start, which is then before the new plan.
+  if (starts == null && next?.after(planned) === true) setPlanned(now);
   // The Core gives a new rule a day from each preview. The timeline must not follow
-  // that, or each change of the rule would move it. It also stays when the start passes.
+  // that, or each change of the rule would move it. It stays when the start passes.
   const deletesAt =
     next?.after(opened) === true
       ? TimeStamp.min(next, opened.add(TimeSpan.DAY))
