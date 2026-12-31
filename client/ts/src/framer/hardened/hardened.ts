@@ -30,7 +30,9 @@ import {
   ExpiredTokenError,
   InvalidTokenError,
   LicenseError,
+  PasswordChangedError,
   SessionEndedError,
+  SessionRevokedError,
 } from "@/errors";
 import type { Frame } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
@@ -198,12 +200,14 @@ export class HardenedStreamer implements Streamer {
         const err = errors.fromUnknown(e);
         // Retrying only fixes connectivity. Token errors are not definitive: the auth
         // middleware logs in again, and a busy Core checks the login later. Rejected
-        // credentials last until new ones are given, and a license refusal until
-        // activation.
+        // credentials and a revoked session last until new credentials are given, and a
+        // license refusal until activation.
         if (
           isDefinitive(err) ||
           (AuthError.matches(err) &&
-            !InvalidTokenError.matches(err) &&
+            (!InvalidTokenError.matches(err) ||
+              SessionRevokedError.matches(err) ||
+              PasswordChangedError.matches(err)) &&
             !ExpiredTokenError.matches(err) &&
             !SessionEndedError.matches(err) &&
             !BusyError.matches(err)) ||

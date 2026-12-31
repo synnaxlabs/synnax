@@ -22,6 +22,7 @@ import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
+import { openSection } from "@/testutil";
 
 const client = createTestClient();
 
@@ -53,12 +54,14 @@ describe("Modbus.Server.useConnectModal", () => {
       unitId: 7,
       bytesSwapped: true,
     },
+    requestPolicy?: modbus.server.New["requestPolicy"],
   ) => {
     const { rack, scan } = await createScanRack();
     const server = await client.modbus.servers.create({
       rack: rack.key,
       name: uniqueName("modbus_server"),
       connection,
+      requestPolicy,
     });
     return { server, scan };
   };
@@ -75,6 +78,35 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("1502")).toBeTruthy();
     expect(screen.getByDisplayValue("7")).toBeTruthy();
     expect(screen.getByText("Little-endian")).toBeTruthy();
+  });
+
+  it("should say what the closed sections of a server hold", async () => {
+    const { server } = await createServer(
+      {
+        transport: "tcp",
+        address: { host: "modbus-existing.local" },
+        timeout: TimeSpan.milliseconds(500),
+        retries: 0,
+      },
+      {
+        delay: TimeSpan.milliseconds(20),
+        maxReadRegisters: 50,
+        maxGap: 10,
+        writeFunction: "single",
+        maskWriteSupported: true,
+      },
+    );
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByRole("button", {
+      name: "Timing 500ms timeout, 0 retries, 20ms delay 3 changed",
+    });
+    screen.getByRole("button", {
+      name: "Requests 50 registers, gaps up to 10, single writes, mask writes 4 changed",
+    });
   });
 
   it("should start the cursor on the name", async () => {
@@ -103,7 +135,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "gateway.local", port: 502 },
+      address: { host: "gateway.local" },
       unitId: 12,
     });
   });
@@ -157,6 +189,7 @@ describe("Modbus.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue(server.name);
+    await openSection("Timing");
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
     await testAndSubmit(scan);
     expect(await result()).toBe(server.key);
@@ -278,7 +311,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(cmd.args).toMatchObject({
       serverConnection: {
         transport: "tcp",
-        address: { host: "tested.local", port: 502 },
+        address: { host: "tested.local" },
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
@@ -288,7 +321,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.rack).toBe(rack.key);
     expect(server.connection).toMatchObject({
       transport: "tcp",
-      address: { host: "tested.local", port: 502 },
+      address: { host: "tested.local" },
     });
   });
 

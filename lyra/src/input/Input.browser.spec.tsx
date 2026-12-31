@@ -11,7 +11,7 @@ import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { cloneElement, Profiler } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, server, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Color } from "@/color";
@@ -20,7 +20,14 @@ import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
-import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
+import {
+  computed,
+  height,
+  renderThemed,
+  resolve,
+  withMotionAsync,
+  withScrollbars,
+} from "@/styletest";
 
 const renderInput = async (
   props: Partial<Input.TextProps> = {},
@@ -39,6 +46,39 @@ const textStart = (input: Element): number =>
   input.getBoundingClientRect().left + parseFloat(computed(input, "padding-left"));
 
 describe("Input", () => {
+  it.each([false, true])(
+    "should keep the place of the text when a textarea starts to scroll, flush %s",
+    async (flush) => {
+      await withScrollbars(async () => {
+        const area = (value: string) => (
+          <Input.Text
+            area
+            flush={flush}
+            value={value}
+            onChange={() => {}}
+            style={{ height: 60 }}
+          />
+        );
+        const { getByRole, rerender } = await renderThemed(area("One line"));
+        const el = getByRole("textbox").element() as HTMLTextAreaElement;
+        // WebKit joins the lines of a textarea that does not wrap.
+        el.style.whiteSpace = "pre-wrap";
+        const measure = () => ({
+          left: parseFloat(computed(el, "padding-left")),
+          right:
+            el.offsetWidth - el.clientWidth + parseFloat(computed(el, "padding-right")),
+          scrolls: el.scrollHeight > el.clientHeight,
+        });
+        const short = measure();
+        expect(short.scrolls).toBe(false);
+        // Only WebKit shows a scroll bar here.
+        if (server.browser === "webkit") expect(short.right).toBe(short.left);
+        await rerender(area("Line\n".repeat(30)));
+        expect(measure()).toEqual({ ...short, scrolls: true });
+      });
+    },
+  );
+
   it("should paint from the outlined rest tokens", async () => {
     const { box } = await renderInput();
     expect(background(box)).toBe(resolve("var(--pluto-fill-rest)"));

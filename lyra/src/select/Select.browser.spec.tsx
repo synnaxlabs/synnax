@@ -783,6 +783,74 @@ const ChosenMultiple = (): ReactElement => {
   );
 };
 
+const LABEL_ENTRIES: MenuEntry[] = [
+  { key: "a", name: "Passed" },
+  { key: "b", name: "Aborted" },
+];
+
+const renderLabelEntry = Component.renderProp((props: List.ItemProps<string>) => (
+  <Select.Item {...props}>
+    <Text.Text>{LABEL_ENTRIES.find((e) => e.key === props.itemKey)?.name}</Text.Text>
+  </Select.Item>
+));
+
+interface LabelMenuProps {
+  onLabel: (key: string) => void;
+}
+
+const LabelMenu = ({ onLabel }: LabelMenuProps): ReactElement => {
+  const { data, getItem, search } = List.useStaticData<string, MenuEntry>({
+    data: LABEL_ENTRIES,
+  });
+  return (
+    <Menu.Menu>
+      <Menu.Sub itemKey="labels" textValue="Labels">
+        <Menu.SubTrigger>Labels</Menu.SubTrigger>
+        <Select.Frame<string, MenuEntry>
+          data={data}
+          getItem={getItem}
+          value={undefined}
+          onChange={onLabel}
+          initialHover={0}
+        >
+          <Select.Dialog surface="menu" filtered aria-label="Labels">
+            <Select.Body<string> resourceName="label" onSearch={search}>
+              {renderLabelEntry}
+            </Select.Body>
+          </Select.Dialog>
+        </Select.Frame>
+      </Menu.Sub>
+    </Menu.Menu>
+  );
+};
+
+interface LabeledSingleProps extends LabelMenuProps {
+  onChange: (key: string) => void;
+}
+
+const LabeledSingle = ({ onChange, onLabel }: LabeledSingleProps): ReactElement => {
+  const { data, getItem } = List.useStaticData<string, MenuEntry>({
+    data: MENU_ENTRIES,
+  });
+  const menu = (): ReactElement => <LabelMenu onLabel={onLabel} />;
+  return (
+    <Shortcut.Provider>
+      <Select.Single<string, MenuEntry>
+        data={data}
+        getItem={getItem}
+        value="1"
+        onChange={onChange}
+        resourceName="Entry"
+        initialHover={1}
+        menu={menu}
+        triggerProps={{ menu }}
+      >
+        {renderMenuEntry}
+      </Select.Single>
+    </Shortcut.Provider>
+  );
+};
+
 const openMenuSingle = async (props: MenuSingleProps = {}): Promise<void> => {
   await renderThemed(<MenuSingle {...props} />);
   await userEvent.click(page.getByRole("button", { name: "Entry" }));
@@ -2047,6 +2115,47 @@ describe("Select", () => {
       await userEvent.click(item);
       await expect.element(item).not.toBeInTheDocument();
       await expect.element(option).not.toBeInTheDocument();
+    });
+  });
+
+  describe("keys in a select of a menu", () => {
+    it.each(["the options", "the trigger"])(
+      "should not reach the open options from a menu over %s",
+      async (over) => {
+        const onChange = vi.fn();
+        const onLabel = vi.fn();
+        await renderThemed(<LabeledSingle onChange={onChange} onLabel={onLabel} />);
+        const trigger = page.getByRole("button", { name: /First/ });
+        await userEvent.click(trigger);
+        const option = page.getByRole("option", { name: "Second" });
+        await expect.element(option).toBeVisible();
+        await userEvent.click(over === "the trigger" ? trigger : option, {
+          button: "right",
+        });
+        await userEvent.click(page.getByRole("menuitem", { name: "Labels" }));
+        await userEvent.fill(page.getByPlaceholder("Search labels..."), "abort");
+        await expect
+          .element(page.getByRole("option", { name: "Passed" }))
+          .not.toBeInTheDocument();
+        await userEvent.keyboard("{Enter}");
+        await expect.poll(() => onLabel.mock.calls.map(([key]) => key)).toEqual(["b"]);
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should reach the options again once the menu closes", async () => {
+      const onChange = vi.fn();
+      await renderThemed(<LabeledSingle onChange={onChange} onLabel={() => {}} />);
+      await userEvent.click(page.getByRole("button", { name: /First/ }));
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(option, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "Labels" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => onChange.mock.calls.map(([key]) => key)).toEqual(["2"]);
     });
   });
 

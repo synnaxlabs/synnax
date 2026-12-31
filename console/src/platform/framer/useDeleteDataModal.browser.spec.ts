@@ -557,7 +557,7 @@ describe("useDeleteDataModal", () => {
     );
     await open({ channels: [ch.key] });
     expect(await screen.findByText("Failed to read the saved data")).toBeTruthy();
-    expect(screen.getByText("the records are gone")).toBeTruthy();
+    expect(screen.getByText("The records are gone")).toBeTruthy();
     fails = false;
     fireEvent.click(findButton("Try again"));
     expect(await screen.findByText(/^1 channel with 160 B of saved data/)).toBeTruthy();
@@ -575,7 +575,7 @@ describe("useDeleteDataModal", () => {
       new Error("access denied"),
     );
     await open({ channels: [ch.key] });
-    expect(await screen.findByText("access denied")).toBeTruthy();
+    expect(await screen.findByText("Access denied")).toBeTruthy();
     await chooseTime("All time");
     expect(await screen.findByText("will be deleted")).toBeTruthy();
     await pressDelete();

@@ -118,7 +118,7 @@ describe("Import.createModal", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to import widget",
-          description: "notes.txt is not a .zip file.",
+          description: '"notes.txt" is not a .zip file.',
         }),
       ),
     );

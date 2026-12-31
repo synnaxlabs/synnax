@@ -57,7 +57,7 @@ describe("Device.useConnectModal with Modbus servers", () => {
     await waitFor(async () => {
       const servers = await client.modbus.servers.retrieve({ rack: rack.key });
       expect(servers.map(({ connection }) => connection)).toEqual([
-        expect.objectContaining({ transport: "tcp", address: { host, port: 502 } }),
+        expect.objectContaining({ transport: "tcp", address: { host } }),
       ]);
     });
   });
@@ -70,7 +70,7 @@ describe("Device.useConnectModal with typed serial ports", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByLabelText(/^Port/), {
+    fireEvent.change(screen.getByLabelText(/^Serial port/), {
       target: { value: "/dev/ttyUSB7" },
     });
     pressSubmit();
@@ -84,14 +84,14 @@ describe("Device.useConnectModal with typed serial ports", () => {
 describe("Device.useConnectModal for Kafka", () => {
   it("should open the typed cluster form from the picker", async () => {
     await openPicker("kafka");
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+    expect(await screen.findByPlaceholderText("Cluster name")).toBeTruthy();
   });
 });
 
 describe("Device.useConnectModal for MQTT", () => {
   it("should open the typed broker form from the picker", async () => {
     await openPicker("mqtt");
-    expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
+    expect(await screen.findByPlaceholderText("Broker name")).toBeTruthy();
   });
 });
 
