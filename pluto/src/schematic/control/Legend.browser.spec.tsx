@@ -14,7 +14,13 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { color } from "@synnaxlabs/x";
-import { act, fireEvent, render as baseRender, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as baseRender,
+  type RenderResult,
+  within,
+} from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +35,7 @@ import {
   SELF,
   type TestControl,
 } from "@/telem/control/parts/testutil";
-import { createAsyncSynnaxWrapper, render, type RenderResult } from "@/testutil";
+import { createAsyncSynnaxWrapper, render } from "@/testutil";
 import { Problem } from "@/vis/problem";
 
 const PURGE: Omit<Held, "channel"> = { key: "purge", name: "Purge sequence" };
@@ -199,7 +205,8 @@ describe("schematic/control/Legend", () => {
       client: as,
       additionalRegistry: control.registry,
     });
-    const { iconOf } = mount({}, false, {}, (ui) => baseRender(ui, { wrapper }));
+    const draw = (ui: ReactElement) => baseRender(ui, { wrapper });
+    const { iconOf } = mount({}, false, {}, draw);
     await control.need(1, 2);
     await control.hold(
       { ...PURGE, channel: 1 },

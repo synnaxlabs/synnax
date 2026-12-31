@@ -174,6 +174,8 @@ describe("telem/control/parts/Provider", { timeout: 30_000 }, () => {
     const [ch, other] = [await createStored(), await createStored()];
     const { controller, holder, send } = await mount(ch);
     controller.create(control.setChannelValue({ channel: other.key }));
+    // The view writes the rights, and it must not write after the next line does.
+    await expect.poll(() => controller.state.rights?.granted).toHaveLength(2);
     controller.setState((p) => ({ ...p, authority: 5 }));
     const key = await holdElsewhere(ch.key, 2);
     await expect.poll(holder).toMatchObject({ key });

@@ -9,7 +9,6 @@
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
 import {
-  AccessDeniedError,
   channel,
   control,
   DisconnectedError,
@@ -321,14 +320,14 @@ export class Controller
     });
   }
 
-  /** @throws {AccessDeniedError} if the user may not write the channel. */
+  /** @throws {ValidationError} if the user may not write the channel. */
   private async checkRight(key: channel.Key): Promise<void> {
     const { rights, needsControlOf } = this.state;
     // A command can come before the lookup that asks the view for the right.
     if (rights != null && !needsControlOf.includes(key))
       await this.doUpdateNeedsControlOf();
     await this.awaitRights([key]);
-    if (this.isDenied(key)) throw new AccessDeniedError(DENIED);
+    if (this.isDenied(key)) throw new ValidationError(DENIED);
   }
 
   /** Takes every channel that no writer holds with more authority. */
@@ -431,7 +430,7 @@ export class Controller
     const existing = await existingKeys(client, channels);
     await this.awaitRights(existing);
     const keys = existing.filter((key) => !this.isDenied(key));
-    if (keys.length === 0) throw new AccessDeniedError(DENIED);
+    if (keys.length === 0) throw new ValidationError(DENIED);
     const [top] = (await this.othersOn(client, keys)).sort(
       (a, b) => b.authority - a.authority,
     );
@@ -617,7 +616,7 @@ export class Controller
       await this.awaitRights(this.state.needsControlOf);
       const { writable } = this;
       if (writable.length === 0 && this.state.needsControlOf.length > 0)
-        throw new AccessDeniedError(DENIED);
+        throw new ValidationError(DENIED);
       if (writable.length === 0)
         return addStatus({
           variant: "warning",
