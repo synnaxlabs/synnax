@@ -722,7 +722,8 @@ func (s *Service) store(p *peer) error {
 		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &p.reported)
 	})
 	if p.ctx.Err() != nil {
-		return nil
+		// Nobody needs the status of a peer that ended.
+		err = nil
 	}
 	p.isUnstored = err != nil
 	return err
