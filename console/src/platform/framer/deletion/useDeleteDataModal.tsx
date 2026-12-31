@@ -29,7 +29,7 @@ import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
-import { loadLoss, loadSource } from "@/platform/framer/deletion/data";
+import { loadLoss, loadSource, pauseAfter } from "@/platform/framer/deletion/data";
 import { MARKS } from "@/platform/framer/deletion/marks";
 import { Outcome } from "@/platform/framer/deletion/Outcome";
 import {
@@ -53,6 +53,11 @@ export interface DeleteDataModalParams {
   folders?: group.Key[];
   /** Starts with the time of the range, in every channel. */
   range?: ranger.Key;
+  /**
+   * How long after each read of the saved data to read it again, because a delete also
+   * takes the samples that arrive while the dialog is open.
+   */
+  refresh?: SavedData.Pause;
 }
 
 const STORED: PChannel.ListQuery = { where: { virtual: false } };
@@ -73,6 +78,7 @@ const startingKeys = (
 
 const DeleteData = ({
   close,
+  refresh = pauseAfter,
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
@@ -102,7 +108,7 @@ const DeleteData = ({
   const source = SavedData.useLoaded(
     selection,
     async () => await loadSource(client!, channels, clock()),
-    { version },
+    { version, refresh },
   );
   const next = source.value?.stored;
   if (next != null && stored?.equals(next) !== true) setStored(next);
@@ -118,7 +124,7 @@ const DeleteData = ({
   const loss = SavedData.useLoaded(
     selection == null || !valid ? null : `${selection} ${timeRange.toString()}`,
     async () => await loadLoss(client!, channels, timeRange!),
-    { version },
+    { version, refresh },
   );
   const taken = keepRanges ? loss.value?.outsideRanges : loss.value?.all;
   const size =
@@ -179,7 +185,7 @@ const DeleteData = ({
             {root != null && channels.length === 0 && (
               <SavedData.Blank>Select channels to see their saved data</SavedData.Blank>
             )}
-            {source.error != null && (
+            {source.error != null && saved == null && (
               <SavedData.Blank>
                 <SavedData.Failure error={source.error} retry={source.retry} />
               </SavedData.Blank>
@@ -192,6 +198,8 @@ const DeleteData = ({
                 channels={saved.channels}
                 stored={saved.stored}
                 ranges={drawn}
+                revision={String(saved.size.valueOf())}
+                failure={source.error != null || loss.value == null ? source : loss}
                 sizes={new Map(held.map((r) => [r.key, r.size]))}
                 timeRanges={valid ? [timeRange] : []}
                 marks={MARKS}

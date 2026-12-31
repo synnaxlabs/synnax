@@ -208,11 +208,30 @@ TEST(SegmentHeaderTest, NamesTheTypesOfTheWriter) {
     channels[1].key = 2;
     channels[1].data_type = x::telem::FLOAT64_T;
     const auto
-        header = segment_header({}, channels, {}, {}, {{2, x::telem::FLOAT32_T}});
+        header = segment_header({}, channels, {}, {}, {{2, x::telem::FLOAT32_T}}, {});
     ASSERT_EQ(
         header.data_types,
         (std::vector{x::telem::TIMESTAMP_T, x::telem::FLOAT32_T})
     );
+}
+
+/// @brief it should give each channel the unit that the writer names, or the one that
+/// the channel has when the writer names none.
+TEST(SegmentHeaderTest, NamesTheUnitsOfTheWriter) {
+    std::vector<synnax::channel::Channel> channels(2);
+    channels[0].key = 1;
+    channels[0].unit_key = 4;
+    channels[1].key = 2;
+    channels[1].unit_key = 5;
+    const auto header = segment_header(
+        {},
+        channels,
+        {},
+        {},
+        {},
+        {{2, {.key = 3, .text = "psi"}}}
+    );
+    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3}));
 }
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it

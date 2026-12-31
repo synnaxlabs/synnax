@@ -56,6 +56,7 @@ const createEditCommand = (
     key,
     name,
     icon,
+    job: "Edit",
     keys: Shortcut.DEFAULT_BINDINGS[key],
     useVisible: Command.useHidden,
   });

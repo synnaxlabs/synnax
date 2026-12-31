@@ -51,6 +51,7 @@ backplane
 backticked
 badc
 basex
+bazelbuild
 bazelignore
 bazelrc
 bazelversion
@@ -114,8 +115,10 @@ coldflow
 collab
 colorpb
 colorv
+confdef
 configdc
 configmarker
+confold
 copyrightignore
 coredumpctl
 coverprofile
@@ -310,6 +313,7 @@ icds
 icdv
 idents
 iepe
+imagebuilder
 imager
 imds
 imex
@@ -320,6 +324,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -370,6 +375,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -419,6 +425,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -432,6 +439,7 @@ navigations
 nbirth
 ncmd
 ndeath
+needrestart
 neondatabase
 nestif
 nethttp
@@ -460,8 +468,10 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
@@ -470,6 +480,7 @@ npcap
 nport
 nprocessors
 nptdms
+nrconf
 nrse
 nsis
 ntdll
@@ -646,6 +657,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -717,6 +729,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil

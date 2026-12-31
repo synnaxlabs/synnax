@@ -67,6 +67,7 @@ func SeriesToPB(r telem.Series) (*Series, error) {
 		Alignment:         uint64(r.Alignment),
 		AlignmentMultiple: r.AlignmentMultiple,
 		Clock:             r.Clock,
+		UnitKey:           uint32(r.Unit),
 		TimeRange:         timeRangeVal,
 	}
 	return pb, nil
@@ -88,6 +89,7 @@ func SeriesFromPB(pb *Series) (telem.Series, error) {
 	r.Alignment = telem.Alignment(pb.Alignment)
 	r.AlignmentMultiple = pb.AlignmentMultiple
 	r.Clock = pb.Clock
+	r.Unit = uint16(pb.UnitKey)
 	return r, nil
 }
 
