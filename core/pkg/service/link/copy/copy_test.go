@@ -1354,7 +1354,7 @@ var _ = Describe("Copy", func() {
 			t := here.newTask(ctx, "Copy", everything())
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1)
-			rangesKey := status.Key("link_copy_ranges:" + other.ClusterKey.String())
+			rangesKey := "link_copy_ranges:" + other.ClusterKey.String()
 			statuses := func(g Gomega, ctx context.Context) []status.Status[any] {
 				var found []status.Status[any]
 				g.Expect(here.Status.NewRetrieve[any]().
@@ -2021,7 +2021,8 @@ var _ = Describe("Copy", func() {
 		It("Should let samples cross that an import stores after a crash took the "+
 			"newest, and before the copy starts", func(ctx SpecContext) {
 			keys := here.channels(ctx, nil, "p_01")
-			here.store(ctx, keys, 1, 5, 6)
+			here.store(ctx, keys, 1)
+			here.store(ctx, keys, 5, 6)
 			t := here.newTask(ctx, "Copy", wholeCore(here.LinkTo(ctx, other, "Lab")))
 			stop := here.start(ctx, t)
 			here.arrive(ctx, other, keys, 1, 5, 6)
