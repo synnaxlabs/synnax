@@ -513,7 +513,7 @@ func (r *Runtime) ReadBack(
 	}
 	p.askBack(tr)
 	p.save(ctx)
-	r.look()
+	r.wakeWorker(key)
 	return nil
 }
 
@@ -526,12 +526,23 @@ func (r *Runtime) StopReadBack(ctx context.Context, key link.Key) {
 	}
 	p.askBack(nil)
 	p.save(ctx)
-	r.look()
+	r.wakeWorker(key)
 	r.workersMu.Lock()
 	defer r.workersMu.Unlock()
 	if !r.works(key) {
 		newReporter(r.cfg, key, r.progress).end()
 	}
+}
+
+// wakeWorker makes Run look which links need a worker, and the worker of the link with
+// key, if any, try again now.
+func (r *Runtime) wakeWorker(key link.Key) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if w, ok := r.workers[key]; ok {
+		w.wake()
+	}
+	r.look()
 }
 
 // works reports whether the link with key has a worker, which keeps its status.

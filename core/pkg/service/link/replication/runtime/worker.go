@@ -111,8 +111,11 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
-	work    signal.Context
-	stop    context.CancelFunc
+	// asked holds an entry when a person asked for a read-back, or stopped one, since
+	// the last wait.
+	asked chan struct{}
+	work  signal.Context
+	stop  context.CancelFunc
 }
 
 // openWorker opens the worker of the link with key. The caller must close it.
@@ -130,6 +133,7 @@ func openWorker(
 		progress: progress,
 		ranges:   ranges,
 		look:     look,
+		asked:    make(chan struct{}, 1),
 		reporter: newReporter(cfg, key, progress),
 	}
 	w.work, w.stop = signal.WithCancel(
@@ -145,6 +149,32 @@ func (w *worker) close() {
 	if err := w.work.Wait(); err != nil && !errors.Is(err, context.Canceled) {
 		w.cfg.L.Error("the replication over a link failed", zap.Error(err))
 	}
+}
+
+// wake ends a wait of the worker, so that its next try starts now.
+func (w *worker) wake() {
+	select {
+	case w.asked <- struct{}{}:
+	default:
+	}
+}
+
+// wait waits as brk says, or until wake. It returns false when no try may follow.
+func (w *worker) wait(ctx context.Context, brk *breaker.Breaker) bool {
+	waiting, cancel := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		select {
+		case <-w.asked:
+			cancel()
+		case <-waiting.Done():
+		}
+	}()
+	goesOn := brk.Wait(waiting) || waiting.Err() != nil && ctx.Err() == nil
+	cancel()
+	<-watched
+	return goesOn
 }
 
 // run copies until ctx ends. After a failure that only a person can end, it tries again
@@ -165,6 +195,8 @@ func (w *worker) waitForChange(ctx context.Context) {
 	for range failureRetries {
 		select {
 		case <-ctx.Done():
+			return
+		case <-w.asked:
 			return
 		case <-ticker.C:
 			if w.changed.Swap(false) {
@@ -353,7 +385,7 @@ func (w *worker) reach(
 		if ctx.Err() == nil {
 			w.reporter.wait(ctx, err)
 		}
-		if !brk.Wait(ctx) {
+		if !w.wait(ctx, &brk) {
 			return target{}, nil
 		}
 	}
