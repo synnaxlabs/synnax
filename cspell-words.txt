@@ -464,6 +464,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
