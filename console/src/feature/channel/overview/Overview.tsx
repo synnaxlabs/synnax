@@ -13,7 +13,7 @@ import { channel, framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Open } from "@/feature/channel/open";
 import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
@@ -50,7 +50,7 @@ const withoutDirection = ({ id }: UsedBy.Use): UsedBy.Use => ({ id });
 
 interface UsesProps extends ChannelProps {
   /** Shows between what feeds the channel and what uses it. */
-  children: ReactElement;
+  children: ReactNode;
 }
 
 const Uses = ({ ch, children }: UsesProps): ReactElement => {
@@ -104,10 +104,8 @@ const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
       <Header ch={ch} canEdit={canEdit} />
       <Newest ch={ch} />
       <Uses ch={ch}>
-        <>
-          <Details ch={ch} canEdit={canEdit} />
-          <Saved.Section ch={ch} />
-        </>
+        <Details ch={ch} canEdit={canEdit} />
+        <Saved.Section ch={ch} />
       </Uses>
     </RecordPage.Page>
   );

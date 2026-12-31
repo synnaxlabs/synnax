@@ -15,13 +15,13 @@ import type { ReactElement } from "react";
 
 import { Retention } from "@/platform/retention";
 
-interface Source {
+interface Owner {
   name: string;
   icon: Icon.ReactElement;
 }
 
-/** Names what a rule comes from: a folder, a project, or the whole Core. */
-const useSource = (target?: resource.ID): Source => {
+/** Names what a rule belongs to: a folder, a project, or the whole Core. */
+const useOwner = (target?: resource.ID): Owner => {
   const folder = Group.useResultList(
     target?.type === "group" ? { key: [target.key] } : null,
   );
@@ -39,13 +39,11 @@ export interface RuleProps {
   ch: channel.Channel;
 }
 
-/** Says how long the data stays, and opens the rule that says so. */
-export const Rule = ({ ch }: RuleProps): ReactElement | null => {
-  const canRead = Access.useRetrieveGranted(retention.TYPE_RESOURCE_ID);
+const Base = ({ ch }: RuleProps): ReactElement | null => {
   const open = Retention.useRuleModal();
   const applied = Retention.useApplied(ch);
-  const source = useSource(applied?.rule?.target);
-  if (!canRead || applied == null) return null;
+  const owner = useOwner(applied?.rule?.target);
+  if (applied == null) return null;
   const { rule, own } = applied;
   const inherited = rule != null && !own;
   return (
@@ -54,13 +52,20 @@ export const Rule = ({ ch }: RuleProps): ReactElement | null => {
       size="small"
       level="small"
       textColor={9}
-      tooltip={inherited ? `Same as ${source.name}` : "Retention rule"}
+      tooltip={inherited ? `Same as ${owner.name}` : "Retention rule"}
       onClick={() => open({ id: channel.resourceID(ch.key), name: ch.name })}
     >
-      {inherited && source.icon}
+      {inherited && owner.icon}
       {rule?.keep == null
         ? "Kept forever"
         : `Deletes after ${Retention.nameKeep(rule.keep)}`}
     </Button.Button>
   );
+};
+
+/** Says how long the data stays, and opens the rule that says so. */
+export const Rule = ({ ch }: RuleProps): ReactElement | null => {
+  const canRead = Access.useRetrieveGranted(retention.TYPE_RESOURCE_ID);
+  if (!canRead) return null;
+  return <Base ch={ch} />;
 };

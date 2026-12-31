@@ -17,12 +17,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { dimensions, type Size, type TimeRange } from "@synnaxlabs/x";
 import { type MouseEvent, type PointerEvent, type ReactElement, useState } from "react";
 
-import {
-  datesOf,
-  END_WIDTH,
-  nameEnd,
-  namePicked,
-} from "@/feature/channel/saved/labels";
+import { labelDays, labelPicked } from "@/feature/channel/saved/labels";
 import type { Action } from "@/feature/channel/saved/useActions";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -36,13 +31,21 @@ const NO_BARS: SavedData.Bar[] = [];
 
 /** How far the pointer moves before a press is a drag. */
 const DRAG_SLOP = 3;
-/** Half the room that the time of the picked bars takes. */
-const PICKED_HALF = 75;
 const MIN_HEIGHT = 3;
 const EDGE = 1.5;
 
 const isWithin = (bar: SavedData.View, view?: SavedData.View): boolean =>
   view != null && bar.start >= view.start && bar.end <= view.end;
+
+/**
+ * Whether a bar holds a part of the time. A pick outlives its bars: another width, or
+ * new data, cuts the same time into other bars.
+ */
+const isTouched = (bar: SavedData.View, view?: SavedData.View): boolean =>
+  view != null && bar.start < view.end && bar.end > view.start;
+
+const isSame = (a?: SavedData.View, b?: SavedData.View): boolean =>
+  a?.start === b?.start && a?.end === b?.end;
 
 /** Where a drag over the bars began. */
 interface Drag {
@@ -82,11 +85,14 @@ export const History = ({
   const ref = useResize<HTMLDivElement>((_, el) =>
     setSize({ width: el.clientWidth, height: el.clientHeight }),
   );
-  const { start, end } = SavedData.viewOf(stored);
+  const all = SavedData.viewOf(stored);
   // The data ends 1 ns after its newest sample, and a number this large drops that. The
   // sample can be the first of its bar, and one sample alone takes no time.
-  const view = { start, end: Math.max(end + MICROSECOND, start + SECOND) };
-  const { last } = SavedData.useLoaded(
+  const view = {
+    start: all.start,
+    end: Math.max(all.end + MICROSECOND, all.start + SECOND),
+  };
+  const { last, error, retry } = SavedData.useLoaded(
     client == null || size.width === 0
       ? null
       : `${ch.key} ${total.valueOf()} ${view.start} ${view.end} ${size.width}`,
@@ -115,8 +121,12 @@ export const History = ({
     };
     // A pick starts and ends with data, so its time says when the data is.
     const taken = full.filter((bar) => isWithin(bar, time));
-    if (taken.length === 0) onPick(undefined);
-    else onPick({ start: taken[0].start, end: taken.at(-1)!.end });
+    const next =
+      taken.length === 0
+        ? undefined
+        : { start: taken[0].start, end: taken.at(-1)!.end };
+    // Most moves of a drag stay on the same bars.
+    if (!isSame(next, picked)) onPick(next);
   };
   const handleDown = (e: PointerEvent<HTMLDivElement>): void => {
     if (e.button !== 0) return;
@@ -124,7 +134,7 @@ export const History = ({
     const bar = barAt(x);
     if (bar == null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (picked?.start === bar.start && picked.end === bar.end) return onPick(undefined);
+    if (isSame(picked, bar)) return onPick(undefined);
     setDrag({ x, bar });
     pick(bar, bar);
   };
@@ -150,39 +160,11 @@ export const History = ({
     const x = inside(pointer.x);
     band = { left: Math.min(drag.x, x), right: Math.max(drag.x, x) };
   }
-  const from = nameEnd(view.start, view, now);
-  const to = live ? "Now" : nameEnd(view.end, view, now);
-  let times: ReactElement;
-  if (picked != null && last != null) {
-    const { left, right } = SavedData.extentOf(layout, picked);
-    const x = Math.min(
-      Math.max((left + right) / 2, PICKED_HALF),
-      size.width - PICKED_HALF,
-    );
-    times = (
-      <>
-        <span>{x - PICKED_HALF > END_WIDTH && from}</span>
-        <span
-          className={CSS.cls(CSS.BE(B, "date"), CSS.BEM(B, "date", "picked"))}
-          style={{ left: x }}
-        >
-          {namePicked(picked, last.step, now, live && picked.end >= end)}
-        </span>
-        <span>{x + PICKED_HALF < size.width - END_WIDTH && to}</span>
-      </>
-    );
-  } else
-    times = (
-      <>
-        <span>{from}</span>
-        {datesOf(layout, full, now).map(({ x, text }) => (
-          <span key={x} className={CSS.BE(B, "date")} style={{ left: x }}>
-            {text}
-          </span>
-        ))}
-        <span>{to}</span>
-      </>
-    );
+  const labeled = { layout, view: all, live, now };
+  const { from, to, dates } =
+    picked == null || last == null
+      ? labelDays(labeled, full)
+      : labelPicked(labeled, picked, last.step);
   return (
     <div className={CSS.B(B)}>
       <Menu.ContextMenu
@@ -214,50 +196,58 @@ export const History = ({
           onPointerLeave={() => setPointer(undefined)}
           onKeyDown={({ key }) => key === "Escape" && onPick(undefined)}
         >
-          <svg width={size.width} height={size.height}>
-            {band != null && (
-              <SavedData.Block
-                layout={layout}
-                extent={band}
-                className={CSS.BE(B, "band")}
-              />
-            )}
-            {full.map((bar) => {
-              const { left, right } = SavedData.extentOf(layout, bar);
-              const height = Math.max(MIN_HEIGHT, (bar.size / most) * size.height);
-              const place = {
-                x: left,
-                y: size.height - height,
-                width: Math.max(1, right - left - 1),
-              };
-              return (
-                <g
-                  key={bar.start}
-                  className={CSS.cls(
-                    CSS.BE(B, "bar"),
-                    (isWithin(bar, picked) || bar === over) && CSS.BEM(B, "bar", "lit"),
-                  )}
-                >
-                  <rect {...place} height={height} />
-                  <rect {...place} height={EDGE} />
-                </g>
-              );
-            })}
-            {band != null &&
-              [band.left, band.right].map((at, i) => {
-                const x = SavedData.crisp(inside(at));
+          {last != null && (
+            <svg width={size.width} height={size.height}>
+              {band != null && (
+                <SavedData.Block
+                  layout={layout}
+                  extent={band}
+                  className={CSS.BE(B, "band")}
+                />
+              )}
+              {full.map((bar) => {
+                const { left, right } = SavedData.extentOf(layout, bar);
+                const height = Math.max(MIN_HEIGHT, (bar.size / most) * size.height);
+                const place = {
+                  x: left,
+                  y: size.height - height,
+                  width: Math.max(1, right - left - 1),
+                };
                 return (
-                  <line
-                    key={i}
-                    x1={x}
-                    x2={x}
-                    y1={0}
-                    y2={size.height}
-                    className={CSS.BE(B, "edge")}
-                  />
+                  <g
+                    key={bar.start}
+                    className={CSS.cls(
+                      CSS.BE(B, "bar"),
+                      (isTouched(bar, picked) || bar === over) &&
+                        CSS.BEM(B, "bar", "lit"),
+                    )}
+                  >
+                    <rect {...place} height={height} />
+                    <rect {...place} height={EDGE} />
+                  </g>
                 );
               })}
-          </svg>
+              {band != null &&
+                [band.left, band.right].map((at, i) => {
+                  const x = SavedData.crisp(inside(at));
+                  return (
+                    <line
+                      key={i}
+                      x1={x}
+                      x2={x}
+                      y1={0}
+                      y2={size.height}
+                      className={CSS.BE(B, "edge")}
+                    />
+                  );
+                })}
+            </svg>
+          )}
+          {last == null && error != null && (
+            <SavedData.Blank>
+              <SavedData.Failure error={error} retry={retry} />
+            </SavedData.Blank>
+          )}
           {over != null && last != null && (
             <SavedData.Card timeline={{ pointer, size }} tall>
               <strong>{SavedData.nameBin(over, last.step, now)}</strong>
@@ -266,7 +256,22 @@ export const History = ({
           )}
         </div>
       </Menu.ContextMenu>
-      <div className={CSS.BE(B, "times")}>{times}</div>
+      <div className={CSS.BE(B, "times")}>
+        <span>{from}</span>
+        {dates.map(({ x, text }) => (
+          <span
+            key={x}
+            className={CSS.cls(
+              CSS.BE(B, "date"),
+              picked != null && CSS.BEM(B, "date", "picked"),
+            )}
+            style={{ left: x }}
+          >
+            {text}
+          </span>
+        ))}
+        <span>{to}</span>
+      </div>
     </div>
   );
 };

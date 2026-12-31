@@ -98,6 +98,33 @@ const expectSize = async (size: string): Promise<void> => {
   await screen.findByRole("button", { name: `Saved data ${size}` });
 };
 
+/** Writes one second of data at each time, and opens the page of its channel. */
+const renderStretches = async (...starts: Date[]): Promise<void> => {
+  const ch = await client.channels.create({
+    name: uniqueName("stretches"),
+    dataType: DataType.FLOAT64,
+  });
+  for (const start of starts.map((date) => new TimeStamp(date)))
+    await client.write(start, {
+      time: [start, start.add(TimeSpan.SECOND)],
+      [ch.key]: [1, 2],
+    });
+  await renderOverview(ch.key);
+};
+
+/** @returns the times under the chart, from left to right. */
+const timesOf = (surface: HTMLElement): HTMLElement[] => {
+  const times = surface.parentElement?.lastElementChild;
+  assertDefined(times);
+  return Array.from(times.children)
+    .filter((el) => el instanceof HTMLElement)
+    .filter(({ textContent }) => textContent !== "")
+    .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+};
+
+const readTimes = (surface: HTMLElement): string[] =>
+  timesOf(surface).map(({ textContent }) => textContent);
+
 const createRule = async (init: retention.CreateInput): Promise<void> => {
   const { key } = await client.retentionRules.create(init);
   onTestFinished(async () => await client.retentionRules.delete(key));
@@ -149,6 +176,87 @@ describe("Channel.Saved", () => {
     await expectSize("80 B");
   });
 
+  it("should say that it cannot read the bars, and read them again", async () => {
+    const { ch } = await createTestSavedData(client);
+    const as = createTestClient();
+    let fails = true;
+    failRequests(
+      as,
+      // Only the read of the bars names times.
+      (t, req) =>
+        fails &&
+        t === "/frame/disk-usage" &&
+        (req as framer.DiskUsageRequest).timeRanges.length > 0,
+      new Error("down"),
+    );
+    await renderOverview(ch.key, { as });
+    await expectSize("80 B");
+    const retry = await within(await findSection()).findByText("Try again");
+    fails = false;
+    fireEvent.click(retry);
+    const { surface } = await findChart();
+    expect(surface.querySelectorAll("svg > g")).toHaveLength(10);
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  describe("the times under the chart", () => {
+    it("should name each day with data", async () => {
+      await renderStretches(
+        new Date(2020, 5, 10),
+        new Date(2020, 5, 14),
+        new Date(2020, 5, 18),
+      );
+      const { surface } = await findChart();
+      expect(readTimes(surface)).toEqual([
+        "Jun 10, 2020",
+        "Jun 14, 2020",
+        "Jun 18, 2020",
+      ]);
+    });
+
+    it("should name a day once when the data stops and goes on in it", async () => {
+      await renderStretches(
+        new Date(2020, 5, 10, 6),
+        new Date(2020, 5, 10, 9),
+        new Date(2020, 5, 10, 12),
+      );
+      const { surface } = await findChart();
+      expect(readTimes(surface)).toEqual(["Jun 10, 2020 06:00", "Jun 10, 2020 12:00"]);
+    });
+
+    it("should give the seconds of a pick on bars shorter than a minute", async () => {
+      const { ch } = await createTestSavedData(client);
+      await renderOverview(ch.key);
+      const chart = await findChart();
+      drag(chart, barOf(4), barOf(6));
+      await waitFor(() =>
+        expect(readTimes(chart.surface)[1]).toMatch(/:04 to \d\d:\d\d:07$/),
+      );
+    });
+
+    it.each([
+      [0, 0],
+      [0, 0.25],
+      [0.5, 0.5],
+      [0.75, 1],
+      [1, 1],
+    ])("should show whole for a pick from %s to %s", async (from, to) => {
+      await renderStretches(
+        ...[10, 11, 12, 13, 14].map((day) => new Date(2020, 5, day, 6)),
+      );
+      const chart = await findChart();
+      drag(chart, from, to);
+      await screen.findByRole("button", { name: "Clear" });
+      const boxes = timesOf(chart.surface).map((el) => el.getBoundingClientRect());
+      const { left, right } = chart.surface.getBoundingClientRect();
+      expect(boxes[0].left).toBeGreaterThanOrEqual(left);
+      expect(boxes.at(-1)!.right).toBeLessThanOrEqual(right);
+      boxes
+        .slice(1)
+        .forEach((box, i) => expect(box.left).toBeGreaterThan(boxes[i].right));
+    });
+  });
+
   it("should stay out for a user who may not read the data", async () => {
     const { ch } = await createTestSavedData(client);
     const as = await createTestClientWithPolicy(client, {
@@ -187,6 +295,19 @@ describe("Channel.Saved", () => {
         keep: TimeSpan.days(30000),
       });
       await screen.findByText("Deletes after 30000 days");
+    });
+
+    it("should follow a folder that moves", async () => {
+      const [outer, inner] = [await createFolder(), await createFolder()];
+      await createRule({
+        target: group.resourceID(outer.key),
+        keep: TimeSpan.days(20000),
+      });
+      const { ch } = await createTestSavedData(client, { group: inner.key });
+      await renderOverview(ch.key);
+      await screen.findByText("Kept forever");
+      await client.groups.setParent(inner.key, group.resourceID(outer.key));
+      await screen.findByText("Deletes after 20000 days");
     });
 
     it("should open the rule of a channel that keeps its data", async () => {
@@ -254,6 +375,33 @@ describe("Channel.Saved", () => {
       clear(surface);
       await expectSize("80 B");
       expect(screen.queryByRole("button", { name: "Delete data" })).toBeNull();
+    });
+
+    it("should stay lit when a new width cuts the time into other bars", async () => {
+      await renderStretches(
+        ...[10, 11, 12, 13, 14].map((day) => new Date(2020, 5, day, 6)),
+      );
+      const { surface, at } = await findChart();
+      const readLit = (): boolean[] =>
+        Array.from(surface.querySelectorAll("svg > g"), ({ classList }) =>
+          classList.contains("console-channel-saved-history__bar--lit"),
+        );
+      /** The part of the chart that a bar takes, which grows with its time. */
+      const shareOf = (): number => {
+        const bar = surface.querySelector("svg > g");
+        const drawn = surface.querySelector("svg");
+        assertDefined(bar);
+        assertDefined(drawn);
+        return bar.getBoundingClientRect().width / drawn.getBoundingClientRect().width;
+      };
+      click(surface, at(0.5));
+      await waitFor(() =>
+        expect(readLit()).toEqual([false, false, true, false, false]),
+      );
+      const share = shareOf();
+      (await findSection()).style.width = "300px";
+      await waitFor(() => expect(shareOf()).toBeGreaterThan(share * 1.5));
+      expect(readLit()).toEqual([false, false, true, false, false]);
     });
 
     it("should show no size when the Core cannot say it", async () => {

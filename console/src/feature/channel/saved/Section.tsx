@@ -10,6 +10,7 @@
 import "@/feature/channel/saved/Section.css";
 
 import { type channel, framer, type Synnax as Client } from "@synnaxlabs/client";
+import { useClock } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -36,14 +37,18 @@ interface Saved {
   live: boolean;
 }
 
-const load = async (client: Client, key: channel.Key): Promise<Saved> => {
+const load = async (
+  client: Client,
+  key: channel.Key,
+  now: TimeStamp,
+): Promise<Saved> => {
   const usage = await client.diskUsage([key]);
   const stored = SavedData.storedIn(usage);
   return {
     size: usage.channels[0].size,
     timestamps: usage.clocks.size,
     stored,
-    live: stored != null && SavedData.isLive(stored, TimeStamp.now()),
+    live: stored != null && SavedData.isLive(stored, now),
   };
 };
 
@@ -69,15 +74,15 @@ interface PickedSizeProps {
 const PickedSize = ({ ch, timeRange }: PickedSizeProps): ReactElement | null => {
   const client = Synnax.use();
   const canDelete = Access.useDeleteGranted(framer.resourceID(String(ch.key)));
-  const { last, error } = SavedData.useLoaded(
+  // After an error, the last size can be that of another pick, but the value cannot.
+  const { value } = SavedData.useLoaded(
     client == null || !canDelete ? null : `${ch.key} ${SavedData.timeKey(timeRange)}`,
     async () => await client!.previewDelete([ch.key], timeRange),
   );
-  // After an error, the last size can be that of another pick.
-  if (last == null || error != null) return null;
+  if (value == null) return null;
   return (
     <Text.Text el="span" color="var(--pluto-primary-z)" overflow="nowrap">
-      {last.size.toString("semantic")}
+      {value.size.toString("semantic")}
     </Text.Text>
   );
 };
@@ -88,11 +93,12 @@ export interface SectionProps {
 
 const Base = ({ ch }: SectionProps): ReactElement | null => {
   const client = Synnax.use();
+  const clock = useClock();
   const visible = Session.Panel.useSelectIsSurfaceVisible();
   const [picked, setPicked] = useState<SavedData.View>();
   const { last, error, retry } = SavedData.useLoaded(
     client == null ? null : String(ch.key),
-    async () => await load(client!, ch.key),
+    async () => await load(client!, ch.key, clock()),
     { refresh: visible ? REFRESH : undefined },
   );
   const timeRange = timeRangeOf(picked, last?.stored);
@@ -165,5 +171,5 @@ const Base = ({ ch }: SectionProps): ReactElement | null => {
 export const Section = ({ ch }: SectionProps): ReactElement | null => {
   const canRead = Access.useRetrieveGranted(framer.resourceID(String(ch.key)));
   if (!canRead || ch.payload.virtual) return null;
-  return <Base key={ch.key} ch={ch} />;
+  return <Base ch={ch} />;
 };

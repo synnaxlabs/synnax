@@ -11,62 +11,113 @@ import type { TimeStamp } from "@synnaxlabs/x";
 
 import { SavedData } from "@/platform/saved-data";
 
-const MINUTE = 60e9;
+const SECOND = 1e9;
+const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
-/** Names an end of the saved data. Over days, a clock time says nothing new. */
-export const nameEnd = (
-  time: number,
-  { start, end }: SavedData.View,
-  now: TimeStamp,
-): string => SavedData.nameTime(time, end - start > 3 * DAY ? DAY : MINUTE, now);
-
-/** The room that a date takes, and that an end of the axis takes. */
-const DATE_WIDTH = 40;
-export const END_WIDTH = 60;
 const GAP = 12;
 
-/** A date under the bars. */
+/** Estimates the width of a time in small text, digits included. */
+const widthOf = (time: string): number => time.length * 6.5;
+
+/** Names picked bars: "Dec 23", "Dec 23 to Dec 25", or "Dec 23 06:00 to 18:00". */
+const namePicked = (
+  { start, end }: SavedData.View,
+  { size }: SavedData.Step,
+  now: TimeStamp,
+  live: boolean,
+): string => {
+  let precision = MINUTE;
+  if (size >= DAY) precision = DAY;
+  else if (size < MINUTE) precision = SECOND;
+  const name = (time: number): string => SavedData.nameTime(time, precision, now);
+  const from = name(start);
+  if (live) return `${from} to now`;
+  // A day ends where the next one starts.
+  const to = name(precision === DAY ? end - MINUTE : end);
+  if (from === to) return from;
+  const day = `${SavedData.nameTime(start, DAY, now)} `;
+  return `${from} to ${to.startsWith(day) ? to.slice(day.length) : to}`;
+};
+
+/** A date or a time under the bars, with its middle at x. */
 export interface DateLabel {
   x: number;
   text: string;
 }
 
-/** Names the days with data that have room between the two ends of the axis. */
-export const datesOf = (
-  layout: SavedData.Layout,
-  bars: SavedData.View[],
-  now: TimeStamp,
-): DateLabel[] => {
-  const labels: DateLabel[] = [];
-  let free = layout.left + END_WIDTH + DATE_WIDTH / 2;
-  const last = layout.right - END_WIDTH - DATE_WIDTH / 2;
-  for (const stretch of SavedData.union(bars)) {
-    const { left, right } = SavedData.extentOf(layout, stretch);
-    // A long stretch shows its date where it starts.
-    const x = Math.min((left + right) / 2, left + DATE_WIDTH / 2);
-    if (x < free || x > last) continue;
-    labels.push({ x, text: SavedData.nameTime(stretch.start, DAY, now) });
-    free = x + DATE_WIDTH + GAP;
-  }
-  return labels;
+/** The times under the bars. An end is absent when the picked time takes its room. */
+export interface Labels {
+  from?: string;
+  to?: string;
+  dates: DateLabel[];
+}
+
+export interface LabelsParams {
+  layout: SavedData.Layout;
+  /** The time of the saved data. */
+  view: SavedData.View;
+  /** Whether the channel still records, so that the axis ends now. */
+  live: boolean;
+  now: TimeStamp;
+}
+
+/** Names the ends of the saved data. Over days, a clock time says nothing new. */
+const nameEnds = ({
+  view: { start, end },
+  live,
+  now,
+}: LabelsParams): [from: string, to: string] => {
+  const span = end - start;
+  let precision = MINUTE;
+  if (span > 3 * DAY) precision = DAY;
+  else if (span < 5 * MINUTE) precision = SECOND;
+  const name = (time: number): string => SavedData.nameTime(time, precision, now);
+  return [name(start), live ? "Now" : name(end)];
 };
 
-/** Names picked bars: "Dec 23", "Dec 23 to Dec 25", or "Dec 23 06:00 to 18:00". */
-export const namePicked = (
-  { start, end }: SavedData.View,
+/** Names the ends of the axis, and the days with data that have room between them. */
+export const labelDays = (params: LabelsParams, bars: SavedData.View[]): Labels => {
+  const { layout, view, now } = params;
+  const [from, to] = nameEnds(params);
+  const dates: DateLabel[] = [];
+  let free = layout.left + widthOf(from) + GAP;
+  const last = layout.right - widthOf(to) - GAP;
+  let named = SavedData.nameTime(view.start, DAY, now);
+  for (const stretch of SavedData.union(bars)) {
+    const text = SavedData.nameTime(stretch.start, DAY, now);
+    // The data can stop and go on in one day.
+    if (text === named || text === to) continue;
+    const { left, right } = SavedData.extentOf(layout, stretch);
+    const half = widthOf(text) / 2;
+    // A long stretch shows its date where it starts.
+    const x = Math.min((left + right) / 2, left + half);
+    if (x - half < free || x + half > last) continue;
+    dates.push({ x, text });
+    named = text;
+    free = x + half + GAP;
+  }
+  return { from, to, dates };
+};
+
+/** Names the picked bars under their middle, and the ends of the axis beside it. */
+export const labelPicked = (
+  params: LabelsParams,
+  picked: SavedData.View,
   step: SavedData.Step,
-  now: TimeStamp,
-  live: boolean,
-): string => {
-  const isDays = step.size >= DAY;
-  const name = (time: number): string =>
-    SavedData.nameTime(time, isDays ? DAY : MINUTE, now);
-  const from = name(start);
-  if (live) return `${from} to now`;
-  // A day ends where the next one starts.
-  const to = name(isDays ? end - MINUTE : end);
-  if (from === to) return from;
-  const day = `${SavedData.nameTime(start, DAY, now)} `;
-  return `${from} to ${to.startsWith(day) ? to.slice(day.length) : to}`;
+): Labels => {
+  const { layout, view, live, now } = params;
+  const [from, to] = nameEnds(params);
+  const text = namePicked(picked, step, now, live && picked.end >= view.end);
+  const { left, right } = SavedData.extentOf(layout, picked);
+  const half = widthOf(text) / 2;
+  const x = Math.min(
+    Math.max((left + right) / 2, layout.left + half),
+    layout.right - half,
+  );
+  return {
+    from: x - half < layout.left + widthOf(from) + GAP ? undefined : from,
+    to: x + half > layout.right - widthOf(to) - GAP ? undefined : to,
+    dates: [{ x, text }],
+  };
 };
