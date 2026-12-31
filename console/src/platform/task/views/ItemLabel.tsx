@@ -22,8 +22,9 @@ export interface ItemLabelProps extends Pick<Text.TextProps, "color" | "variant"
   children: ReactNode;
 }
 
-/* Colored kinds share a column that fits BINARY, the widest, so identities line up. */
-const KIND_STYLE = { width: "6ch", flexShrink: 0 };
+/* Colored kinds share a column that fits BINARY, so identities line up. OPTIONS is the
+only wider kind, and only its row grows. */
+const KIND_STYLE = { minWidth: "6ch", flexShrink: 0 };
 
 /**
  * Names a task item in a list row or a details header: a tag for its kind, then its
