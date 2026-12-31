@@ -52,10 +52,11 @@ func ruleParts(format imex.Format) []imex.Part {
 
 // ruleFile returns the file of the retention rule of target, or of the whole Core for
 // the zero ID, and adds the rule to f. ok is false when there is none. It returns a
-// validation error when no path names a label of the rule, since the rule means
-// something else without it.
+// validation error that names at, the path of target, when no path names a label of the
+// rule, since the rule means something else without it.
 func (t *Tree) ruleFile(
 	f *TreeFile,
+	at string,
 	target resource.ID,
 ) (env imex.Envelope, ok bool, err error) {
 	id, ok, err := t.recs.ruleOf(target)
@@ -70,7 +71,7 @@ func (t *Tree) ruleFile(
 		return imex.Envelope{}, false, errors.Wrapf(
 			validate.ErrValidation,
 			"%s: no path names the label %s of the retention rule",
-			f.Path,
+			at,
 			unnamed[0].Target.Key,
 		)
 	}
@@ -82,10 +83,11 @@ func (t *Tree) ruleFile(
 // and adds the rule to f. It returns env when target has no rule.
 func (t *Tree) joinRule(
 	f *TreeFile,
+	at string,
 	target resource.ID,
 	env imex.Envelope,
 ) (imex.Envelope, error) {
-	rule, ok, err := t.ruleFile(f, target)
+	rule, ok, err := t.ruleFile(f, at, target)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
@@ -99,7 +101,7 @@ func (t *Tree) joinRule(
 // has none.
 func (t *Tree) coreRule() ([]TreeFile, error) {
 	f := TreeFile{Path: ruleFilename}
-	env, ok, err := t.ruleFile(&f, resource.ID{})
+	env, ok, err := t.ruleFile(&f, f.Path, resource.ID{})
 	if err != nil || !ok {
 		return nil, err
 	}

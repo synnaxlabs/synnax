@@ -240,7 +240,7 @@ func (t *Tree) Header() (TreeFile, error) {
 	f := TreeFile{
 		Path: path.Join(root, projectFilename), Records: []resource.ID{p.ID},
 	}
-	if f.Envelope, err = t.joinRule(&f, p.ID, env); err != nil {
+	if f.Envelope, err = t.joinRule(&f, f.Path, p.ID, env); err != nil {
 		return TreeFile{}, err
 	}
 	return f, nil
@@ -349,7 +349,7 @@ func (t *Tree) folderFile(at string, in resource.Resource) (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	if f.Envelope, err = t.joinRule(&f, in.ID, env); err != nil {
+	if f.Envelope, err = t.joinRule(&f, f.Path, in.ID, env); err != nil {
 		return TreeFile{}, err
 	}
 	return f, nil
@@ -376,15 +376,17 @@ func (t *Tree) writeRecords(
 			return nil, nil, err
 		}
 		if format.List != "" {
-			list = format.List
-			packed.Records = append(packed.Records, r.ID)
-			packed.Unnamed = append(packed.Unnamed, unnamed...)
-			if format.Part != nil {
-				if env, err = t.joinPart(&packed, r.ID, env, *format.Part); err != nil {
+			if list == "" {
+				list = format.List
+				name, err := taken.File(list, fileExtension)
+				if err != nil {
 					return nil, nil, err
 				}
+				packed.Path = path.Join(at, name)
 			}
-			if env, err = t.joinRule(&packed, r.ID, env); err != nil {
+			packed.Records = append(packed.Records, r.ID)
+			packed.Unnamed = append(packed.Unnamed, unnamed...)
+			if env, err = t.joinAll(&packed, r.ID, env, format.Part); err != nil {
 				return nil, nil, err
 			}
 			envs = append(envs, env)
@@ -404,15 +406,29 @@ func (t *Tree) writeRecords(
 	if len(envs) == 0 {
 		return files, taken, nil
 	}
-	name, err := taken.File(list, fileExtension)
-	if err != nil {
-		return nil, nil, err
-	}
-	packed.Path = path.Join(at, name)
+	var err error
 	if packed.Envelope, err = imex.Pack(list, envs); err != nil {
 		return nil, nil, err
 	}
 	return append(files, packed), taken, nil
+}
+
+// joinAll returns env, the entry of the record id in the list of packed, with the files
+// of its part and its retention rule in it. A nil part is for a type with none.
+func (t *Tree) joinAll(
+	packed *TreeFile,
+	id resource.ID,
+	env imex.Envelope,
+	part *imex.Part,
+) (imex.Envelope, error) {
+	at := packed.Path + "#" + env.Name
+	if part != nil {
+		var err error
+		if env, err = t.joinPart(packed, id, env, *part); err != nil {
+			return imex.Envelope{}, err
+		}
+	}
+	return t.joinRule(packed, at, id, env)
 }
 
 // joinPart returns env, the file of the record id, with the file of its part in it, and

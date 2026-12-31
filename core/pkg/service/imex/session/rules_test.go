@@ -357,6 +357,47 @@ var _ = Describe("Retention rules", func() {
 			}
 		})
 
+		DescribeTable("Should name the place of a rule whose label no path names", func(
+			ctx SpecContext,
+			target func() *resource.ID,
+			at string,
+		) {
+			createRule(
+				ctx,
+				target(),
+				days(30),
+				retention.Protection{Label: &acceptance.Key},
+			)
+			units := session.Units{Global: true, Projects: []project.Key{p.Key}}
+			readable := func(id resource.ID) bool { return id != acceptance.ResourceID() }
+			Expect(
+				c.applier().Export(ctx, c.db, units, readable),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(at+": no path names the label")),
+				))
+		},
+			Entry(
+				"the whole Core", func() *resource.ID { return nil }, "retention.json",
+			),
+			Entry(
+				"a project",
+				func() *resource.ID { return new(p.ResourceID()) },
+				standFolder+"/project.json",
+			),
+			Entry(
+				"a folder",
+				func() *resource.ID { return new(site.ResourceID()) },
+				siteFile,
+			),
+			Entry(
+				"a channel",
+				func() *resource.ID { return new(bus.ResourceID()) },
+				channelFile+"#bus_voltage",
+			),
+		)
+
 		It("Should give another Core the same rules", func(ctx SpecContext) {
 			createRule(
 				ctx,
