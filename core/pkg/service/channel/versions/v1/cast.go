@@ -35,6 +35,9 @@ type Cast struct {
 	To   string `json:"to,omitempty"`
 	// Rate is true for a cast from a rate to a time span.
 	Rate bool `json:"rate,omitempty"`
+	// Shared is true when the result of the cast was the same series as its operand,
+	// the new text makes a copy, and the text writes an element of one of the two.
+	Shared bool `json:"shared,omitempty"`
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"-"`
 	Column int `json:"-"`
@@ -52,6 +55,12 @@ func (c Cast) report(where, at string) (message, description string) {
 			where, c.Text, at,
 		)
 	}
+	if c.From == "" {
+		return "Replaced a cast with a copy of the series", fmt.Sprintf(
+			"%s holds %s at %s. %s The update wrote %s.",
+			where, c.Text, at, sharedNote, c.NewText,
+		)
+	}
 	became := "1 with no unit"
 	if c.To != "" {
 		became = "1" + c.To
@@ -61,6 +70,9 @@ func (c Cast) report(where, at string) (message, description string) {
 		change = fmt.Sprintf("10hz became 10%s, not 100ms", c.To)
 		advice = " To run a flow at a rate x, use time.interval(x)."
 	}
+	if c.Shared {
+		advice += " " + sharedNote
+	}
 	return "Kept the number of a cast to another unit", fmt.Sprintf(
 		"%s holds %s at %s. The cast dropped the unit and kept the number, so %s. The "+
 			"update wrote %s, which gives the same value.%s",
@@ -68,12 +80,17 @@ func (c Cast) report(where, at string) (message, description string) {
 	)
 }
 
+const sharedNote = "The result of the cast was the same series as its operand, so a " +
+	"write to an element of one changed both. It is now a copy, so such a write " +
+	"changes only one."
+
 // Casts rewrites each cast of a v0.62 Core that Arc now reads in another way or
 // refuses, to a text with the value that it had: a cast from a rate to a time span, and
 // a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
-// dropped a unit, and the ones that it cannot replace, which it keeps. It runs after
-// the dash pass.
+// dropped a unit, the ones whose new text makes a copy of a series that the text
+// writes, and the ones that it cannot replace, which it keeps. It runs after the dash
+// pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -108,9 +125,10 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 		)
 		for _, cast := range a.Casts {
 			var own []text.Edit
-			loop, name, element, looped := loops.write(w, cast)
 			warning := (*Cast)(nil)
-			if looped {
+			if index := indexOf(cast); index != nil {
+				own, warning = w.element(cast, index)
+			} else if loop, name, element, ok := loops.write(w, cast); ok {
 				before = append(before, loop)
 				own, warning = w.replace(cast, name, element)
 			} else {
@@ -209,10 +227,51 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 		return w.literals(to, cast.AST), nil
 	}
 	edits := w.scale(cast, untyped)
-	if !drops(from.Unit, to.Unit) {
-		return edits, nil
+	copied := drops(from.Unit, to.Unit) || drops(to.Unit, from.Unit)
+	return edits, w.copied(cast, copied && writesShared(cast))
+}
+
+// copied returns the warning about cast, whose new text can make a copy of the series,
+// or nil when the cast dropped no unit and shared is false.
+func (w castWriter) copied(cast expression.Cast, shared bool) *Cast {
+	if !shared && !drops(cast.Source.Unwrap().Unit, cast.Target.Unwrap().Unit) {
+		return nil
 	}
-	return edits, w.warning(cast)
+	warning := w.warning(cast)
+	warning.Shared = shared
+	return warning
+}
+
+// element returns the edits that cast only the element at index, for a cast to the
+// other sign that the text reads one element of, and the warning about cast, or nil for
+// none.
+func (w castWriter) element(
+	cast expression.Cast,
+	index parser.IIndexOrSliceContext,
+) ([]text.Edit, *Cast) {
+	from, to := cast.Source.Unwrap(), cast.Target.Unwrap()
+	open, shut := to.String()+"(", ")"
+	if drops(from.Unit, to.Unit) && to.Unit != nil {
+		open, shut = open+unitless(to)+"(", "))"
+	}
+	var end string
+	if parser.GetPrimaryExpression(cast.AST.Expression()) == nil {
+		open, end = open+"(", ")"
+	}
+	start, stop := w.span(cast.AST)
+	operand, operandEnd := w.span(cast.AST.Expression())
+	at, after := w.span(index)
+	edits := []text.Edit{
+		{Start: start, End: operand, Text: open},
+		{Start: operandEnd, End: stop, Text: end},
+		{Start: after, End: after, Text: shut},
+	}
+	warning := w.copied(cast, false)
+	if warning != nil {
+		warning.NewText = open + string(w.runes[operand:operandEnd]) + end +
+			string(w.runes[at:after]) + shut
+	}
+	return edits, warning
 }
 
 // replace returns the edit that writes name, the series that a loop fills with element,
@@ -223,11 +282,10 @@ func (w castWriter) replace(
 ) ([]text.Edit, *Cast) {
 	start, end := w.span(cast.AST)
 	edits := []text.Edit{{Start: start, End: end, Text: name}}
-	if !drops(cast.Source.Unwrap().Unit, cast.Target.Unwrap().Unit) {
-		return edits, nil
+	warning := w.copied(cast, writesShared(cast))
+	if warning != nil {
+		warning.NewText = element + " for each element"
 	}
-	warning := w.warning(cast)
-	warning.NewText = element + " for each element"
 	return edits, warning
 }
 
@@ -382,12 +440,16 @@ func (w castWriter) wrap(expr antlr.ParserRuleContext, casts ...string) []text.E
 	}
 }
 
-// warning returns the warning about cast, which has edits and dropped a unit.
+// warning returns the warning about cast, which has edits.
 func (w castWriter) warning(cast expression.Cast) *Cast {
 	from, to := cast.Source.Unwrap().Unit, cast.Target.Unwrap().Unit
 	start, end := w.span(cast.AST)
-	c := Cast{Text: string(w.runes[start:end]), From: from.Name}
+	c := Cast{Text: string(w.runes[start:end])}
 	c.NewText = c.Text
+	if !drops(from, to) {
+		return w.at(start, c)
+	}
+	c.From = from.Name
 	if to != nil {
 		c.To, c.Rate = to.Name, types.UnitsReciprocal(from, to)
 	}

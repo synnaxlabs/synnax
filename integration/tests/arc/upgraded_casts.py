@@ -45,9 +45,10 @@ class Case:
 
 NUMBERS = """    rate := 10hz
     slow f64 hz := 2.7hz
+    raw series i64 := [3, 4]
 """
 
-# Each cast of a rate kept its number.
+# Each cast of a rate kept its number, and a cast to the other sign the integer.
 NUMBER_CASES = [
     Case("literal", "i64 ms(10hz)", "i64 ms(i64(10hz))", 10),
     Case("scaled", "i64 ns(5khz)", "i64 ns(i64(5khz))", 5),
@@ -56,6 +57,8 @@ NUMBER_CASES = [
     Case("truncated", "i64 ms(slow)", "i64 ms(i64(slow))", 2),
     Case("narrow", "u8 s(rate)", "u8 s(u8(rate))", 10),
     Case("operator", "i64 ms(rate * 2) + 5ms", "i64 ms(i64(rate * 2)) + 5ms", 25),
+    Case("element", "series u64(raw)[1]", "u64(raw[1])", 4),
+    Case("operator_element", "series u64(raw * 2)[1]", "u64((raw * 2)[1])", 8),
 ]
 
 SERIES = """    rates := [10hz, 20hz]

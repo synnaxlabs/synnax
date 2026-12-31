@@ -83,6 +83,20 @@ func changesSign(cast expression.Cast) bool {
 		from.Density() == to.Density()
 }
 
+// indexOf returns the index of the one element that the text reads of cast, which
+// changes the sign of a series, or nil when it reads the series in another way.
+func indexOf(cast expression.Cast) parser.IIndexOrSliceContext {
+	postfix, ok := cast.AST.GetParent().GetParent().(parser.IPostfixExpressionContext)
+	if !ok || postfix.GetChildCount() < 2 || !changesSign(cast) {
+		return nil
+	}
+	index, ok := postfix.GetChild(1).(parser.IIndexOrSliceContext)
+	if !ok || index.COLON() != nil {
+		return nil
+	}
+	return index
+}
+
 // write returns the statements to put at the offset at, the name of the series that
 // they make, and the text that casts one element. It reports false for a cast that it
 // cannot move to a statement of its own without a change of the value.

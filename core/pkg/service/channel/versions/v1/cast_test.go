@@ -140,17 +140,21 @@ var _ = Describe("Casts", func() {
 				"        cast_out[cast_i] = u64(cast_v)\n"+
 				"    }\n",
 			"t := cast_out"),
-		Entry("a series with a unit that the cast drops",
-			"    a series u8 s := [3s, 201s]\n", "return f64(series i8 ms(a * 1)[1])",
+		Entry(
+			"a series with a unit that the cast drops",
+			"    a series u8 s := [3s, 201s]\n",
+			"return f64((series i8 ms(a * 1) * 1)[1])",
 			"    cast_in := a * 1\n"+
 				"    cast_out := [i8 ms(0), 0][0:len(cast_in)]\n"+
 				"    for cast_i, cast_v := cast_in {\n"+
 				"        cast_out[cast_i] = i8 ms(i8(cast_v))\n"+
 				"    }\n",
-			"return f64(cast_out[1])", "s>ms"),
+			"return f64((cast_out * 1)[1])",
+			"s>ms",
+		),
 		Entry("two casts beside names that the text has",
 			"    cast_in series i16 := [3]\n",
-			"return f64(series u16(cast_in)[0]) + f64(series u16(cast_in)[0])",
+			"return f64((series u16(cast_in) + series u16(cast_in))[0])",
 			"    cast_in_2 := cast_in\n"+
 				"    cast_out := [u16(0)][0:len(cast_in_2)]\n"+
 				"    for cast_i, cast_v := cast_in_2 {\n"+
@@ -161,15 +165,15 @@ var _ = Describe("Casts", func() {
 				"    for cast_i_2, cast_v_2 := cast_in_3 {\n"+
 				"        cast_out_2[cast_i_2] = u16(cast_v_2)\n"+
 				"    }\n",
-			"return f64(cast_out[0]) + f64(cast_out_2[0])"),
+			"return f64((cast_out + cast_out_2)[0])"),
 		Entry("a condition that can skip a name", "    a series i32 := [3]\n",
-			"if len(a) > 0 and series u32(a)[0] > 2 { return 1.0 }",
+			"if len(a) > 0 and (series u32(a) * 2)[0] > 2 { return 1.0 }",
 			"    cast_in := a\n"+
 				"    cast_out := [u32(0)][0:len(cast_in)]\n"+
 				"    for cast_i, cast_v := cast_in {\n"+
 				"        cast_out[cast_i] = u32(cast_v)\n"+
 				"    }\n",
-			"if len(a) > 0 and cast_out[0] > 2 { return 1.0 }"),
+			"if len(a) > 0 and (cast_out * 2)[0] > 2 { return 1.0 }"),
 		Entry("the value of a stateful variable", "    a series i32 := [3]\n",
 			"s $= series u32(a)",
 			"    cast_in := a\n"+
@@ -190,17 +194,95 @@ var _ = Describe("Casts", func() {
 
 	It("Should write a loop in a calculation", func(ctx SpecContext) {
 		res := rewrite(ctx, v1.Source{
-			Text: "a series u8 := [201]\nreturn f64(series i8(a)[0])",
+			Text: "a series u8 := [201]\nreturn f64(series i8(a)[0:1][0])",
 			Form: v1.FormCalculation,
 		})
 		Expect(res).To(Equal(v1.Result{
 			Text: "a series u8 := [201]\ncast_in := a\n" +
 				"cast_out := [i8(0)][0:len(cast_in)]\n" +
 				"for cast_i, cast_v := cast_in {\n    cast_out[cast_i] = i8(cast_v)\n" +
-				"}\nreturn f64(cast_out[0])",
+				"}\nreturn f64(cast_out[0:1][0])",
 			Parsed: true,
 		}))
 	})
+
+	DescribeTable("Should cast only the element that the text reads",
+		func(ctx SpecContext, before, expr, expected string, warnings ...v1.Cast) {
+			program := func(last string) string {
+				return "func f() {\n    n := 0\n" + before + "    " + last + "\n}"
+			}
+			res := rewrite(ctx, v1.Source{Text: program(expr), Form: v1.FormProgram})
+			Expect(res.Text).To(Equal(program(expected)))
+			Expect(res.Casts).To(Equal(warnings))
+			again := rewrite(ctx, v1.Source{Text: res.Text, Form: v1.FormProgram})
+			Expect(again).To(Equal(v1.Result{Text: res.Text, Parsed: true}))
+		},
+		Entry("in the condition of a loop", "    a series i64 := [3]\n",
+			"for series u64(a)[n] > 0 { a[0] = 0 }", "for u64(a[n]) > 0 { a[0] = 0 }"),
+		Entry("of an operand with an operator", "    a series i64 := [3]\n",
+			"if n > 0 and series u64(a / n)[0] > 0 { n = 1 }",
+			"if n > 0 and u64((a / n)[0]) > 0 { n = 1 }"),
+		Entry("with a unit that the cast drops", "    a series i64 s := [3s]\n",
+			"b := series u64 ms(a)[0]", "b := u64 ms(u64(a[0]))",
+			v1.Cast{
+				Text: "series u64 ms(a)", NewText: "u64 ms(u64(a[0]))",
+				From: "s", To: "ms", Line: 4, Column: 9,
+			}),
+	)
+
+	DescribeTable("Should warn when the text writes a series that the cast shared",
+		func(ctx SpecContext, lines string, shared bool) {
+			res := rewrite(ctx, v1.Source{
+				Text: "func f() {\n    n := 0\n    a series i64 := [3, 4]\n    " +
+					strings.ReplaceAll(lines, "\n", "\n    ") + "\n}\n" +
+					"func g() {\n    a series i64 := [3]\n    a[0] = 1\n}",
+				Form: v1.FormProgram,
+			})
+			var texts []string
+			for _, c := range res.Casts {
+				Expect(c.Shared).To(BeTrue())
+				Expect(c.From).To(BeEmpty())
+				texts = append(texts, c.NewText)
+			}
+			if shared {
+				Expect(texts).To(HaveLen(1))
+				Expect(texts[0]).To(BeElementOf(
+					"u64(cast_v) for each element", "(a * 1ms)",
+				))
+			} else {
+				Expect(texts).To(BeEmpty())
+			}
+		},
+		Entry("an element of the result", "t := series u64(a)\nt[0] = 9", true),
+		Entry("an element of the source", "t := series u64(a)\na[0] = 9", true),
+		Entry("a compound write to the result", "t := series u64(a)\nt[0] += 9", true),
+		Entry("a compound write to the source", "t := series u64(a)\na[0] += 9", true),
+		Entry("a cast that gives a unit", "t := series i64 ms(a)\na[0] = 9", true),
+		Entry("a second name of the source",
+			"b := a\nt := series u64(a)\nb[0] = 9", true),
+		Entry("a second name of the result",
+			"t := series u64(a)\nb := t\nb[0] = 9", true),
+		Entry("a result that a statement assigns",
+			"t := [u64(1)]\nt = series u64(a)\nt[0] = 9", true),
+		Entry("a write earlier in a loop",
+			"t := [u64(1)]\nfor n < 2 {\n    a[0] = 9\n    t = series u64(a)\n"+
+				"    n += 1\n}", true),
+		Entry("a write in the loop over the result",
+			"for i, v := series u64(a) { a[1] = 9 }", true),
+		Entry("a write in the next run",
+			"s $= a\ns[0] = n\nt $= series u64(s)", true),
+		Entry("an Arc that only reads", "t := series u64(a)\nn = i64(t[0])", false),
+		Entry("a write before the cast", "a[0] = 9\nt := series u64(a)", false),
+		Entry("a write to another series",
+			"b := [1]\nt := series u64(a)\nb[0] = 9", false),
+		Entry("a new value for the source", "t := series u64(a)\na = [1]", false),
+		Entry("an operand that was a new series",
+			"t := series u64(a * 2)\na[0] = 9", false),
+		Entry("a result that an operator reads",
+			"t := series u64(a) * 2\na[0] = 9", false),
+		Entry("a cast to the same type, which still shares",
+			"t := series i64(a)\nt[0] = 9", false),
+	)
 
 	DescribeTable("Should keep a cast to the other sign that a loop could change",
 		func(ctx SpecContext, src v1.Source, kept string) {
@@ -213,45 +295,45 @@ var _ = Describe("Casts", func() {
 		Entry("in the condition of a loop", v1.Source{
 			Form: v1.FormProgram,
 			Text: "func f() {\n    a series i64 := [3]\n" +
-				"    for series u64(a)[0] > 0 { a[0] = 0 }\n}",
+				"    for (series u64(a) * 2)[0] > 0 { a[0] = 0 }\n}",
 		}, "series u64(a)"),
 		Entry("an operand that a condition can skip", v1.Source{
 			Form: v1.FormProgram,
 			Text: "func f() {\n    a series i64 := [3]\n    n := 0\n" +
-				"    if n > 0 or series u64(a / n)[0] > 0 { n = 1 }\n}",
+				"    if n > 0 or (series u64(a / n) * 2)[0] > 0 { n = 1 }\n}",
 		}, "series u64(a / n)"),
 		Entry("in an else if", v1.Source{
 			Form: v1.FormProgram,
 			Text: "func f() {\n    a series i64 := [3]\n    n := 0\n" +
-				"    if n > 0 { n = 1 } else if series u64(a / n)[0] > 0 { n = 2 }\n}",
+				"    if n > 0 { n = 1 } else if (series u64(a / n) * 2)[0] > 0 { n = 2 }\n}",
 		}, "series u64(a / n)"),
 		Entry("after a call that can change the operand", v1.Source{
 			Form: v1.FormProgram,
 			Text: "func g(s series i64) u64 {\n    s[0] = 1\n    return 2\n}\n" +
 				"func f() {\n    a series i64 := [3]\n" +
-				"    n := g(a) + series u64(a)[0]\n}",
+				"    n := g(a) + (series u64(a) * 2)[0]\n}",
 		}, "series u64(a)"),
 		Entry("a call that can change what stands before it", v1.Source{
 			Form: v1.FormProgram,
 			Text: "func g(s series i64) series i64 {\n    s[0] = 1\n    return s\n}\n" +
 				"func f() {\n    a series i64 := [3]\n" +
-				"    n := u64(a[0]) + series u64(g(a))[0]\n}",
+				"    n := u64(a[0]) + (series u64(g(a)) * 2)[0]\n}",
 		}, "series u64(g(a))"),
 		Entry("in a module, whose functions can get a longer series", v1.Source{
 			Form: v1.FormModule,
-			Text: "func f(a series i64) u64 {\n    return series u64(a)[0]\n}",
+			Text: "func f(a series i64) u64 {\n    return (series u64(a) * 2)[0]\n}",
 		}, "series u64(a)"),
 		Entry("in a graph function with a series input", v1.Source{
 			Form:     v1.FormBody,
 			Function: "f",
-			Text:     "{\n    return series u64(a)[0]\n}",
+			Text:     "{\n    return (series u64(a) * 2)[0]\n}",
 			Inputs:   types.Params{{Name: "a", Type: types.Series(types.I64())}},
 			Outputs:  types.Params{{Name: "output", Type: types.U64()}},
 		}, "series u64(a)"),
 		Entry("in a program with a module of another text", v1.Source{
 			Form: v1.FormProgram,
 			Text: "import other\nfunc f() u64 {\n    a series i64 := other.make()\n" +
-				"    return series u64(a)[0]\n}",
+				"    return (series u64(a) * 2)[0]\n}",
 		}, "series u64(a)"),
 	)
 
@@ -266,6 +348,17 @@ var _ = Describe("Casts", func() {
 		}}))
 	})
 
+	It("Should give one warning for a unit and a shared series", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a := [1s]\n    b := series i64 ms(a)\n    b[0] = 2ms\n}",
+		})
+		Expect(res.Casts).To(Equal([]v1.Cast{{
+			Text: "series i64 ms(a)", NewText: "(a / 1s * 1ms)",
+			From: "s", To: "ms", Shared: true, Line: 3, Column: 9,
+		}}))
+	})
+
 	It("Should give each warning the line that its cast has after the loops", func(
 		ctx SpecContext,
 	) {
@@ -273,14 +366,14 @@ var _ = Describe("Casts", func() {
 			Form: v1.FormProgram,
 			Text: "func f() {\n    a series i64 := [1]\n    r := i64 ms(10hz)\n" +
 				"    b := series u64(a)\n    c := i64 ms(20hz)\n" +
-				"    if len(a) > 0 { d := series u64(a)[0] + u64(u64 ms(30hz)) }\n}",
+				"    if len(a) > 0 { d := (series u64(a) * 2)[0] + u64(u64 ms(30hz)) }\n}",
 		})
 		lines := strings.Split(res.Text, "\n")
 		Expect(res.Casts).To(HaveLen(3))
 		Expect(lines[res.Casts[0].Line-1]).To(Equal("    r := i64 ms(i64(10hz))"))
 		Expect(lines[res.Casts[1].Line-1]).To(Equal("    c := i64 ms(i64(20hz))"))
 		Expect(lines[res.Casts[2].Line-1]).
-			To(Equal("d := cast_out_2[0] + u64(u64 ms(u64(30hz))) }"))
+			To(Equal("d := (cast_out_2 * 2)[0] + u64(u64 ms(u64(30hz))) }"))
 	})
 
 	It("Should keep a cast of a cast that it must keep in its place", func(
@@ -394,6 +487,16 @@ var _ = Describe("Casts", func() {
 			"Kept the number of a cast to another unit",
 			"dropped the unit and kept the number, so 1s became 1 with no unit. The "+
 				"update wrote (xs / 1s), which gives the same value."),
+		Entry("to another unit, of a series that the text writes",
+			v1.Cast{
+				Text: "series i64 ms(xs)", NewText: "(xs / 1s * 1ms)",
+				From: "s", To: "ms", Shared: true,
+			},
+			"Kept the number of a cast to another unit",
+			"dropped the unit and kept the number, so 1s became 1ms. The update "+
+				"wrote (xs / 1s * 1ms), which gives the same value. The result of the "+
+				"cast was the same series as its operand, so a write to an element of "+
+				"one changed both. It is now a copy, so such a write changes only one."),
 		Entry("that no text replaces",
 			v1.Cast{Text: "series f64(xs)"},
 			"Kept a cast that Arc no longer has",
@@ -402,6 +505,24 @@ var _ = Describe("Casts", func() {
 				"value. The Arc does not compile with the cast. Write the value that "+
 				"you need there."),
 	)
+
+	It("Should report a series that the cast shared", func() {
+		message, description := v1.TextSite{
+			Holder: resource.ID{Type: resource.TypeArc, Key: "a"},
+			Line:   2,
+			Column: 9,
+			Cast: &v1.Cast{
+				Text: "series i64 ms(xs)", NewText: "(xs * 1ms)", Shared: true,
+			},
+		}.Report("fill")
+		Expect(message).To(Equal("Replaced a cast with a copy of the series"))
+		Expect(description).To(Equal(
+			`The text of Arc "fill" holds series i64 ms(xs) at line 2, column 10. The ` +
+				"result of the cast was the same series as its operand, so a write to " +
+				"an element of one changed both. It is now a copy, so such a write " +
+				"changes only one. The update wrote (xs * 1ms).",
+		))
+	})
 
 	It("Should rewrite a calculation, whose first line moves", func(ctx SpecContext) {
 		res := rewrite(ctx, v1.Source{
