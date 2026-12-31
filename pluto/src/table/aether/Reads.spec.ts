@@ -15,12 +15,13 @@ import { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { renderAether } from "@/testutil/internal";
 
-type State = z.input<typeof table.Reads.stateZ>;
+type State = z.infer<typeof table.Reads.stateZ>;
 
 const readOf = (channel: number, props: Partial<State["reads"][number]> = {}) => ({
   key: `r${channel}`,
   channel,
   notation: "standard" as const,
+  units: "",
   ...props,
 });
 
