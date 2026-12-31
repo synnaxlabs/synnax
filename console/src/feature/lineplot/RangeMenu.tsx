@@ -28,7 +28,7 @@ export const RangeMenu = ({
   primaryMenuItems,
 }: RangeMenuProps): ReactElement => {
   const range = Ranger.useResult({ key: rangeKey }).data;
-  const lines = Download.usePlotLines(LinePlot.useKey());
+  const lines = Download.useLines(LinePlot.useKey());
   const download = Download.use();
   return (
     <Range.ContextMenu

@@ -35,12 +35,14 @@ const channelsOf = (lines: Line[]): channel.Key[] =>
   );
 
 /**
- * @returns a line to export for each of yChannels, drawn over xChannel. A deleted
- * channel is left out, since the Core fails a read of one.
+ * @returns a line to export for each line of the plot. A deleted channel is left out,
+ * since the Core fails a read of one.
  */
-export const useLines = (xChannel: channel.Key, yChannels: channel.Key[]): Line[] => {
+export const useLines = (key: string): Line[] => {
+  const yChannels = LinePlot.useLines({ key }).map(({ yChannel }) => yChannel);
+  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" }) ?? 0;
   const deleted = Channel.useDeletedKeys([xChannel, ...yChannels]);
-  const live = (key: channel.Key) => (deleted.has(key) ? 0 : key);
+  const live = (ch: channel.Key) => (deleted.has(ch) ? 0 : ch);
   const x = live(xChannel);
   return yChannels.map((y) => ({ channels: { x, y: live(y) } }));
 };
@@ -55,21 +57,11 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
-/** @returns a line to export for each line of the plot. */
-export const usePlotLines = (key: string): Line[] => {
-  const derived = LinePlot.useLines({ key });
-  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
-  return useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
-};
-
 export const usePlot = (key: string): (() => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
-  const lines = usePlotLines(key);
+  const lines = useLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);

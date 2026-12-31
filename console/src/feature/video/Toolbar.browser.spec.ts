@@ -95,7 +95,7 @@ describe("Video toolbar", () => {
     );
   });
 
-  it("should open the range menu on the range and in the list, not on Live", async () => {
+  it("should open the range menu on the chosen range", async () => {
     const range = await client.ranges.create({
       name: uniqueName("fire"),
       timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
@@ -104,16 +104,22 @@ describe("Video toolbar", () => {
     await screen.findByText(range.name);
     await openContextMenu(range.name);
     expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeTruthy();
-    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
 
-    fireEvent.click(screen.getByText(range.name));
+  it("should open the range menu on a range in the list, not on Live, and close the list once an item acts", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("fire"),
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    await renderVideo(Toolbar, { video: { range: range.key } });
+    fireEvent.click(await screen.findByText(range.name));
     fireEvent.contextMenu(await screen.findByRole("option", { name: "Live" }));
     await act(async () => {});
     expect(screen.queryByRole("menu")).toBeNull();
     const list = screen.getByRole("listbox");
     await openContextMenu(() => within(list).getByText(range.name));
-    expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Favorite" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("should list the newest range first", async () => {

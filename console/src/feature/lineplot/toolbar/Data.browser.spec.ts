@@ -586,6 +586,20 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     };
 
+    // The menu key acts on the lit option, which the list lights after a search.
+    const pressMenuKeyOn = async (name: string | RegExp): Promise<void> => {
+      await waitFor(() =>
+        expect(screen.getByRole("option", { name }).className).toContain(
+          "lyra--hovered",
+        ),
+      );
+      fireEvent.keyDown(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), {
+        key: "F10",
+        code: "F10",
+        shiftKey: true,
+      });
+    };
+
     it("opens on a chosen range, and downloads it with the plot's channels", async () => {
       const data = await newStoredChannel(client);
       const created = await createTestRange(client);
@@ -613,11 +627,22 @@ describe("lineplot/toolbar/Data", () => {
       openSearch();
       await optionsShowing(listed);
       await openContextMenu(listed.name);
-      const item = await screen.findByText("Download data");
+      const item = await screen.findByRole("menuitem", { name: "Favorite" });
       expect(screen.getByRole("listbox")).toBeDefined();
       fireEvent.click(item);
-      await findDownloadDialog();
-      expect(screen.queryByRole("dialog", { name: "Options for Ranges" })).toBeNull();
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    it("opens on the lit range of the list on Shift+F10", async () => {
+      const listed = await createTestRange(client);
+      await renderData([]);
+      search(listed.name);
+      await pressMenuKeyOn(new RegExp(listed.name));
+      fireEvent.click(await screen.findByText("Download data"));
+      const dialog = await findDownloadDialog();
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${listed.name}` }),
+      ).toBeDefined();
     });
 
     it("does not open on a window, chosen or typed", async () => {
@@ -626,6 +651,8 @@ describe("lineplot/toolbar/Data", () => {
       await expectNoMenu(screen.getByText(/09:00 → 10:00/));
       search("45m");
       await expectNoMenu(liveOption());
+      await pressMenuKeyOn(/Live window/);
+      expect(screen.queryByRole("menu")).toBeNull();
     });
 
     it("does not open on a range the Core deleted", async () => {
