@@ -10,6 +10,7 @@
 package versions_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,8 +19,12 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("DecodeImExEnvelope", func() {
@@ -251,6 +256,49 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Entry("v4 before the type", "testdata/import_v4.json"),
 	)
 
+	Describe("Units", func() {
+		// envelope returns the envelope of a file whose units are the JSON list units.
+		envelope := func(units string) imex.Envelope {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{
+				"version": 5, "type": "arc-automation", "name": "a",
+				"source": {"mode": "text", "text": {"raw": "p > 50psi -> out"}},
+				"units": `+units+`
+			}`), &env)).To(Succeed())
+			return env
+		}
+
+		It("Should read a channel whose unit the Arc is older than", func(
+			ctx SpecContext,
+		) {
+			a := MustSucceed(versions.DecodeImExEnvelope(
+				ctx, envelope(`[{"channel": 7, "unit": ""}]`),
+			))
+			Expect(a.Base().Units).To(ConsistOf(channel.UnitUse{
+				Channel: 7, Unit: channel.UnitKey(telem.UnknownUnit),
+			}))
+		})
+
+		It("Should leave out a channel with no match", func(ctx SpecContext) {
+			a := MustSucceed(versions.DecodeImExEnvelope(
+				ctx, envelope(`[{"channel": 0, "unit": ""}]`),
+			))
+			Expect(a.Base().Units).To(BeEmpty())
+		})
+
+		It("Should refuse the text of a unit", func(ctx SpecContext) {
+			Expect(versions.DecodeImExEnvelope(
+				ctx, envelope(`[{"channel": 7, "unit": "psi"}]`),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`unit "psi" needs a newer version of Synnax`,
+				)),
+			))
+		})
+	})
+
 	It("Should drop the key on the wire", func(ctx SpecContext) {
 		Expect(decode(ctx, "testdata/import_v3.json").Base().Key).To(Equal(uuid.Nil()))
 	})
@@ -271,8 +319,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("arc version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring(`this Core supports "arc" up to version`)),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

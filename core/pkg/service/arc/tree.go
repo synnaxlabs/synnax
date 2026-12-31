@@ -15,14 +15,16 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -67,8 +69,10 @@ func taskSchema() *jsonschema.Schema {
 			"performance": {
 				Description: "performance sets how closely the runtime holds timer " +
 					"deadlines.",
-				Ref:     jsonschema.DefRef("arc_task.Performance"),
-				Default: jsontext.Value(`"auto"`),
+				Ref: jsonschema.DefRef("arc_task.Performance"),
+				Default: jsontext.Value(
+					strconv.Quote(string(taskversions.PerformanceAuto)),
+				),
 			},
 		},
 		AdditionalProperties: &jsonschema.Schema{Never: true},
@@ -185,7 +189,7 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)
-	in, err := directoryOf(opts, w.root)
+	in, err := folderOf(opts, w.root)
 	if err != nil {
 		return resource.ID{}, err
 	}
@@ -193,7 +197,7 @@ func (s *Service) writeTree(
 		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
 			return resource.ID{}, err
 		}
-		b.Directory = &in
+		b.Folder = &in
 		if err = s.replace(ctx, w, b); err != nil {
 			return resource.ID{}, err
 		}
@@ -211,14 +215,14 @@ func (s *Service) writeTree(
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
 }
 
-// directoryOf returns the key of the directory of opts, or root when they name none.
-func directoryOf(opts imex.ImportOptions, root directory.Key) (directory.Key, error) {
-	if opts.Directory.IsZero() {
+// folderOf returns the key of the directory of opts, or root when they name none.
+func folderOf(opts imex.ImportOptions, root folder.Key) (folder.Key, error) {
+	if opts.Folder.IsZero() {
 		return root, nil
 	}
-	key, err := directory.KeyFromResourceID(opts.Directory)
+	key, err := folder.KeyFromResourceID(opts.Folder)
 	if err != nil {
-		return directory.Key{}, validate.PathedError(err, "directory")
+		return folder.Key{}, validate.PathedError(err, "folder")
 	}
 	return key, nil
 }
@@ -256,10 +260,10 @@ func (w Writer) setTask(
 	return err
 }
 
-// replace gives the stored Arc with the key of next the name, the directory, and the
-// source of next, by edits of w that each open editor applies. It returns a validation
-// error when the source of next has another mode, and query.ErrNotFound when no Arc has
-// the key.
+// replace gives the stored Arc with the key of next the name, the directory, the
+// source, and the units of next. All but the units change by edits of w that each open
+// editor applies. It returns a validation error when the source of next has another
+// mode, and query.ErrNotFound when no Arc has the key.
 func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -277,9 +281,9 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 			Path: []string{"name"}, Value: next.Name,
 		}))
 	}
-	if lo.FromPtr(prev.Directory) != lo.FromPtr(next.Directory) {
-		acts = append(acts, NewSetDirectoryAction(
-			SetDirectoryPayload{Directory: lo.FromPtr(next.Directory)},
+	if lo.FromPtr(prev.Folder) != lo.FromPtr(next.Folder) {
+		acts = append(acts, NewSetFolderAction(
+			SetFolderPayload{Folder: lo.FromPtr(next.Folder)},
 		))
 	}
 	switch to := next.Source.Variant.(type) {
@@ -302,6 +306,15 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 			return err
 		}
 		acts = append(acts, changes...)
+	}
+	units := channel.WithFileUnits(prev.Units, next.Units)
+	if !slices.Equal(units, prev.Units) {
+		if err := w.storeBase(ctx, next.Key, func(b *Base) {
+			b.Units = units
+		}); err != nil {
+			return err
+		}
+		w.resyncs.Add(w.tx, next.Key)
 	}
 	if len(acts) > 0 {
 		if err := w.WithDispatchKey("").Apply(ctx, next.Key, acts...); err != nil {

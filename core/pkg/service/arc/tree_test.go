@@ -20,9 +20,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -109,21 +110,21 @@ var _ = Describe("Files of a tree", func() {
 		It("Should go in the project and the directory of its folder", func(
 			ctx SpecContext,
 		) {
-			root := rootDirectory(ctx, tx)
-			feed := directory.Directory{Name: "feed", Project: &proj.Key}
-			Expect(svc.NewWriter(tx).CreateDirectory(ctx, &feed, root.Key)).
+			root := rootFolder(ctx, tx)
+			feed := folder.Folder{Name: "feed", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).CreateFolder(ctx, &feed, root.Key)).
 				To(Succeed())
 			opts := inProject()
-			opts.Directory = feed.ResourceID()
+			opts.Folder = feed.ResourceID()
 			b := retrieve(ctx, MustSucceed(write(
 				ctx, file("arc-automation", "x := 1", ""), opts,
 			)))
-			Expect(b.Directory).To(HaveValue(Equal(feed.Key)))
+			Expect(b.Folder).To(HaveValue(Equal(feed.Key)))
 			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
 			b = retrieve(ctx, MustSucceed(write(
 				ctx, file("arc-automation", "x := 1", ""), inProject(),
 			)))
-			Expect(b.Directory).To(HaveValue(Equal(root.Key)))
+			Expect(b.Folder).To(HaveValue(Equal(root.Key)))
 			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
 		})
 
@@ -134,13 +135,13 @@ var _ = Describe("Files of a tree", func() {
 			Expect(b.Project).To(BeNil())
 		})
 
-		It("Should refuse a folder that is not an Arc directory", func(
+		It("Should refuse a folder that is not an Arc folder", func(
 			ctx SpecContext,
 		) {
 			opts := inProject()
-			opts.Directory = proj.ResourceID()
+			opts.Folder = proj.ResourceID()
 			Expect(write(ctx, file("arc-automation", "x := 1", ""), opts)).Error().
-				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+				To(MatchError(ContainSubstring("folder: must be an Arc folder")))
 		})
 
 		// An import of an older file moves a space before a paren, and a line
@@ -188,6 +189,70 @@ var _ = Describe("Files of a tree", func() {
 			Expect(retrieve(ctx, id)).To(Equal(stored))
 		})
 
+		Context("with units", func() {
+			const ignored = channel.UnitKey(telem.UnknownUnit)
+			var a, b channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				chs := []channel.Channel{{Name: "tree_a"}, {Name: "tree_b"}}
+				for i := range chs {
+					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
+				}
+				createChannels(ctx, chs)
+				a, b = chs[0].Key(), chs[1].Key()
+			})
+			// content returns a file that ignores the unit of each channel of keys.
+			content := func(keys ...channel.Key) string {
+				GinkgoHelper()
+				var units string
+				for i, k := range keys {
+					if i > 0 {
+						units += ","
+					}
+					units += fmt.Sprintf(`{"channel":%d,"unit":""}`, k)
+				}
+				return file("arc-automation", "a := 1\n", `,"units":[`+units+`]`)
+			}
+
+			It("Should ignore the unit of each channel that the file lists", func(
+				ctx SpecContext,
+			) {
+				id := MustSucceed(write(ctx, content(a), inProject()))
+				Expect(retrieve(ctx, id).Units).
+					To(Equal([]channel.UnitUse{{Channel: a, Unit: ignored}}))
+				Expect(write(ctx, content(b, a), update(id))).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+					{Channel: b, Unit: ignored}, {Channel: a, Unit: ignored},
+				}))
+				Expect(write(
+					ctx, file("arc-automation", "a := 1\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
+			})
+
+			It("Should keep a unit that no file shows", func(ctx SpecContext) {
+				entry := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name:    "interlock",
+					Project: &proj.Key,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Raw: "a := 1\n"},
+					}},
+					Units: []channel.UnitUse{
+						{Channel: a, Unit: 1}, {Channel: b, Unit: 1},
+					},
+				}}}
+				Expect(svc.NewWriter(tx).Create(ctx, &entry)).To(Succeed())
+				id := entry.ResourceID()
+				Expect(write(
+					ctx, file("arc-automation", "a := 1\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal(entry.Base().Units))
+				Expect(write(ctx, content(a), update(id))).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+					{Channel: b, Unit: 1}, {Channel: a, Unit: ignored},
+				}))
+			})
+		})
+
 		It("Should give the Arc the name of the file", func(ctx SpecContext) {
 			content := file("arc-automation", "a := 1\n", "")
 			id := MustSucceed(write(ctx, content, inProject()))
@@ -200,30 +265,30 @@ var _ = Describe("Files of a tree", func() {
 		It("Should move the Arc to the directory of its folder", func(
 			ctx SpecContext,
 		) {
-			root := rootDirectory(ctx, tx)
-			feed := directory.Directory{Name: "feed", Project: &proj.Key}
-			Expect(svc.NewWriter(tx).CreateDirectory(ctx, &feed, root.Key)).
+			root := rootFolder(ctx, tx)
+			feed := folder.Folder{Name: "feed", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).CreateFolder(ctx, &feed, root.Key)).
 				To(Succeed())
 			content := file("arc-automation", "a := 1\n", "")
 			id := MustSucceed(write(ctx, content, inProject()))
 			opts := update(id)
-			opts.Directory = feed.ResourceID()
+			opts.Folder = feed.ResourceID()
 			Expect(write(ctx, content, opts)).To(Equal(id))
 			b := retrieve(ctx, id)
-			Expect(b.Directory).To(HaveValue(Equal(feed.Key)))
+			Expect(b.Folder).To(HaveValue(Equal(feed.Key)))
 			Expect(textOf(b).Materialize().Raw).To(Equal("a := 1\n"))
 			Expect(write(ctx, content, update(id))).To(Equal(id))
-			Expect(retrieve(ctx, id).Directory).To(HaveValue(Equal(root.Key)))
+			Expect(retrieve(ctx, id).Folder).To(HaveValue(Equal(root.Key)))
 		})
 
-		It("Should refuse a folder that is not an Arc directory", func(
+		It("Should refuse a folder that is not an Arc folder", func(
 			ctx SpecContext,
 		) {
 			content := file("arc-automation", "a := 1\n", "")
 			opts := update(MustSucceed(write(ctx, content, inProject())))
-			opts.Directory = proj.ResourceID()
+			opts.Folder = proj.ResourceID()
 			Expect(write(ctx, content, opts)).Error().
-				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+				To(MatchError(ContainSubstring("folder: must be an Arc folder")))
 		})
 
 		It("Should take a file from before trees, and keep the task", func(

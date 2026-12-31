@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -51,10 +52,10 @@ type ApplierConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Stopper finds the running tasks.
+	// Status tells which tasks are running.
 	//
 	// [REQUIRED]
-	Stopper *task.Stopper
+	Status *status.Service
 }
 
 var _ config.Config[ApplierConfig] = ApplierConfig{}
@@ -66,7 +67,7 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
 	c.Rack = override.Nil(c.Rack, other.Rack)
-	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
 
@@ -78,7 +79,7 @@ func (c ApplierConfig) Validate() error {
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
 	v.NotNil("rack", c.Rack)
-	v.NotNil("stopper", c.Stopper)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -164,10 +165,7 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if base, err = w.nameDefaults(base); err != nil {
-		return UnitResult{}, err
-	}
-	if w.unit.files, err = w.nameDefaults(unit.files); err != nil {
+	if err = w.nameDefaults(&base, &w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.checkPicks(base, w.unit.files, core); err != nil {

@@ -17,12 +17,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -47,8 +49,11 @@ func (*Service) Format(string) imex.Format {
 		Type:       resource.TypeCalculation,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Absent:     []string{readsField},
-		Links:      versions.Links,
+		Absent:     []string{readsField, channelversions.UnitsField},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
 	}
 }
 
@@ -60,6 +65,17 @@ type file struct {
 	// DataType is the data type of the output.
 	DataType telem.DataType `json:"data_type"`
 	Calculation
+	// Units replaces the units of Calculation, which hold keys of this Core.
+	Units []channelversions.FileUnit `json:"units,omitzero"`
+}
+
+// newFile returns the file of c, whose output has the type dataType.
+func newFile(c Calculation, dataType telem.DataType) file {
+	return file{
+		DataType:    dataType,
+		Calculation: c,
+		Units:       channelversions.FileUnitsOf(c.Units),
+	}
 }
 
 // Export retrieves the calculation identified by id from snap and serializes it with
@@ -74,19 +90,18 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	var f file
+	var c Calculation
 	if err = s.NewRetrieve().
 		Where(MatchKeys(key)).
-		Entry(&f.Calculation).
+		Entry(&c).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	output, err := s.output(ctx, snap, f.Calculation)
+	output, err := s.output(ctx, snap, c)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	f.DataType = output.DataType
-	return s.envelopeOf(output.Name, f)
+	return s.envelopeOf(output.Name, newFile(c, output.DataType))
 }
 
 // Lift implements imex.Importer.
@@ -98,7 +113,7 @@ func (s *Service) Lift(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return s.envelopeOf(env.Name, file{DataType: dataType, Calculation: c})
+	return s.envelopeOf(env.Name, newFile(c, dataType))
 }
 
 func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
@@ -211,7 +226,7 @@ func (s *Service) ImportOrder(
 		}
 		byOutput[output.Key()] = i
 		result, err := analyzer.AnalyzeExpression(
-			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations), c.Units,
 		)
 		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
 			continue
@@ -308,6 +323,12 @@ func (w Writer) update(
 		return validate.PathedError(errors.Wrap(
 			validate.ErrValidation, "a calculation cannot move to another channel",
 		), "name")
+	}
+	units := channel.WithFileUnits(prev.Units, c.Units)
+	if !slices.Equal(units, prev.Units) {
+		if err = w.setUnits(ctx, c.Key, units); err != nil {
+			return err
+		}
 	}
 	acts := changes(prev, *c)
 	// Without a set, the save drops a primary that does not fit the new expression.

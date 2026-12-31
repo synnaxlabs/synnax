@@ -172,6 +172,13 @@ var _ = Describe("Schema", Ordered, func() {
 				`"reset":"start"}],"primary":"supply"}}]`),
 		Entry("the settings of a device", "ni_device",
 			`"name":"Mod 1","identifier":"S3M1"`),
+		Entry("a calculation with numbers older than a unit", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return supply",`+
+				`"units":[{"channel":"supply","unit":""}]}}]`),
+		Entry("an Arc module with numbers older than a unit", "arc-module",
+			`"name":"a","source":{"mode":"text"},`+
+				`"units":[{"channel":"Feed.Pressure","unit":""}]`),
 		Entry("an Arc with a task", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"task":{"auto_start":true}`),
 	)
@@ -213,6 +220,15 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a field of an Arc that no file holds", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"reads":[]`,
 			"additional properties 'reads' not allowed"),
+		Entry("the key of a unit of an Arc", "arc-automation",
+			`"name":"a","source":{"mode":"text"},`+
+				`"units":[{"channel":"supply","unit":65535}]`,
+			"at '/units/0/unit'"),
+		Entry("the key of a unit of a calculation", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return supply",`+
+				`"units":[{"channel":"supply","unit":65535}]}}]`,
+			"at '/channels/0/calculation/units/0/unit'"),
 		Entry("the text of an Arc", "arc-automation",
 			`"name":"a","source":{"mode":"text","text":{"raw":"a -> b"}}`,
 			"additional properties 'text' not allowed"),

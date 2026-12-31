@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -52,12 +53,17 @@ func (*Service) Format(typ string) imex.Format {
 		Type:       resource.TypeArc,
 		Version:    versions.Latest,
 		Definition: versions.DefinitionOf(typ),
-		Absent:     []string{"directory", "reads", "writes"},
-		Links:      versions.Links,
-		Text:       textFile,
+		Absent: []string{
+			"folder", "reads", "writes", channelversions.UnitsField,
+		},
+		Added: map[string]*jsonschema.Schema{
+			channelversions.UnitsField: channelversions.FileUnitsSchema(),
+		},
+		Links: versions.Links,
+		Text:  textFile,
 	}
 	if typ != versions.FileType(TypeModule) {
-		f.Added = map[string]*jsonschema.Schema{taskField: taskSchema()}
+		f.Added[taskField] = taskSchema()
 	}
 	return f
 }
@@ -144,7 +150,7 @@ type RetiredIndexes struct {
 // The Write puts the Arc of a file of a tree in the project and the directory of opts,
 // or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
 // than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
-// From any other file, it makes a new global Arc in the root directory, with no task.
+// From any other file, it makes a new global Arc in the root folder, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {

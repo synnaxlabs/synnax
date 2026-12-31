@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 
 Key = uuid {
     @doc value "uniquely identifies a CAN bus."
@@ -197,19 +198,25 @@ Bus struct {
         @doc value "uniquely identifies the bus."
         @key
     }
-    rack        rack.Key     {
+    handle      handle.Handle = "" {
+        @doc value """
+            names the bus in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+    }
+    rack        rack.Key      {
         @doc value "is the key of the rack whose Driver opens the bus."
     }
-    name        string       {
+    name        string        {
         @doc value "is a human-readable name for the bus."
     }
-    adapter     Adapter      {
+    adapter     Adapter       {
         @doc value "is the CAN adapter that the Driver opens to reach the bus."
     }
     bitrate     uint32 = 500000 {
         @doc value "is the nominal bitrate of the bus, in bits/s."
     }
-    fd          FD?          {
+    fd          FD?           {
         @doc value "configures CAN FD. Absent when the bus carries only classic frames."
     }
     listen_only bool = false {
@@ -218,11 +225,11 @@ Bus struct {
             read tasks that send no requests can use the bus.
         """
     }
-    status      Status?      {
+    status      Status?       {
         @doc value  "is the current status of the bus."
         @go marshal omit
     }
-    project     project.Key? {
+    project     project.Key?  {
         @doc value """
             is the project that holds the bus. Absent when the bus is global.
         """

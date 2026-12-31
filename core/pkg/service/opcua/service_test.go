@@ -744,18 +744,41 @@ var _ = Describe("Service", func() {
 				}))
 				id := server.ResourceID(srv.Key)
 				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+					{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
 					{
+						Entry:    "b",
 						Channel:  channels[1],
 						Device:   id,
 						Address:  "NS=2;S=Valve",
 						Disabled: true,
 					},
-					{Device: id, Address: "NS=2;I=9"},
+					{Entry: "c", Device: id, Address: "NS=2;I=9"},
 				}))
 			},
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+
+		DescribeTable("Should return the edit that moves an entry to another node",
+			func(ctx SpecContext, store func() config.Store) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "node_id": "NS=2;I=8"},
+					},
+				}))
+				at := config.Point{Entry: "a", Address: "NS=2;I=8"}
+				Expect(
+					store().Place(ctx, db, key, at),
+				).To(HaveField("Edits", BeEmpty()))
+				at.Address = "NS=3;I=1"
+				Expect(store().Place(ctx, db, key, at)).
+					To(HaveField("Edits", Equal([]patch.Set{{
+						Path: []string{"node_id"}, Value: at.Address,
+					}})))
+			},
+			Entry("read", func() config.Store { return svc.Read }),
+			Entry("write", func() config.Store { return svc.Write }),
 		)
 
 		It("Should return the node of the raw readings of a channel", func(
@@ -772,8 +795,8 @@ var _ = Describe("Service", func() {
 			}))
 			id := server.ResourceID(srv.Key)
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
-				{Channel: channels[1], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "NS=2;I=8"},
 			}))
 		})
 	})

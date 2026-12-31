@@ -335,6 +335,7 @@ var _ = Describe("ImEx", func() {
 				env := export(ctx, line)
 				c := MustSucceed(env.Decode[carried]())
 				Expect(c.EnumerationVersion).To(Equal(enumerationversions.Latest))
+				pump.Handle, breaker.Handle = "", ""
 				Expect(
 					c.Enumerations,
 				).To(Equal([]enumeration.Enumeration{pump, breaker}))
@@ -395,6 +396,7 @@ var _ = Describe("ImEx", func() {
 				Expect(count(ctx)).To(Equal(before + 1))
 				copied := retrieveEnumeration(ctx, states.Enumeration)
 				Expect(copied.Name).To(Equal("Breaker (1)"))
+				Expect(copied.Handle).To(Equal("breaker_2"))
 				Expect(copied.Entries).To(Equal(breaker.Entries))
 			},
 			Entry("when the importer can retrieve no record", nil, nil),
@@ -651,10 +653,10 @@ var _ = Describe("ImEx", func() {
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"enumeration_version: enumeration version %d is newer than this "+
-						"Core supports (latest: %d): validation error",
-					newer,
+					"enumeration_version: this Core supports enumerations up to "+
+						"version %d, and the file has version %d: validation error",
 					enumerationversions.Latest,
+					newer,
 				)),
 			))
 		})

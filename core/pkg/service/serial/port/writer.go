@@ -30,6 +30,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Port]
 	named      group.NamedTable[Key, *Port]
+	handled    group.HandledTable[Key, *Port]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -78,6 +79,9 @@ func (w Writer) Create(ctx context.Context, s *Port) error {
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
@@ -124,6 +128,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
+				return nil, err
+			}
 			if group.KeptOnMove(
 				s.Rack.ResourceID(),
 				updated.Rack.ResourceID(),
@@ -164,7 +171,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Port) error {
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(Port) (Port, error) {
+	if err = w.update(ctx, key, func(stored Port) (Port, error) {
+		s.Handle = stored.Handle
 		return *s, nil
 	}); err != nil {
 		return err

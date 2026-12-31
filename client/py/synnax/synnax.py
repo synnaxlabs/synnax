@@ -504,7 +504,9 @@ class Synnax(framer.Client):
     @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
-        return ni_.Client(client=self._transport.unary)
+        return ni_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def tasks(self) -> task.Client:
@@ -512,6 +514,7 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self._frames,
             rack_client=self.racks,
+            channel_retriever=self._channel_retriever,
             status_client=self.statuses,
         )
 
@@ -581,7 +584,9 @@ class Synnax(framer.Client):
 
     @_Lazy
     def labjack(self) -> labjack_.Client:
-        return labjack_.Client(client=self._transport.unary)
+        return labjack_.Client(
+            client=self._transport.unary, channels=self._channel_retriever
+        )
 
     @_Lazy
     def logix(self) -> logix_.Client:

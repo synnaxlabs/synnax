@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -33,7 +34,8 @@ func isBuiltin(key Key) bool {
 }
 
 // Builtins returns the text styles that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Style {
 	return []Style{
 		{Key: titleKey, Name: "Title", Size: 27, Weight: 600},
@@ -42,6 +44,13 @@ func Builtins() []Style {
 		{Key: readoutKey, Name: "Readout", Size: 16, Weight: 500},
 		{Key: noteKey, Name: "Note", Size: 12, Weight: 400},
 	}
+}
+
+// BuiltinIDs returns the resource ID of each built-in text style.
+func BuiltinIDs() []resource.ID {
+	return lo.Map(Builtins(), func(s Style, _ int) resource.ID {
+		return ResourceID(s.Key)
+	})
 }
 
 // createBuiltins creates each built-in text style that is missing, with its shipped

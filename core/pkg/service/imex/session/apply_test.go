@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -79,7 +79,7 @@ func (c core) applier() *session.Applier {
 		Impact:      c.Impact,
 		Commit:      c.Commit,
 		Rack:        c.Rack,
-		Stopper:     c.TaskStopper,
+		Status:      c.Status,
 	}))
 }
 
@@ -250,7 +250,7 @@ var _ = Describe("Applier", func() {
 				MatchError(ContainSubstring("impact")),
 				MatchError(ContainSubstring("commit")),
 				MatchError(ContainSubstring("rack")),
-				MatchError(ContainSubstring("stopper")),
+				MatchError(ContainSubstring("status")),
 			))
 		})
 	})
@@ -937,14 +937,14 @@ var _ = Describe("Applier", func() {
 			}}}))
 			var (
 				stored arc.Arc
-				feed   directory.Directory
+				feed   folder.Folder
 			)
 			Expect(c.Arc.NewRetrieve().
 				Where(arc.MatchKeys(key)).
 				Entry(&stored).
 				Exec(ctx, c.db)).To(Succeed())
-			Expect(c.Arc.NewDirectoryRetrieve().
-				Where(directory.MatchKeys(*stored.Base().Directory)).
+			Expect(c.Arc.NewFolderRetrieve().
+				Where(folder.MatchKeys(*stored.Base().Folder)).
 				Entry(&feed).
 				Exec(ctx, c.db)).To(Succeed())
 			Expect(feed.Name).To(Equal("feed"))

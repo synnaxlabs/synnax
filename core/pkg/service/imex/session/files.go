@@ -170,7 +170,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		// depends on the devices of the other types.
 		listed.Add(resource.DeviceTypes()...)
 	}
-	tops := make(map[string]*folder)
+	tops := make(map[string]*treeFolder)
 	for typ := range listed {
 		name, ok := typeFolders[typ]
 		if !ok {
@@ -182,7 +182,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		}
 		top, ok := tops[name]
 		if !ok {
-			top = new(folder)
+			top = new(treeFolder)
 			tops[name] = top
 		}
 		for _, rec := range all {
@@ -318,23 +318,23 @@ func (t *Tree) root() (string, error) {
 	return "", errors.Wrapf(query.ErrNotFound, "%s", t.recs.project)
 }
 
-// folder is a folder of a tree with what it holds.
-type folder struct {
+// treeFolder is a folder of a tree with what it holds.
+type treeFolder struct {
 	records []resource.Resource
 	// folders are the folders in the folder. below holds the content of each one.
 	folders []resource.Resource
-	below   map[resource.ID]*folder
+	below   map[resource.ID]*treeFolder
 }
 
 // add puts rec in the folder below f that holds it.
-func (f *folder) add(rec record) {
+func (f *treeFolder) add(rec record) {
 	for _, in := range rec.folders {
 		next, ok := f.below[in.ID]
 		if !ok {
 			if f.below == nil {
-				f.below = make(map[resource.ID]*folder)
+				f.below = make(map[resource.ID]*treeFolder)
 			}
-			next = new(folder)
+			next = new(treeFolder)
 			f.below[in.ID] = next
 			f.folders = append(f.folders, in)
 		}
@@ -347,7 +347,7 @@ func (f *folder) add(rec record) {
 // below it. at is the path of f.
 func (t *Tree) write(
 	at string,
-	f *folder,
+	f *treeFolder,
 	asked set.Set[resource.Type],
 ) ([]TreeFile, error) {
 	files, taken, err := t.writeRecords(at, f.records, asked)

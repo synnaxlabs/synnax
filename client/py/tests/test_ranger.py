@@ -523,6 +523,16 @@ class TestRangeClient:
         assert [c.key for c in second.retrieve_children()] == [child.key]
         assert first.retrieve_children() == []
 
+    def test_refuses_parent_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a parent range that was not created."""
+        tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)
+        parent = sy.Range(name="parent", time_range=tr)
+        child = client.ranges.create(name=random_name(), time_range=tr)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            client.ranges.set_parent(child.key, parent)
+        with pytest.raises(sy.ValidationError, match="range 'parent' has no key"):
+            sy.Range(name="child", time_range=tr, parent=parent)
+
     def test_clear_parent(self, client: sy.Synnax) -> None:
         """Should make a range top-level when the parent is None."""
         tr = sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND)

@@ -142,6 +142,20 @@ const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
 };
 
 describe("scale/aether/Scale", () => {
+  describe("units", () => {
+    it("should draw a number whose unit does not convert, and no level", () => {
+      const shown = { showScale: true, units: "bar" };
+      const { recorder, source, draw } = setup(shown);
+      expect(texts(recorder)).toContain("bar");
+      recorder.clear();
+      source.setShown({ unit: "°C", mismatched: true });
+      draw();
+      expect(texts(recorder)).toEqual(expect.arrayContaining(["50.00", "°C"]));
+      expect(texts(recorder)).not.toContain("bar");
+      expect(fillRegions(recorder)).toEqual(fillRegions(setup(shown, NaN).recorder));
+    });
+  });
+
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });

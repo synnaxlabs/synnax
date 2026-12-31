@@ -36,6 +36,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Camera]
 	named      group.NamedTable[Key, *Camera]
+	handled    group.HandledTable[Key, *Camera]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -107,6 +108,9 @@ func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
@@ -154,6 +158,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
+				return nil, err
+			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
 				updated.Rack.ResourceID(),
@@ -192,7 +199,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, c *Camera) error {
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(Camera) (Camera, error) {
+	if err = w.update(ctx, key, func(stored Camera) (Camera, error) {
+		c.Handle = stored.Handle
 		return *c, nil
 	}); err != nil {
 		return err

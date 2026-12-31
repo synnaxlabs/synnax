@@ -54,6 +54,14 @@
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
+- A right click on a channel or a range in a select opens its full menu: on an option in
+  the open list, and on a chosen one, in a read-only single select too. A select that
+  shows only an icon has it in its list only. Shift+F10 opens it on the lit option. It
+  has no Rename, which needs a name to edit in place. Delete in it deletes the channel
+  or the range, after a confirm. An item that acts closes the list too. Esc closes only
+  the menu, and the search keeps the focus. A window of time beside the ranges is not a
+  range, so it has no menu. A select in a modal has no menu, because Open would open a
+  tab behind the modal, and a picker inside a menu has none either.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
@@ -72,6 +80,8 @@
   in relative time with the ranges, named "Compare A and B".
 - In a selection, an option that only some of the items have shows a minus mark. The
   first click adds it to all of them, and the next click removes it from all of them.
+- The search of a picker that changes a record names the change, such as "Set
+  parent...", not "Search ranges...", so a person knows what a pick does.
 - A picker leaves out a choice that the Core would reject. The Parent picker leaves out
   the edited ranges and every range nested in them.
 - A single select whose value can be empty has a "No <noun>" option with the none icon

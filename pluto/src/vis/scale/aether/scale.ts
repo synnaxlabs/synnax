@@ -374,11 +374,14 @@ export class Scale
   layout({ viewportScale }: LayoutContext): Layout {
     const { live } = this.internal;
     live.fade.step();
-    const { data: value, status } = live.source.value();
+    const { data: value, status, unit: units, mismatched } = live.source.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
+    // The bounds are in the unit that the source was asked for, so a number in another
+    // unit has no level.
+    const leveled = !Number.isNaN(value) && mismatched !== true;
     const ratio =
-      range === 0 || Number.isNaN(value)
+      range === 0 || !leveled
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
     // A deleted channel has no value to point at.
@@ -386,10 +389,11 @@ export class Scale
     const caret = this.state.showCaret && !deleted;
     // With no value, a deleted channel, or bounds of no span, the fill has no level,
     // and a surface at the bottom would read as an empty tank.
-    const surface =
-      this.state.showSurface && range !== 0 && !Number.isNaN(value) && !deleted;
+    const surface = this.state.showSurface && range !== 0 && leveled && !deleted;
     const bar = this.barRegion;
-    const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
+    const readout = caret
+      ? this.readoutOf(bar, ratio, this.valueText(value), units ?? this.state.units)
+      : null;
     return {
       box: viewportScale.box(this.drawnBox(readout)),
       transform: viewportScale,
@@ -543,7 +547,12 @@ export class Scale
    * caret sits against the bar edge it is offset from, or on the bar's center line when
    * it is offset along the bar and so has no edge to sit against.
    */
-  private readoutOf(bar: box.Box, ratio: number, valueText: string): Readout {
+  private readoutOf(
+    bar: box.Box,
+    ratio: number,
+    valueText: string,
+    units: string,
+  ): Readout {
     const { x, y } = box.center(bar);
     const acrossCenter = this.state.direction === "y" ? x : y;
     const across = this.caretAlongBar
@@ -551,7 +560,6 @@ export class Scale
       : this.edgeOf(bar, this.state.caretSide);
     const tip = this.point(this.valuePosition(bar, ratio), across);
     if (valueText.length === 0) return { tip, region: null, texts: [] };
-    const { units } = this.state;
     const { live, tickFont } = this.internal;
     const { theme, renderCtx } = live;
     const measure = (t: string): dimensions.Dimensions =>

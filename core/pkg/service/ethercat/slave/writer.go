@@ -33,6 +33,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Slave]
 	named      group.NamedTable[Key, *Slave]
+	handled    group.HandledTable[Key, *Slave]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -47,6 +48,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a slave whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -81,6 +90,9 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 	}
 	var err error
 	if s.Project, err = w.follow(ctx, *s, nil); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
@@ -150,6 +162,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
+				return nil, err
+			}
 			proj, err := w.follow(ctx, updated, s.Project)
 			if err != nil {
 				return nil, err
@@ -183,7 +198,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Slave) error {
 	if err != nil {
 		return err
 	}
-	if _, err = w.update(ctx, key, func(Slave) (Slave, error) {
+	if _, err = w.update(ctx, key, func(stored Slave) (Slave, error) {
+		s.Handle = stored.Handle
 		return *s, nil
 	}); err != nil {
 		return err

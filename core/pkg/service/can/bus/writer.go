@@ -30,6 +30,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Bus]
 	named      group.NamedTable[Key, *Bus]
+	handled    group.HandledTable[Key, *Bus]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -44,6 +45,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a bus whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -78,6 +87,9 @@ func (w Writer) Create(ctx context.Context, s *Bus) error {
 	}
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
+	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
+		return err
 	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
@@ -124,6 +136,9 @@ func (w Writer) update(
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
+				return nil, err
+			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
 				return nil, err
@@ -150,7 +165,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Bus) error {
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(Bus) (Bus, error) {
+	if err = w.update(ctx, key, func(stored Bus) (Bus, error) {
+		s.Handle = stored.Handle
 		return *s, nil
 	}); err != nil {
 		return err

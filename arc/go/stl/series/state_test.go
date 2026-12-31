@@ -294,6 +294,46 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("Release", func() {
+		It("Should delete each handle made since the mark", func() {
+			kept := s.Store(telem.NewSeriesV[int32](1))
+			m := s.Mark()
+			made := s.Store(telem.NewSeriesV[int32](2))
+			view := s.StoreView(telem.NewSeriesV[int32](3))
+			s.Release(m)
+			Expect(MustBeOK(s.Get(kept))).To(MatchSeriesDataV[int32](1))
+			_, ok := s.Get(made)
+			Expect(ok).To(BeFalse())
+			_, ok = s.Get(view)
+			Expect(ok).To(BeFalse())
+		})
+
+		It(
+			"Should not treat a series that reuses the handle of a view as a view",
+			func() {
+				m := s.Mark()
+				view := s.StoreView(telem.NewSeriesV[int32](1))
+				s.Release(m)
+				stored := telem.NewSeriesV[int32](2)
+				Expect(s.Store(stored)).To(Equal(view))
+				MustBeOK(s.Mutable(view)).SetValueAt[int32](0, 3)
+				Expect(stored).To(MatchSeriesDataV[int32](3))
+			},
+		)
+
+		It("Should return the bytes of the freed handles to MaxBytes", func() {
+			big := telem.Series{
+				DataType: telem.Uint8T,
+				Data:     make([]byte, series.MaxBytes-series.HandleBytes),
+			}
+			m := s.Mark()
+			s.Store(big)
+			s.Release(m)
+			s.Store(big)
+			Expect(func() { s.StoreView(big) }).To(PanicWith(series.ErrLimit))
+		})
+	})
+
 	Describe("NewProgramState", func() {
 		It("Should create a state where first handle is 1", func() {
 			h := s.Store(telem.NewSeriesV[uint8](255))

@@ -19,6 +19,8 @@
 
 #include "client/cpp/arc/json.gen.h"
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/proto.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -198,11 +200,16 @@ inline std::pair<::service::arc::pb::Base, x::errors::Error> Base::to_proto() co
         if (err) return {{}, err};
         *pb.mutable_source() = v;
     }
-    if (this->directory.has_value()) pb.set_directory(this->directory->to_string());
+    if (this->folder.has_value()) pb.set_folder(this->folder->to_string());
     for (const auto &item: this->reads)
         pb.add_reads(item);
     for (const auto &item: this->writes)
         pb.add_writes(item);
+    for (const auto &item: this->units) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_units() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -220,15 +227,20 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.source = v;
     }
-    if (pb.has_directory()) {
-        auto [v, err] = x::uuid::UUID::parse(pb.directory());
+    if (pb.has_folder()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.folder());
         if (err) return {{}, err};
-        cpp.directory = v;
+        cpp.folder = v;
     }
     for (const auto &item: pb.reads())
         cpp.reads.push_back(item);
     for (const auto &item: pb.writes())
         cpp.writes.push_back(item);
+    if (auto err = x::pb::from_proto_repeated<::synnax::channel::UnitUse>(
+            cpp.units,
+            pb.units()
+        ))
+        return {{}, err};
     return {cpp, x::errors::NIL};
 }
 
@@ -299,9 +311,9 @@ inline std::pair<::service::arc::pb::Where, x::errors::Error> Where::to_proto() 
         if (err) return {{}, err};
         *pb.mutable_name() = v;
     }
-    if (this->directories.has_value()) {
-        auto *wrapper = pb.mutable_directories();
-        for (const auto &item: *this->directories) {
+    if (this->folders.has_value()) {
+        auto *wrapper = pb.mutable_folders();
+        for (const auto &item: *this->folders) {
             wrapper->add_values(item.to_string());
         }
     }
@@ -336,12 +348,12 @@ Where::from_proto(const ::service::arc::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.name = v;
     }
-    if (pb.has_directories()) {
-        cpp.directories.emplace();
-        for (const auto &item: pb.directories().values()) {
+    if (pb.has_folders()) {
+        cpp.folders.emplace();
+        for (const auto &item: pb.folders().values()) {
             auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            cpp.directories->push_back(v);
+            cpp.folders->push_back(v);
         }
     }
     return {cpp, x::errors::NIL};
@@ -357,6 +369,11 @@ Calculation::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_program() = v;
     }
+    for (const auto &item: this->program_units) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_program_units() = v;
+    }
     pb.set_cumulative(this->cumulative);
     return {pb, x::errors::NIL};
 }
@@ -371,6 +388,11 @@ Calculation::from_proto(const ::service::arc::pb::Calculation &pb) {
         if (err) return {{}, err};
         cpp.program = v;
     }
+    if (auto err = x::pb::from_proto_repeated<::synnax::channel::UnitUse>(
+            cpp.program_units,
+            pb.program_units()
+        ))
+        return {{}, err};
     cpp.cumulative = pb.cumulative();
     return {cpp, x::errors::NIL};
 }
@@ -545,6 +567,11 @@ AutomationArc::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_program() = v;
     }
+    for (const auto &item: this->program_units) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_program_units() = v;
+    }
     for (const auto &item: this->changes) {
         auto [v, err] = item.to_proto();
         if (err) return {{}, err};
@@ -561,6 +588,11 @@ AutomationArc::from_proto(const ::service::arc::pb::ArcAutomationPayload &pb) {
         if (err) return {{}, err};
         cpp.program = v;
     }
+    if (auto err = x::pb::from_proto_repeated<::synnax::channel::UnitUse>(
+            cpp.program_units,
+            pb.program_units()
+        ))
+        return {{}, err};
     if (auto err = x::pb::from_proto_repeated<Change>(cpp.changes, pb.changes()))
         return {{}, err};
     return {cpp, x::errors::NIL};

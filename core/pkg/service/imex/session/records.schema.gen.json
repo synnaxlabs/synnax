@@ -63,8 +63,8 @@
       "description": "automation is an Arc that runs on a rack as a task.",
       "type": "object",
       "properties": {
-        "directory": {
-          "description": "directory is the key of the directory that holds the Arc.",
+        "folder": {
+          "description": "folder is the key of the folder that holds the Arc.",
           "type": "string",
           "format": "uuid"
         },
@@ -91,6 +91,14 @@
         "type": {
           "const": "automation"
         },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
+        },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
           "type": "array",
@@ -113,8 +121,8 @@
       "description": "module is an Arc that holds code for other Arcs to import.",
       "type": "object",
       "properties": {
-        "directory": {
-          "description": "directory is the key of the directory that holds the Arc.",
+        "folder": {
+          "description": "folder is the key of the folder that holds the Arc.",
           "type": "string",
           "format": "uuid"
         },
@@ -140,6 +148,14 @@
         },
         "type": {
           "const": "module"
+        },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
         },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
@@ -430,6 +446,14 @@
               "string",
               "integer"
             ]
+          }
+        },
+        "units": {
+          "description": "units are the units that the numbers of the expression are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads with none here has the unit of its new samples. The result converts to the unit of the output, except with 65535 for the output.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
           }
         }
       },
@@ -996,6 +1020,26 @@
         "name",
         "data_type"
       ],
+      "additionalProperties": false
+    },
+    "channel.UnitUse": {
+      "description": "UnitUse is the unit that a program reads and writes a channel in.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "channel is the channel.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "unit": {
+          "description": "unit is the unit, as its key in the units of the channel.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
       "additionalProperties": false
     },
     "color.Band": {
@@ -7520,7 +7564,7 @@
           "minLength": 1
         },
         "rules": {
-          "description": "rules holds annotation rules drawn over the plot.",
+          "description": "rules holds the rules drawn over the plot.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/lineplot.Rule"
@@ -7554,7 +7598,7 @@
       "additionalProperties": false
     },
     "lineplot.Rule": {
-      "description": "Rule is a horizontal or vertical annotation line drawn over the plot.",
+      "description": "Rule is a horizontal or vertical line drawn over the plot.",
       "type": "object",
       "properties": {
         "axis": {
@@ -7666,6 +7710,11 @@
           "type": "number",
           "default": 75,
           "minimum": 50
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -7794,6 +7843,11 @@
           "type": "number",
           "default": 75,
           "minimum": 15
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -15383,7 +15437,6 @@
         "ni_chassis",
         "ni_device",
         "opcua_server",
-        "arc_directory",
         "secret",
         "certificate",
         "color",
@@ -15405,7 +15458,8 @@
         "scale",
         "git_remote",
         "retention_rule",
-        "text_style"
+        "text_style",
+        "arc_folder"
       ]
     },
     "role.Role": {
@@ -20613,7 +20667,7 @@
           "type": "string"
         },
         "merge": {
-          "description": "merge is the same for each cell of a merged cell. The cells that share it show as one cell when they fill a rectangle and only the first one has content. Else each one shows on its own.",
+          "description": "merge is the same for each cell of a merged cell. The cells that share it show as one cell when they fill a rectangle and only the first one has content. Else each one shows on its own. A cell added among them needs the same value to join them.",
           "type": "string",
           "minLength": 1
         }
@@ -21851,7 +21905,7 @@
           "type": "string"
         },
         "scale": {
-          "description": "scale is the scale factor relative to SI base units.",
+          "description": "scale is the scale factor relative to SI base units, or zero for a unit that converts to no other, such as °C.",
           "type": "number"
         }
       },

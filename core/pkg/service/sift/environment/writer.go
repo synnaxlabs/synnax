@@ -45,6 +45,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Environment]
 	named      group.NamedTable[Key, *Environment]
+	handled    group.HandledTable[Key, *Environment]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -59,6 +60,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to an environment whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -77,6 +86,9 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 		return err
 	}
 	if err := w.checkGroup(ctx, *e); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, e, w.named.RenameIfTaken); err != nil {
 		return err
 	}
 	if err := w.named.Create(ctx, w.tx, e); err != nil {
@@ -121,6 +133,9 @@ func (w Writer) update(
 			prev = *e
 			updated, err := change(*e)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(e, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -214,7 +229,8 @@ func (w Writer) replace(ctx context.Context, id resource.ID, e *Environment) err
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(Environment) (Environment, error) {
+	if err = w.update(ctx, key, func(stored Environment) (Environment, error) {
+		e.Handle = stored.Handle
 		return *e, nil
 	}); err != nil {
 		return err

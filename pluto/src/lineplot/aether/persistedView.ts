@@ -16,6 +16,8 @@ const heldYZ = z.object({
   ...boundsZ.shape,
   /** The keys of the lines that the values are for. They do not hold for a new line. */
   lines: z.array(z.string()),
+  /** The unit of the values. Empty when the axis had none. */
+  units: z.string().default(""),
 });
 /** The values that a y axis shows in a held view. */
 export type HeldY = z.infer<typeof heldYZ>;

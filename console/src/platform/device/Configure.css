@@ -12,7 +12,10 @@
 .console-configure {
     position: relative;
     overflow: hidden;
-    width: 133rem;
+
+    &:not(.console-device-connect-frame) {
+        width: 133rem;
+    }
 
     .lyra-navbar {
         .lyra--start {

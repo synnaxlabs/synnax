@@ -35,6 +35,7 @@ var Links = []imex.Link{
 	},
 	{Path: "primary", Type: "channel"},
 	{Path: "reads.*", Type: "channel"},
+	{Path: "units.*.channel", Type: "channel"},
 }
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Calculation
