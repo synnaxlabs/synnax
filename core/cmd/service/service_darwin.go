@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -22,14 +23,17 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
+	xos "github.com/synnaxlabs/x/os"
 )
 
 const (
@@ -64,7 +68,12 @@ func prepareConfig(_ io.Writer, path string) error {
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
 // customize adds the commands that launchd runs.
-func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
+func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagCopyData,
+		false,
+		"Give the service a copy of the data folder. The old folder does not change",
+	)
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
@@ -160,6 +169,11 @@ func install(ctx context.Context, out io.Writer) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return errors.Wrap(err, "failed to resolve executable path")
 	}
+	if viper.GetBool(flagCopyData) {
+		if err = copyData(out); err != nil {
+			return err
+		}
+	}
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
@@ -174,6 +188,34 @@ func install(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	return installTool(ctx, out, tool())
+}
+
+// copyData copies the data folder in viper into the folder of the service, and gives
+// viper the copy. When the service has a config file, install keeps that file and its
+// data, and copyData only says so.
+func copyData(out io.Writer) error {
+	exists, err := xos.FileExists(ConfigPath())
+	if err != nil {
+		return err
+	}
+	if exists {
+		_, err = fmt.Fprintf(
+			out,
+			"Kept the settings and the data of the earlier install in %s.\n",
+			ConfigDir(),
+		)
+		return err
+	}
+	data, err := core().CopyData(viper.GetString(cmdstart.FlagData))
+	if err != nil {
+		return errors.Wrapf(
+			err,
+			"failed to use the settings in %s",
+			viper.ConfigFileUsed(),
+		)
+	}
+	viper.Set(cmdstart.FlagData, data)
+	return nil
 }
 
 func uninstall(ctx context.Context, out io.Writer) error {

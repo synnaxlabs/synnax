@@ -66,6 +66,7 @@ import {
   interceptFilePicker,
   openContextMenu,
   openSubmenu,
+  pickOption,
   queryIcon,
 } from "@/testutil";
 
@@ -2020,11 +2021,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         states: [{ ...createState(), key: "fault", name: "Fault" }],
       });
       await selectData("Fault");
-      const options = await openSelect("Enumeration", getInspector());
-      fireEvent.change(screen.getByPlaceholderText("Search enumerations..."), {
-        target: { value: enumeration.name },
-      });
-      fireEvent.click(await options.findByRole("option", { name: enumeration.name }));
+      await openSelect("Enumeration", getInspector());
+      await pickOption(enumeration.name, "Search enumerations...");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect((await retrieveStored(symbol.key)).data.states).toEqual([
