@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  group,
-  project,
-  resource,
-  type retention,
-} from "@synnaxlabs/client";
+import { channel, group, project, resource, type retention } from "@synnaxlabs/client";
 import { Channel, Group, Project, Retention } from "@synnaxlabs/pluto";
 
 /** What a rule is for. A null ID is every channel in the Core. */

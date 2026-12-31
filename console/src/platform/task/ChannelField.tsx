@@ -12,10 +12,10 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
-import { Channel as PlatformChannel } from "@/platform/channel";
 import { type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Channel as PlatformChannel } from "@/platform/channel";
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import {
   numberedHelpText,

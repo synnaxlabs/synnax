@@ -55,8 +55,7 @@ export const listChannels: Tree.Children = ({ client, id }) => [
   Channel.createTreeSource(
     client,
     { where: { devices: [id] }, includeUses: true },
-    (ch) =>
-      Tree.placeIn(id, Channel.toTreeResource(ch), placeOn(id, ch.uses ?? [])),
+    (ch) => Tree.placeIn(id, Channel.toTreeResource(ch), placeOn(id, ch.uses ?? [])),
     { paged: false, arrange: createLineUp() },
   ),
 ];

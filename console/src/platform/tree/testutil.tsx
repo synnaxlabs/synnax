@@ -32,12 +32,12 @@ import {
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
+import { Channel } from "@/platform/channel";
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
-import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";

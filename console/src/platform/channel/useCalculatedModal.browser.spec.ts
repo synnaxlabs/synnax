@@ -209,9 +209,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       ).toBeTruthy();
       expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
       expect(screen.queryByText("Failed to create calculated channel")).toBeNull();
-      expect(await client.channels.retrieve({ where: { handle: { eq: name } } })).toEqual(
-        [],
-      );
+      expect(
+        await client.channels.retrieve({ where: { handle: { eq: name } } }),
+      ).toEqual([]);
     });
   });
 
@@ -402,7 +402,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await typeExpression("return 1");
       await pressCreate();
       return await waitFor(async () => {
-        const [ch] = await client.channels.retrieve({ where: { handle: { eq: name } } });
+        const [ch] = await client.channels.retrieve({
+          where: { handle: { eq: name } },
+        });
         if (ch == null) throw new Error("the channel does not exist yet");
         return ch;
       });
@@ -456,7 +458,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await fill(name);
       await pressCreate();
       await waitFor(async () => {
-        const [ch] = await client.channels.retrieve({ where: { handle: { eq: name } } });
+        const [ch] = await client.channels.retrieve({
+          where: { handle: { eq: name } },
+        });
         expect(ch.group).toEqual(folder.key);
       });
     });

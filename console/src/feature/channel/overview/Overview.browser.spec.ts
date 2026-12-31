@@ -390,7 +390,6 @@ describe("Channel.Overview", () => {
       await fill(await findName(), name);
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
     });
-
   });
 
   describe("data type", () => {

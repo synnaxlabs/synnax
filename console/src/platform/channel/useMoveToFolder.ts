@@ -45,7 +45,8 @@ export const useMoveToFolder = (): ((
   return (channels, folder) => {
     const moved = channels.filter((ch) => (ch.group ?? undefined) !== folder);
     if (moved.length === 0) return;
-    const what = moved.length === 1 ? channel.displayName(moved[0]) : `${moved.length} channels`;
+    const what =
+      moved.length === 1 ? channel.displayName(moved[0]) : `${moved.length} channels`;
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const chain = folder == null ? [] : await retrieveChain(client, folder);

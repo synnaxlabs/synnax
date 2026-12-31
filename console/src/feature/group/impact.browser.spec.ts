@@ -533,7 +533,9 @@ describe("folder impact dialog", () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       const ch = await createChannel(folder);
-      const program = await createProgram(pathOf(parent.handle, folder.handle, ch.handle));
+      const program = await createProgram(
+        pathOf(parent.handle, folder.handle, ch.handle),
+      );
       await pressInMenu("Delete folder only", folder, parent);
       await findDialog(`Delete folder ${folder.name}`);
       const edited = await findGroupOf("Text edited to the new paths");
@@ -541,7 +543,9 @@ describe("folder impact dialog", () => {
       fireEvent.click(await findLastEnabledButton("Delete"));
       await expectFolderGone(folder);
       await waitFor(async () =>
-        expect(await textOf(program)).toBe(programText(pathOf(parent.handle, ch.handle))),
+        expect(await textOf(program)).toBe(
+          programText(pathOf(parent.handle, ch.handle)),
+        ),
       );
     });
 
@@ -550,7 +554,9 @@ describe("folder impact dialog", () => {
       const folder = await createFolder(parent);
       const ch = await createChannel(folder);
       await createChannel(parent, ch.name);
-      const program = await createProgram(pathOf(parent.handle, folder.handle, ch.handle));
+      const program = await createProgram(
+        pathOf(parent.handle, folder.handle, ch.handle),
+      );
       await pressInMenu("Delete folder only", folder, parent);
       await screen.findByText(
         new RegExp(`with the handle ${ch.handle} already exists in the same group`),
@@ -890,7 +896,9 @@ describe("folder impact dialog", () => {
       fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
-          programText(pathOf(top.handle, other.toLowerCase(), folder.handle, ch.handle)),
+          programText(
+            pathOf(top.handle, other.toLowerCase(), folder.handle, ch.handle),
+          ),
         ),
       );
     });
@@ -916,7 +924,9 @@ describe("folder impact dialog", () => {
       await findDialog(`Move channel ${name} to ${pathOf(top.name, other)}`);
       fireEvent.click(await findLastEnabledButton("Move"));
       await waitFor(async () =>
-        expect(await textOf(program)).toBe(programText(pathOf(top.handle, other.toLowerCase(), name))),
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.handle, other.toLowerCase(), name)),
+        ),
       );
     });
 

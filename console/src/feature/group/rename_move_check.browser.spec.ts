@@ -230,7 +230,9 @@ describe("channel folder rename and move checks", () => {
     await findLastEnabledButton("Change");
     await changeFromOther(folder, theirs);
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: title })).toBeNull(),
+    );
     expect(await handleOf(folder, createTestClient())).toBe(theirs);
   });
 
@@ -259,7 +261,9 @@ describe("channel folder rename and move checks", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(async () => expect(await handleOf(folder)).toBe(mine));
     await waitFor(async () =>
-      expect(await textOf(program)).toBe(programText(pathOf(top.handle, mine, ch.handle))),
+      expect(await textOf(program)).toBe(
+        programText(pathOf(top.handle, mine, ch.handle)),
+      ),
     );
     expect(countRows(folder.name)).toBe(1);
   });

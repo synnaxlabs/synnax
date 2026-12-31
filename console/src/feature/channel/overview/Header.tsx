@@ -162,7 +162,10 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             variant="outlined"
             gap="small"
             onClick={() =>
-              open({ key: String(ch.key), id, name: channel.displayName(ch) }, { newView: true })
+              open(
+                { key: String(ch.key), id, name: channel.displayName(ch) },
+                { newView: true },
+              )
             }
           >
             {view.icon}

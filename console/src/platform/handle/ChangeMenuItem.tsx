@@ -32,10 +32,7 @@ export interface ChangeMenuItemProps {
  * Changes the handle of a record. Render it under the Rename item, under the same
  * condition.
  */
-export const ChangeMenuItem = ({
-  id,
-  changeOf,
-}: ChangeMenuItemProps): ReactElement => {
+export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();

@@ -40,7 +40,7 @@ import { createBroker } from "@/feature/mqtt/testutil";
 import { createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { createCamera, createRack as createCameraRack } from "@/feature/rtsp/testutil";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createSocket } from "@/feature/udp/testutil";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import { Channel } from "@/platform/channel";
@@ -218,7 +218,7 @@ const WITH_CHANNELS: [resource.Type, Create][] = [
     "serial_port",
     async () => await createPort(client, (await createPortRack(client)).key),
   ],
-  ["tcp_server", async () => await createTCPServer(client, (await createRack()).key)],
+  ["tcp_server", async () => await createServer(client, (await createRack()).key)],
   ["udp_socket", async () => await createSocket(client)],
   [
     "websocket_server",

@@ -42,8 +42,8 @@ import {
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Access } from "@/platform/access";
-import { Link } from "@/platform/link";
 import { Channel } from "@/platform/channel";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   countHiddenTrees,
