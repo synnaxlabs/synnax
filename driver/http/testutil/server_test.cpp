@@ -813,3 +813,86 @@ TEST(MockServerTest, DigestStaleNonce) {
     EXPECT_EQ(stale->status, 401);
     EXPECT_TRUE(stale->get_header_value("WWW-Authenticate").ends_with(", stale=true"));
 }
+
+namespace {
+/// @returns the Authorization header that logs in to a POST to /run with the challenge
+/// in res.
+std::string digest_header(const httplib::Response &res) {
+    std::map<std::string, std::string> params;
+    EXPECT_TRUE(httplib::detail::parse_www_authenticate(res, params, false));
+    httplib::Request req;
+    req.method = "POST";
+    return httplib::detail::make_digest_authentication_header(
+               req,
+               "/run",
+               params,
+               1,
+               "cnonce",
+               "operator",
+               "launch"
+    )
+        .second;
+}
+}
+
+/// @brief it should refuse a nonce from before a restart, as a device that rebooted
+/// does, and give a new one.
+TEST(MockServerTest, DigestRestartForgetsNonces) {
+    testutil::Server server(digest_config({}));
+    ASSERT_NIL(server.start());
+    httplib::Client client(server.base_url());
+    const auto before = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(before, nullptr);
+    const auto header = digest_header(*before);
+
+    server.stop();
+    ASSERT_NIL(server.start());
+    for (int i = 0; i < 2; i++) {
+        const auto
+            res = client.Post("/run", {{"Authorization", header}}, "go", "text/plain");
+        ASSERT_NE(res, nullptr);
+        EXPECT_EQ(res->status, 401);
+        EXPECT_NE(
+            res->get_header_value("WWW-Authenticate"),
+            before->get_header_value("WWW-Authenticate")
+        );
+        EXPECT_FALSE(res->get_header_value("WWW-Authenticate").contains("nonce-0"));
+    }
+}
+
+/// @brief it should refuse a login whose parameters are missing or malformed with a
+/// 401, and log the request.
+TEST(MockServerTest, DigestRefusesMalformedLogin) {
+    testutil::Server server(digest_config({}));
+    ASSERT_NIL(server.start());
+    httplib::Client client(server.base_url());
+    const std::string count = "nc=00000001";
+    const std::vector<std::pair<std::string, std::string>> changes = {
+        {count + ", ", ""},
+        {count, "nc="},
+        {count, "nc=0000000g"},
+        {count, "nc=-0000001"},
+        {count, "nc=1"},
+        {count, "nc=000000001"},
+        {R"(cnonce="cnonce", )", ""},
+        {"response=", "answer="},
+        {"username=", "user="},
+        {R"(uri="/run")", R"(uri="/run)"},
+    };
+    for (const auto &[from, to]: changes) {
+        server.clear_requests();
+        const auto challenge = client.Post("/run", "go", "text/plain");
+        ASSERT_NE(challenge, nullptr);
+        auto header = digest_header(*challenge);
+        const auto pos = header.find(from);
+        ASSERT_NE(pos, std::string::npos) << from;
+        header.replace(pos, from.size(), to);
+        const auto
+            res = client.Post("/run", {{"Authorization", header}}, "go", "text/plain");
+        ASSERT_NE(res, nullptr);
+        EXPECT_EQ(res->status, 401) << header;
+        const auto received = server.received_requests();
+        ASSERT_EQ(received.size(), 2) << header;
+        EXPECT_FALSE(received[1].accepted) << header;
+    }
+}

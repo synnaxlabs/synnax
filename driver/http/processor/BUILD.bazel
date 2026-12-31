@@ -33,11 +33,29 @@ cc_binary(
     srcs = ["processor_bench.cpp"],
     deps = [
         ":processor",
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/testutil",
         "//x/cpp/bench:latency",
         "//x/cpp/telem",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_test(
+    name = "digest_test",
+    srcs = ["digest_test.cpp"],
+    deps = [
+        ":processor",
+        "//driver/curl",
+        "//driver/http/errors",
+        "//driver/http/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+        "@openssl//:crypto",
     ],
 )
 

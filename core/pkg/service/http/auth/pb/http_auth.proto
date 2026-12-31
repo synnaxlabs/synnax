@@ -37,6 +37,12 @@ message AuthApiKeyQueryParamPayload {
   // parameter is the name of the URL query parameter that carries the key.
   string parameter = 2;
 }
+message AuthDigestPayload {
+  // username is the user name to authenticate with.
+  string username = 1;
+  // password is the secret that holds the password. Absent for no password.
+  optional string password = 2;
+}
 
 // Auth holds the credentials that the Driver sends with each request.
 message Auth {
@@ -46,5 +52,6 @@ message Auth {
     AuthBasicPayload basic = 3;
     AuthApiKeyHeaderPayload api_key_header = 4;
     AuthApiKeyQueryParamPayload api_key_query_param = 5;
+    AuthDigestPayload digest = 6;
   }
 }

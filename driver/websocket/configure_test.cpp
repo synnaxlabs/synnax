@@ -228,6 +228,18 @@ TEST(ReadConnection, AddsLoginToHeadersAndQuery) {
     EXPECT_EQ(query.address, "ws://10.0.0.5:8080/");
 }
 
+/// @brief it should refuse a Digest login.
+TEST(ReadConnection, RefusesDigestLogin) {
+    const synnax::websocket::server::Server server{
+        .address = {.host = "feed.local"},
+        .auth = http_auth::DigestAuth{.username = "user"},
+    };
+    const secret::Reader reader(nullptr, secret::Config{});
+    const auto err = read_connection(server, reader).second;
+    ASSERT_MATCHES(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "a WebSocket server cannot use a Digest login");
+}
+
 /// @brief it should return the error of a login secret that does not exist.
 TEST(ReadConnection, ReturnsErrorOfMissingSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());

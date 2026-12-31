@@ -32,6 +32,7 @@ var _ = Describe("Secrets", func() {
 			"API key query parameter",
 			auth.APIKeyQueryParamAuth{Key: key, Parameter: "key"},
 		),
+		Entry("digest", auth.DigestAuth{Username: "admin", Password: new(key)}),
 	)
 
 	DescribeTable("Should return no secret for a login that holds none",
@@ -40,6 +41,10 @@ var _ = Describe("Secrets", func() {
 		Entry(
 			"basic with no password",
 			auth.Auth{Variant: auth.BasicAuth{Username: "admin"}},
+		),
+		Entry(
+			"digest with no password",
+			auth.Auth{Variant: auth.DigestAuth{Username: "admin"}},
 		),
 		Entry("no variant", auth.Auth{}),
 	)

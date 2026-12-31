@@ -128,6 +128,25 @@ TEST(ReadConnectionTest, NoAuth) {
     EXPECT_TRUE(conn.auth_query_params.empty());
 }
 
+/// @brief it should give the Digest login of a server to its requests, in place of an
+/// Authorization header of a request.
+TEST(ReadConnectionTest, DigestAuth) {
+    auto server = plaintext_server("example.com");
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto conn = ASSERT_NIL_P(read_connection(server, offline_reader()));
+    EXPECT_TRUE(conn.auth_headers.empty());
+    const auto request = build_request(
+        conn,
+        RequestConfig{
+            .path = "/a",
+            .headers = {{"authorization", "replaced"}, {"X-Unit", "1"}},
+        }
+    );
+    ASSERT_TRUE(request.digest.has_value());
+    EXPECT_EQ(request.digest.value().username, "user");
+    EXPECT_EQ(request.headers, std::vector<std::string>{"X-Unit: 1"});
+}
+
 /// @brief it should disable verification for a server that trusts any certificate.
 TEST(ReadConnectionTest, ValidationDisabled) {
     auto server = plaintext_server("example.com");

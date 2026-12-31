@@ -46,6 +46,8 @@ struct ConnectionConfig {
     std::map<std::string, std::string> auth_headers;
     /// @brief the query parameters that carry the credentials.
     std::map<std::string, std::string> auth_query_params;
+    /// @brief the login that answers a Digest challenge.
+    std::optional<curl::DigestLogin> digest;
     /// @brief the TLS settings, which a plain text server ignores.
     curl::TLSConfig tls;
 };

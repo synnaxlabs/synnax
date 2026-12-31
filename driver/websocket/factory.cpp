@@ -105,6 +105,14 @@ read_connection(const server::Server &server, const secret::Reader &reader) {
     };
     auto [creds, auth_err] = curl::read_auth(server.auth, reader);
     if (auth_err) return {Config{}, auth_err};
+    if (creds.digest.has_value())
+        return {
+            Config{},
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "a WebSocket server cannot use a Digest login"
+            ),
+        };
     if (tls != nullptr) {
         auto [tls_cfg, tls_err] = curl::read_tls(*tls, reader);
         if (tls_err) return {Config{}, tls_err};

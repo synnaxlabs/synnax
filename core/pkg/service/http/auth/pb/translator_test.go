@@ -41,5 +41,12 @@ var _ = Describe("Translator", func() {
 		Entry("API key query parameter", auth.Auth{
 			Variant: auth.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
 		}),
+		Entry("digest", auth.Auth{Variant: auth.DigestAuth{
+			Username: "operator",
+			Password: new(uuid.New()),
+		}}),
+		Entry("digest with no password", auth.Auth{Variant: auth.DigestAuth{
+			Username: "operator",
+		}}),
 	)
 })

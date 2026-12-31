@@ -263,6 +263,61 @@ func APIKeyQueryParamAuthsFromPB(pbs []*AuthApiKeyQueryParamPayload) ([]auth.API
 	return result, nil
 }
 
+// DigestAuthToPB converts DigestAuth to AuthDigestPayload.
+func DigestAuthToPB(r auth.DigestAuth) (*AuthDigestPayload, error) {
+	pb := &AuthDigestPayload{
+		Username: r.Username,
+	}
+	if r.Password != nil {
+		v := r.Password.String()
+		pb.Password = &v
+	}
+	return pb, nil
+}
+
+// DigestAuthFromPB converts AuthDigestPayload to DigestAuth.
+func DigestAuthFromPB(pb *AuthDigestPayload) (auth.DigestAuth, error) {
+	var r auth.DigestAuth
+	if pb == nil {
+		return r, nil
+	}
+	r.Username = pb.Username
+	if pb.Password != nil {
+		v, err := uuid.Parse(*pb.Password)
+		if err != nil {
+			return auth.DigestAuth{}, err
+		}
+		r.Password = &v
+	}
+	return r, nil
+}
+
+// DigestAuthsToPB converts a slice of DigestAuth to AuthDigestPayload.
+func DigestAuthsToPB(rs []auth.DigestAuth) ([]*AuthDigestPayload, error) {
+	result := make([]*AuthDigestPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = DigestAuthToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// DigestAuthsFromPB converts a slice of AuthDigestPayload to DigestAuth.
+func DigestAuthsFromPB(pbs []*AuthDigestPayload) ([]auth.DigestAuth, error) {
+	result := make([]auth.DigestAuth, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = DigestAuthFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // AuthToPB converts Auth to Auth.
 func AuthToPB(r auth.Auth) (*Auth, error) {
 	if r.Variant == nil {
@@ -300,6 +355,12 @@ func AuthToPB(r auth.Auth) (*Auth, error) {
 			return nil, err
 		}
 		pb.Variant = &Auth_ApiKeyQueryParam{ApiKeyQueryParam: inner}
+	case auth.DigestAuth:
+		inner, err := DigestAuthToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Auth_Digest{Digest: inner}
 	default:
 		return nil, errors.Newf("Auth: unknown variant %T", r.Variant)
 	}
@@ -343,6 +404,13 @@ func AuthFromPB(pb *Auth) (auth.Auth, error) {
 		r.Variant = m
 	case *Auth_ApiKeyQueryParam:
 		inner, err := APIKeyQueryParamAuthFromPB(v.ApiKeyQueryParam)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Auth_Digest:
+		inner, err := DigestAuthFromPB(v.Digest)
 		if err != nil {
 			return r, err
 		}

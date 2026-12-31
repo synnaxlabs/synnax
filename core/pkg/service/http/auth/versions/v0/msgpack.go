@@ -52,6 +52,11 @@ func (u Auth) EncodeMsgpack(enc *msgpack.Encoder) error {
 			Type AuthType `msgpack:"type"`
 			APIKeyQueryParamAuth
 		}{Type: APIKeyQueryParamAuthType, APIKeyQueryParamAuth: v})
+	case DigestAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			DigestAuth
+		}{Type: DigestAuthType, DigestAuth: v})
 	default:
 		return errors.Newf("Auth: unknown variant %T", v)
 	}
@@ -102,6 +107,12 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = v
 	case APIKeyQueryParamAuthType:
 		var v APIKeyQueryParamAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case DigestAuthType:
+		var v DigestAuth
 		if err = msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}

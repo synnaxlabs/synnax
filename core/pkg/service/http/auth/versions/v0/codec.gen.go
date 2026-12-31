@@ -42,6 +42,15 @@ func (a Auth) EncodeOrc(w *orc.Writer) error {
 		w.String("api_key_query_param")
 		w.Write(v.Key[:])
 		w.String(v.Parameter)
+	case DigestAuth:
+		w.String("digest")
+		w.String(v.Username)
+		if v.Password != nil {
+			w.Bool(true)
+			w.Write((*v.Password)[:])
+		} else {
+			w.Bool(false)
+		}
 	default:
 		return errors.Newf("Auth: nil or unknown variant %T", a.Variant)
 	}
@@ -99,6 +108,25 @@ func (a *Auth) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.Parameter, err = r.String(); err != nil {
 			return err
+		}
+		a.Variant = v
+	case "digest":
+		var v DigestAuth
+		if v.Username, err = r.String(); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv secret.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Password = &hv
+			}
 		}
 		a.Variant = v
 	default:

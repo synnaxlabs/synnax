@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,6 +104,13 @@ constexpr bool is_idempotent(const Method m) {
     return m != Method::POST && m != Method::PATCH;
 }
 
+/// @brief returns true if a request of the method only reads (RFC 9110 §9.2.1), so it
+/// makes no device act.
+constexpr bool is_safe(const Method m) {
+    return m == Method::GET || m == Method::HEAD || m == Method::OPTIONS ||
+           m == Method::QUERY_METHOD;
+}
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.
@@ -152,6 +160,9 @@ struct Request {
     /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the
     /// auth header, and the Content-Type of the request when no header sets one.
     std::vector<std::string> headers;
+    /// @brief the login that answers a Digest challenge of the device. The processor
+    /// first sends the request with no login, to get the challenge.
+    std::optional<curl::DigestLogin> digest;
     /// @brief request body.
     std::string body;
     /// @brief true when sending the request twice has the same effect as once, even
@@ -188,7 +199,8 @@ struct Response {
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
     /// @brief true when any byte of the request reached the wire, so the server may
-    /// have acted on it even when the request failed.
+    /// have acted on it even when the request failed. A request that a server refused
+    /// to ask for a login does not count.
     bool sent = false;
 
     /// @brief returns the excerpt of the body.

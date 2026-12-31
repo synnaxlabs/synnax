@@ -94,6 +94,22 @@ inline x::json::json APIKeyQueryParamAuth::to_json() const {
     return j;
 }
 
+inline DigestAuth DigestAuth::parse(x::json::Parser parser) {
+    DigestAuth result;
+    result.username = parser.required_field<std::string>("username");
+    result.password = parser.field<std::optional<::synnax::secret::Key>>("password");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json DigestAuth::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["username"] = this->username;
+    if (this->password.has_value()) j["password"] = this->password->to_json();
+    j["type"] = this->type;
+    return j;
+}
+
 inline Auth parse_auth(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "none") return NoneAuth::parse(parser);
@@ -102,6 +118,7 @@ inline Auth parse_auth(x::json::Parser parser) {
     if (discriminator == "api_key_header") return APIKeyHeaderAuth::parse(parser);
     if (discriminator == "api_key_query_param")
         return APIKeyQueryParamAuth::parse(parser);
+    if (discriminator == "digest") return DigestAuth::parse(parser);
     parser.field_err("type", "unknown Auth type: " + discriminator);
     return {};
 }

@@ -16,6 +16,7 @@
 #include "x/cpp/bench/latency.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
@@ -69,6 +70,38 @@ static void BM_ExecuteBatch(benchmark::State &state) {
 }
 
 BENCHMARK(BM_ExecuteBatch)->Arg(1)->Arg(10)->UseRealTime();
+
+/// @brief the latency of one request to a device that answers at once, with no login
+/// (arg 0) and with a Digest login (arg 1), which takes a second round trip.
+static void BM_DigestLogin(benchmark::State &state) {
+    testutil::ServerConfig cfg;
+    cfg.routes = {route("/read", x::telem::TimeSpan(0))};
+    Request req{.method = Method::GET, .timeout = x::telem::SECOND};
+    if (state.range(0) == 1) {
+        cfg.digest = testutil::DigestLogin{.username = "user", .password = "pass"};
+        req.digest = curl::DigestLogin{.username = "user", .password = "pass"};
+    }
+    testutil::Server server(cfg);
+    if (const auto err = server.start()) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    req.url = server.base_url() + "/read";
+    Processor proc;
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto [resp, err] = proc.execute(req);
+        latency.record(std::chrono::steady_clock::now() - start);
+        if (err || resp.status_code != 200) {
+            state.SkipWithError("the request failed");
+            return;
+        }
+    }
+    latency.report(state);
+}
+
+BENCHMARK(BM_DigestLogin)->Arg(0)->Arg(1)->UseRealTime();
 
 /// @brief how late a request timeout fires when the device stays silent, with the
 /// production poll timeout. P50, P99 and P100 are of the overshoot past the timeout.

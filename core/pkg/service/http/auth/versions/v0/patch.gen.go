@@ -81,6 +81,19 @@ func (a *Auth) Patch(c patch.Cursor) error {
 		}
 		a.Variant = v
 		return nil
+	case DigestAuth:
+		c, ok := c.Guard("type", "digest")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
 	default:
 		return patch.Absent(a, c, "type")
 	}
@@ -135,6 +148,18 @@ func (apikqpa *APIKeyQueryParamAuth) Patch(c patch.Cursor) error {
 		return patch.Value(&apikqpa.Key, c.Next())
 	case "parameter":
 		return patch.Value(&apikqpa.Parameter, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (da *DigestAuth) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "username":
+		return patch.Value(&da.Username, c.Next())
+	case "password":
+		return patch.OptionalValue(&da.Password, c.Next())
 	default:
 		return c.UnknownField()
 	}

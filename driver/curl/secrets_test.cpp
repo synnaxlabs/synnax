@@ -98,6 +98,14 @@ TEST(ReadAuth, ReadsEachKindOfLogin) {
     );
     EXPECT_EQ(query.query_params.at("api_key"), value);
     EXPECT_TRUE(query.headers.empty());
+    const auto digest = read(
+        http_auth::DigestAuth{.username = "user", .password = key}
+    );
+    EXPECT_TRUE(digest.headers.empty());
+    EXPECT_TRUE(digest.query_params.empty());
+    ASSERT_TRUE(digest.digest.has_value());
+    EXPECT_EQ(digest.digest.value().username, "user");
+    EXPECT_EQ(digest.digest.value().password, value);
 }
 
 /// @brief it should send a basic login with an empty password when it has no secret.
@@ -106,6 +114,29 @@ TEST(ReadAuth, SendsBasicLoginWithNoPassword) {
         read_auth(http_auth::BasicAuth{.username = "user"}, offline_reader())
     );
     EXPECT_EQ(creds.headers.at("Authorization"), "Basic " + x::base64::encode("user:"));
+}
+
+/// @brief it should give a Digest login an empty password when it has no secret.
+TEST(ReadAuth, GivesDigestLoginWithNoPassword) {
+    const auto creds = ASSERT_NIL_P(
+        read_auth(http_auth::DigestAuth{.username = "user"}, offline_reader())
+    );
+    ASSERT_TRUE(creds.digest.has_value());
+    EXPECT_EQ(creds.digest.value().username, "user");
+    EXPECT_TRUE(creds.digest.value().password.empty());
+}
+
+/// @brief it should return the error of a Digest password that it cannot read.
+TEST(ReadAuth, ReturnsErrorOfMissingDigestPassword) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto reader = store_on_rack(*client, http_auth::NoneAuth{});
+    ASSERT_OCCURRED_AS_P(
+        read_auth(
+            http_auth::DigestAuth{.username = "user", .password = x::uuid::create()},
+            reader
+        ),
+        x::errors::NOT_FOUND
+    );
 }
 
 /// @brief it should send no credentials for an empty token or API key.
@@ -152,6 +183,10 @@ TEST(SendsSecrets, ReportsSecretsOfAuthAndTLS) {
         sends_secrets(http_auth::BasicAuth{.username = "u", .password = key}, plain)
     );
     EXPECT_TRUE(sends_secrets(http_auth::BearerAuth{.token = key}, plain));
+    EXPECT_FALSE(sends_secrets(http_auth::DigestAuth{.username = "user"}, plain));
+    EXPECT_TRUE(
+        sends_secrets(http_auth::DigestAuth{.username = "u", .password = key}, plain)
+    );
     synnax::tls::TLSTransport tls;
     EXPECT_FALSE(sends_secrets(http_auth::NoneAuth{}, tls));
     tls.client_certificate = key;

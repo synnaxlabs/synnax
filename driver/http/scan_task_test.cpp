@@ -1257,4 +1257,48 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
         "Basic " + x::base64::encode("user:" + std::string(x::x509::testutil::KEY))
     );
 }
+
+/// @brief it should check a server that requires a Digest login, with each algorithm.
+TEST(HTTPScanTask, CheckDigestLogin) {
+    for (const auto algorithm:
+         {testutil::DigestAlgorithm::MD5, testutil::DigestAlgorithm::SHA256}) {
+        testutil::Server mock(
+            testutil::ServerConfig{
+                .routes = {{.path = "/health"}},
+                .digest = testutil::DigestLogin{
+                    .username = "user",
+                    .algorithms = {algorithm},
+                },
+            }
+        );
+        ASSERT_NIL(mock.start());
+        auto server = make_server(mock.base_url());
+        server.auth = http_auth::DigestAuth{.username = "user"};
+        const auto status = check(server);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS)
+            << status.description;
+        server.auth = http_auth::DigestAuth{.username = "wrong"};
+        const auto refused = check(server);
+        EXPECT_EQ(refused.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(refused.message, "Health check failed");
+        EXPECT_EQ(refused.description, "The server responded with HTTP 401.");
+        EXPECT_TRUE(refused.details.connected);
+    }
+}
+
+/// @brief it should say why it cannot log in to a server that wants a Basic login.
+TEST(HTTPScanTask, CheckDigestLoginOfBasicServer) {
+    const auto mock = start_server("unauthorized", 401);
+    auto server = make_server(mock->base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = check(server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(
+        status.description,
+        "the device refused the request with HTTP 401 and did not ask for a Digest "
+        "login"
+    );
+    EXPECT_TRUE(status.details.connected);
+}
 }

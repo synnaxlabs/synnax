@@ -84,6 +84,12 @@ private:
         /// @brief true when a 302 or 303 turned a request that is not idempotent into
         /// a GET, which a later 301 may follow.
         bool sends_get = false;
+        /// @brief the request, which outlives the transfer.
+        const Request *request = nullptr;
+        /// @brief true when the transfer answers a Digest challenge.
+        bool logged_in = false;
+        /// @brief why the transfer cannot log in to the device with Digest.
+        x::errors::Error login_error;
     };
 
     /// @brief a pending request waiting to be picked up by the event loop.
@@ -138,6 +144,14 @@ private:
 
     /// @brief starts the transfer for p on gate, false if no curl handle could be made.
     bool dispatch(PendingRequest &&p, Gate &gate);
+
+    /// @brief answers the Digest challenge that ended the first try of t, which sent
+    /// the whole request with no login. Sends the request again on the same handle,
+    /// which holds the challenge. A challenge that curl gets with its own Digest option
+    /// would first cost a request with an empty body, which a device can act on.
+    /// @returns false when t is over: it got a response other than a challenge, or it
+    /// cannot answer, which it notes in login_error.
+    bool log_in(CURLcode code, ActiveTransfer &t);
 
     /// @brief detaches and destroys a transfer's curl handle.
     void finish(CURL *handle, const ActiveTransfer &t);
