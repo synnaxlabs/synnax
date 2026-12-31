@@ -197,8 +197,8 @@ var _ = Describe("NewMigration", func() {
 	},
 		Entry("with a clean name", "Named Arc Task", "Named Arc Task"),
 		Entry("with spaces at the ends", " Named Arc Task ", "Named Arc Task"),
-		Entry("with an empty name", "", "arc 1a2b3c4d"),
-		Entry("with only spaces", "  ", "arc 1a2b3c4d"),
+		Entry("with an empty name", "", "Task 1a2b3c4d"),
+		Entry("with only spaces", "  ", "Task 1a2b3c4d"),
 	)
 
 	It(
