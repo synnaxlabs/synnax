@@ -12,6 +12,7 @@ package tree_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -37,6 +40,21 @@ func TestTree(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// openReplication opens a replication service on db for the folders of channels.
+func openReplication(
+	ctx context.Context,
+	db *gorp.DB,
+	channels *channel.Service,
+) (*replication.Service, error) {
+	return replication.OpenService(ctx, replication.ServiceConfig{
+		DB:            db,
+		Channel:       channels,
+		ClusterKey:    uuid.New(),
+		MetricsFolder: func() group.Key { return uuid.Nil() },
+		IsMetric:      func(channel.Channel) bool { return false },
+	})
+}
 
 // openChannels opens a channel service on db with the distribution layer of node and a
 // new status service. Extra configs override the fields it sets.
@@ -66,6 +84,7 @@ type env struct {
 	groups   *group.Service
 	channels *channel.Service
 	rules    *retention.Service
+	copies   *replication.Service
 	svc      *tree.Service
 }
 
@@ -80,7 +99,7 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
 		NameRules: NameRules(),
-		// channels and rules open after groups, so the hook reads them when it runs.
+		// These services open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
@@ -91,16 +110,26 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 					DeleteGroups(ctx, folders...); err != nil {
 					return err
 				}
+				if err := e.copies.NewWriter(tx).
+					DeleteGroups(ctx, folders...); err != nil {
+					return err
+				}
 				return e.channels.NewWriter(tx).DeleteTombstones(ctx, folders...)
 			},
 		},
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
 	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
+	// Each replication rule names a stored link.
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[link.Key, *link.Link]{
+		DB: e.db, Name: "core_link",
+	}))
+	e.copies = MustOpen(openReplication(ctx, e.db, e.channels))
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     e.channels,
 		Group:       e.groups,
 		Retention:   e.rules,
+		Replication: e.copies,
 		RecordOf:    recordOf,
 		DB:          e.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

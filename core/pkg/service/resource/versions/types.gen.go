@@ -118,6 +118,10 @@ const (
 	TypeCoreLink Type = v0.TypeCoreLink
 	// TypeTextStyle identifies a text style.
 	TypeTextStyle Type = v0.TypeTextStyle
+	// TypeReplicationRule identifies a replication rule.
+	TypeReplicationRule Type = v0.TypeReplicationRule
+	// TypeReplicationDestination identifies what holds for all copies on a linked Core.
+	TypeReplicationDestination Type = v0.TypeReplicationDestination
 )
 
 // ID is a unique identifier for a Resource. An example:

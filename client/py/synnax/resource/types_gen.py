@@ -123,6 +123,12 @@ TYPE_CORE_LINK: Literal["core_link"] = "core_link"
 
 TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
 
+TYPE_REPLICATION_RULE: Literal["replication_rule"] = "replication_rule"
+
+TYPE_REPLICATION_DESTINATION: Literal["replication_destination"] = (
+    "replication_destination"
+)
+
 
 Type = Literal[
     "arc",
@@ -180,4 +186,6 @@ Type = Literal[
     "retention_rule",
     "core_link",
     "text_style",
+    "replication_rule",
+    "replication_destination",
 ]
