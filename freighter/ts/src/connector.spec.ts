@@ -102,6 +102,7 @@ describe("trustCA", () => {
   let server: Server;
   let wss: WebSocketServer;
   let endpoint: url.URL;
+  let request: IncomingMessage | undefined;
   let upgrade: IncomingMessage | undefined;
   let protocols: Array<string | false | null> = [];
 
@@ -119,6 +120,7 @@ describe("trustCA", () => {
       },
       (req, res) => {
         protocols.push(alpnProtocol(req));
+        request = req;
         res.setHeader("Content-Type", "application/json");
         req.pipe(res);
       },
@@ -161,6 +163,8 @@ describe("trustCA", () => {
     const body = new Blob([JSON.stringify({ message: "hi" })]);
     const res = await httpClient().upload("/", body, { encoding: "JSON" }, messageZ);
     expect(res).toEqual({ message: "hi" });
+    // A Core refuses a large upload that declares no length.
+    expect(request?.headers["content-length"]).toBe(String(body.size));
   });
 
   it("should download from a server that the CA signs", async () => {
