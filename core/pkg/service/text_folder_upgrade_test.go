@@ -132,9 +132,9 @@ var _ = Describe("Folder text upgrade", func() {
 			fmt.Sprintf(program, "4000000"),
 		}, nil)
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
+		Expect(handlesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(sourceOf(ctx, n, arcs[0])).
-			To(Equal(fmt.Sprintf(program, "'Stand A.pt_2'")))
+			To(Equal(fmt.Sprintf(program, "stand_a.pt_2")))
 		Expect(sourceOf(ctx, n, arcs[1])).To(Equal(fmt.Sprintf(program, "4000000")))
 	})
 
