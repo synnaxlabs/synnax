@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createServer as createNetServer } from "node:net";
+
 import {
   can,
   labjack,
@@ -19,12 +21,16 @@ import {
   tcp,
   udp,
 } from "@synnaxlabs/client";
-import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import {
+  createSeverableProxy,
+  createTestClient,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
 import { createCalculation } from "@/feature/channel/testutil";
@@ -37,7 +43,7 @@ import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createServer } from "@/feature/tcp/testutil";
-import { createWaitingLink } from "@/platform/core-link/testutil";
+import { createWaitingLink, deleteMade } from "@/platform/core-link/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -420,6 +426,68 @@ describe("Notifications.useForward", () => {
     await report("error", "Nothing answers.", changed);
     expect(screen.getByText(changed)).toBeTruthy();
   });
+
+  it("should notify a link that is off, and again when the other Core refuses its key", async () => {
+    const name = uniqueName("Central");
+    const proxy = await createSeverableProxy();
+    onTestFinished(async () => {
+      await deleteMade(client, [name]);
+      await proxy.close();
+    });
+    await proxy.sever();
+    const advance = (span: TimeSpan): void =>
+      act(() => void vi.advanceTimersByTime(span.milliseconds));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const { key: secret } = await client.secrets.create({
+      name: `${name} API key`,
+      source: "stored",
+      value: "wrong",
+    });
+    const { key } = await client.links.create({
+      name,
+      route: {
+        type: "dial",
+        address: { host: "127.0.0.1", port: proxy.port },
+        transport: { type: "plaintext" },
+      },
+      secret,
+    });
+    // The Core waits up to 10 s before it dials again.
+    const reported = async (variant: string, description: RegExp): Promise<void> => {
+      await waitFor(
+        async () => {
+          const { status } = await client.links.retrieve({ key, includeStatus: true });
+          expect(status).toMatchObject({ variant, message: "Not connected" });
+          expect(status?.description).toMatch(description);
+        },
+        { timeout: 20_000, interval: 200 },
+      );
+      await settleWrites(client);
+    };
+
+    await reported("warning", /cannot reach/);
+    advance(TimeSpan.seconds(5));
+    expect(screen.getAllByText(name)).toHaveLength(1);
+    advance(TimeSpan.seconds(7));
+    expect(screen.queryByText(name)).toBeNull();
+
+    const hangsUp = createNetServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) =>
+      hangsUp.listen(proxy.port, "127.0.0.1", resolve),
+    );
+    await reported("warning", /^(?!.*cannot reach)/);
+    advance(TimeSpan.seconds(5));
+    expect(screen.queryByText(name)).toBeNull();
+    await new Promise((resolve) => hangsUp.close(resolve));
+
+    await proxy.restore();
+    await reported("error", /refused the API key/);
+    expect(screen.getAllByText(name)).toHaveLength(1);
+  }, 60_000);
 
   it.each([
     ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
