@@ -69,7 +69,8 @@ body {
     height: var(--pluto-scrollbar-width);
 }
 
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
     background: transparent;
 }
 
