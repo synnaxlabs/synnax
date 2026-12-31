@@ -409,6 +409,15 @@ func (t *keyTable) channel(key uint32) (int, bool) {
 	return slices.BinarySearch(t.keys, key)
 }
 
+// next returns the index of the channel of segment record i, given j, that of the
+// record before it, or 0 for the first record.
+func (t *keyTable) next(j int, i uint64) int {
+	if j+1 < len(t.keys) && i == uint64(t.firsts[j+1]) {
+		j++
+	}
+	return j
+}
+
 // startsKey reports whether segment record i is the first one of its key.
 func (t *keyTable) startsKey(i uint64) bool {
 	_, ok := slices.BinarySearch(t.firsts, uint32(i))
