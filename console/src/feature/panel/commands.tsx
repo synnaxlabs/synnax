@@ -91,7 +91,7 @@ const RenameTabCommand = Command.create({
 const OverlayCommand = Command.create({
   key: OVERLAY_COMMAND,
   name: "Toggle tab focus",
-  aliases: ["fullscreen", "maximize", "expand"],
+  aliases: ["maximize", "expand"],
   icon: <Icon.Focus />,
   keys: ["Mod+L"],
   job: "Tabs",

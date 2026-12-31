@@ -40,6 +40,8 @@ export type Job = (typeof JOBS)[number];
 export interface Command extends FC<CommandProps> {
   key: string;
   commandName: string;
+  /** The name that the palette shows now, which can follow a state. */
+  useName: () => string;
   icon: Icon.ReactElement;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys: string[];
@@ -179,6 +181,12 @@ export const useHidden = (): boolean => false;
 export interface CreateParams {
   key: string;
   name: string;
+  /**
+   * Returns the name that the palette shows now, for a command whose action follows a
+   * state, such as "Exit full screen". Settings and the shortcut sheet always show
+   * `name`, so it names both actions. Defaults to `name`.
+   */
+  useName?: () => string;
   icon: Icon.ReactElement;
   /**
    * Returns the action of the command, which the window provides. Leave it out when an
@@ -219,6 +227,7 @@ export interface CreateParams {
 export const create = ({
   key,
   name,
+  useName = () => name,
   icon,
   useOnSelect,
   useOnKey,
@@ -237,6 +246,7 @@ export const create = ({
   const useSelect = useOnSelect ?? useRun;
   const Cmd: Command = (listProps) => {
     const handleSelect = useSelect();
+    const shownName = useName();
     const { bindings, commandOf } = Shortcut.useContext();
     const onSelect = () => handleSelect();
     // The palette lists every command at once, so it hides a key that runs another
@@ -246,7 +256,7 @@ export const create = ({
     return (
       <ListItem
         {...listProps}
-        name={name}
+        name={shownName}
         icon={icon}
         onSelect={onSelect}
         endContent={
@@ -259,6 +269,7 @@ export const create = ({
   };
   Cmd.key = key;
   Cmd.commandName = name;
+  Cmd.useName = useName;
   Cmd.icon = icon;
   Cmd.keys = keys;
   Cmd.aliases = aliases;

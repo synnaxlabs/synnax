@@ -9,9 +9,10 @@
 
 import { Drift } from "@synnaxlabs/drift";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { TimeSpan } from "@synnaxlabs/x";
+import { runtime, TimeSpan } from "@synnaxlabs/x";
 
 import { Command } from "@/platform/command";
+import { useFullScreen } from "@/platform/window/useFullScreen";
 import { Session } from "@/session";
 
 const useClose = (): (() => void) => {
@@ -55,4 +56,26 @@ const CloseCommand = Command.create({
   job: "Tabs",
 });
 
-export const COMMANDS = [CloseCommand];
+// F1 to F12 stay free for control keys in schematics, so F11 is not a default.
+const FULL_SCREEN_KEYS =
+  runtime.getOS() === "macOS" ? ["Mod+Control+F"] : ["Mod+Shift+F"];
+
+const useFullScreenName = (): string =>
+  useFullScreen().fullScreen ? "Exit full screen" : "Enter full screen";
+
+const useToggleFullScreen = (): (() => void) => useFullScreen().toggle;
+
+const useFullScreenAvailable = (): boolean => useFullScreen().available;
+
+const FullScreenCommand = Command.create({
+  key: "window_toggle_full_screen",
+  name: "Toggle full screen",
+  useName: useFullScreenName,
+  aliases: ["fullscreen"],
+  icon: <Icon.Expand />,
+  useOnSelect: useToggleFullScreen,
+  useVisible: useFullScreenAvailable,
+  keys: FULL_SCREEN_KEYS,
+});
+
+export const COMMANDS = [CloseCommand, FullScreenCommand];
