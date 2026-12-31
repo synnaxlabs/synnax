@@ -9,7 +9,7 @@
 
 import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { beforeAll, describe, expect, it, test, vi } from "vitest";
+import { beforeAll, describe, expect, expectTypeOf, it, test, vi } from "vitest";
 
 import { calculation } from "@/calculation";
 import { channel } from "@/channel";
@@ -290,6 +290,20 @@ describe("Channel", () => {
       const retrieved = await client.channels.retrieve([name]);
       expect(retrieved.length).toBe(1);
       expect(retrieved[0].name).toEqual(name);
+    });
+    test("retrieve by a value typed as one lookup or a list", async () => {
+      const { key } = await newStoredChannel(client);
+      const one = await client.channels.retrieve(key as channel.PrimitiveParams);
+      expectTypeOf(one).toEqualTypeOf<channel.Channel | channel.Channel[]>();
+      expect(one).toBeInstanceOf(channel.Channel);
+      const list = await client.channels.retrieve([key] as channel.PrimitiveParams);
+      expect(list).toHaveLength(1);
+      expectTypeOf(
+        await client.channels.retrieve(key),
+      ).toEqualTypeOf<channel.Channel>();
+      expectTypeOf(await client.channels.retrieve([key])).toEqualTypeOf<
+        channel.Channel[]
+      >();
     });
     test("retrieve by a path as a value or a list", async () => {
       const folder = await client.groups.create({

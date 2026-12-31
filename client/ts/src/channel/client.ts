@@ -661,9 +661,18 @@ export class Client extends query.Retriever<
    * @throws {ValidationError} if options set a project beside a request with no key.
    */
   override async retrieve(
-    params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
+    params: Lookup[] | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
     options?: RetrieveOptions,
   ): Promise<Channel[]>;
+
+  /**
+   * Retrieves one channel or a list, for a value whose type allows both. One key or
+   * path gives a channel, and a list gives a list.
+   */
+  override async retrieve(
+    params: PrimitiveParams,
+    options?: RetrieveOptions,
+  ): Promise<Channel | Channel[]>;
 
   override async retrieve(
     params:
