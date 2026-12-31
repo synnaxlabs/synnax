@@ -82,7 +82,7 @@ func update(ctx context.Context, g *graph.Graph, ch channel.Channel) error {
 func rename(ctx context.Context, key channel.Key, name string) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Rename(ctx, key, name, false)
+		return channelSvc.NewWriter(tx).ChangeHandle(ctx, key, name, false)
 	})).To(Succeed())
 }
 
@@ -432,7 +432,7 @@ var _ = Describe("Graph", func() {
 			func(ctx SpecContext) {
 				base, inner, outer := createNested(ctx, "invalid")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Rename(
+					return channelSvc.NewWriter(tx).ChangeHandle(
 						ctx,
 						base.Key(),
 						"exam_invalid_renamed",

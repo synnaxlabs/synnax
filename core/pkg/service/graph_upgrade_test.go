@@ -339,7 +339,7 @@ var _ = Describe("Graph upgrade", func() {
 				retype(telem.Float64T, c)
 			}
 			changes(func(w channel.Writer) error {
-				return w.Rename(ctx, cs[0].Key(), "renamed", false)
+				return w.ChangeHandle(ctx, cs[0].Key(), "renamed", false)
 			})
 		},
 		Entry("when it is text now", flow),

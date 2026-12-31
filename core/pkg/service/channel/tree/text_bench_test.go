@@ -182,7 +182,7 @@ func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
 		_, err := t.layer.Tree.Apply(
 			ctx,
 			tx,
-			t.layer.Tree.Rename(t.ch, name),
+			t.layer.Tree.ChangeHandle(t.ch, name),
 			pass,
 			impact.ApplyOptions{},
 		)
@@ -207,7 +207,7 @@ func BenchmarkTextPass(b *testing.B) {
 				for b.Loop() {
 					if _, err := t.layer.Tree.Prepare(
 						b.Context(),
-						t.layer.Tree.Rename(t.ch, name),
+						t.layer.Tree.ChangeHandle(t.ch, name),
 					); err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}
@@ -219,7 +219,7 @@ func BenchmarkTextPass(b *testing.B) {
 					b.StopTimer()
 					name := channeltestutil.UniqueChannelName()
 					pass, err := t.layer.Tree.Prepare(
-						b.Context(), t.layer.Tree.Rename(t.ch, name),
+						b.Context(), t.layer.Tree.ChangeHandle(t.ch, name),
 					)
 					if err != nil {
 						b.Fatalf("failed to prepare: %v", err)

@@ -89,7 +89,7 @@ func BenchmarkWriterRename(b *testing.B) {
 	for i := range b.N {
 		name := fmt.Sprintf("rename_%d", i+1)
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-			return env.svc.NewWriter(tx).Rename(b.Context(), ch.Key(), name, false)
+			return env.svc.NewWriter(tx).ChangeHandle(b.Context(), ch.Key(), name, false)
 		}); err != nil {
 			b.Fatal(err)
 		}

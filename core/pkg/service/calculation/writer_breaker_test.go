@@ -120,7 +120,7 @@ var _ = Describe("Writer breaker", func() {
 			}
 			Expect(create(ctx, &second)).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).DeleteManyByNames(
+				return channels.NewWriter(tx).DeleteManyByHandles(
 					ctx,
 					[]string{"dep"},
 					false,

@@ -447,7 +447,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).Rename(ctx, *g, "Stand C")
+				return groups.NewWriter(tx).ChangeHandle(ctx, *g, "stand_c")
 			})).To(Succeed())
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})

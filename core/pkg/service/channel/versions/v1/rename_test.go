@@ -30,30 +30,30 @@ var _ = Describe("Staged renames", func() {
 	It("Should keep the first name and reason of a resource that the upgrade renames "+
 		"twice", func(ctx SpecContext) {
 		kv := DeferClose(memkv.New())
-		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonSeparator)).
+		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonFormat)).
 			To(Succeed())
 		Expect(v1.StageRename(ctx, kv, stand, "Stand A", v1.ReasonRepeat)).To(Succeed())
 		Expect(
 			v1.StageRename(ctx, kv, pressure, "pt_01", v1.ReasonRepeat),
 		).To(Succeed())
 		Expect(MustSucceed(v1.StagedRenames(kv))).To(Equal([]v1.StagedRename{
-			{ID: pressure, From: "pt.01", Reason: v1.ReasonSeparator},
+			{ID: pressure, From: "pt.01", Reason: v1.ReasonFormat},
 			{ID: stand, From: "Stand A", Reason: v1.ReasonRepeat},
 		}))
 	})
 
 	It("Should keep an old name that holds any byte", func(ctx SpecContext) {
 		kv := DeferClose(memkv.New())
-		Expect(v1.StageRename(ctx, kv, pressure, "\x00pt\xff", v1.ReasonInvalidBytes)).
+		Expect(v1.StageRename(ctx, kv, pressure, "\x00pt\xff", v1.ReasonFormat)).
 			To(Succeed())
 		Expect(MustSucceed(v1.StagedRenames(kv))).To(Equal([]v1.StagedRename{
-			{ID: pressure, From: "\x00pt\xff", Reason: v1.ReasonInvalidBytes},
+			{ID: pressure, From: "\x00pt\xff", Reason: v1.ReasonFormat},
 		}))
 	})
 
 	It("Should delete every staged rename", func(ctx SpecContext) {
 		kv := DeferClose(memkv.New())
-		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonSeparator)).
+		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonFormat)).
 			To(Succeed())
 		Expect(v1.StageRename(ctx, kv, stand, "Stand A", v1.ReasonRepeat)).To(Succeed())
 		Expect(v1.ClearRenames(ctx, kv)).To(Succeed())
@@ -62,7 +62,7 @@ var _ = Describe("Staged renames", func() {
 
 	It("Should delete only the staged rename of one resource", func(ctx SpecContext) {
 		kv := DeferClose(memkv.New())
-		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonSeparator)).
+		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonFormat)).
 			To(Succeed())
 		Expect(v1.StageRename(ctx, kv, stand, "Stand A", v1.ReasonRepeat)).To(Succeed())
 		Expect(v1.UnstageRename(ctx, kv, pressure)).To(Succeed())

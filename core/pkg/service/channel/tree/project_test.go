@@ -239,7 +239,7 @@ var _ = Describe("Projects", Ordered, func() {
 				_, err := svc.Apply(
 					ctx,
 					tx,
-					svc.RenameGroup(mine.Key, next),
+					svc.ChangeGroupHandle(mine.Key, next),
 					nil,
 					impact.ApplyOptions{},
 				)
@@ -272,7 +272,7 @@ var _ = Describe("Projects", Ordered, func() {
 			_, err := svc.Apply(
 				ctx,
 				tx,
-				svc.RenameGroup(top.Key, next),
+				svc.ChangeGroupHandle(top.Key, next),
 				nil,
 				impact.ApplyOptions{},
 			)
@@ -295,7 +295,7 @@ var _ = Describe("Projects", Ordered, func() {
 			c := calculationIn(ctx, mine, path)
 			d := calculationIn(ctx, theirs, path)
 			next := UniqueChannelName()
-			rename := svc.RenameGroup(mine.Key, next)
+			rename := svc.ChangeGroupHandle(mine.Key, next)
 			var pass *tree.TextPass
 			if prepared {
 				pass = MustSucceed(svc.Prepare(ctx, rename))
@@ -823,7 +823,7 @@ var _ = Describe("Projects", Ordered, func() {
 	) {
 		ch := channelAt(ctx, stand3, UniqueChannelName())
 		next := UniqueChannelName()
-		rename := svc.Rename(ch.Key(), next)
+		rename := svc.ChangeHandle(ch.Key(), next)
 		planned := MustSucceed(svc.Plan(ctx, db, rename, nil, impact.PlanOptions{}))
 		dispatch(ctx, ch.Key(), setProject(stand4))
 		err := db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -842,7 +842,7 @@ var _ = Describe("Projects", Ordered, func() {
 		ch := channelAt(ctx, stand3, UniqueChannelName())
 		a := arcOf(ctx, stand3, ch.Handle)
 		next := UniqueChannelName()
-		rename := svc.Rename(ch.Key(), next)
+		rename := svc.ChangeHandle(ch.Key(), next)
 		pass := MustSucceed(svc.Prepare(ctx, rename))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Arc.NewWriter(tx).Apply(ctx, a, arc.NewSetAction(

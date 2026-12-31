@@ -345,9 +345,9 @@ var _ = Describe(
 					all,
 					channel.ResourceID(live.Key()),
 				))
-				change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel: live.Key(),
-					Name:    name,
+					Handle:    name,
 				}}
 				Expect(plan(
 					AuthedCtx(ctx, u),
@@ -428,10 +428,10 @@ var _ = Describe(
 				var opts impact.PlanOptions
 				var p impact.Plan
 				switch v := c.Variant.(type) {
-				case apiimpact.RenameChannelChange:
+				case apiimpact.EditChannelChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.Rename(v.Channel, v.Name), nil, opts,
+							ctx, db, layer.Tree.ChangeHandle(v.Channel, v.Handle), nil, opts,
 						),
 					)
 				case apiimpact.MoveChannelsChange:
@@ -440,10 +440,10 @@ var _ = Describe(
 							ctx, db, layer.Tree.Move(v.Channels, v.Group), nil, opts,
 						),
 					)
-				case apiimpact.RenameGroupChange:
+				case apiimpact.EditGroupChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.RenameGroup(v.Group, v.Name), nil, opts,
+							ctx, db, layer.Tree.ChangeGroupHandle(v.Group, v.Handle), nil, opts,
 						),
 					)
 				case apiimpact.MoveGroupsChange:
@@ -508,9 +508,9 @@ var _ = Describe(
 				},
 				Entry("for a rename of a channel in the folder",
 					func(x fixture) apiimpact.Change {
-						return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+						return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 							Channel: x.ch.Key(),
-							Name:    x.ch.Handle + "_renamed",
+							Handle:    x.ch.Handle + "_renamed",
 						}}
 					},
 				),
@@ -531,9 +531,9 @@ var _ = Describe(
 				),
 				Entry("for a rename of a folder in the folder",
 					func(x fixture) apiimpact.Change {
-						return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+						return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 							Group: x.g.Key,
-							Name:  x.g.Name + "_renamed",
+							Handle:  x.g.Name + "_renamed",
 						}}
 					},
 				),

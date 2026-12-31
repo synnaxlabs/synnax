@@ -49,7 +49,7 @@ func oldDelete(
 		}
 	}
 	if len(req.Names) > 0 {
-		return svc.NewWriter(tx).DeleteManyByNames(ctx, req.Names, false)
+		return svc.NewWriter(tx).DeleteManyByHandles(ctx, req.Names, false)
 	}
 	return nil
 }

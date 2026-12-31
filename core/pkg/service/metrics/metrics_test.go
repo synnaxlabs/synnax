@@ -541,7 +541,7 @@ var _ = Describe("Metrics", func() {
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(
-					ctx, dataCh, channel.RetrieveIfNameExists(),
+					ctx, dataCh, channel.RetrieveIfExists(),
 				)
 			})).To(Succeed())
 			now := telem.Now()

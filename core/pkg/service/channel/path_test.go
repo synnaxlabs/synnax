@@ -149,7 +149,7 @@ var _ = Describe("Paths", Ordered, func() {
 		It("Should return a name that nothing holds", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			for _, g := range []*group.Key{nil, standKey} {
-				Expect(x.svc.FreeName(
+				Expect(x.svc.FreeHandle(
 					ctx, x.db, nil, channel.Place{Group: g, Name: name}, nil,
 				)).To(Equal(name))
 			}
@@ -158,10 +158,10 @@ var _ = Describe("Paths", Ordered, func() {
 		It("Should number a name that a channel or a folder holds", func(
 			ctx SpecContext,
 		) {
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx, x.db, nil, channel.Place{Group: standKey, Name: top.Handle}, nil,
 			)).To(Equal(top.Handle + "_2"))
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx, x.db, nil, channel.Place{Name: stand}, nil,
 			)).To(Equal(stand + "_2"))
 		})
@@ -170,7 +170,7 @@ var _ = Describe("Paths", Ordered, func() {
 			ctx SpecContext,
 		) {
 			composed, decomposed := "caf\u00e9", "cafe\u0301"
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx,
 				x.db,
 				nil,
@@ -182,10 +182,10 @@ var _ = Describe("Paths", Ordered, func() {
 		It("Should step over the promised names", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			promised := set.New(name, name+"_2", top.Handle+"_2")
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx, x.db, nil, channel.Place{Name: name}, promised,
 			)).To(Equal(name + "_3"))
-			Expect(x.svc.FreeName(
+			Expect(x.svc.FreeHandle(
 				ctx,
 				x.db,
 				nil,
@@ -278,7 +278,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(x.keysAt(ctx, x.db, places)).
 				To(ConsistOf(atTop.Key(), inStand.Key()))
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.DeleteManyByNames(ctx, []string{name}, false)
+				return w.DeleteManyByHandles(ctx, []string{name}, false)
 			})).To(Succeed())
 			Expect(x.keysAt(ctx, x.db, places)).To(ConsistOf(inStand.Key()))
 		},
@@ -469,7 +469,7 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).Error().
 					To(MatchError(digits + " does not exist"))
 				named := x.createIn(ctx, UniqueChannelName(), nil)
-				storeName(ctx, x.db, x.svc, named.Key(), digits)
+				storeHandle(ctx, x.db, x.svc, named.Key(), digits)
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).
 					To(Equal(channel.Keys{named.Key()}))
 			},
@@ -575,7 +575,7 @@ var _ = Describe("Stored namesakes", func() {
 				retrieveOrCreate := func(ch channel.Channel) channel.Key {
 					GinkgoHelper()
 					Expect(
-						x.create(ctx, &ch, channel.RetrieveIfNameExists()),
+						x.create(ctx, &ch, channel.RetrieveIfExists()),
 					).To(Succeed())
 					return ch.Key()
 				}
@@ -597,7 +597,7 @@ var _ = Describe("Stored namesakes", func() {
 			byName.RawKey = channel.FreeKey
 			chs := []channel.Channel{byKey, byName}
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+				return w.CreateMany(ctx, &chs, channel.RetrieveIfExists())
 			})).To(Succeed())
 			Expect(channel.KeysFromChannels(chs)).
 				To(Equal(channel.Keys{x.inFolder.Key(), x.atTop.Key()}))
@@ -612,7 +612,7 @@ var _ = Describe("Stored namesakes", func() {
 				byKey.Group = nil
 				chs := []channel.Channel{byKey, byKey}
 				Expect(x.write(ctx, func(w channel.Writer) error {
-					return w.CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+					return w.CreateMany(ctx, &chs, channel.RetrieveIfExists())
 				})).To(MatchError(ContainSubstring(
 					"duplicate channel name 'pt_01' in request",
 				)))
@@ -625,7 +625,7 @@ var _ = Describe("Stored namesakes", func() {
 			renamed := x.atTop
 			renamed.Handle = "pt_03"
 			Expect(
-				x.create(ctx, &renamed, channel.RetrieveIfNameExists()),
+				x.create(ctx, &renamed, channel.RetrieveIfExists()),
 			).To(Succeed())
 			Expect(renamed.Key()).ToNot(Equal(x.atTop.Key()))
 			Expect(renamed.Handle).To(Equal("pt_03"))

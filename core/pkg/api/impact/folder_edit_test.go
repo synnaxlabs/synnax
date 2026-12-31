@@ -56,9 +56,9 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	}
 	createUser := r.createUserWith
 	renameGroup := func(g group.Group, name string) apiimpact.Change {
-		return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+		return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 			Group: g.Key,
-			Name:  name,
+			Handle:  name,
 		}}
 	}
 	moveGroups := func(parent group.Group, folders ...group.Group) apiimpact.Change {
@@ -82,7 +82,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 			Change: change,
 		}))
-		renamed, ok := planned.Variant.(apiimpact.RenameGroupResponse)
+		renamed, ok := planned.Variant.(apiimpact.EditGroupResponse)
 		Expect(ok).To(BeTrue())
 		Expect(renamed.Plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
 		Expect(renamed.Plan.Entries).To(BeEmpty())
@@ -123,7 +123,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		Expect(retrieve(ctx, g).Parent).To(Equal(new(to.ResourceID())))
 	})
 
-	It("Should refuse the apply of a move onto a name that is taken after the plan",
+	It("Should refuse the apply of a move onto a handle that is taken after the plan",
 		func(ctx SpecContext) {
 			g, to := createFolder(ctx, nil), createFolder(ctx, nil)
 			held := createFolder(ctx, &to)
@@ -141,7 +141,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			moved, ok := planned.Variant.(apiimpact.MoveGroupsResponse)
 			Expect(ok).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Group.NewWriter(tx).Rename(ctx, held.Key, g.Name)
+				return layer.Group.NewWriter(tx).ChangeHandle(ctx, held.Key, g.Handle)
 			})).To(Succeed())
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: change,
@@ -149,7 +149,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"a group named "+g.Name+" already exists in the same group",
+					"a group with the handle "+g.Handle+" already exists in the same group",
 				)),
 			))
 			Expect(retrieve(ctx, g).Parent).To(BeNil())
@@ -207,7 +207,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 			Change: change,
 		}))
-		renamed, ok := planned.Variant.(apiimpact.RenameGroupResponse)
+		renamed, ok := planned.Variant.(apiimpact.EditGroupResponse)
 		Expect(ok).To(BeTrue())
 		Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: change,

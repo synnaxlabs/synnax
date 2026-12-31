@@ -217,7 +217,7 @@ var _ = Describe("Deployed program reference changes", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.Channel.NewWriter(tx)
 			renamed := UniqueChannelName()
-			if err := w.Rename(ctx, d.chs[1].Key(), renamed, false); err != nil {
+			if err := w.ChangeHandle(ctx, d.chs[1].Key(), renamed, false); err != nil {
 				return err
 			}
 			return w.Delete(ctx, d.chs[0].Key(), false)

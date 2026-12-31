@@ -192,7 +192,7 @@ func createDep(ctx context.Context, depName string) channel.Channel {
 func deleteDep(ctx context.Context, depName string) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).DeleteManyByNames(ctx, []string{depName}, false)
+		return channelSvc.NewWriter(tx).DeleteManyByHandles(ctx, []string{depName}, false)
 	})).To(Succeed())
 }
 
@@ -1407,7 +1407,7 @@ var _ = Describe("Graph", func() {
 					_, err := channelSvc.NewWriter(tx).Apply(
 						ctx,
 						calc.Key(),
-						channel.NewRenameAction(channel.RenamePayload{Name: "st_renamed"}),
+						channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: "st_renamed"}),
 					)
 					return err
 				})).To(Succeed())
@@ -2175,7 +2175,7 @@ var _ = Describe("Graph", func() {
 		renameFolder := func(ctx SpecContext, key group.Key, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Rename(ctx, key, name)
+				return groupSvc.NewWriter(tx).ChangeHandle(ctx, key, name)
 			})).To(Succeed())
 		}
 		createIn := func(ctx SpecContext, name string, key group.Key) {

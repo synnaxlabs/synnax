@@ -138,10 +138,10 @@ var _ = Describe("Built-in channels", func() {
 		found := warnings(ctx, held.Handle+"_3")
 		Expect(found).To(HaveLen(1))
 		Expect(found[0].Variant).To(Equal(status.VariantWarning))
-		Expect(found[0].Message).To(Equal("Renamed channel"))
+		Expect(found[0].Message).To(Equal("Changed handle of channel"))
 		Expect(found[0].Description).To(Equal(
-			"The Core needs the name " + held.Handle + " for a built-in channel, so " +
-				"the channel " + held.Handle + " is now " + held.Handle + "_3. Update " +
+			"The Core needs the handle " + held.Handle + " for a built-in channel, so " +
+				"the handle of the channel is now " + held.Handle + "_3. Update " +
 				"each calculation, Arc program, and script that names " +
 				held.Handle + ".",
 		))
@@ -216,15 +216,15 @@ var _ = Describe("Built-in channels", func() {
 				Expect(declare(ctx, &ch)).To(Succeed())
 				Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
 				Expect(ch.Group).To(BeNil())
-				Expect(storedFolder(ctx, *held).Name).To(Equal(ch.Handle + suffix))
+				Expect(storedFolder(ctx, *held).Handle).To(Equal(ch.Handle + suffix))
 				Expect(x.stored(ctx, member.Key()).Group).To(HaveValue(Equal(*held)))
 				found := warnings(ctx, ch.Handle+suffix)
 				Expect(found).To(HaveLen(1))
 				Expect(found[0].Variant).To(Equal(status.VariantWarning))
-				Expect(found[0].Message).To(Equal("Renamed folder"))
+				Expect(found[0].Message).To(Equal("Changed handle of folder"))
 				Expect(found[0].Description).To(Equal(
-					"The Core needs the name " + ch.Handle + " for a built-in " +
-						"channel, so the folder " + ch.Handle + " is now " + ch.Handle +
+					"The Core needs the handle " + ch.Handle + " for a built-in " +
+						"channel, so the handle of the folder is now " + ch.Handle +
 						suffix + ". Update each calculation, Arc program, and script " +
 						"that names a channel in the folder by its path.",
 				))
@@ -262,6 +262,7 @@ var _ = Describe("Built-in channels", func() {
 				g := group.Group{
 					Key:    uuid.New(),
 					Name:   name,
+					Handle: name,
 					Scope:  resource.TypeChannel,
 					Parent: &resource.ID{Type: resource.TypeProject, Key: p.String()},
 				}
@@ -274,8 +275,8 @@ var _ = Describe("Built-in channels", func() {
 			store(stand4, ch.Handle+"_2")
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
-			Expect(storedFolder(ctx, first).Name).To(Equal(ch.Handle + "_2"))
-			Expect(storedFolder(ctx, second).Name).To(Equal(ch.Handle + "_3"))
+			Expect(storedFolder(ctx, first).Handle).To(Equal(ch.Handle + "_2"))
+			Expect(storedFolder(ctx, second).Handle).To(Equal(ch.Handle + "_3"))
 			Expect(warnings(ctx, ch.Handle+"_2", ch.Handle+"_3")).To(ConsistOf(
 				HaveField("Name", ch.Handle+"_2"),
 				HaveField("Name", ch.Handle+"_3"),
@@ -289,7 +290,7 @@ var _ = Describe("Built-in channels", func() {
 			inner := x.folder(ctx, ch.Handle, x.folder(ctx, "folder", nil))
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(x.svc.IsBuiltin(ch.Key())).To(BeTrue())
-			Expect(storedFolder(ctx, *inner).Name).To(Equal(ch.Handle))
+			Expect(storedFolder(ctx, *inner).Handle).To(Equal(ch.Handle))
 		})
 	})
 
@@ -334,20 +335,20 @@ var _ = Describe("Built-in channels", func() {
 			Expect(moved.Handle).To(Equal(ch.Handle + "_2"))
 			Expect(moved.Project).To(HaveValue(Equal(stand3.Key)))
 			folder := storedFolder(ctx, g.Key)
-			Expect(folder.Name).To(Equal(g.Name + "_3"))
+			Expect(folder.Handle).To(Equal(g.Handle + "_3"))
 			Expect(folder.Parent).To(HaveValue(Equal(stand4.ResourceID())))
 			because := ContainSubstring(
-				"The Core needs the name " + ch.Handle + " for " + need + ",",
+				"The Core needs the handle " + ch.Handle + " for " + need + ",",
 			)
 			Expect(warnings(ctx, ch.Handle+"_2", ch.Handle+"_3")).To(ConsistOf(
 				And(
 					HaveField("Name", ch.Handle+"_2"),
-					HaveField("Message", "Renamed channel"),
+					HaveField("Message", "Changed handle of channel"),
 					HaveField("Description", because),
 				),
 				And(
 					HaveField("Name", ch.Handle+"_3"),
-					HaveField("Message", "Renamed folder"),
+					HaveField("Message", "Changed handle of folder"),
 					HaveField("Description", because),
 				),
 			))
@@ -378,7 +379,7 @@ var _ = Describe("Built-in channels", func() {
 			Expect(declare(ctx, &old)).To(Succeed())
 			held, folder := hold(ctx, name)
 			Expect(x.write(ctx, func(w channel.Writer) error {
-				return w.RenameBuiltin(ctx, old.Handle, name)
+				return w.ChangeBuiltinHandle(ctx, old.Handle, name)
 			})).To(Succeed())
 			renamed := x.stored(ctx, old.Key())
 			Expect(renamed.Handle).To(Equal(name))
@@ -506,10 +507,10 @@ var _ = Describe("Built-in channels", func() {
 		}),
 	)
 
-	Describe("RenameBuiltin", func() {
+	Describe("ChangeBuiltinHandle", func() {
 		renameBuiltin := func(ctx SpecContext, from, next string) error {
 			return x.write(ctx, func(w channel.Writer) error {
-				return w.RenameBuiltin(ctx, from, next)
+				return w.ChangeBuiltinHandle(ctx, from, next)
 			})
 		}
 
@@ -558,7 +559,7 @@ var _ = Describe("Built-in channels", func() {
 			held := x.folder(ctx, next, nil)
 			Expect(renameBuiltin(ctx, old.Handle, next)).To(Succeed())
 			Expect(keysOf(ctx, next)).To(ConsistOf(old.Key()))
-			Expect(storedFolder(ctx, *held).Name).To(Equal(next + "_2"))
+			Expect(storedFolder(ctx, *held).Handle).To(Equal(next + "_2"))
 		})
 	})
 })

@@ -346,7 +346,7 @@ var _ = Describe("Old API breaker d", func() {
 			Expect(dispatch(AuthedCtx(ctx, r), apichannel.DispatchRequest{
 				Key: ch.Key,
 				Actions: []channel.Action{
-					channel.NewRenameAction(channel.RenamePayload{Name: name}),
+					channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
 				},
 			})).Error().To(Succeed())
 			Expect(retrieveChannel(ctx, ch.Key).Handle).To(Equal(name))

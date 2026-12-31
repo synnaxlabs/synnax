@@ -123,9 +123,9 @@ func named(c Change) []resource.ID {
 			ids = append(ids, group.ResourceID(*v.Group))
 		}
 		return ids
-	case RenameChannelChange:
+	case EditChannelChange:
 		return []resource.ID{channel.ResourceID(v.Channel)}
-	case RenameGroupChange:
+	case EditGroupChange:
 		return []resource.ID{group.ResourceID(v.Group)}
 	case MoveGroupsChange:
 		ids := group.ResourceIDs(v.Groups)
@@ -167,10 +167,10 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: UngroupGroupsResponse{Plan: plan}}
 	case MoveChannelsChange:
 		return Response{Variant: MoveChannelsResponse{Plan: plan}}
-	case RenameChannelChange:
-		return Response{Variant: RenameChannelResponse{Plan: plan}}
-	case RenameGroupChange:
-		return Response{Variant: RenameGroupResponse{Plan: plan}}
+	case EditChannelChange:
+		return Response{Variant: EditChannelResponse{Plan: plan}}
+	case EditGroupChange:
+		return Response{Variant: EditGroupResponse{Plan: plan}}
 	case MoveGroupsChange:
 		return Response{Variant: MoveGroupsResponse{Plan: plan}}
 	case MoveToTierChange:
@@ -604,10 +604,10 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 	switch v := c.Variant.(type) {
 	case MoveChannelsChange:
 		return s.cfg.Tree.Move(v.Channels, v.Group), true
-	case RenameChannelChange:
+	case EditChannelChange:
 		return s.cfg.Tree.ChangeHandle(v.Channel, v.Handle, editsOf(v)...), true
-	case RenameGroupChange:
-		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
+	case EditGroupChange:
+		return s.cfg.Tree.ChangeGroupHandle(v.Group, v.Handle), true
 	case MoveGroupsChange:
 		return s.cfg.Tree.MoveGroups(v.Groups, v.Parent), true
 	case MoveToTierChange:
@@ -617,7 +617,7 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 }
 
 // editsOf returns the edits that c makes to its channel besides the change of its handle.
-func editsOf(c RenameChannelChange) []channel.Action {
+func editsOf(c EditChannelChange) []channel.Action {
 	var edits []channel.Action
 	if c.Name != nil {
 		edits = append(edits, channel.NewSetAction(channel.SetPayload{
@@ -716,7 +716,7 @@ func (s *Service) stopping(
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
 	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange,
-		RenameChannelChange, RenameGroupChange, MoveGroupsChange, MoveToTierChange:
+		EditChannelChange, EditGroupChange, MoveGroupsChange, MoveToTierChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)

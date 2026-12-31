@@ -164,14 +164,14 @@ func (e env) createChannel(
 func (e env) renameChannel(ctx context.Context, k channel.Key, name string) {
 	GinkgoHelper()
 	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channels.NewWriter(tx).Rename(ctx, k, name, false)
+		return e.channels.NewWriter(tx).ChangeHandle(ctx, k, name, false)
 	})).To(Succeed())
 }
 
 func (e env) renameFolder(ctx context.Context, k group.Key, name string) {
 	GinkgoHelper()
 	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.groups.NewWriter(tx).Rename(ctx, k, name)
+		return e.groups.NewWriter(tx).ChangeHandle(ctx, k, name)
 	})).To(Succeed())
 }
 

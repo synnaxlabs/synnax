@@ -175,7 +175,7 @@ var _ = Describe("Service", func() {
 								DataType: telem.Float32T,
 								Virtual:  true,
 							}},
-							RetrieveIfNameExists: true,
+							RetrieveIfExists: true,
 						}
 					}
 					keyed := KeyedCtx(AuthedCtx(ctx, reader), key)
@@ -300,7 +300,7 @@ var _ = Describe("Service", func() {
 			},
 		)
 	})
-	Describe("RetrieveIfNameExists", func() {
+	Describe("RetrieveIfExists", func() {
 		var (
 			existing channel.Channel
 			u        user.User
@@ -311,7 +311,7 @@ var _ = Describe("Service", func() {
 						DataType: existing.DataType,
 						Virtual:  true,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				})
 			}
 		)
@@ -510,7 +510,7 @@ var _ = Describe("Service", func() {
 				return apichannel.DispatchRequest{
 					Key: ch.Key(),
 					Actions: []channel.Action{
-						channel.NewRenameAction(channel.RenamePayload{Name: name}),
+						channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
 					},
 				}
 			}

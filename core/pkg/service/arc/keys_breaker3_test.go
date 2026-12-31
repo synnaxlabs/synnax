@@ -199,7 +199,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 					}
 					w := channelSvc.NewWriter(tx)
 					for _, ch := range held {
-						if err := w.Rename(
+						if err := w.ChangeHandle(
 							cctx, ch.Key(), fmt.Sprintf("kb3_loop_was_%d", n), false,
 						); err != nil {
 							return err

@@ -110,7 +110,7 @@ var _ = Describe("Description", func() {
 		Expect(x.apply(
 			ctx,
 			ch.Key(),
-			channel.NewRenameAction(channel.RenamePayload{Name: UniqueChannelName()}),
+			channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()}),
 			setDescription(strings.Repeat("d", 1025)),
 		)).To(MatchError(validate.ErrValidation))
 		got := x.stored(ctx, ch.Key())
@@ -163,7 +163,7 @@ var _ = Describe("Description", func() {
 		ch := described(UniqueChannelName(), "first")
 		Expect(x.create(ctx, &ch)).To(Succeed())
 		again := described(ch.Handle, "second")
-		Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+		Expect(x.create(ctx, &again, channel.RetrieveIfExists())).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
 		Expect(again.Name).To(Equal("first"))
 		Expect(x.stored(ctx, ch.Key()).Name).To(Equal("first"))

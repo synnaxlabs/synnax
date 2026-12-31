@@ -75,9 +75,7 @@ var _ = Describe("Calculation records breaker", func() {
 	rename := func(ctx SpecContext, key channel.Key) error {
 		_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 			Key: key,
-			Actions: []channel.Action{channel.NewRenameAction(
-				channel.RenamePayload{Name: UniqueChannelName()},
-			)},
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()})},
 		})
 		return err
 	}
@@ -104,7 +102,7 @@ var _ = Describe("Calculation records breaker", func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
-				RetrieveIfNameExists: true,
+				RetrieveIfExists: true,
 			})).Error().To(Succeed())
 			Expect(recordsOf(ctx, out.Key())).To(ConsistOf(c))
 		},
@@ -175,7 +173,7 @@ var _ = Describe("Calculation records breaker", func() {
 						DataType: first.DataType,
 						Virtual:  true,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				},
 			)).Channels[0]
 			Expect(found.Key).To(Equal(first.Key()))

@@ -34,7 +34,7 @@ var _ = Describe("Kept name upgrade", func() {
 	) (channel.Channel, error) {
 		ch := channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
 		err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch, channel.RetrieveIfNameExists())
+			return svc.NewWriter(tx).Create(ctx, &ch, channel.RetrieveIfExists())
 		})
 		return ch, err
 	}
@@ -50,10 +50,10 @@ var _ = Describe("Kept name upgrade", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			// The upgrade writes the name in NFC.
-			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("caf\u00E9"))
+			Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("caf\u00E9"))
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).
-					DeleteManyByNames(ctx, []string{decomposed}, false)
+					DeleteManyByHandles(ctx, []string{decomposed}, false)
 			})).To(Succeed())
 			Expect(l.Channel.NewRetrieve().
 				Where(channel.MatchKeys(stored[0].Key())).
@@ -94,7 +94,7 @@ var _ = Describe("Kept name upgrade", func() {
 			Expect(bound).To(BeNumerically(">", stored[0].Key()))
 			l := MustOpenContext(layer.Open(ctx, n))
 			// The upgrade renames no name that its channels hold in two folders.
-			names := namesOf(ctx, n, stored)
+			names := handlesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))
 			Expect(names[bound]).To(Equal("pt"))
 			sym := MustSucceed(resolver.New(l.Channel, n.DB, nil).Resolve(ctx, "pt"))

@@ -378,7 +378,7 @@ var _ = Describe("RetireIndexes", func() {
 					return err
 				}
 				if stops {
-					gone[index.Key()] = MustSucceed(w.FreeName(ctx, index.Key(), nil))
+					gone[index.Key()] = MustSucceed(w.FreeHandle(ctx, index.Key(), nil))
 				}
 				return w.RetireIndexes(
 					ctx,
@@ -461,7 +461,7 @@ var _ = Describe("RetireIndexes", func() {
 					}
 				}
 				for _, key := range left {
-					gone[key] = MustSucceed(w.FreeName(ctx, key, nil))
+					gone[key] = MustSucceed(w.FreeHandle(ctx, key, nil))
 				}
 				return w.RetireIndexes(ctx, keys, kept, nil, nil, gone)
 			})).To(Succeed())
@@ -486,8 +486,8 @@ var _ = Describe("RetireIndexes", func() {
 			ctx SpecContext,
 		) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				Expect(w.FreeName(ctx, index.Key(), nil)).To(Equal(index.Handle + "_2"))
-				name := MustSucceed(w.FreeName(
+				Expect(w.FreeHandle(ctx, index.Key(), nil)).To(Equal(index.Handle + "_2"))
+				name := MustSucceed(w.FreeHandle(
 					ctx, index.Key(), set.New(index.Handle+"_2", index.Handle+"_4"),
 				))
 				return w.RetireIndexes(
@@ -571,7 +571,7 @@ var _ = Describe("RetireIndexes", func() {
 		mark := func(ctx SpecContext, key channel.Key) (extra channel.Channel) {
 			GinkgoHelper()
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				name, err := w.ExtraName(ctx, key)
+				name, err := w.ExtraHandle(ctx, key)
 				if err != nil {
 					return err
 				}
@@ -969,11 +969,11 @@ var _ = Describe("RetireIndexes", func() {
 		It("Should fail for an index with no record", func(ctx SpecContext) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				missing := bare.Key() + 100
-				Expect(w.ExtraName(ctx, missing)).Error().
+				Expect(w.ExtraHandle(ctx, missing)).Error().
 					To(MatchError(query.ErrNotFound))
 				Expect(w.CreateExtra(ctx, missing)).Error().
 					To(MatchError(query.ErrNotFound))
-				Expect(w.FreeName(ctx, missing, nil)).Error().
+				Expect(w.FreeHandle(ctx, missing, nil)).Error().
 					To(MatchError(query.ErrNotFound))
 				return nil
 			})).To(Succeed())

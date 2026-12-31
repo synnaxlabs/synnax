@@ -1059,7 +1059,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					before := hash(ctx)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channels.NewWriter(tx).Rename(
+						return channels.NewWriter(tx).ChangeHandle(
 							ctx,
 							f.value.Key(),
 							UniqueChannelName(),

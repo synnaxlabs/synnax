@@ -114,7 +114,7 @@ var _ = Describe("Check: the channel for the marks of an imported Arc", func() {
 		// The data of the time channel of Stand A moves to Stand B.
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
-			if err := w.Rename(ctx, pressures[0], "flow", false); err != nil {
+			if err := w.ChangeHandle(ctx, pressures[0], "flow", false); err != nil {
 				return err
 			}
 			return w.SetGroup(ctx, &stands[1], pressures[0])

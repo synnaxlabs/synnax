@@ -330,7 +330,7 @@ var _ = Describe("Dashes", func() {
 			db,
 			resource.ID{Type: resource.TypeChannel, Key: "1"},
 			"tank-pt",
-			v1.ReasonClash,
+			v1.ReasonRepeat,
 		)).To(Succeed())
 		renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
 			1: {Name: "tank-pt_2", DataType: telem.Float64T},
@@ -349,7 +349,7 @@ var _ = Describe("Dashes", func() {
 			db,
 			resource.ID{Type: resource.TypeChannel, Key: "2"},
 			"my_x",
-			v1.ReasonClash,
+			v1.ReasonRepeat,
 		)).To(Succeed())
 		channels := map[v1.Key]v1.TextChannel{
 			1: {Name: "my_x", DataType: telem.Float64T},

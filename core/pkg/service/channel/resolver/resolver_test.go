@@ -361,7 +361,7 @@ var _ = Describe("NewConsistent", func() {
 			Expect(r.Resolve(ctx, "consistent_resolver_ch")).
 				To(HaveField("ID", int(ch.Key())))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(
+				return svc.NewWriter(tx).ChangeHandle(
 					ctx, ch.Key(), "consistent_resolver_ch_renamed", false,
 				)
 			})).To(Succeed())
@@ -404,7 +404,7 @@ var _ = Describe("NewConsistent", func() {
 		Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 			To(HaveField("Name", "consistent_resolver_ch"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(
+			return svc.NewWriter(tx).ChangeHandle(
 				ctx, ch.Key(), "consistent_resolver_ch_by_key", false,
 			)
 		})).To(Succeed())

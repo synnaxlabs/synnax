@@ -233,9 +233,9 @@ var _ = Describe("Channel moves", Ordered, func() {
 
 	Describe("Rename", func() {
 		renameChannel := func(k channel.Key, name string) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: k,
-				Name:    name,
+				Handle:    name,
 			}}
 		}
 		nameOf := func(ctx SpecContext, k channel.Key) string {
@@ -267,7 +267,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 				AuthedCtx(ctx, u),
 				apiimpact.PlanRequest{Change: change},
 			))
-			renamed, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			renamed, ok := res.Variant.(apiimpact.EditChannelResponse)
 			Expect(ok).To(BeTrue())
 			Expect(renamed.Plan.Records).To(Equal([]resource.ID{
 				channel.ResourceID(live.Key()),
@@ -292,17 +292,17 @@ var _ = Describe("Channel moves", Ordered, func() {
 			name, description := UniqueChannelName(), "Inlet pressure"
 			dt := telem.Float64T
 			Expect(live.DataType).ToNot(Equal(dt))
-			change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+			change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel:     live.Key(),
-				Name:        name,
-				Description: &description,
+				Handle:        name,
+				Name: &description,
 				DataType:    &dt,
 			}}
 			res := MustSucceed(answer(
 				AuthedCtx(ctx, u),
 				apiimpact.PlanRequest{Change: change},
 			))
-			planned, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			planned, ok := res.Variant.(apiimpact.EditChannelResponse)
 			Expect(ok).To(BeTrue())
 			MustSucceed(applyAnswer(
 				AuthedCtx(ctx, u),
@@ -356,7 +356,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 		// renamed returns the plan of the rename that res carries.
 		renamed := func(res apiimpact.Response) impact.Plan {
 			GinkgoHelper()
-			r, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			r, ok := res.Variant.(apiimpact.EditChannelResponse)
 			Expect(ok).To(BeTrue())
 			return r.Plan
 		}
@@ -463,9 +463,9 @@ var _ = Describe("Channel moves", Ordered, func() {
 				from, folder, _ group.Group,
 			) (apiimpact.Change, string) {
 				name := UniqueChannelName()
-				return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+				return apiimpact.Change{Variant: apiimpact.EditGroupChange{
 					Group: folder.Key,
-					Name:  name,
+					Handle:  name,
 				}}, from.Name + "." + name
 			}),
 			Entry("of a move into a folder", func(

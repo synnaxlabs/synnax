@@ -13,6 +13,7 @@ package testutil
 import (
 	"context"
 	"crypto/rand"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -20,9 +21,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// UniqueChannelName returns a random channel handle.
+// UniqueChannelName returns a random handle, which a channel, a folder, or a record can
+// have. A folder with it as its name gets it as its handle too.
 func UniqueChannelName() string {
-	return "test_ch_" + rand.Text()
+	return "test_ch_" + strings.ToLower(rand.Text())
 }
 
 // Names returns the handles of channels, in order.

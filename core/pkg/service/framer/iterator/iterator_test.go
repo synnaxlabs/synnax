@@ -1133,7 +1133,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					}))
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						w := channelSvc.NewWriter(tx)
-						if err := w.Rename(
+						if err := w.ChangeHandle(
 							ctx,
 							base.Key(),
 							"calc_circ_old",
@@ -1141,7 +1141,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						); err != nil {
 							return err
 						}
-						return w.Rename(ctx, calcB.Key(), "calc_circ_base", false)
+						return w.ChangeHandle(ctx, calcB.Key(), "calc_circ_base", false)
 					})).To(Succeed())
 
 					// Opening an iterator over the now-cyclic channel should fail.

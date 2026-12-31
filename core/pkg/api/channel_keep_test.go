@@ -39,12 +39,12 @@ type keepChange struct {
 var (
 	keepRename = keepChange{
 		dispatch: func(_ group.Group, name string) channel.Action {
-			return channel.NewRenameAction(channel.RenamePayload{Name: name})
+			return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
 		},
 		impact: func(ch channel.Channel, _ group.Group, name string) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: ch.Key(),
-				Name:    name,
+				Handle:    name,
 			}}
 		},
 	}
@@ -178,7 +178,7 @@ var _ = Describe(
 func planToken(res apiimpact.Response) string {
 	GinkgoHelper()
 	switch v := res.Variant.(type) {
-	case apiimpact.RenameChannelResponse:
+	case apiimpact.EditChannelResponse:
 		return v.Plan.Token
 	case apiimpact.MoveChannelsResponse:
 		return v.Plan.Token

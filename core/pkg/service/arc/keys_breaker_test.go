@@ -123,7 +123,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		Eventually(deployed(ctx, key)).Should(Equal(want(old, out)))
 		first := retrieveTask(ctx, db, tk).ConfigHash
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Rename(ctx, old.Key(), "kb_rn_was", false)
+			return channelSvc.NewWriter(tx).ChangeHandle(ctx, old.Key(), "kb_rn_was", false)
 		})).To(Succeed())
 		fresh := newChannel(ctx, "kb_rn_in")
 		Expect(deploy(ctx, key)).To(Equal(tk))

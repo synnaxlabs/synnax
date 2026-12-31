@@ -198,7 +198,7 @@ var _ = Describe("Service", Ordered, func() {
 			}))
 			fail(&holder)
 			holders[id.Type] = holder
-			Expect(svc.Prepare(ctx, svc.Rename(ch.Key(), UniqueChannelName()))).
+			Expect(svc.Prepare(ctx, svc.ChangeHandle(ch.Key(), UniqueChannelName()))).
 				Error().To(MatchError(errRead))
 		},
 			Entry("its text", func(h *tree.TextHolder) {
@@ -573,7 +573,7 @@ var _ = Describe("Service", Ordered, func() {
 				plan := MustSucceed(planUngroup(ctx, nil, f))
 				e.renameChannel(ctx, held.Key(), ch.Handle)
 				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
-					"0.name: a channel named " + ch.Handle +
+					"0.handle: a channel with the handle " + ch.Handle +
 						" already exists in the same group",
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))

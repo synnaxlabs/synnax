@@ -188,7 +188,7 @@ var _ = Describe("Text corpus", func() {
 					db,
 					resource.ID{Type: resource.TypeChannel, Key: key.String()},
 					r[0],
-					v1.ReasonSeparator,
+					v1.ReasonFormat,
 				)).To(Succeed())
 			}
 			renames := MustSucceed(v1.TextRename(db, channels))

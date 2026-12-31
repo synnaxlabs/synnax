@@ -94,8 +94,8 @@ const (
 	deleteChange      = "delete_groups"
 	ungroupChange     = "ungroup_groups"
 	moveChange        = "move_channels"
-	editChannelChange       = "edit_channel"
-	changeGroupHandleChange = "change_group_handle"
+	editChannelChange = "edit_channel"
+	editGroupChange   = "edit_group"
 	moveGroupsChange  = "move_groups"
 	moveToTierChange  = "move_to_tier"
 )

@@ -405,10 +405,10 @@ var _ = Describe("Channels in projects", func() {
 			held := createTop(ctx, UniqueChannelName(), stand4)
 			ch := createTop(ctx, held.Handle, stand3)
 			Expect(moveToTop(ctx, &stand4.Key, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Handle + " already exists",
+				"0.handle: a channel with the handle " + held.Handle + " already exists",
 			))
 			Expect(moveToTop(ctx, nil, ch.Key())).To(MatchError(
-				"0.name: a channel named " + held.Handle +
+				"0.handle: a channel with the handle " + held.Handle +
 					" already exists in a project",
 			))
 			Expect(x.stored(ctx, ch.Key()).Project).To(Equal(&stand3.Key))
@@ -471,10 +471,10 @@ var _ = Describe("Channels in projects", func() {
 		It("Should find the channel of the project by name", func(ctx SpecContext) {
 			ch3 := createTop(ctx, name, stand3)
 			found := inProject(name, &stand3.Key)
-			Expect(x.create(ctx, &found, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(x.create(ctx, &found, channel.RetrieveIfExists())).To(Succeed())
 			Expect(found.Key()).To(Equal(ch3.Key()))
 			made := inProject(name, &stand4.Key)
-			Expect(x.create(ctx, &made, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(x.create(ctx, &made, channel.RetrieveIfExists())).To(Succeed())
 			Expect(made.Key()).ToNot(Equal(ch3.Key()))
 			Expect(made.Project).To(HaveValue(Equal(stand4.Key)))
 		})

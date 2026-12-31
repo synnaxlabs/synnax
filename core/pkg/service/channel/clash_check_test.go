@@ -62,7 +62,7 @@ var _ = Describe("Clash checks", func() {
 		return p.Path
 	}
 
-	It("Should refuse a stored channel's name with a UniqueError naming it", func(
+	It("Should refuse a stored channel's handle with a UniqueError naming it", func(
 		ctx SpecContext,
 	) {
 		first := virtual(UniqueChannelName())
@@ -74,9 +74,9 @@ var _ = Describe("Clash checks", func() {
 			virtual(UniqueChannelName()),
 			virtual(first.Handle),
 		})
-		Expect(pathOf(err)).To(Equal([]string{"1", "name"}))
+		Expect(pathOf(err)).To(Equal([]string{"1", "handle"}))
 		Expect(clashOf(err)).To(Equal(gorp.UniqueError{
-			Space:  "namespace.channel",
+			Space:  "handle.group.channel",
 			Holder: gorp.NewTarget("channel", stored.Key()),
 			Value:  group.Sibling{Name: first.Handle},
 			Held:   group.Sibling{Name: first.Handle},
@@ -93,8 +93,8 @@ var _ = Describe("Clash checks", func() {
 			virtual(name),
 		})
 		// The request's own check refuses it before Allocate.
-		Expect(pathOf(err)).To(Equal([]string{"2", "name"}))
-		Expect(err).To(MatchError(ContainSubstring("duplicate channel name")))
+		Expect(pathOf(err)).To(Equal([]string{"2", "handle"}))
+		Expect(err).To(MatchError(ContainSubstring("duplicate channel handle")))
 	})
 
 	It("Should refuse a channel named as a folder made earlier in the transaction",

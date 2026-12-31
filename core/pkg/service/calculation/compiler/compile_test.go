@@ -248,7 +248,7 @@ var _ = Describe("Compile", func() {
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).DeleteManyByNames(
+				return channelSvc.NewWriter(tx).DeleteManyByHandles(
 					ctx, []string{"on", "write"}, false,
 				)
 			})).To(Succeed())

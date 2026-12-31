@@ -320,12 +320,12 @@ var _ = Describe("Status", func() {
 				d.base.Handle = UniqueChannelName()
 				commit(ctx, func(tx gorp.Tx) error {
 					w := svcs.Channel.NewWriter(tx)
-					if err := w.Rename(
+					if err := w.ChangeHandle(
 						ctx, d.base.Key(), d.base.Handle, false,
 					); err != nil {
 						return err
 					}
-					return w.Rename(ctx, dependent.Key(), name, false)
+					return w.ChangeHandle(ctx, dependent.Key(), name, false)
 				})
 			}, "circular"),
 			Entry("for a renamed input", func(ctx context.Context, d *divider) {

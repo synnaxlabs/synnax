@@ -197,7 +197,7 @@ var _ = Describe("Writer", func() {
 				for _, c := range []*channel.Channel{&ch, &again} {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Create(ctx, c, channel.RetrieveIfNameExists())
+							Create(ctx, c, channel.RetrieveIfExists())
 					})).To(Succeed())
 					Expect(c.Key().Assigned()).To(BeTrue())
 					Expect(c.Key().Free()).To(Equal(free))
@@ -284,7 +284,7 @@ var _ = Describe("Writer", func() {
 					ch.Handle = existingName
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Create(ctx, &ch, channel.RetrieveIfNameExists())
+							Create(ctx, &ch, channel.RetrieveIfExists())
 					})).To(Succeed())
 					Expect(ch.Handle).To(Equal(existingName))
 
@@ -365,7 +365,7 @@ var _ = Describe("Writer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := svc.NewWriter(tx)
 					for i, k := range keys {
-						if err := w.Rename(ctx, k, names[i], false); err != nil {
+						if err := w.ChangeHandle(ctx, k, names[i], false); err != nil {
 							return err
 						}
 					}
@@ -395,13 +395,13 @@ var _ = Describe("Writer", func() {
 					first, second := UniqueChannelName(), UniqueChannelName()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						w := svc.NewWriter(tx)
-						if err := w.Rename(ctx, keys[0], first, false); err != nil {
+						if err := w.ChangeHandle(ctx, keys[0], first, false); err != nil {
 							return err
 						}
 						if err := w.Create(ctx, &created); err != nil {
 							return err
 						}
-						return w.Rename(ctx, created.Key(), second, false)
+						return w.ChangeHandle(ctx, created.Key(), second, false)
 					})).To(Succeed())
 					var res []channel.Channel
 					Expect(svc.NewRetrieve().
@@ -588,9 +588,7 @@ var _ = Describe("Writer", func() {
 		It("Should refuse a rename through Apply of a stored channel with none", func(
 			ctx SpecContext,
 		) {
-			Expect(x.apply(ctx, storeUntyped(ctx, 9002), channel.NewRenameAction(
-				channel.RenamePayload{Name: UniqueChannelName()},
-			))).To(refused)
+			Expect(x.apply(ctx, storeUntyped(ctx, 9002), channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: UniqueChannelName()}))).To(refused)
 		})
 
 		It("Should move a stored channel with none off its name with Rename", func(

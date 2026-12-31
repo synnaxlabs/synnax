@@ -290,7 +290,7 @@ var _ = Describe("NewLSP", func() {
 		Expect(client.Diagnostics()).To(BeEmpty())
 
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Rename(ctx, folder.Key, "lsp_plant")
+			return groupSvc.NewWriter(tx).ChangeHandle(ctx, folder.Key, "lsp_plant")
 		})).To(Succeed())
 
 		Eventually(client.Diagnostics).Should(ConsistOf(WithTransform(

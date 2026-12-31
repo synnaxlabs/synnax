@@ -264,7 +264,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			defer stop()
 			name := UniqueChannelName()
 			Expect(
-				apply(ctx, svc.Rename(ch.Key(), name), nil, impact.ApplyOptions{}),
+				apply(ctx, svc.ChangeHandle(ch.Key(), name), nil, impact.ApplyOptions{}),
 			).To(Succeed())
 			Expect(expression(ctx, calc.Key)).To(Equal("return " + name))
 			Expect(recomputed).To(BeEmpty())
@@ -285,12 +285,12 @@ var _ = Describe("Text pass", Ordered, func() {
 			name := UniqueChannelName()
 			var pass *tree.TextPass
 			if prepared {
-				pass = MustSucceed(svc.Prepare(ctx, svc.Rename(ch.Key(), name)))
+				pass = MustSucceed(svc.Prepare(ctx, svc.ChangeHandle(ch.Key(), name)))
 			}
 			planned := MustSucceed(svc.Plan(
 				ctx,
 				db,
-				svc.Rename(ch.Key(), name),
+				svc.ChangeHandle(ch.Key(), name),
 				pass,
 				impact.PlanOptions{},
 			))
@@ -301,7 +301,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(
 				apply(
 					ctx,
-					svc.Rename(ch.Key(), name),
+					svc.ChangeHandle(ch.Key(), name),
 					pass,
 					impact.ApplyOptions{Token: planned.Token},
 				),
@@ -328,7 +328,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				ch := createIn(ctx, f)
 				a := createArc(ctx, fn32(prefix+ch.Handle))
 				calc := createCalculation(ctx, "return "+prefix+ch.Handle)
-				planned := edit(ctx, svc.Rename(ch.Key(), name))
+				planned := edit(ctx, svc.ChangeHandle(ch.Key(), name))
 				Expect(planned.Entries).To(ConsistOf(
 					updateText(a),
 					updateText(calculation.ResourceID(calc.Key)),
@@ -353,7 +353,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn(ch.Handle))
 			name := UniqueChannelName()
-			pass, planned := prepare(ctx, svc.Rename(ch.Key(), name))
+			pass, planned := prepare(ctx, svc.ChangeHandle(ch.Key(), name))
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
 			picks := map[resource.ID]impact.Effect{a: impact.EffectKeep}
 			refused := SatisfyAll(
@@ -361,13 +361,13 @@ var _ = Describe("Text pass", Ordered, func() {
 				MatchError(ContainSubstring("entry "+a.String()+" cannot take keep")),
 			)
 			Expect(svc.Plan(
-				ctx, db, svc.Rename(ch.Key(), name), pass,
+				ctx, db, svc.ChangeHandle(ch.Key(), name), pass,
 				impact.PlanOptions{Picks: picks},
 			)).Error().To(refused)
 			Expect(
 				apply(
 					ctx,
-					svc.Rename(ch.Key(), name),
+					svc.ChangeHandle(ch.Key(), name),
 					pass,
 					impact.ApplyOptions{Token: planned.Token, Picks: picks},
 				),
@@ -383,7 +383,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			broken := "func a() f64 {\n    return " + f.Name + "." + ch.Handle + " +\n"
 			a := createArc(ctx, broken)
 			name := UniqueChannelName()
-			planned := edit(ctx, svc.Rename(ch.Key(), name))
+			planned := edit(ctx, svc.ChangeHandle(ch.Key(), name))
 			Expect(planned.Entries).To(ConsistOf(updateText(a, impact.NoteUnparsed)))
 			Expect(arcText(ctx, a)).
 				To(Equal("func a() f64 {\n    return " + f.Name + "." + name + " +\n"))
@@ -395,7 +395,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				ch, a := quoted(ctx, f)
 				createData(ctx, ch.Handle, nil)
 				name := UniqueChannelName()
-				planned := edit(ctx, svc.Rename(ch.Key(), name))
+				planned := edit(ctx, svc.ChangeHandle(ch.Key(), name))
 				Expect(planned.Entries).To(ConsistOf(updateText(a)))
 				Expect(arcText(ctx, a)).To(Equal(fn32("'" + f.Name + "." + name + "'")))
 			})
@@ -407,7 +407,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				return "func a() f32 {\n    " + name + " := 1.0\n    return " + ref + "\n}"
 			}
 			a := createArc(ctx, src(ch.Handle))
-			planned := edit(ctx, svc.Rename(ch.Key(), name))
+			planned := edit(ctx, svc.ChangeHandle(ch.Key(), name))
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(src("'" + name + "'")))
 		})
@@ -552,7 +552,7 @@ var _ = Describe("Text pass", Ordered, func() {
 
 	Describe("Channel dispatch", func() {
 		rename := func(name string) channel.Action {
-			return channel.NewRenameAction(channel.RenamePayload{Name: name})
+			return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
 		}
 		setGroup := func(g group.Group) channel.Action {
 			return channel.NewSetAction(channel.SetPayload{
@@ -639,7 +639,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		) {
 			f := createFolder(ctx, spaced(), nil)
 			ch, id := quoted(ctx, f)
-			e := svc.RenameGroup(f.Key, spaced())
+			e := svc.ChangeGroupHandle(f.Key, spaced())
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
 				p, err := svc.Apply(ctx, tx, e, nil, impact.ApplyOptions{
 					Picks: map[resource.ID]impact.Effect{
@@ -664,7 +664,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			}
 			a := createArc(ctx, fn(body(f.Name)))
 			name := UniqueChannelName()
-			planned := edit(ctx, svc.RenameGroup(f.Key, name))
+			planned := edit(ctx, svc.ChangeGroupHandle(f.Key, name))
 			Expect(planned.Entries).To(ContainElement(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(fn(body(name))))
 		})
@@ -701,7 +701,7 @@ var _ = Describe("Text pass", Ordered, func() {
 						return svc.DispatchGroup(ctx, tx, "dk", f.Key, pass, act)
 					})).To(Succeed())
 				} else {
-					planned := edit(ctx, svc.RenameGroup(f.Key, prefix+name))
+					planned := edit(ctx, svc.ChangeGroupHandle(f.Key, prefix+name))
 					Expect(planned.Entries).To(ConsistOf(updateText(a)))
 				}
 				Expect(arcText(ctx, a)).To(Equal(fn(fmt.Sprintf(path, name, ch.Handle))))
@@ -719,7 +719,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			ch, a := quoted(ctx, u)
 			namesake := createData(ctx, ch.Handle, nil)
 			name := UniqueChannelName()
-			planned := edit(ctx, svc.RenameGroup(u.Key, name))
+			planned := edit(ctx, svc.ChangeGroupHandle(u.Key, name))
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(fn32("'" + name + "." + ch.Handle + "'")))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
@@ -738,7 +738,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				u := createFolder(ctx, spaced(), &f)
 				ch, a := quoted(ctx, u)
 				name := UniqueChannelName()
-				planned := edit(ctx, svc.RenameGroup(f.Key, name))
+				planned := edit(ctx, svc.ChangeGroupHandle(f.Key, name))
 				Expect(planned.Entries).To(ConsistOf(updateText(a)))
 				Expect(arcText(ctx, a)).
 					To(Equal(fn32("'" + name + "." + u.Name + "." + ch.Handle + "'")))
@@ -764,7 +764,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			dead := deleteShown(ctx, f)
 			a := createArc(ctx, fn("'"+f.Name+"."+dead.Handle+"'"))
 			name := spaced()
-			planned := edit(ctx, svc.RenameGroup(f.Key, name))
+			planned := edit(ctx, svc.ChangeGroupHandle(f.Key, name))
 			Expect(planned.Entries).To(ContainElement(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(fn("'" + name + "." + dead.Handle + "'")))
 		})
@@ -973,9 +973,9 @@ var _ = Describe("Text pass", Ordered, func() {
 		planRename := func(ctx SpecContext, k channel.Key) impact.Plan {
 			GinkgoHelper()
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.Rename(k, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeHandle(k, name)))
 			return MustSucceed(
-				svc.Plan(ctx, db, svc.Rename(k, name), pass, impact.PlanOptions{}),
+				svc.Plan(ctx, db, svc.ChangeHandle(k, name), pass, impact.PlanOptions{}),
 			)
 		}
 
@@ -1031,7 +1031,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			} else {
 				name := UniqueChannelName()
 				Expect(
-					apply(ctx, svc.Rename(top.Key(), name), nil, impact.ApplyOptions{}),
+					apply(ctx, svc.ChangeHandle(top.Key(), name), nil, impact.ApplyOptions{}),
 				).To(Succeed())
 			}
 			Expect(arcText(ctx, a)).To(Equal(src(ch.Handle)))
@@ -1069,11 +1069,11 @@ var _ = Describe("Text pass", Ordered, func() {
 			ch := createIn(ctx, &f)
 			a := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			name := UniqueChannelName()
-			pass, planned := prepare(ctx, svc.Rename(ch.Key(), name))
+			pass, planned := prepare(ctx, svc.ChangeHandle(ch.Key(), name))
 			later := createArc(ctx, fn(f.Name+"."+ch.Handle))
 			err := apply(
 				ctx,
-				svc.Rename(ch.Key(), name),
+				svc.ChangeHandle(ch.Key(), name),
 				pass,
 				impact.ApplyOptions{Token: planned.Token},
 			)
@@ -1088,7 +1088,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn(ch.Handle))
 			name := UniqueChannelName()
-			pass, planned := prepare(ctx, svc.Rename(ch.Key(), name))
+			pass, planned := prepare(ctx, svc.ChangeHandle(ch.Key(), name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Arc.NewWriter(tx).EditText(ctx, arcKey(a), []text.Edit{
 					{Start: 0, End: 0, Text: "// note\n"},
@@ -1097,7 +1097,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(
 				apply(
 					ctx,
-					svc.Rename(ch.Key(), name),
+					svc.ChangeHandle(ch.Key(), name),
 					pass,
 					impact.ApplyOptions{Token: planned.Token},
 				),
@@ -1111,11 +1111,11 @@ var _ = Describe("Text pass", Ordered, func() {
 			later := UniqueChannelName()
 			a := createArc(ctx, fn(f.Name+"."+later))
 			name := UniqueChannelName()
-			pass := MustSucceed(svc.Prepare(ctx, svc.RenameGroup(f.Key, name)))
+			pass := MustSucceed(svc.Prepare(ctx, svc.ChangeGroupHandle(f.Key, name)))
 			createData(ctx, later, &f)
 			planned := MustSucceed(
 				svc.Plan(
-					ctx, db, svc.RenameGroup(f.Key, name), pass, impact.PlanOptions{},
+					ctx, db, svc.ChangeGroupHandle(f.Key, name), pass, impact.PlanOptions{},
 				),
 			)
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
@@ -1142,9 +1142,9 @@ var _ = Describe("Text pass", Ordered, func() {
 		})).To(Succeed())
 		Eventually(done).Should(Receive(BeNil()))
 		name := UniqueChannelName()
-		pass := MustSucceed(svc.Prepare(ctx, svc.Rename(ch.Key(), name)))
+		pass := MustSucceed(svc.Prepare(ctx, svc.ChangeHandle(ch.Key(), name)))
 		Expect(MustSucceed(
-			svc.Plan(ctx, db, svc.Rename(ch.Key(), name), pass, impact.PlanOptions{}),
+			svc.Plan(ctx, db, svc.ChangeHandle(ch.Key(), name), pass, impact.PlanOptions{}),
 		).Entries).To(ConsistOf(updateText(a.ResourceID())))
 	})
 })

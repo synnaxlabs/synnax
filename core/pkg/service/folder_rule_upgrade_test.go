@@ -27,7 +27,7 @@ var _ = Describe("Folder rule upgrade", func() {
 			f, rigs := folder(stored), folder("Rigs")
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, f, rigs)
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(folderName(ctx, n, f.Key)).To(Equal(upgraded))
+			Expect(folderOf(ctx, n, f.Key).Handle).To(Equal(upgraded))
 			parent := group.ResourceID(rigs.Key)
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, &parent, f.Key)

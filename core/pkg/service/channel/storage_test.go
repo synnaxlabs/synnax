@@ -92,7 +92,7 @@ var _ = Describe("Storage", func() {
 				SatisfyAny(liveKey(chs[0].Key()), liveKey(chs[1].Key())),
 			))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(svc.NewWriter(tx).DeleteManyByNames(ctx, names, false)).
+				Expect(svc.NewWriter(tx).DeleteManyByHandles(ctx, names, false)).
 					To(Succeed())
 				saved := pendingDrops(ctx, tx)
 				Expect(saved).To(HaveLen(1))

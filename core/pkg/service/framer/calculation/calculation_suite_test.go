@@ -174,7 +174,7 @@ func rename(ctx context.Context, ch channel.Channel) string {
 func renameTo(ctx context.Context, ch channel.Channel, name string) {
 	GinkgoHelper()
 	commit(ctx, func(tx gorp.Tx) error {
-		return svcs.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+		return svcs.Channel.NewWriter(tx).ChangeHandle(ctx, ch.Key(), name, false)
 	})
 }
 

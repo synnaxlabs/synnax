@@ -115,7 +115,7 @@ var _ = Describe("Calculation records checks", func() {
 						DataType: out.DataType,
 						Virtual:  true,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				},
 			)).Channels[0]
 			Expect(found.Key).To(Equal(out.Key()))

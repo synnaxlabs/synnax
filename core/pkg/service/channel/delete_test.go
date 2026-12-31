@@ -169,7 +169,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 				return w.CreateMany(ctx, &chs)
 			})).To(Succeed())
 			Expect(write(ctx, func(w channel.Writer) error {
-				return w.DeleteManyByNames(
+				return w.DeleteManyByHandles(
 					ctx,
 					[]string{prefix + "_a", prefix + "_.*", prefix + "_c"},
 					false,
@@ -201,7 +201,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 				)
 			}),
 			Entry("by name", func(ctx context.Context, tx gorp.Tx) error {
-				return svc.NewWriter(tx).DeleteManyByNames(
+				return svc.NewWriter(tx).DeleteManyByHandles(
 					ctx,
 					[]string{UniqueChannelName(), UniqueChannelName()},
 					false,
@@ -571,7 +571,7 @@ func deleteNames(
 	w channel.Writer,
 	channels ...channel.Channel,
 ) error {
-	return w.DeleteManyByNames(ctx, Names(channels), false)
+	return w.DeleteManyByHandles(ctx, Names(channels), false)
 }
 
 // deleteEach deletes channels by their keys, in a delete each.

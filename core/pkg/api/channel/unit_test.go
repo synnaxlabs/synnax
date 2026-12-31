@@ -107,7 +107,7 @@ var _ = Describe("Unit", func() {
 					Virtual:  true,
 					Unit:     "bar",
 				}},
-				RetrieveIfNameExists: true,
+				RetrieveIfExists: true,
 			},
 		))
 		Expect(res.Channels).To(HaveExactElements(SatisfyAll(

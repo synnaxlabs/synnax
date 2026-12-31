@@ -341,7 +341,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
+					return svc.NewWriter(tx).ChangeHandle(ctx, live.Key(), dead.Handle, false)
 				})).To(Succeed())
 				keys := []channel.Key{live.Key()}
 				Expect(svc.Heals(ctx, db, keys, toFolder(&g.Key))).To(BeEmpty())
@@ -365,7 +365,7 @@ var _ = Describe("Heal", func() {
 				))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := svc.NewWriter(tx)
-					if err := w.Rename(ctx, live.Key(), dead.Handle, false); err != nil {
+					if err := w.ChangeHandle(ctx, live.Key(), dead.Handle, false); err != nil {
 						return err
 					}
 					return w.Heal(ctx, nil, live.Key())
@@ -524,7 +524,7 @@ var _ = Describe("Heal", func() {
 			del(ctx, dead.Key())
 			live := create(ctx, UniqueChannelName(), g)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, live.Key(), dead.Handle, false)
 			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
@@ -552,7 +552,7 @@ var _ = Describe("Heal", func() {
 				del(ctx, dead.Key())
 				live := create(ctx, UniqueChannelName(), g)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Handle, false)
+					return svc.NewWriter(tx).ChangeHandle(ctx, live.Key(), dead.Handle, false)
 				})).To(Succeed())
 				again := channel.Channel{
 					Handle:     dead.Handle,
@@ -562,7 +562,7 @@ var _ = Describe("Heal", func() {
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).
-						Create(ctx, &again, channel.RetrieveIfNameExists())
+						Create(ctx, &again, channel.RetrieveIfExists())
 				})).To(Succeed())
 				Expect(again.Key()).To(Equal(live.Key()))
 				Expect(held(ctx, display)).To(Equal(dead.Key()))

@@ -104,7 +104,7 @@ var _ = Describe("Create request of a v0.62 client", func() {
 			) {
 				name := UniqueChannelName()
 				req := decode(codec, entry(name, telem.Float32T, false, 0))
-				Expect(req.RetrieveIfNameExists).To(BeTrue())
+				Expect(req.RetrieveIfExists).To(BeTrue())
 				res := MustSucceed(createChannels(AuthedCtx(ctx, u), req))
 				Expect(res.Channels).To(ConsistOf(SatisfyAll(
 					HaveField("Name", name),

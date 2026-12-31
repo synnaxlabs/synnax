@@ -152,7 +152,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			dead := deleteHeld(ctx, channel.Channel{})
 			ch := create(ctx, channel.Channel{})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, ch.Key(), dead.Handle, false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, ch.Key(), dead.Handle, false)
 			})).To(Succeed())
 			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})

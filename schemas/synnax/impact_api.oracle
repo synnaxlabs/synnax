@@ -83,7 +83,7 @@ Change union on type {
             the Core refuses one of the three, none changes.
         """
     }
-    change_group_handle {
+    edit_group {
         group  group.Key {
             @doc value "is the channel folder to change."
         }
@@ -172,7 +172,7 @@ Response union on type {
 
         @doc value "answers an edit of a channel."
     }
-    change_group_handle {
+    edit_group {
         plan impact.Plan {
             @doc value "is the plan of the change."
         }

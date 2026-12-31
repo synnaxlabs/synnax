@@ -183,7 +183,7 @@ var _ = Describe("CompileConsistent", func() {
 		rename := func(ctx context.Context, k channel.Key, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, k, name, false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, k, name, false)
 			})).To(Succeed())
 		}
 

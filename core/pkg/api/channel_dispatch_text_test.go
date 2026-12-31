@@ -56,7 +56,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			req := apichannel.DispatchRequest{
 				Key: ch.Key(),
 				Actions: []channel.Action{
-					channel.NewRenameAction(channel.RenamePayload{Name: name}),
+					channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
 					channel.NewSetAction(channel.SetPayload{
 						Path:  []string{"group"},
 						Value: to.Key.String(),

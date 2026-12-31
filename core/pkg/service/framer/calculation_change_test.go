@@ -68,7 +68,7 @@ var _ = Describe("Calculations while others change", func() {
 	rename := func(ctx SpecContext, e env, key channel.Key, name string) {
 		GinkgoHelper()
 		Expect(e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.cfg.Channel.NewWriter(tx).Rename(ctx, key, name, false)
+			return e.cfg.Channel.NewWriter(tx).ChangeHandle(ctx, key, name, false)
 		})).To(Succeed())
 	}
 	edit := func(ctx SpecContext, e env, name, expression string) {

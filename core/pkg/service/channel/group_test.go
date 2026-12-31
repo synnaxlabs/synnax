@@ -78,7 +78,7 @@ var _ = Describe("Group", Ordered, func() {
 	It("Should delete a free channel by name", func(ctx SpecContext) {
 		calc := createFree(ctx, nil)
 		Expect(x.write(ctx, func(w channel.Writer) error {
-			return w.DeleteManyByNames(ctx, []string{calc.Handle}, false)
+			return w.DeleteManyByHandles(ctx, []string{calc.Handle}, false)
 		})).To(Succeed())
 		Expect(x.svc.NewRetrieve().
 			Where(channel.MatchKeys(calc.Key())).
@@ -115,7 +115,7 @@ var _ = Describe("Group", Ordered, func() {
 		func(ctx SpecContext) {
 			ch := create(ctx, g)
 			again := channel.Channel{Handle: ch.Handle, DataType: ch.DataType, Group: g}
-			Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(x.create(ctx, &again, channel.RetrieveIfExists())).To(Succeed())
 			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(x.stored(ctx, ch.Key()).Group).To(Equal(g))
 		},

@@ -56,7 +56,7 @@ func expectRehomed(
 		Exec(ctx, n.DB)).To(Succeed())
 	Expect(warnings).To(HaveLen(1))
 	Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
-	Expect(warnings[0].Message).To(Equal("Renamed channel"))
+	Expect(warnings[0].Message).To(Equal("Changed handle of channel"))
 }
 
 var _ = Describe("Built-in channel named like a calculation's output", func() {

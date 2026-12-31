@@ -77,7 +77,7 @@ var _ = Describe("Deployed lists breaker 2", func() {
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := channelSvc.NewWriter(tx)
-			if err := w.Rename(ctx, in.Key(), "bk2_was", false); err != nil {
+			if err := w.ChangeHandle(ctx, in.Key(), "bk2_was", false); err != nil {
 				return err
 			}
 			return w.Create(ctx, &again)

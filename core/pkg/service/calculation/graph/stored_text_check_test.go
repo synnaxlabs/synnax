@@ -177,7 +177,7 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 				calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1")),
 			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, top.Key(), name+"_2", false)
+				return svc.NewWriter(tx).ChangeHandle(ctx, top.Key(), name+"_2", false)
 			})).To(Succeed())
 			Eventually(statusText(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
 				Should(noFolder(

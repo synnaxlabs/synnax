@@ -95,7 +95,8 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 
 func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
 
-// normalizeActions returns acts with each unit as unit.Normalize gives it, so the Core stores and broadcasts one form. Each action keeps its Type.
+// normalizeActions returns acts with each unit as unit.Normalize gives it, so the Core
+// stores and broadcasts one form. Each action keeps its Type.
 func normalizeActions(acts []Action) []Action {
 	out := slices.Clone(acts)
 	for i, a := range out {

@@ -251,7 +251,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		renameOnto := func(ctx SpecContext, ch channel.Channel, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+				return layer.Channel.NewWriter(tx).ChangeHandle(ctx, ch.Key(), name, false)
 			})).To(Succeed())
 		}
 

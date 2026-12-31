@@ -117,9 +117,7 @@ func BenchmarkDispatch(b *testing.B) {
 		ch := createChannelWithArcs(b, db, layer, arcs)
 		req := apichannel.DispatchRequest{
 			Key: ch.Key(),
-			Actions: []channel.Action{channel.NewRenameAction(channel.RenamePayload{
-				Name: ch.Handle + "_renamed",
-			})},
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle + "_renamed"})},
 		}
 		pass, err := svc.PrepareDispatch(ctx, req)
 		if err != nil {

@@ -548,11 +548,11 @@ var _ = Describe("Path upgrade", func() {
 				open(ctx, nil)
 				Expect(sourceOf(ctx, n, key)).To(Equal(reference("pt")))
 				plan := MustSucceed(l.Tree.Plan(
-					ctx, n.DB, l.Tree.Rename(pt, "renamed"), nil, impact.PlanOptions{},
+					ctx, n.DB, l.Tree.ChangeHandle(pt, "renamed"), nil, impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := l.Tree.Apply(
-						ctx, tx, l.Tree.Rename(pt, "renamed"), nil,
+						ctx, tx, l.Tree.ChangeHandle(pt, "renamed"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -567,12 +567,12 @@ var _ = Describe("Path upgrade", func() {
 				plant := folder("plant")
 				open(ctx, &plant)
 				plan := MustSucceed(l.Tree.Plan(
-					ctx, n.DB, l.Tree.RenameGroup(plant.Key, "stand"), nil,
+					ctx, n.DB, l.Tree.ChangeGroupHandle(plant.Key, "stand"), nil,
 					impact.PlanOptions{},
 				))
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := l.Tree.Apply(
-						ctx, tx, l.Tree.RenameGroup(plant.Key, "stand"), nil,
+						ctx, tx, l.Tree.ChangeGroupHandle(plant.Key, "stand"), nil,
 						impact.ApplyOptions{Token: plan.Token},
 					)
 					return err
@@ -798,7 +798,7 @@ var _ = Describe("Path upgrade", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).
 			To(Equal("import math\nfunc f() f32 { return 'math.inf' + plant.pt }"))
-		Expect(folderName(ctx, n, math.Key)).To(Equal("math"))
+		Expect(folderOf(ctx, n, math.Key).Handle).To(Equal("math"))
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 		compiled := MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		Expect(compiled.Program.Functions).To(ContainElement(

@@ -447,9 +447,10 @@ func (w Writer) DeletePlanned(
 	return w.delete(ctx, keys, &effects)
 }
 
-// DeleteManyByHandles deletes the top-level channels with the given handles. Unless allowBuiltin is true, deleting any built-in channel returns an error and
-// no channels are deleted. When a writer holds one of the channels, the commit of the
-// transaction fails with an error that wraps cesium.ErrOpen.
+// DeleteManyByHandles deletes the top-level channels with the given handles. Unless
+// allowBuiltin is true, deleting any built-in channel returns an error and no channels
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByHandles(
 	ctx context.Context, handles []Handle, allowBuiltin bool,
 ) error {

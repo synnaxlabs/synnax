@@ -216,7 +216,7 @@ func treePlanOf[RQ freighter.Payload](
 		switch v := res.Variant.(type) {
 		case apiimpact.MoveChannelsResponse:
 			return v.Plan, nil
-		case apiimpact.RenameChannelResponse:
+		case apiimpact.EditChannelResponse:
 			return v.Plan, nil
 		case apiimpact.UngroupGroupsResponse:
 			return v.Plan, nil
@@ -294,9 +294,9 @@ var _ = Describe("Kept of a tree change through the routes", Ordered, func() {
 		g := r.createFolder(ctx, nil)
 		dead, s := deleteCommanded(ctx, g)
 		live := r.createChannel(ctx, UniqueChannelName(), &g.Key)
-		return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+		return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 			Channel: live.Key(),
-			Name:    dead.Handle,
+			Handle:    dead.Handle,
 		}}, []resource.ID{
 			g.ResourceID(),
 			channel.ResourceID(dead.Key()),

@@ -70,7 +70,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			[]string{"{ return pt-01 }"},
 		)
 		l := open(ctx, n)
-		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt-01"))
+		Expect(handlesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt-01"))
 		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pt-01' * 2"))
 		Expect(sourceOf(ctx, n, module)).
 			To(Equal("export func f() f32 { return 'pt-01' }"))

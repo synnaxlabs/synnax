@@ -238,7 +238,7 @@ var _ = Describe("Channel limit", func() {
 				DataType: telem.Float64T,
 			}
 			Expect(write(ctx, func(w channel.Writer) error {
-				return w.Create(ctx, &found, channel.RetrieveIfNameExists())
+				return w.Create(ctx, &found, channel.RetrieveIfExists())
 			})).To(Succeed())
 			Expect(found.Key()).To(Equal(created[2].Key()))
 		})
@@ -310,7 +310,7 @@ var _ = Describe("Channel limit", func() {
 			func(ctx SpecContext) {
 				Expect(svc.ReportLimit(ctx)).To(Succeed())
 				Expect(write(ctx, func(w channel.Writer) error {
-					return w.DeleteManyByNames(
+					return w.DeleteManyByHandles(
 						ctx,
 						[]string{created[0].Handle, created[0].Handle},
 						false,

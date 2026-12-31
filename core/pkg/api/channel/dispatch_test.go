@@ -36,7 +36,7 @@ var _ = Describe("Dispatch text", func() {
 		return apichannel.DispatchRequest{
 			Key: key,
 			Actions: []channel.Action{
-				channel.NewRenameAction(channel.RenamePayload{Name: name}),
+				channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
 			},
 		}
 	}

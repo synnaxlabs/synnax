@@ -44,7 +44,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				db,
 				resource.ID{Type: resource.TypeChannel, Key: key.String()},
 				old,
-				v1.ReasonClash,
+				v1.ReasonRepeat,
 			)).To(Succeed())
 		}
 		renames := MustSucceed(v1.TextRename(db, byKey))
@@ -213,9 +213,8 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				DB:        db,
 				Namespace: "channel",
 				Migrations: []gorp.Migration{
-					v1.NameRuleMigration,
-					v1.FolderNameRuleMigration,
-					v1.NewClashMigration(host),
+					v1.HandleMigration,
+					v1.NewFolderHandleMigration(host),
 					v1.CalculationTextMigration,
 				},
 			})).To(Succeed())
@@ -274,8 +273,8 @@ var _ = Describe("Rewriter of a folder rename", func() {
 			Expect(v1.StagedTextSites(db)).To(BeEmpty())
 		})
 
-		It("Should write the new name through a folder that the name pass made "+
-			"readable", func(ctx SpecContext) {
+		It("Should write the new name through a folder whose name is no "+
+			"handle", func(ctx SpecContext) {
 			Expect(run(ctx, first, folder(first, "plant.a", nil))).
 				To(Equal("return pt_2 * 2"))
 			Expect(v1.StagedTextSites(db)).To(BeEmpty())

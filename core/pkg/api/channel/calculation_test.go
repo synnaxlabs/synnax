@@ -151,7 +151,7 @@ var _ = Describe("Calculated channels", func() {
 					DataType: ch.DataType,
 					Virtual:  true,
 				}},
-				RetrieveIfNameExists: true,
+				RetrieveIfExists: true,
 			},
 		))
 		Expect(res.Channels).To(HaveExactElements(SatisfyAll(
@@ -178,7 +178,7 @@ var _ = Describe("Calculated channels", func() {
 						Virtual:  true,
 						Group:    &stand.Key,
 					}},
-					RetrieveIfNameExists: true,
+					RetrieveIfExists: true,
 				},
 			)).Channels[0].Key
 		}
@@ -342,9 +342,7 @@ var _ = Describe("Calculated channels", func() {
 			grant(ctx, channel.ResourceID(x.Key()))
 			rename := apichannel.DispatchRequest{
 				Key: x.Key(),
-				Actions: []channel.Action{channel.NewRenameAction(
-					channel.RenamePayload{Name: dead.Handle},
-				)},
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: dead.Handle})},
 			}
 			Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().
 				To(unnamed(cycle, o, y))

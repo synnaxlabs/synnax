@@ -75,7 +75,7 @@ var _ = Describe("Dispatch text checks", func() {
 			Expect(src.Source).To(Equal(raw))
 		},
 		Entry("a rename to its own name", func(ch channel.Channel) channel.Action {
-			return channel.NewRenameAction(channel.RenamePayload{Name: ch.Handle})
+			return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle})
 		}),
 		Entry("a move to its own folder", func(ch channel.Channel) channel.Action {
 			return channel.NewSetAction(channel.SetPayload{

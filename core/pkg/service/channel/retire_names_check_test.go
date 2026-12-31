@@ -54,7 +54,7 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 				}
 			}
 			for _, key := range keys {
-				name, err := w.FreeName(ctx, key, nil)
+				name, err := w.FreeHandle(ctx, key, nil)
 				if err != nil {
 					return err
 				}

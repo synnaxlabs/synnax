@@ -48,7 +48,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		name string,
 		opts impact.ApplyOptions,
 	) (impact.Plan, error) {
-		return e.apply(ctx, e.svc.RenameGroup(g.Key, name), opts)
+		return e.apply(ctx, e.svc.ChangeGroupHandle(g.Key, name), opts)
 	}
 	move := func(
 		ctx SpecContext,
@@ -63,7 +63,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		MatchError(ContainSubstring("is not a channel folder")),
 	)
 
-	Describe("Plan of RenameGroup", func() {
+	Describe("Plan of ChangeGroupHandle", func() {
 		It("Should plan no entries, with the folder as its record", func(
 			ctx SpecContext,
 		) {
@@ -71,7 +71,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			planned := MustSucceed(
 				e.plan(
 					ctx,
-					e.svc.RenameGroup(g.Key, UniqueChannelName()),
+					e.svc.ChangeGroupHandle(g.Key, UniqueChannelName()),
 					impact.PlanOptions{},
 				),
 			)
@@ -88,7 +88,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			) {
 				parent := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &parent)
-				rename := e.svc.RenameGroup(g.Key, nameIn(ctx, parent))
+				rename := e.svc.ChangeGroupHandle(g.Key, nameIn(ctx, parent))
 				Expect(e.plan(ctx, rename, impact.PlanOptions{})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(MatchRegexp(text)),
@@ -120,7 +120,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			plan := func(name string) string {
 				GinkgoHelper()
 				return MustSucceed(
-					e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
+					e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{}),
 				).Token
 			}
 			Expect(plan("a")).To(Equal(plan("a")))
@@ -133,10 +133,10 @@ var _ = Describe("Folder edits", Ordered, func() {
 			g := e.createFolder(ctx, nil)
 			name := UniqueChannelName()
 			byDefault := MustSucceed(
-				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
+				e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{}),
 			)
 			picked := MustSucceed(
-				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{
+				e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{
 					Picks: map[resource.ID]impact.Effect{
 						g.ResourceID(): impact.EffectKeep,
 					},
@@ -146,12 +146,12 @@ var _ = Describe("Folder edits", Ordered, func() {
 		})
 	})
 
-	Describe("Apply of RenameGroup", func() {
+	Describe("Apply of ChangeGroupHandle", func() {
 		It("Should rename the folder as the plan lists", func(ctx SpecContext) {
 			g := e.createFolder(ctx, nil)
 			name := UniqueChannelName()
 			planned := MustSucceed(
-				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
+				e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{}),
 			)
 			applied := MustSucceed(rename(ctx, g, name, impact.ApplyOptions{
 				Token: planned.Token,

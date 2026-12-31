@@ -135,7 +135,7 @@ func (s *Service) Move(keys []channel.Key, to *group.Key) Edit {
 // sibling holds or that breaks the format fails, as group.Writer.ChangeHandle does.
 func (s *Service) ChangeGroupHandle(key group.Key, to handle.Handle) Edit {
 	return Edit{
-		kind:   changeGroupHandleChange,
+		kind:   editGroupChange,
 		values: []string{to},
 		records: func(ctx context.Context, snap gorp.Snapshot) ([]resource.ID, error) {
 			_, records, err := s.channelFolders(ctx, snap, []group.Key{key})

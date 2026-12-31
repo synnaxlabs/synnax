@@ -120,7 +120,7 @@ var _ = Describe("Actions", Ordered, func() {
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+					CreateMany(ctx, &chs, channel.RetrieveIfExists())
 			})).To(Succeed())
 			Expect(chs).To(HaveLen(1))
 			Expect(chs[0]).To(Equal(retrieve(ctx, ch.Key())))
@@ -190,7 +190,7 @@ var _ = Describe("Actions", Ordered, func() {
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, stored)
 		name := UniqueChannelName()
-		rename := channel.NewRenameAction(channel.RenamePayload{Name: name})
+		rename := channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
 		Expect(apply(ctx, ch.Key(), rename)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).Handle).To(Equal(name))
 		frames := rec.Snapshot()
@@ -202,11 +202,11 @@ var _ = Describe("Actions", Ordered, func() {
 		ch := create(ctx, stored)
 		name := UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			return svc.NewWriter(tx).ChangeHandle(ctx, ch.Key(), name, false)
 		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{
-			channel.NewRenameAction(channel.RenamePayload{Name: name}),
+			channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
 		}))
 	})
 

@@ -186,7 +186,7 @@ var _ = Describe("Links", Ordered, func() {
 			tx := db.OpenTx()
 			DeferClose(tx)
 			renamed := UniqueChannelName()
-			Expect(svc.NewWriter(tx).Rename(ctx, root.Key(), renamed, false)).
+			Expect(svc.NewWriter(tx).ChangeHandle(ctx, root.Key(), renamed, false)).
 				To(Succeed())
 			Expect(json.Marshal(
 				linkHolder{Channel: root.Key()},
@@ -431,7 +431,7 @@ var _ = Describe("Links", Ordered, func() {
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, root.Key(), root.Handle, false)
+					return svc.NewWriter(tx).ChangeHandle(ctx, root.Key(), root.Handle, false)
 				})).To(Succeed())
 			})
 			Expect(read(r, `{"channel": "`+root.Handle+`"}`).Channel).
@@ -558,7 +558,7 @@ var _ = Describe("Links", Ordered, func() {
 				data := export(ctx, db, linkHolder{Channel: ch.Key()})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := svc.NewWriter(tx)
-					return w.Rename(ctx, ch.Key(), UniqueChannelName(), false)
+					return w.ChangeHandle(ctx, ch.Key(), UniqueChannelName(), false)
 				})).To(Succeed())
 				f, err := load(ctx, data)
 				Expect(f).To(Equal(linkHolder{}))
@@ -634,7 +634,7 @@ var _ = Describe("Links", Ordered, func() {
 			})).To(Succeed())
 			tx := db.OpenTx()
 			DeferClose(tx)
-			Expect(groupSvc.NewWriter(tx).Rename(ctx, aKey, renamed)).To(Succeed())
+			Expect(groupSvc.NewWriter(tx).ChangeHandle(ctx, aKey, renamed)).To(Succeed())
 			Expect(svc.NewWriter(tx).SetGroup(ctx, &bKey, toB.Key())).To(Succeed())
 			f := linkHolder{List: []channel.Key{inA.Key(), toB.Key()}}
 			Expect(export(ctx, tx, f)).To(MatchJSON(`{"channel": 0, "list": [` +
@@ -645,58 +645,6 @@ var _ = Describe("Links", Ordered, func() {
 				strconv.Quote(a+"."+toB.Handle) + `]}`))
 		})
 	})
-})
-
-var _ = Describe("Links of names of digits only", Ordered, func() {
-	var (
-		x        fixture
-		channels map[string]channel.Channel
-	)
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		x = openFixture(ctx)
-		channels = map[string]channel.Channel{
-			"2024":        x.createIn(ctx, "2024", nil),
-			"007":         x.createIn(ctx, "007", nil),
-			"99999999999": x.createIn(ctx, "99999999999", nil),
-			"Years.2025":  x.createIn(ctx, "2025", x.folder(ctx, "Years", nil)),
-		}
-		// Other channels hold the keys that "2024" and "007" would read as, so a reader
-		// that took them as keys would bind the wrong channel.
-		for _, local := range []channel.LocalKey{2024, 7} {
-			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](x.db).Set(
-				ctx,
-				&channel.Channel{
-					RawKey:   channel.Key(local),
-					Handle:     "key_" + channel.Key(local).String(),
-					DataType: telem.Float32T,
-					Virtual:  true,
-				},
-			)).To(Succeed())
-		}
-	})
-
-	DescribeTable("Should write the path, and read it back as the same channel", func(
-		ctx SpecContext,
-		path string,
-	) {
-		ch := channels[path]
-		data := MustSucceed(json.Marshal(
-			linkHolder{Channel: ch.Key()},
-			x.svc.LinkWriter(ctx, x.db, nil),
-		))
-		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-		r := x.svc.NewLinkReader(ctx, x.db, uuid.Nil(), nil)
-		var v linkHolder
-		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
-		Expect(v.Channel).To(Equal(ch.Key()))
-		Expect(r.Err()).To(Succeed())
-	},
-		Entry("a name of digits only at the top level", "2024"),
-		Entry("a name with a leading zero at the top level", "007"),
-		Entry("a name of digits past the largest key", "99999999999"),
-		Entry("a name of digits only in a folder", "Years.2025"),
-	)
 })
 
 // countingSnapshot counts the reads that pass through it.

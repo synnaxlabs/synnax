@@ -235,11 +235,11 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 		Expect(deployed()).To(Equal(running))
 		// A rename leaves the text reading a name that no channel holds.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), "bk3_in_was", false)
+			return channelSvc.NewWriter(tx).ChangeHandle(ctx, in.Key(), "bk3_in_was", false)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), "bk3_in", false)
+				return channelSvc.NewWriter(tx).ChangeHandle(ctx, in.Key(), "bk3_in", false)
 			})).To(Succeed())
 		})
 		Expect(retrieve(SubjectCtx(ctx, testRack.ResourceID()), request(key))).Error().
