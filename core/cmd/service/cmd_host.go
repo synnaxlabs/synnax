@@ -303,10 +303,7 @@ func newStatusCmd() *cobra.Command {
 // syncFlagsToViper gives viper the flags of the install command, with the folders of
 // the service as the defaults of the paths.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
-	if err := viper.BindPFlags(cmd.Flags()); err != nil {
-		return err
-	}
-	if err := checkInstallFlags(cmd.Flags()); err != nil {
+	if err := bindInstallFlags(cmd.Flags()); err != nil {
 		return err
 	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))

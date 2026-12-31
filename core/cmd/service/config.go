@@ -43,18 +43,6 @@ var configKeysToExclude = set.New("auto-start", "delayed-start", flagEncrypt)
 // programs on this computer. No key of the config file has that name.
 const flagEncrypt = "encrypt"
 
-// checkInstallFlags returns validate.ErrValidation when a flag that only the install
-// command has gets a value of another type, such as from an environment variable.
-func checkInstallFlags(flags *pflag.FlagSet) error {
-	var err error
-	flags.VisitAll(func(flag *pflag.Flag) {
-		if err == nil && configKeysToExclude.Contains(flag.Name) {
-			err = value.Check(flag)
-		}
-	})
-	return err
-}
-
 // configKeysIfSet contains keys whose value the Core picks at each start when the
 // config file has no line for them: FIPS from the mode of the system, the disk reserve
 // from the size of the disk, and the background disk rate from its version.
@@ -243,4 +231,17 @@ func formatConfig(c *cobra.Command, info configInfo) {
 		}
 		c.Printf("  Insecure:     %t\n", info.Insecure)
 	}
+}
+
+// bindInstallFlags gives viper the flags of the install command. It returns
+// validate.ErrValidation when a flag that no config file has gets a value of another
+// type, such as from an environment variable.
+func bindInstallFlags(flags *pflag.FlagSet) error {
+	err := viper.BindPFlags(flags)
+	flags.VisitAll(func(flag *pflag.Flag) {
+		if err == nil && configKeysToExclude.Contains(flag.Name) {
+			err = value.Check(flag)
+		}
+	})
+	return err
 }
