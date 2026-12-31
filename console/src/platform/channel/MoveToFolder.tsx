@@ -11,13 +11,15 @@ import "@/platform/channel/MoveToFolder.css";
 
 import { type channel, group, type project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Flux, Group } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { FolderHolder, type FolderHolderProps } from "@/platform/channel/FolderHolder";
+import {
+  FolderListItem,
+  type FolderListItemProps,
+} from "@/platform/channel/FolderListItem";
 import { BY_NAME, FOLDERS } from "@/platform/channel/folders";
 import { useCreateFolder } from "@/platform/channel/useCreateFolder";
 import { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
@@ -28,22 +30,7 @@ const NONE = "none";
 // A move ends the task, so a pick closes the whole menu.
 const CLOSES = { propagateClick: true, [Menu.CLOSES_ATTRIBUTE]: true };
 
-interface ItemProps
-  extends List.ItemRenderProps<group.Key>, Pick<FolderHolderProps, "home"> {}
-
-const Item = ({ home, ...props }: ItemProps): ReactElement | null => {
-  const folder = List.useItem<group.Key, group.Group>(props.itemKey);
-  if (folder == null) return null;
-  return (
-    <Group.ListItem
-      {...props}
-      {...CLOSES}
-      endContent={<FolderHolder folder={folder} home={home} />}
-    />
-  );
-};
-
-export interface FolderMenuProps {
+export interface FolderMenuProps extends Pick<FolderListItemProps, "inProject"> {
   /** The folder of the items, null at the top, or undefined when they differ. */
   current?: group.Key | null;
   /** The project of the items. A folder that the menu creates sits at its top. */
@@ -56,6 +43,7 @@ export interface FolderMenuProps {
 export const FolderMenu = ({
   current: folder,
   home,
+  inProject,
   onMove,
 }: FolderMenuProps): ReactElement => {
   const current = folder ?? undefined;
@@ -126,7 +114,15 @@ export const FolderMenu = ({
               </>
             }
           >
-            {({ key, ...rest }) => <Item key={key} {...rest} home={home} />}
+            {({ key, ...rest }) => (
+              <FolderListItem
+                key={key}
+                {...rest}
+                {...CLOSES}
+                home={home}
+                inProject={inProject}
+              />
+            )}
           </Select.Body>
         </Select.Dialog>
       </Select.Frame>

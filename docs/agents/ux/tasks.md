@@ -38,7 +38,8 @@
   it is added: the add button, a duplicate, a free port, or a drop. The list shows the
   folder, dim, after the name of a new channel only.
 - "Move to folder" on the selected inputs moves the channels that exist and changes the
-  names of the new ones.
+  names of the new ones. While a new one is selected, a folder of another project is
+  disabled, because a name cannot reach it.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.
