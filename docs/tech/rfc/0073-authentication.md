@@ -216,8 +216,7 @@ to create an invite that no accepted method can redeem.
 ### 4.2 OpenID Connect
 
 A provider is an entry in the Core config file: a name, an issuer URL, a client ID, and
-a client secret when the provider requires one. A change needs a restart, and every node
-needs the same entries.
+a client secret when the provider requires one. A change needs a restart.
 
 Only the Console logs in this way, following
 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252). It reads the provider's login
@@ -327,8 +326,7 @@ A session ends in three ways:
 
 The timeout measures the client, not the person. An open Console holds streams, so it
 never times out. When a client is gone and comes back, a Driver or script logs in again
-with its key, and a Console user logs in by hand. Revocations and new sessions reach
-other nodes when Aspen replicates them.
+with its key, and a Console user logs in by hand.
 
 The Core tells a client when a person ended its session, because that end needs a
 different answer. A client logs in again after an idle timeout. After a revocation, only
@@ -565,9 +563,9 @@ The config file the Core writes for the embedded Driver changes the same way.
 
 - **A service account**: One row in the subject map. The authentication service does not
   change.
-- **A certificate**: A smart card without a provider, or a Core node calling a peer,
-  adds one package with a table and an authenticator, and one `Proof` variant. It also
-  needs the Core to request client certificates, which RFC 0045 §4.6 deferred.
+- **A certificate**: A smart card without a provider adds one package with a table and
+  an authenticator, and one `Proof` variant. It also needs the Core to request client
+  certificates, which RFC 0045 §4.6 deferred.
 - **Back-channel logout**: Keycloak can
   [call an endpoint](https://www.keycloak.org/docs/latest/server_admin/index.html) when
   a user is logged out or disabled. One endpoint validates the signed logout token and
@@ -578,7 +576,6 @@ The config file the Core writes for the embedded Driver changes the same way.
 - Roles, policies, and scoped API keys.
 - Mapping a provider's `groups` claim to roles.
 - The audit log.
-- Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
 - Second factors. One-time codes can be phished, and passkeys do not work on a Core
   reached by IP address or with an untrusted certificate. A site with strict rules
