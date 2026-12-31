@@ -20,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
@@ -186,6 +187,70 @@ var _ = Describe("Files of a tree", func() {
 			stored := retrieve(ctx, id)
 			Expect(write(ctx, content, update(id))).To(Equal(id))
 			Expect(retrieve(ctx, id)).To(Equal(stored))
+		})
+
+		Context("with units", func() {
+			const ignored = channel.UnitKey(telem.UnknownUnit)
+			var a, b channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				chs := []channel.Channel{{Name: "tree_a"}, {Name: "tree_b"}}
+				for i := range chs {
+					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
+				}
+				createChannels(ctx, chs)
+				a, b = chs[0].Key(), chs[1].Key()
+			})
+			// content returns a file that ignores the unit of each channel of keys.
+			content := func(keys ...channel.Key) string {
+				GinkgoHelper()
+				var units string
+				for i, k := range keys {
+					if i > 0 {
+						units += ","
+					}
+					units += fmt.Sprintf(`{"channel":%d,"unit":""}`, k)
+				}
+				return file("arc-automation", "a := 1\n", `,"units":[`+units+`]`)
+			}
+
+			It("Should ignore the unit of each channel that the file lists", func(
+				ctx SpecContext,
+			) {
+				id := MustSucceed(write(ctx, content(a), inProject()))
+				Expect(retrieve(ctx, id).Units).
+					To(Equal([]channel.UnitUse{{Channel: a, Unit: ignored}}))
+				Expect(write(ctx, content(b, a), update(id))).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+					{Channel: b, Unit: ignored}, {Channel: a, Unit: ignored},
+				}))
+				Expect(write(
+					ctx, file("arc-automation", "a := 1\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
+			})
+
+			It("Should keep a unit that no file shows", func(ctx SpecContext) {
+				entry := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name:    "interlock",
+					Project: &proj.Key,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Raw: "a := 1\n"},
+					}},
+					Units: []channel.UnitUse{
+						{Channel: a, Unit: 1}, {Channel: b, Unit: 1},
+					},
+				}}}
+				Expect(svc.NewWriter(tx).Create(ctx, &entry)).To(Succeed())
+				id := entry.ResourceID()
+				Expect(write(
+					ctx, file("arc-automation", "a := 1\n", ""), update(id),
+				)).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal(entry.Base().Units))
+				Expect(write(ctx, content(a), update(id))).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
+					{Channel: b, Unit: 1}, {Channel: a, Unit: ignored},
+				}))
+			})
 		})
 
 		It("Should give the Arc the name of the file", func(ctx SpecContext) {

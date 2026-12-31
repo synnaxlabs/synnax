@@ -622,6 +622,7 @@ type Transport struct {
 	ArcCalculations   freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
 	ArcDispatch       freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask     freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
+	ArcUnitChanges    freighter.UnaryServer[arc.UnitChangesRequest, arc.UnitChangesResponse]
 	ArcRetrieveFolder freighter.UnaryServer[arcfolder.RetrieveRequest, arcfolder.RetrieveResponse]
 	ArcCreateFolder   freighter.UnaryServer[arc.CreateFolderRequest, arc.CreateFolderResponse]
 	ArcDispatchFolder freighter.UnaryServer[arc.DispatchFolderRequest, arc.DispatchFolderResponse]
@@ -1185,6 +1186,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
+		t.ArcUnitChanges,
 		t.ArcRetrieveFolder,
 		t.ArcCreateFolder,
 		t.ArcDispatchFolder,
@@ -1801,6 +1803,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
+	t.ArcUnitChanges.BindHandler(l.Arc.UnitChanges)
 	bind.Retrieve(l.binder, t.ArcRetrieveFolder, l.Arc.RetrieveFolders)
 	t.ArcCreateFolder.BindHandler(bind.Write(l.binder, l.Arc.CreateFolder))
 	t.ArcDispatchFolder.BindHandler(bind.Write(l.binder, l.Arc.DispatchFolder))

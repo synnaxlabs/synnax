@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { scheduler } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { renderModalOpener } from "@/platform/modals/testutil";
-import { getBySelector, setViewport } from "@/testutil";
+import { getBySelector, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -21,8 +22,7 @@ const client = createTestClient();
 const FORMS = Device.INTEGRATIONS.filter((i) => "Connect" in i).map(({ key }) => key);
 
 const nextFrames = async (): Promise<void> => {
-  for (let i = 0; i < 2; i++)
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+  for (let i = 0; i < 2; i++) await scheduler.nextFrame();
 };
 
 // These two sit at the resting place of a small modal until a choice adds fields, but
@@ -37,7 +37,7 @@ describe("the place of the connect forms", () => {
   it.each(CASES)(
     "should open %s for its tallest state at %i px",
     async (form, height) => {
-      await setViewport(1280, height);
+      await resizePage(1280, height);
       await renderModalOpener(Device.useConnectModal, [{ integration: form }], {
         client,
       });

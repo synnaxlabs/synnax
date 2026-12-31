@@ -18,7 +18,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { findDialogTriggerByText, getInputBounds, setViewport } from "@/testutil";
+import { findDialogTriggerByText, getInputBounds, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -164,7 +164,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
   });
 
   it("should lay out the login equally wide on one line", async () => {
-    await setViewport(1280, 1000);
+    await resizePage(1280, 1000);
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "PLAIN" }));

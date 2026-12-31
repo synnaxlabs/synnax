@@ -17,6 +17,8 @@ export const basePropsZ = value.Value.z.omit({
   received: true,
   width: true,
   groupWidth: true,
+  units: true,
+  unitsRequired: true,
   missing: true,
   gutter: true,
 });
@@ -29,6 +31,16 @@ export interface UseReturn {
   width: number;
   /** The width of the host of a group. Undefined without one, or before it draws. */
   groupWidth?: number;
+  /**
+   * The text that belongs after the number, as the last sample says it. Undefined
+   * before a sample arrives.
+   */
+  units?: string;
+  /**
+   * True when the number is not in the unit of its channel, so a host with little room
+   * still shows the units.
+   */
+  unitsRequired: boolean;
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
@@ -47,9 +59,21 @@ export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
     type: value.Value.TYPE,
     schema: value.Value.z,
     props,
-    select: ({ width, minWidth, groupWidth, stale, received, missing, gutter }) => ({
+    select: ({
+      width,
+      minWidth,
+      groupWidth,
+      units,
+      unitsRequired,
+      stale,
+      received,
+      missing,
+      gutter,
+    }) => ({
       width: width ?? minWidth,
       groupWidth,
+      units,
+      unitsRequired,
       stale,
       received,
       missing,
