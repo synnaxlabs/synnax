@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -408,8 +407,9 @@ func (t *copyTask) copiesOf(
 		Where(channel.MatchKeys(lo.Map(
 			to.here, func(c copied, _ int) channel.Key { return c.Key() },
 		)...)).
+		SkipMissingKeys().
 		Entries(&stored).
-		Exec(ctx, t.factoryCfg.DB); err != nil && !errors.Is(err, query.ErrNotFound) {
+		Exec(ctx, t.factoryCfg.DB); err != nil {
 		return nil, err
 	}
 	if err = there.mirrorUnits(ctx, stored, held); err != nil {
