@@ -15,7 +15,14 @@ import {
   type state as xstate,
   unique,
 } from "@synnaxlabs/x";
-import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
 
 import type { Component } from "@/component";
 import { CSS } from "@/css";
@@ -26,7 +33,7 @@ import { List } from "@/list";
 import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
-import { Context } from "@/tree/Context";
+import { Context, KeyedContext, useKeyedContext } from "@/tree/Context";
 import { RULED_CLASS } from "@/tree/Rules";
 
 export const HAUL_TYPE = "tree_item";
@@ -199,30 +206,53 @@ const Scroll = ({
   onKeyDown,
   onKeyUp,
   onBlur,
+  onPointerDown,
   ...rest
 }: List.ScrollProps): ReactElement => {
   const keyboard = Select.useKeyboard();
+  const [keyed, setKeyed] = useState(false);
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e);
     keyboard.onKeyDown(e);
+    setKeyed(true);
   };
+  // A Tab that moves focus into the tree lifts its key here.
   const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyUp?.(e);
     keyboard.onKeyUp(e);
+    setKeyed(true);
   };
   const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
     onBlur?.(e);
     keyboard.onBlur();
+    setKeyed(false);
+  };
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    setKeyed(false);
   };
   return (
-    <List.Scroll
-      tabIndex={0}
-      {...rest}
-      onKeyDown={handleKeyDown}
-      onKeyUp={handleKeyUp}
-      onBlur={handleBlur}
-    />
+    <KeyedContext value={keyed}>
+      <List.Scroll
+        tabIndex={0}
+        {...rest}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        onBlur={handleBlur}
+        onPointerDown={handlePointerDown}
+      />
+    </KeyedContext>
   );
+};
+
+/**
+ * Reports whether the keys of the tree rest on the item: it is the sole selected item,
+ * and the last press in the tree was a key.
+ */
+export const useKeyed = <K extends record.Key>(key: K): boolean => {
+  const { sole } = Select.useItemState(key);
+  const keyed = useKeyedContext();
+  return sole && keyed;
 };
 
 /**

@@ -38,10 +38,8 @@
     color: var(--pluto-gray-l8);
 }
 
-/* The facts of the search palette, which read the width of its icons. */
+/* The facts of the search palette. */
 .console-visualization-card__facts {
-    --console-palette-icon-width: 13px;
-
     display: flex;
     flex-direction: column;
     gap: 1rem;

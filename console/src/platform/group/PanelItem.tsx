@@ -12,7 +12,6 @@ import "@/platform/group/PanelItem.css";
 import { type panel, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -29,6 +28,7 @@ import { useDispatch } from "react-redux";
 
 import { Appearance } from "@/platform/appearance";
 import { CSS } from "@/platform/css";
+import { Search } from "@/platform/search";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
@@ -86,45 +86,12 @@ const Card = ({
     fact={<Where holding={holding} />}
   >
     <Toolbar.CardSection className={CSS.BE(CARD, "facts")}>
-      <Errors.SuspenseBoundary loading={null} FallbackComponent={NOTHING}>
+      <Errors.SuspenseBoundary loading={null} FallbackComponent={Search.FailedDetails}>
         <Fields resourceKey={resourceKey} />
       </Errors.SuspenseBoundary>
     </Toolbar.CardSection>
   </Toolbar.Card>
 );
-
-const KEY_EVENTS = ["keydown", "keyup", "focusin", "focusout"] as const;
-
-/**
- * Reports whether the keys of the tree rest on the item. A tree item never takes DOM
- * focus: the tree holds it, and its keys move the selection. So the keys rest on the
- * sole selected item while the tree shows keyboard focus, the test the rules of the
- * tree use, unless the pointer selected it.
- */
-const useKeyed = (
-  itemKey: string,
-  item: HTMLElement | null,
-): { keyed: boolean; onPointerDown: () => void } => {
-  const { sole } = Select.useItemState(itemKey);
-  const [visible, setVisible] = useState(false);
-  const [pointed, setPointed] = useState(false);
-  useEffect(() => {
-    const tree = item?.closest<HTMLElement>('[role="tree"]');
-    if (!sole || tree == null) return;
-    const check = (e?: Event): void => {
-      if (e?.type === "keydown") setPointed(false);
-      setVisible(tree.matches(":focus-visible"));
-    };
-    check();
-    KEY_EVENTS.forEach((type) => tree.addEventListener(type, check));
-    return () => {
-      KEY_EVENTS.forEach((type) => tree.removeEventListener(type, check));
-      setVisible(false);
-      setPointed(false);
-    };
-  }, [sole, item]);
-  return { keyed: sole && visible && !pointed, onPointerDown: () => setPointed(true) };
-};
 
 /**
  * Marks the tabs and panels that hold the resource while on, and clears the mark when
@@ -163,8 +130,7 @@ export const createPanelItemContent = (
   }: Tree.ContentProps): ReactElement => {
     const highlight = Tree.useHighlight();
     const holding = Session.Panel.useKeysHolding(res.id);
-    const [item, setItem] = useState<HTMLElement | null>(null);
-    const { keyed, onPointerDown } = useKeyed(itemKey, item);
+    const keyed = PTree.useKeyed(itemKey);
     const [hovered, setHovered] = useState(false);
     const [dragging, setDragging] = useState(false);
     useMark(res.id, (hovered || keyed) && !dragging && holding.length > 0);
@@ -192,11 +158,9 @@ export const createPanelItemContent = (
         />
         <PTree.Item
           {...rest}
-          ref={setItem}
           itemKey={itemKey}
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
-          onPointerDown={onPointerDown}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >

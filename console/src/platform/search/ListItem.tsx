@@ -255,7 +255,10 @@ export interface CreatePanelListItemParams {
    * project after it, so a view that is scoped to one project can show it alone.
    */
   Fields: FC<{ resourceKey: string }>;
-  /** Returns the project of the resource, which the pane shows after the fields. */
+  /**
+   * Returns the project of the resource, which the pane shows after the fields. It can
+   * read the cached record, because `Fields` retrieves the record first.
+   */
   useProject: (params: { key: string }) => project.Key | undefined;
   /** The context menu of the type. The palette actions go first in it. */
   ContextMenu: FC<{ keys: string[]; primaryMenuItems: ReactNode }>;

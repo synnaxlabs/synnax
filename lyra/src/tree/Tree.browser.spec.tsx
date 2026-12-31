@@ -118,6 +118,27 @@ const ButtonComponent = (): ReactElement => {
   );
 };
 
+const KeyedItem = ({ itemKey, ...rest }: Tree.ItemProps<string>): ReactElement => {
+  const keyed = Tree.useKeyed(itemKey);
+  return (
+    <Tree.Item {...rest} itemKey={itemKey}>
+      {keyed ? `${itemKey} keyed` : itemKey}
+    </Tree.Item>
+  );
+};
+
+const KeyedComponent = (): ReactElement => {
+  const props = Tree.use({ nodes: NODES, initialExpanded: ["parent", "child"] });
+  return (
+    <>
+      <Tree.Tree {...props} getItem={getItem}>
+        {({ key, ...rest }) => <KeyedItem key={key} {...rest} />}
+      </Tree.Tree>
+      <Button.Button>Outside</Button.Button>
+    </>
+  );
+};
+
 const renderTree = async (): Promise<(key: string) => DOMRect> => {
   const { getByText } = await renderThemed(<Component />);
   return (key) => {
@@ -402,5 +423,52 @@ describe("Tree keys", () => {
     await expect.poll(() => selected("grandchild")).toBe(true);
     await userEvent.keyboard("{Enter}");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("grandchild");
+  });
+
+  describe("useKeyed", () => {
+    const keyed = (): string[] =>
+      Array.from(document.querySelectorAll("[role=treeitem]"))
+        .map((el) => el.textContent ?? "")
+        .filter((text) => text.endsWith(" keyed"));
+
+    it("should report the item that the keys move to, and no item a click selects", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      expect(keyed()).toEqual([]);
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+      await userEvent.click(getByText("parent", { exact: true }));
+      await expect.poll(keyed).toEqual([]);
+    });
+
+    it("should report the selection when a Tab moves focus into the tree", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("child", { exact: true }));
+      await userEvent.click(getByText("Outside"));
+      await userEvent.tab({ shift: true });
+      expect(document.activeElement).toBe(tree());
+      await expect.poll(keyed).toEqual(["child keyed"]);
+    });
+
+    it("should stop reporting the item when focus leaves the tree", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+      tree().blur();
+      await expect.poll(keyed).toEqual([]);
+    });
+
+    it("should report no item while several are selected", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.click(getByText("parent", { exact: true }), {
+        modifiers: ["Shift"],
+      });
+      await expect.poll(() => selected("child")).toBe(true);
+      await userEvent.keyboard("{Shift}");
+      expect(selected("sibling")).toBe(true);
+      expect(keyed()).toEqual([]);
+    });
   });
 });

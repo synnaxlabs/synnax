@@ -36,9 +36,8 @@
 
 ## Tree items
 
-- A tree item is one line: its icon, its name, and at most one small state icon at the
-  right end. More facts go in a hover card beside the item (`Toolbar.Card`), which the
-  arrow keys open too. Two-line items were rejected.
+- A tree item is one line. More facts go in a hover card beside the item
+  (`Toolbar.Card`), which the arrow keys open too. Two-line items were rejected.
 
 ## Guide lines
 
