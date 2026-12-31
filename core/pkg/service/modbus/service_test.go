@@ -1063,7 +1063,9 @@ var _ = Describe("Service", func() {
 				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
 					"device": srv, "channels": []any{ch},
 				}))
-				return store.Place(ctx, db, key, config.Point{Entry: "a", Address: to})
+				at := config.Point{Entry: "a", Address: to}
+				fit, err := store.Place(ctx, db, key, at)
+				return fit.Edits, err
 			}
 			set := func(field string, value any) patch.Set {
 				return patch.Set{Path: []string{field}, Value: value}
