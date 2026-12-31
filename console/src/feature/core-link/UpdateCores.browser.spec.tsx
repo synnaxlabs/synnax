@@ -281,13 +281,22 @@ describe("the update of every Core", () => {
     const here = createScripted();
     const there = createScripted({ fails: true });
     const name = await renderCores(here, there);
-    const dialog = within(await openUpdate());
+    const element = await openUpdate();
+    const dialog = within(element);
+    await waitFor(() => findButton("Update 2 Cores"));
+    const { width } = element.getBoundingClientRect();
     fireEvent.click(findButton("Update 2 Cores"));
     await dialog.findByText(`The update stopped at ${name}`, {}, { timeout: 15_000 });
+    expect(element.getBoundingClientRect().width).toBe(width);
     dialog.getByText("Update failed");
     dialog.getByText("It went back to its earlier release. no space left");
     dialog.getByText("Waiting");
     expect(here.asked).toEqual([]);
+    const { left } = dialog.getByText(name).getBoundingClientRect();
+    for (const text of ["Update failed", /^It went back/, /^The Cores that wait/])
+      expect(dialog.getByText(text).getBoundingClientRect().left).toBeLessThan(
+        left + 24,
+      );
     there.fails = false;
     fireEvent.click(findButton("Check again"));
     await waitFor(() => findButton("Update 2 Cores"));

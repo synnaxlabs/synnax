@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/core-link/UpdateCores.css";
+
 import { link } from "@synnaxlabs/client/link/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -26,6 +28,7 @@ import {
   describePlanned,
   describeProgress,
 } from "@/feature/core-link/update";
+import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Version } from "@/platform/version";
 
@@ -39,7 +42,7 @@ interface PlanProps {
 
 /** Lists each Core with what the update does to it, in the order of the update. */
 const Plan = ({ cores, version, left, onLeave }: PlanProps): ReactElement => (
-  <Flex.Box y gap="medium" role="group" aria-label="Cores to update">
+  <Flex.Box y gap="large" role="group" aria-label="Cores to update">
     {cores.map((core) => {
       const { message, description } = describePlanned(core, version);
       const can = canUpdate(core, version);
@@ -68,11 +71,21 @@ interface ProgressProps {
 
 /** Lists where each Core is in the update. */
 const Progress = ({ progress, version }: ProgressProps): ReactElement => (
-  <Flex.Box el="ul" y gap="medium" aria-label="Progress">
+  <Flex.Box
+    el="ul"
+    y
+    gap="large"
+    aria-label="Progress"
+    className={CSS.BE("update-cores", "progress")}
+  >
     {progress.map((core) => (
       <Flex.Box el="li" y gap="tiny" key={core.core.key}>
         <Text.Text weight={450}>{core.core.name}</Text.Text>
-        <Status.Summary level="small" {...describeProgress(core, version)} />
+        <Status.Summary
+          level="small"
+          center={false}
+          {...describeProgress(core, version)}
+        />
       </Flex.Box>
     ))}
   </Flex.Box>
@@ -186,7 +199,7 @@ const Update = ({
   }
 
   return (
-    <Modal.Frame>
+    <Modal.Frame className={CSS.B("update-cores")}>
       <Modal.Header icon={<Icon.Download />}>Update Cores</Modal.Header>
       <Modal.Body gap="medium">
         <Text.Text level="h3" weight={450}>
@@ -196,6 +209,7 @@ const Update = ({
         {error != null && (
           <Status.Summary
             variant="error"
+            center={false}
             message={phase === "plan" ? "Failed to read the Cores" : "The update ended"}
             description={error.message}
           />
