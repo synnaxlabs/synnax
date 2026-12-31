@@ -742,9 +742,9 @@ the Core had name validation off.
 
 ### 4.10 Amendments to prior RFCs
 
-- **RFC 0082 §3.1, §5.6, §6**: Directory and module names stay Arc identifiers. Arcs
-  follow channel and folder renames through the plan of each rename (§4.11). Module
-  renames still break importers.
+- **RFC 0082 §3.1, §5.6, §6**: Folder and module names stay Arc identifiers. Arcs follow
+  channel and folder renames through the plan of each rename (§4.11). Module renames
+  still break importers.
 - **RFC 0039 §6.3, RFC 0052 §6.4 and §7**: Files name channels by path (§4.6).
   Tombstones never leave the Core.
 - **RFC 0100 §4.0, §4.1, §8**: `weak` and `direction` join the declaration. Schematic

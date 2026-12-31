@@ -393,6 +393,13 @@ await client.auth.passwords.set({
 
 When you set your own password, the client goes on in a new session.
 
+To find old API keys, call `client.auth.api_keys.retrieve()` in Python or
+`client.auth.apiKeys.retrieve()` in TypeScript. Each key says who created it, when it
+was created, when it last rotated, and when it was last used. The Core stores the last
+use at most once an hour. While a client stays connected, its last use can be two days
+behind. A key with no last use has had none since the update to Synnax 0.63: older
+versions did not record it.
+
 To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
@@ -521,6 +528,14 @@ A Core has five roles. **All** means create, read, change, and delete.
 - **Driver** -> given to each Driver, so a Driver can log in. It can read and change
   every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.
+
+Secrets and certificates have their own permissions, in a role that you make from code.
+Read access to a secret shows its name, never its value. A user needs it to make a
+connection use the secret, and to change the address, Driver, login, or TLS settings of
+a connection that uses it. A user also needs it to replace the content of a certificate
+that such a connection uses. Without it, the user can still rename the connection or the
+certificate. A certificate that holds a private key needs the same access as a secret.
+**Owner** and **Engineer** have all permissions on both.
 
 An upgrade from v0.60 or earlier gives each user that held no role a new **No access**
 role, which grants no permissions. A user that held several roles keeps the one that

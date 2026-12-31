@@ -95,6 +95,46 @@ flow.
 
 <Divider.Divider x />
 
+## Series in flows
+
+A function can send a series to the next function. The next function runs once for each
+series, and gets all of its values:
+
+```arc channels="tank_pt, tank_pt_peak"
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {data series f64} f64 {
+    top := data[0]
+    for v := data {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+tank_pt -> window() -> peak() -> tank_pt_peak
+```
+
+- The trigger must have the same series type. A function that takes one value does not
+  run for each item of a series, and fails with
+  `type mismatch: upstream value type series f64 does not match func 'scale' trigger parameter 'v' type f64`.
+- A function also runs for an empty series.
+- An expression such as `tank_pt * [1.0, 2.0] -> peak()` uses only the newest value when
+  many samples arrive together, as an expression with one value does.
+- Each function gets its own series. Writing to an item does not change the series of a
+  different function.
+- A series is not a condition: `window() => vent()` fails with
+  `invalid flow connection: a series f64 cannot be a condition`.
+
+<Divider.Divider x />
+
 ## Input values
 
 Parentheses after a function name set its inputs, by name or by position. The opening

@@ -529,7 +529,6 @@ const Internal = ({
             {(rootDropProps) => (
               <Base.Tree<string, Resource>
                 {...treeProps}
-                showRules
                 shape={shape}
                 subscribe={store.subscribeKey}
                 // Not getResource: it throws, and a resource may not be cached before

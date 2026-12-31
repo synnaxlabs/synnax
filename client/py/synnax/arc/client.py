@@ -23,7 +23,7 @@ from synnax import (
     rack as rack_,
     task as task_,
 )
-from synnax.arc import actions_gen, directory
+from synnax.arc import actions_gen, folder
 from synnax.arc.graph import Graph
 from synnax.arc.task import Performance
 from synnax.arc.text import Text
@@ -142,13 +142,13 @@ class Client:
 
     _client: UnaryClient
     _tasks: task_.Client
-    directories: directory.Client
-    """Creates, renames, deletes, and moves the directories of Arcs."""
+    folders: folder.Client
+    """Creates, renames, deletes, and moves the folders of Arcs."""
 
     def __init__(self, client: UnaryClient, tasks: task_.Client) -> None:
         self._client = client
         self._tasks = tasks
-        self.directories = directory.Client(client)
+        self.folders = folder.Client(client)
 
     @overload
     def create(
@@ -209,7 +209,7 @@ class Client:
         *,
         key: Key,
         name: filter.StringInput = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -228,7 +228,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: str,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -247,7 +247,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -268,7 +268,7 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
-        directories: UUID | list[UUID] = ...,
+        folders: UUID | list[UUID] = ...,
         projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -309,7 +309,7 @@ class Client:
 
         :param key: Keeps Arcs with this key.
         :param name: Keeps Arcs with this name.
-        :param directories: Keeps Arcs in any of these directories.
+        :param folders: Keeps Arcs in any of these folders.
         :param projects: Keeps Arcs in any of these projects.
         :param and_: Keeps Arcs that match every filter in the list.
         :param or_: Keeps Arcs that match any filter in the list.

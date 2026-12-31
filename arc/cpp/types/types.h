@@ -18,6 +18,12 @@
 namespace arc::types {
 using ChannelKey = std::uint32_t;
 
+/// @brief returns true when a compiled function takes and gives a value of type as a
+/// 32-bit handle to it. A value of such a type has no fixed size.
+inline bool is_handle(const Type &type) {
+    return type.kind == Kind::String || type.kind == Kind::Series;
+}
+
 /// @brief Converts a JSON value to a SampleValue based on the given type.
 std::optional<x::telem::SampleValue>
 to_sample_value(const x::json::json &value, const Type &type);

@@ -102,9 +102,7 @@ export const useType = Scope.bindHook(createSelector(({ type }) => type));
 /** Whether the Arc in scope ignores the unit of a channel. */
 export const useIgnoresUnits = Scope.bindHook(createSelector(arc.ignoresUnits));
 
-export const useDirectory = Scope.bindHook(
-  createSelector(({ directory }) => directory),
-);
+export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,

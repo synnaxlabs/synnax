@@ -135,7 +135,7 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        directories: Matches the Arcs in any of the given directories.
+        folders: Matches the Arcs in any of the given folders.
         projects: Matches the Arcs in any of the given projects.
     """
 
@@ -146,10 +146,10 @@ class Where(BaseModel):
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
-    directories: list[UUID] | None = None
+    folders: list[UUID] | None = None
     projects: list[project_.Key] | None = None
 
-    @field_validator("directories", "projects", mode="before")
+    @field_validator("folders", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -165,7 +165,7 @@ WhereInput = TypedDict(
         "not": "WhereInput",
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
-        "directories": UUID | list[UUID],
+        "folders": UUID | list[UUID],
         "projects": project_.Key | list[project_.Key],
     },
     total=False,
@@ -191,7 +191,7 @@ class Base(BaseModel):
         key: Is the unique identifier for this module.
         name: Is a human-readable name for the module.
         source: Is the Arc's source code, written as text or drawn as a graph.
-        directory: Is the key of the directory that holds the Arc.
+        folder: Is the key of the folder that holds the Arc.
         reads: Are the channels that the Arc reads, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             read, since each node config holds its own.
@@ -207,7 +207,7 @@ class Base(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
-    directory: UUID | None = None
+    folder: UUID | None = None
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )

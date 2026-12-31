@@ -228,13 +228,16 @@ export const Text = ({
   const inputStyle = { fontWeight: weight };
 
   const ariaLabelledBy = useLabelledBy(rest);
-  const itemStatus = useItemStatus({
-    status,
-    tooltip,
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = useItemStatus(
+    {
+      status,
+      tooltip,
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    variant === "outlined" && preview !== true,
+  );
 
   const showPlaceholder =
     preview !== true &&
