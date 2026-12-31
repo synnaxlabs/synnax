@@ -41,11 +41,6 @@ class Scaler {
     /// @brief names the channels that did not hold a value since the last reset.
     std::set<std::string> misfits;
 
-    /// @brief returns the name of ch and its data type.
-    static std::string label(const synnax::channel::Channel &ch) {
-        return ch.name + " (" + ch.data_type.name() + ")";
-    }
-
 public:
     /// @param inputs the inputs of a task. The scaler skips an input with no curve.
     explicit Scaler(const std::vector<Input> &inputs) {
@@ -53,7 +48,7 @@ public:
             if (!in.curve.has_value()) continue;
             this->inputs.emplace(in.ch.key, Scaled{*in.curve, in.ch});
             if (x::telem::truncates(in.read_type(), in.ch.data_type))
-                this->truncated.insert(label(in.ch));
+                this->truncated.insert(typed_name(in.ch));
         }
     }
 
@@ -84,7 +79,7 @@ public:
             if (ch.data_type == series.data_type()) continue;
             auto [converted, misfit] = x::telem::saturate(series, ch.data_type);
             series = std::move(converted);
-            if (misfit) changed |= this->misfits.insert(label(ch)).second;
+            if (misfit) changed |= this->misfits.insert(typed_name(ch)).second;
         }
         return changed;
     }

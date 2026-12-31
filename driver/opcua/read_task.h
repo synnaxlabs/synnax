@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -26,6 +27,7 @@
 #include "open62541/common.h"
 #include "open62541/types.h"
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
@@ -35,6 +37,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
@@ -281,6 +284,8 @@ class Quality {
     std::vector<std::string> problems;
     /// @brief the name of the time node when its time stopped increasing, else empty.
     std::string stalled;
+    /// @brief names the integer channels of float values.
+    std::set<std::string> truncated;
     bool bad = false;
     /// @brief how long the time node may drop samples before warning names it.
     x::telem::TimeSpan stall_delay;
@@ -299,6 +304,11 @@ public:
         this->problems.push_back(problem);
     }
 
+    /// @brief records that ch drops the fraction of its value.
+    void add_truncated(const synnax::channel::Channel &ch) {
+        this->truncated.insert(common::typed_name(ch));
+    }
+
     /// @brief records that the time node name gave no time to a reading.
     /// @param since how long ago the last time that it gave arrived.
     void add_drop(const std::string &name, const x::telem::TimeSpan since) {
@@ -314,12 +324,20 @@ public:
                 " or more, so the Driver drops their samples. Check that the device "
                 "updates its clock."
             );
+        if (!this->truncated.empty())
+            sentences.push_back(
+                "The Driver drops the fraction of each value in " +
+                common::list_channels(this->truncated) +
+                ". To keep it, use a float channel."
+            );
         if (sentences.empty()) return {};
-        std::string message = "Timestamps not increasing";
+        std::string message = "Values lose their fraction";
         if (this->bad)
             message = "Received bad values";
         else if (!this->problems.empty())
             message = "Received uncertain values";
+        else if (!this->stalled.empty())
+            message = "Timestamps not increasing";
         return {
             .message = std::move(message),
             .description = x::strings::join(sentences, " "),
@@ -529,6 +547,17 @@ protected:
         return this->use(std::move(conn));
     }
 
+    /// @returns whether the channel of node i drops the fraction of value.
+    [[nodiscard]] bool truncates(const std::size_t i, const UA_Variant &value) const {
+        // The time node comes after the channels.
+        if (i >= this->cfg.inputs.size()) return false;
+        const auto from = telem::to_data_type(
+            this->cfg.node(i).field.empty() ? value.type : &this->fields[i].first.type()
+        );
+        return from.has_value() &&
+               x::telem::truncates(from.value(), this->cfg.inputs[i].read_type());
+    }
+
     /// @returns the value of node i that convert gives from result, or nothing when
     /// the value is bad or fails to convert. Adds the problems of the value to q.
     template<typename T, typename Convert>
@@ -545,9 +574,12 @@ protected:
         if (UA_StatusCode_isUncertain(result.status))
             q.add_uncertain(errors::value_status(this->cfg.subject(i), result.status));
         auto [v, err] = convert(result.value);
-        if (!err) return std::move(v);
-        q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
-        return std::nullopt;
+        if (err) {
+            q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
+            return std::nullopt;
+        }
+        if (this->truncates(i, result.value)) q.add_truncated(this->cfg.inputs[i].ch);
+        return std::move(v);
     }
 
     /// @returns the NaN that replaces a bad reading of channel i, or nothing when NaN

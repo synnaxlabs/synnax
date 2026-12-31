@@ -15,6 +15,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -32,6 +33,7 @@
 #include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
+#include "driver/common/input.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
@@ -1179,7 +1181,10 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    // The task warns of a fraction that a scaled integer channel drops, not the source.
+    EXPECT_EQ(res.warning.description.find("fraction"), std::string::npos);
     ASSERT_EQ(fr.size(), 3);
     EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
@@ -1238,6 +1243,75 @@ TEST_F(TestReadTask, testReadsScaledArray) {
     ASSERT_EQ(fr.size(), 1);
     EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
     ASSERT_NIL(source.stop());
+}
+
+/// @brief it should warn that an integer channel drops the fraction of a float node and
+/// of a float member of a structure, and still write their values.
+TEST_F(TestReadTask, testWarnsWhenIntegerChannelsDropFractions) {
+    auto cfg = this->mixed_cfg("NS=1;S=TestFloat", false);
+    cfg["channels"][1]["channel"] = this->int32_channel.key;
+    cfg["channels"].push_back({
+        {"node_id", "NS=1;S=TestMotor"},
+        {"field", "Position.Y"},
+        {"channel", this->int16_channel.key},
+    });
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    const auto [fr, res] = read_once(*source);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.at<std::int32_t>(this->int32_channel.key, 0), 2);
+    EXPECT_EQ(fr.at<std::int16_t>(this->int16_channel.key, 0), 2);
+    EXPECT_EQ(res.warning.message, "Values lose their fraction");
+    const std::set<std::string> names{
+        this->int32_channel.name + " (int32)",
+        this->int16_channel.name + " (int16)",
+    };
+    EXPECT_EQ(
+        res.warning.description,
+        "The Driver drops the fraction of each value in " +
+            common::list_channels(names) + ". To keep it, use a float channel."
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should warn that an integer channel drops the fractions of a float array.
+TEST_F(TestReadTask, testWarnsWhenArrayLosesFractions) {
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_EQ(res.warning.message, "Values lose their fraction");
+    EXPECT_EQ(
+        res.warning.description,
+        "The Driver drops the fraction of each value in channel " +
+            this->int32_channel.name + " (int32). To keep it, use a float channel."
+    );
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should name a bad value before a lost fraction in one warning.
+TEST_F(TestReadTask, testWarnsOfBadValueAndLostFraction) {
+    auto cfg = this->mixed_cfg("NS=1;S=NonExistentNode", true);
+    cfg["channels"][1]["channel"] = this->int32_channel.key;
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    const auto [fr, res] = read_once(*source);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_TRUE(res.warning.description.ends_with(
+        "The Driver drops the fraction of each value in channel " +
+        this->int32_channel.name + " (int32). To keep it, use a float channel."
+    )) << res.warning.description;
+    ASSERT_NIL(source->stop());
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.
