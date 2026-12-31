@@ -67,9 +67,9 @@ export const use = ({ roots, expanded, order, fixed }: UseParams): UseReturn => 
   });
   const children = new Map<ranger.Key, ranger.Key[]>(fixed);
   const incomplete = new Set<ranger.Key>();
-  for (const [key, { keys, complete }] of read) {
-    children.set(key, keys);
-    if (!complete) incomplete.add(key);
+  for (const [key, child] of read) {
+    children.set(key, child.keys);
+    if (!child.complete) incomplete.add(key);
   }
   const open = new Set(expanded);
   const seen = new Set<ranger.Key>();

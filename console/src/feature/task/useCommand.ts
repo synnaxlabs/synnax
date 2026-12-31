@@ -68,9 +68,8 @@ export const useCommand = (): ((
       targets.map(({ key }) => ({ task: key, type: command }));
     const arcTasks = tasks.filter(({ type }) => type === arc.task.TYPE);
     let otherTasks = tasks.filter(({ type }) => type !== arc.task.TYPE);
-    if (command === "stop") {
-      for (const { key } of otherTasks) deploys.cancel(key);
-    } else if (client != null) {
+    if (command === "stop") for (const { key } of otherTasks) deploys.cancel(key);
+    else if (client != null) {
       const toDeploy = otherTasks.filter(
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
       );
