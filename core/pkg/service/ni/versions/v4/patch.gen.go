@@ -27,11 +27,11 @@ func (arc *AnalogReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&arc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&arc.ReadConfig.SampleRate, c.Next(), func(def *AnalogReadConfig) {
-			arc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			arc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, arc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&arc.ReadConfig.StreamRate, c.Next(), func(def *AnalogReadConfig) {
-			arc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			arc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, arc.ReadConfig.SampleRate)
 		})
 	case "channels":
 		return patch.List(&arc.Channels, c.Next())
@@ -129,11 +129,11 @@ func (crc *CounterReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&crc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&crc.ReadConfig.SampleRate, c.Next(), func(def *CounterReadConfig) {
-			crc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			crc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, crc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&crc.ReadConfig.StreamRate, c.Next(), func(def *CounterReadConfig) {
-			crc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			crc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, crc.ReadConfig.SampleRate)
 		})
 	case "channels":
 		return patch.List(&crc.Channels, c.Next())
@@ -267,11 +267,11 @@ func (drc *DigitalReadConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&drc.ReadConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "sample_rate":
 		return patch.Defaulted(&drc.ReadConfig.SampleRate, c.Next(), func(def *DigitalReadConfig) {
-			drc.ReadConfig.SampleRate = def.ReadConfig.SampleRate
+			drc.ReadConfig.SampleRate = max(def.ReadConfig.SampleRate, drc.ReadConfig.StreamRate)
 		})
 	case "stream_rate":
 		return patch.Defaulted(&drc.ReadConfig.StreamRate, c.Next(), func(def *DigitalReadConfig) {
-			drc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
+			drc.ReadConfig.StreamRate = min(def.ReadConfig.StreamRate, drc.ReadConfig.SampleRate)
 		})
 	case "channels":
 		return patch.List(&drc.Channels, c.Next())

@@ -13,8 +13,8 @@ import { strings, unique } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
 import type { ChooseList, ConfirmLosses } from "@/table/change";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Drop } from "@/table/drop";
-import { Merge } from "@/table/merge";
 import { describeMissing, findByName } from "@/table/names";
 import {
   entryOf,
@@ -60,7 +60,7 @@ export const useText = ({
 }: UseTextParams): ((text: string, selected: string[]) => void) => {
   const client = Synnax.use();
   const getCurrent = useRead({ key });
-  const dispatch = Merge.useDispatch({ key });
+  const dispatch = useSingleDispatch({ key });
   const widthOf = Drop.useNameWidth();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();

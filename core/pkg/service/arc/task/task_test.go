@@ -743,7 +743,7 @@ var _ = Describe("Task", func() {
 				Entry(&stat).Exec(ctx, db)).To(Succeed())
 			Expect(stat.Variant).To(BeEquivalentTo("error"))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring("not found"))
+			Expect(stat.Description).To(HavePrefix("Not found"))
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
@@ -1108,7 +1108,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(BeEquivalentTo("error"))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring("not found"))
+				Expect(stat.Description).To(HavePrefix("Not found"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
@@ -1354,10 +1354,11 @@ var _ = Describe("Task", func() {
 					if err != nil {
 						return svcarc.AutomationArc{}, err
 					}
-					// A series has no density, so the creation of the node panics.
+					// A channel type has no density, so the creation of the node
+					// panics.
 					for _, f := range module.Functions {
 						if f.Key == "double" {
-							f.Outputs[0].Type = arctypes.Series(arctypes.F32())
+							f.Outputs[0].Type = arctypes.Chan(arctypes.F32())
 						}
 					}
 					return svcarc.AutomationArc{
@@ -6250,7 +6251,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(ContainSubstring(
+				Expect(stat.Description).To(HaveSuffix(
 					"needs a batch capacity of at least 16 bytes, but it is 8",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
@@ -6379,6 +6380,36 @@ var _ = Describe("Task", func() {
 				}).Should(Succeed())
 			},
 		)
+
+		It("Should report a period that is not positive", func(ctx SpecContext) {
+			out := createVirtualCh(ctx, "zero_live_period", telem.Uint8T)
+			// The start refuses a constant, and a variable that nothing writes is one.
+			svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(`
+				import time
+				sequence main() {
+					d i64 ms := 0ms
+					stage run {
+						time.interval(period=d) -> %s
+					}
+					stage later {
+						5000ms -> d
+					}
+				}
+				1 => main()
+			`, out.Name)}, "test-zero-live-period")
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat).To(And(
+					HaveField("Message", "Node failed"),
+					HaveField("Description", HaveSuffix(
+						"The interval period must be positive, not 0s",
+					)),
+				))
+			}).Should(Succeed())
+		})
 
 		It(
 			"Should report a sample out of range once a calculated channel that it "+
@@ -6757,6 +6788,96 @@ var _ = Describe("Task", func() {
 			Consistently(func(g Gomega) telem.TimeStamp {
 				return current(g).Time
 			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
+		})
+
+		Describe("Units", func() {
+			var (
+				input, output *channel.Channel
+				svcTask       task.Task
+				responses     <-chan framer.StreamerResponse
+			)
+			BeforeEach(func(ctx SpecContext) {
+				input = &channel.Channel{
+					Name:     "unit_input_" + uuid.New().String()[:8],
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, input)
+				})).To(Succeed())
+				output = createVirtualCh(ctx, "unit_output", telem.Float64T)
+				svcTask = startText(ctx, arc.Text{
+					Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+				}, "test-units")
+				var stop func()
+				responses, stop = openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				DeferCleanup(stop)
+			})
+			// write writes value to the input in unit.
+			write := func(ctx context.Context, value float64, unit string) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Units:          map[channel.Key]string{input.Key(): unit},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(input.Key(), telem.NewSeriesV(value)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			// next returns the next value of the output.
+			next := func() float64 {
+				GinkgoHelper()
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				return got.Series[0].ValueAt[float64](0)
+			}
+
+			It("Should read each sample in the unit of its channel", func(
+				ctx SpecContext,
+			) {
+				write(ctx, 150, "kPa")
+				Expect(next()).To(Equal(150.0))
+				write(ctx, 2, "bar")
+				Expect(next()).To(Equal(200.0))
+			})
+
+			It("Should leave out samples that do not convert, warn once, and go on",
+				func(ctx SpecContext) {
+					current := func(g Gomega) task.Status {
+						var stat task.Status
+						g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+							Where(status.MatchOwners[task.StatusDetails](
+								svcTask.ResourceID(),
+							)).
+							Entry(&stat).Exec(ctx, db)).To(Succeed())
+						return stat
+					}
+					write(ctx, 5, "V")
+					var warned task.Status
+					Eventually(func(g Gomega) {
+						warned = current(g)
+						g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+						g.Expect(warned.Message).
+							To(Equal("Left out samples of a channel"))
+						g.Expect(warned.Description).To(Equal(fmt.Sprintf(
+							"The channel %s (%d) has samples in V, which do not "+
+								"convert to kPa, the unit that the automation reads. "+
+								"The automation does not use these samples.",
+							input.Name, input.Key(),
+						)))
+						g.Expect(warned.Details.Running).To(BeTrue())
+					}).Should(Succeed())
+					write(ctx, 6, "V")
+					write(ctx, 150, "kPa")
+					Expect(next()).To(Equal(150.0))
+					Expect(current(Default).Time).To(Equal(warned.Time))
+				},
+			)
 		})
 
 		It("Should keep its data types and warn again after a stop and a start", func(

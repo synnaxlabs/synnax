@@ -158,6 +158,7 @@ func (f *Factory) signCACert(key crypto.Signer) ([]byte, error) {
 	base.MaxPathLen = 1
 	base.KeyUsage |= x509.KeyUsageCertSign
 	base.KeyUsage |= x509.KeyUsageContentCommitment
+	base.SignatureAlgorithm = signatureAlgorithm(key)
 	return x509.CreateCertificate(rand.Reader, base, base, key.Public(), key)
 }
 
@@ -523,6 +524,7 @@ func (f *Factory) signNodeCert(
 	}
 	base.NotAfter = now.Add(nodeLifetime)
 	base.Subject = pkix.Name{CommonName: "Synnax Node"}
+	base.SignatureAlgorithm = signatureAlgorithm(caPrivate)
 	base.ExtKeyUsage = []x509.ExtKeyUsage{
 		x509.ExtKeyUsageServerAuth,
 		x509.ExtKeyUsageClientAuth,

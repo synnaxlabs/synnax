@@ -55,10 +55,14 @@ import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitTextEditing,
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
   getBySelector,
+  getCaret,
+  guideLineOf,
+  guideLinesShown,
   HaulProvider,
   isPlutoDisabled,
   openContextMenu,
@@ -1200,6 +1204,25 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(screen.getByRole("button", { name: /List/ }));
       await waitFor(() => expect(listed()).toEqual(names));
     });
+
+    it.each(["Tree", "Timeline"])(
+      "should draw a guide line under the caret of an open range on hover in a %s",
+      async (layout) => {
+        const token = uniqueToken();
+        const parent = await createRange(`${token} parent`);
+        const child = await createRange(`${token} child`, { parent: parent.key });
+        await renderExplorer();
+        fireEvent.click(await screen.findByRole("button", { name: layout }));
+        // A search opens the ranges above its matches.
+        await search(token);
+        const childItem = await findSearchedItem(child.name, token);
+        const caret = centerOf(getCaret(itemOf(parent.name)));
+        expect(Math.abs(guideLineOf(childItem) - caret)).toBeLessThan(1);
+        expect(guideLinesShown(childItem)).toBe(false);
+        await userEvent.hover(childItem);
+        expect(guideLinesShown(childItem)).toBe(true);
+      },
+    );
   });
 
   describe("sort", () => {

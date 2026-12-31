@@ -25,6 +25,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   type RenderResult,
@@ -309,7 +310,9 @@ describe("Panel.Mosaic", () => {
     tabEl(utils, key).classList.contains("lyra--alt-color");
 
   describe("tab widths", () => {
-    const LONG_NAME = "Pressurization test with a long plot name ".repeat(4).trim();
+    const SHORT = "LOX";
+    const MIDDLE = "Temperatures";
+    const LONG = "Pressurization test with a long plot name ".repeat(4).trim();
     const PANE_WIDTH = 560;
 
     // Selects the tab that is clicked, as the Console does.
@@ -330,114 +333,158 @@ describe("Panel.Mosaic", () => {
     // The tab sizes are in rem, and the theme sets the size of a rem.
     beforeEach(setLightTheme);
 
-    // renderTabs renders count tabs in one leaf. The second has the long name and is
-    // selected, unless overlaid shows it alone.
-    const renderTabs = async (
-      count: number,
-      overlaid: boolean = false,
-    ): Promise<{
+    interface RenderedTabs {
       strip: HTMLElement;
-      name: HTMLElement;
       tabs: HTMLElement[];
+      names: HTMLElement[];
       widths: () => number[];
-      restWidth: number;
       minWidth: number;
-    }> => {
-      const tabs = Array.from({ length: count }, viewTab);
-      const long = tabs[1];
+      maxNameWidth: number;
+    }
+
+    // renderTabs renders a tab for each name in one leaf and selects the last, unless
+    // overlaid shows the last alone.
+    const renderTabs = async (
+      labels: string[],
+      overlaid: boolean = false,
+    ): Promise<RenderedTabs> => {
+      const tabs = labels.map(viewTab);
+      const last = tabs[tabs.length - 1];
       const p = await createPanel(...tabs);
       const Name = (): ReactElement => {
-        const isLong = Panel.useTabKey() === long.key;
-        return <Text.Text overflow="fade">{isLong ? LONG_NAME : "Tank"}</Text.Text>;
+        const key = Panel.useTabKey();
+        const label = labels[tabs.findIndex((tab) => tab.key === key)];
+        return <Text.Text overflow="fade">{label}</Text.Text>;
       };
       const utils = await renderMosaic({
         panelKey: p.key,
         Mosaic: SelectingMosaic,
-        selected: [long.key],
-        overlaid: overlaid ? long.key : undefined,
+        selected: [last.key],
+        overlaid: overlaid ? last.key : undefined,
         tabName: () => <Name />,
         style: { width: PANE_WIDTH, height: 300 },
       });
-      const name = await utils.findByText(LONG_NAME);
-      const strip = utils.getByRole("tablist");
+      const strip = await utils.findByRole("tablist");
       // The create button takes room in the strip once the user's access has loaded.
       if (!overlaid)
         await waitFor(() =>
           expect(strip.querySelector(".pluto-panel-mosaic__create")).not.toBeNull(),
         );
-      const shown = (overlaid ? [long] : tabs).map(({ key }) => tabEl(utils, key));
-      const widths = (): number[] =>
-        shown.map((tab) => tab.getBoundingClientRect().width);
+      const shown = (overlaid ? [last] : tabs).map(({ key }) => tabEl(utils, key));
       const token = (key: string): number =>
         parseFloat(resolve(computed(strip, key), "width"));
       return {
         strip,
-        name,
         tabs: shown,
-        widths,
-        restWidth: token("--pluto-tabs-tab-width"),
+        names: shown.map((tab) => {
+          const name = tab.querySelector<HTMLElement>(".lyra-text");
+          assert(name != null, "tab name not found");
+          return name;
+        }),
+        widths: () => shown.map((tab) => tab.getBoundingClientRect().width),
         minWidth: token("--pluto-tabs-tab-min-width"),
+        maxNameWidth: token("--pluto-tabs-name-max-width"),
       };
     };
 
-    it("should give tabs with short and long names one width", async () => {
-      const { strip, widths, restWidth } = await renderTabs(3);
-      expect(widths()).toEqual([restWidth, restWidth, restWidth]);
+    const isCut = (name: HTMLElement): boolean => name.scrollWidth > name.clientWidth;
+
+    const full = [SHORT, MIDDLE, LONG, LONG];
+    const scrolling = Array.from({ length: 12 }, () => MIDDLE);
+
+    it("should fit each tab to its name, from a smallest to a largest width", async () => {
+      const { strip, names, widths, minWidth, maxNameWidth } = await renderTabs([
+        SHORT,
+        MIDDLE,
+        LONG,
+      ]);
+      const [short, middle, long] = widths();
+      expect(short).toBe(minWidth);
+      expect(middle).toBeGreaterThan(short);
+      expect(long).toBeGreaterThan(middle);
+      expect(names.map(isCut)).toEqual([false, false, true]);
+      expect(names[2].getBoundingClientRect().width).toBeCloseTo(maxNameWidth, 1);
       expect(strip.scrollWidth).toBe(strip.clientWidth);
     });
 
     it("should fade a name longer than its tab", async () => {
-      const { name } = await renderTabs(3);
-      expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+      const { names } = await renderTabs([SHORT, LONG]);
       await withMotionAsync(
         async () =>
-          await expect.poll(() => computed(name, "mask-image")).toContain("gradient"),
+          await expect
+            .poll(() => computed(names[1], "mask-image"))
+            .toContain("gradient"),
       );
     });
 
-    it("should shrink every tab of a full strip together", async () => {
-      const { strip, widths, restWidth, minWidth } = await renderTabs(4);
-      const [first, ...rest] = widths();
-      expect(first).toBeLessThan(restWidth);
-      expect(first).toBeGreaterThan(minWidth);
-      rest.forEach((width) => expect(width).toBeCloseTo(first, 1));
+    it("should cut the longest names of a full strip first", async () => {
+      const roomy = (await renderTabs([SHORT, MIDDLE, LONG])).widths();
+      cleanup();
+      const { strip, tabs, names, widths } = await renderTabs(full);
+      const [short, middle, first, second] = widths();
+      expect(short).toBeCloseTo(roomy[0], 1);
+      expect(middle).toBeCloseTo(roomy[1], 1);
+      expect(first).toBeLessThan(roomy[2]);
+      expect(second).toBeCloseTo(first, 1);
+      expect(names.map(isCut)).toEqual([false, false, true, true]);
       expect(strip.scrollWidth).toBe(strip.clientWidth);
+      // The cut names take all the room up to the create button.
+      const cap = strip.querySelector(".pluto-panel-mosaic__cap");
+      assert(cap != null, "cap not found");
+      const [, , third, last] = tabs.map((tab) => tab.getBoundingClientRect());
+      expect(cap.getBoundingClientRect().left - last.right).toBeCloseTo(
+        last.left - third.right,
+        0,
+      );
     });
 
     it("should scroll once the tabs reach their smallest widths", async () => {
-      const { strip, widths, minWidth } = await renderTabs(12);
+      const { strip, widths, minWidth } = await renderTabs(scrolling);
       widths().forEach((width) => expect(width).toBe(minWidth));
       expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
     });
 
     it.each([
-      ["with room", 3],
-      ["that is full", 4],
-      ["that scrolls", 12],
-    ])("should change no width on a click in a strip %s", async (_, count) => {
-      const { tabs, widths } = await renderTabs(count);
+      ["with room", [SHORT, MIDDLE, LONG]],
+      ["that is full", full],
+      ["that scrolls", scrolling],
+    ])("should change no width on a click in a strip %s", async (_, labels) => {
+      const { tabs, names, widths } = await renderTabs(labels);
       // The box of each name, and the text in it, which can be wider than the box.
-      const names = (): number[] =>
-        tabs.flatMap((tab) => {
-          const name = tab.querySelector(".lyra-text");
-          assert(name != null, "tab name not found");
+      const nameWidths = (): number[] =>
+        names.flatMap((name) => {
           const text = document.createRange();
           text.selectNodeContents(name);
           return [name, text].map((el) => el.getBoundingClientRect().width);
         });
-      const before = [...widths(), ...names()];
-      for (const tab of [tabs[0], tabs[count - 1], tabs[1]]) {
+      const before = [...widths(), ...nameWidths()];
+      for (const tab of [tabs[0], tabs[tabs.length - 1], tabs[1]]) {
         await clickInPage(tab);
         await waitFor(() => expect(tab.getAttribute("aria-selected")).toBe("true"));
-        [...widths(), ...names()].forEach((width, i) =>
+        [...widths(), ...nameWidths()].forEach((width, i) =>
           expect(width).toBeCloseTo(before[i], 1),
         );
       }
     });
 
     it("should keep the width of a tab in focus mode", async () => {
-      const { widths, restWidth } = await renderTabs(3, true);
-      expect(widths()).toEqual([restWidth]);
+      const [, inStrip] = (await renderTabs([SHORT, MIDDLE])).widths();
+      cleanup();
+      const { widths } = await renderTabs([SHORT, MIDDLE], true);
+      expect(widths()[0]).toBeCloseTo(inStrip, 1);
+    });
+
+    it.each([
+      ["create", false],
+      ["overlaid-exit", true],
+    ])("should keep the %s button at the end of the strip", async (part, overlaid) => {
+      const { strip } = await renderTabs([SHORT], overlaid);
+      const button = strip.querySelector(`.pluto-panel-mosaic__${part}`);
+      assert(button != null, "button not found");
+      const end =
+        strip.getBoundingClientRect().right -
+        parseFloat(computed(strip, "padding-right"));
+      expect(button.getBoundingClientRect().right).toBeCloseTo(end, 0);
     });
   });
 

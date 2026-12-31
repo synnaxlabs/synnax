@@ -11,7 +11,7 @@ import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError, TooLargeError } from "@/index";
+import { NotFoundError, TooLargeError, ValidationError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
 import { createTestClient, waitForStreamLive } from "@/testutil";
@@ -41,6 +41,23 @@ describe("Project", () => {
       await renamed;
       const res = await client.projects.retrieve(key);
       expect(res.name).toEqual(newName);
+    });
+  });
+  describe("lookUpKey", () => {
+    test("should return the key of a project by its name", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj.name)).toEqual(proj.key);
+    });
+    test("should return the key of the project", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj)).toEqual(proj.key);
+    });
+    test("should refuse a project with no key", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      // @ts-expect-error - a project with no key does not name a project.
+      await expect(client.projects.lookUpKey({ name: proj.name })).rejects.toThrow(
+        ValidationError,
+      );
     });
   });
   describe("rename", () => {
@@ -137,8 +154,8 @@ describe("Project", () => {
       const archive = await download(proj.key);
       expect(archive.startsWith("PK")).toBe(true);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Metrics Log.json");
-      expect(archive).toContain("Controls.json");
+      expect(archive).toContain("metrics log.json");
+      expect(archive).toContain("controls.json");
     });
 
     test("grouped members export into directories", async () => {
@@ -150,7 +167,7 @@ describe("Project", () => {
       const l = await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
       const archive = await download(proj.key);
-      expect(archive).toContain("Propulsion/Pressure.json");
+      expect(archive).toContain("Propulsion/pressure.json");
     });
 
     test("suffixes the second of two members taking one filename", async () => {
@@ -158,7 +175,7 @@ describe("Project", () => {
       await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.logs.create({ project: proj.key, name: "pressure" });
       const archive = await download(proj.key);
-      expect(archive).toContain("Pressure.json");
+      expect(archive).toContain("pressure.json");
       expect(archive).toContain("pressure (1).json");
     });
   });

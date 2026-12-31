@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { table } from "@synnaxlabs/client";
+import { table, text } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Control, control, Properties } from "@synnaxlabs/pluto";
 import * as z from "zod";
@@ -43,14 +43,22 @@ const copiedCellZ = table.cellZ.omit({ key: true });
 /** A cell whose properties were copied. */
 export interface CopiedCell extends z.infer<typeof copiedCellZ> {}
 
+const copiedZ = z.object({
+  /** The block of cells, by row. */
+  cells: copiedCellZ.array().array(),
+  /** The size and the weight of each text style in the cells, by the style's key. */
+  looks: z.record(text.keyZ, text.fixedRefZ),
+});
+export interface Copied extends z.infer<typeof copiedZ> {}
+
 const windowStateZ = z.record(z.string(), stateZ).default({});
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   /** A window is a viewport, so each holds its own view of every table it shows. */
   windows: z.record(z.string(), windowStateZ).default({}),
-  /** The block of cells whose properties were copied last, by row, for a paste. */
-  copied: copiedCellZ.array().array().nullable().default(null),
+  /** The properties copied last, for a paste. */
+  copied: copiedZ.nullable().default(null),
 });
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
@@ -100,9 +108,7 @@ export interface RemovePayload {
   keys: string[];
 }
 
-export interface CopyPropertiesPayload {
-  cells: CopiedCell[][];
-}
+export interface CopyPropertiesPayload extends Copied {}
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -158,7 +164,7 @@ export const { actions, reducer } = createSlice({
       Window.removeDocuments(state, payload.keys);
     },
     copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
-      state.copied = payload.cells;
+      state.copied = payload;
     },
   },
   extraReducers: Window.handleRemoved,

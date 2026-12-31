@@ -55,6 +55,27 @@ public:
     virtual std::pair<std::unique_ptr<Node>, x::errors::Error> create(Config &&cfg) = 0;
 };
 
+/// @brief runs a node only when each of its computed arguments has a value. Without it,
+/// a node of the standard library takes the zero of the argument after a runtime error.
+class GuardedNode final : public Node {
+    std::unique_ptr<Node> node;
+    state::Arguments arguments;
+
+public:
+    GuardedNode(std::unique_ptr<Node> node, state::Arguments arguments):
+        node(std::move(node)), arguments(std::move(arguments)) {}
+
+    x::errors::Error next(Context &ctx) override {
+        return this->arguments.ready() ? this->node->next(ctx) : x::errors::NIL;
+    }
+
+    void reset(Context &ctx) override { this->node->reset(ctx); }
+
+    [[nodiscard]] bool is_output_truthy(const size_t output_idx) const override {
+        return this->node->is_output_truthy(output_idx);
+    }
+};
+
 class MultiFactory : public Factory {
     std::vector<std::shared_ptr<Factory>> factories;
 
@@ -66,7 +87,8 @@ public:
     /// module prefix goes to the factories of that module, with the prefix removed.
     /// Factories without a module see the full type first, since a program function is
     /// keyed by its qualified name. A bare type goes to the factories without a module,
-    /// then to the module factories that handle it as a bare type.
+    /// then to the module factories that handle it as a bare type. The node does not
+    /// run in a cycle where one of its computed arguments has no value.
     std::pair<std::unique_ptr<Node>, x::errors::Error> create(Config &&cfg) override {
         const auto &type = cfg.node.type;
         if (auto *f = this->find([&](const Factory &factory) {
@@ -112,6 +134,7 @@ private:
     create_with(Factory &factory, Config &&cfg) {
         const auto node_key = cfg.node.key;
         const auto node_type = cfg.node.type;
+        auto arguments = cfg.state.computed_arguments();
         auto [node, err] = factory.create(std::move(cfg));
         if (err)
             return {
@@ -122,6 +145,8 @@ private:
                         node_type + "')"
                 )
             };
+        if (!arguments.empty())
+            node = std::make_unique<GuardedNode>(std::move(node), std::move(arguments));
         return {std::move(node), x::errors::NIL};
     }
 };

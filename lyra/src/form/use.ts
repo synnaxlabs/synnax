@@ -200,10 +200,10 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
 
   const set: SetFunc = (target, value, options): void => {
     const path = String(target);
-    const { notifyOnChange = true, markTouched = true } = options ?? {};
+    const { notifyOnChange = true, markTouched = true, typing } = options ?? {};
     commit(
       path,
-      () => ref.current.setValue(path, value, { markTouched }),
+      () => ref.current.setValue(path, value, { markTouched, typing }),
       !notifyOnChange,
     );
   };
@@ -216,6 +216,11 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     ref.current.notify();
     const hasTouched = ref.current.hasBeenTouched;
     if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);
+  };
+
+  const clearDraft: ContextValue["clearDraft"] = (path) => {
+    ref.current.clearDraft(String(path));
+    ref.current.notify();
   };
 
   const clearStatus: ContextValue["clearStatus"] = (path) => {
@@ -304,6 +309,7 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     insert,
     move,
     batch,
+    clearDraft,
     setStatus,
     clearStatus,
     clearStatuses,
