@@ -12,6 +12,7 @@ package testutil
 
 import (
 	"context"
+	"crypto/cipher"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -31,9 +32,34 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
+
+// HeldAEAD is a cipher whose Open blocks, so a login keeps its hash slot. Open closes
+// Entered, waits until Release closes, and fails. It runs only once.
+type HeldAEAD struct {
+	cipher.AEAD
+	Entered chan struct{}
+	Release chan struct{}
+}
+
+// NewHeldAEAD returns a HeldAEAD that seals with a new key.
+func NewHeldAEAD() HeldAEAD {
+	return HeldAEAD{
+		AEAD:    secrettestutil.NewCipher(),
+		Entered: make(chan struct{}),
+		Release: make(chan struct{}),
+	}
+}
+
+// Open implements cipher.AEAD.
+func (a HeldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.Entered)
+	<-a.Release
+	return nil, errors.New("held")
+}
 
 // Services are the services of one test Core.
 type Services struct {

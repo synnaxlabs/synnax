@@ -11,7 +11,6 @@ package password_test
 
 import (
 	"context"
-	"crypto/cipher"
 	"strings"
 	"time"
 	"uuid"
@@ -31,9 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -614,28 +611,11 @@ var _ = Describe("Create", func() {
 	})
 })
 
-// heldAEAD reports an Open to entered, then holds it until release closes.
-type heldAEAD struct {
-	cipher.AEAD
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (a heldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
-	close(a.entered)
-	<-a.release
-	return nil, errors.New("held")
-}
-
 var _ = Describe("A Core with no free hash slot", func() {
 	It("Should refuse the own password of a user, and hash those of an owner", func(
 		ctx SpecContext,
 	) {
-		held := heldAEAD{
-			AEAD:    secrettestutil.NewCipher(),
-			entered: make(chan struct{}),
-			release: make(chan struct{}),
-		}
+		held := authtestutil.NewHeldAEAD()
 		core := authtestutil.Open(ctx, creds, password.ServiceConfig{
 			Cipher:              held,
 			MaxConcurrentHashes: 1,
@@ -680,7 +660,7 @@ var _ = Describe("A Core with no free hash slot", func() {
 			)
 			login <- err
 		}()
-		Eventually(held.entered).Should(BeClosed())
+		Eventually(held.Entered).Should(BeClosed())
 		go func() {
 			defer GinkgoRecover()
 			_, err := svc.PrepareCreate(owner, apipassword.CreateRequest{
@@ -702,7 +682,7 @@ var _ = Describe("A Core with no free hash slot", func() {
 		Expect(svc.PrepareSet(asBob, apipassword.SetRequest{
 			CurrentPassword: "the-old-password", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrBusy))
-		close(held.release)
+		close(held.Release)
 		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
 		for range cap(hashes) {
 			Eventually(hashes).Should(Receive(BeNil()))
