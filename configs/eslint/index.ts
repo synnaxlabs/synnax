@@ -132,9 +132,10 @@ export const reactCompiled: Linter.Config = {
 };
 
 /**
- * Bans every forEach call in a package that uses for...of loops. The rule has no type
- * information, so it also matches a class's own forEach method. Give such a class an
- * iterator before a package that calls the method adds this config.
+ * Bans every use of a property named forEach, a call or not, in a package that uses
+ * for...of loops. The rule has no type information, so it also matches a class's own
+ * forEach method. Give such a class an iterator before a package that uses the method
+ * adds this config.
  */
 export const forOf: Linter.Config = {
   rules: {
