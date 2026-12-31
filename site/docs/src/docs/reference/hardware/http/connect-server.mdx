@@ -185,8 +185,9 @@ Under **Security**, select how the Driver logs in to the server in **Authenticat
 
 - **Basic** -> sends the username and password with each request. Use it over HTTPS.
 - **Digest** -> proves the password without sending it. Many cameras, power supplies,
-  and other devices with a web page use it. The server chooses the hash, MD5 or SHA-256.
-  Each request takes two round trips to the server.
+  and other devices with a web page use it. The server chooses the hash: MD5, SHA-256,
+  or SHA-512/256, each also in its `-sess` form. Each request takes two round trips to
+  the server.
 
 A server with **Digest** must ask for the login. If it runs a write with no login, the
 write task reports an error. Set **Authentication** to **None** for that server.
