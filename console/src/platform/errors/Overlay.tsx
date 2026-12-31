@@ -138,6 +138,10 @@ const applySystemTheme = (): void => {
 
 const reloadWindow = (): void => window.location.reload();
 
+const closeWindow = (): void => {
+  Session.Runtime.requestClose().catch(console.error);
+};
+
 const FallBackRenderContent = <ExtraInfo extends record.Unknown = record.Unknown>({
   onTryAgain,
   onClear,
@@ -190,11 +194,13 @@ const FallBackRenderContent = <ExtraInfo extends record.Unknown = record.Unknown
             )}
           </Flex.Box>
         ) : (
-          // Only the main window holds the stored state, so any other window can only
-          // reload itself.
-          <Button.Button variant="filled" onClick={reloadWindow}>
-            Reload Console
-          </Button.Button>
+          // Only the main window can clear or revert the stored state.
+          <Flex.Box x>
+            <Button.Button onClick={closeWindow}>Close window</Button.Button>
+            <Button.Button variant="filled" onClick={reloadWindow}>
+              Reload Console
+            </Button.Button>
+          </Flex.Box>
         )}
       </Errors.Fallback>
     </Flex.Box>

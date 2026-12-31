@@ -27,10 +27,11 @@ const BACKGROUND_THROTTLING = "disabled";
 export interface CreateDriftProps extends Pick<TauriRuntimeProps, "beforeClose"> {}
 
 /** Creates the Drift runtime for the engine the Console runs in. */
-export const createDrift = <S extends StoreState, A extends Action = UnknownAction>({
-  beforeClose,
-}: CreateDriftProps = {}): Runtime<S, A> =>
-  ENGINE === "tauri"
+export const createDrift = <S extends StoreState, A extends Action = UnknownAction>(
+  { beforeClose }: CreateDriftProps = {},
+  engine: Engine = ENGINE,
+): Runtime<S, A> =>
+  engine === "tauri"
     ? new TauriRuntime<S, A>({
         trafficLightPosition: TRAFFIC_LIGHT_POSITION,
         backgroundThrottling: BACKGROUND_THROTTLING,

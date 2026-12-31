@@ -154,6 +154,7 @@ describe("Errors.Overlay", () => {
         screen.getByRole("button", { name: /Clear storage and reload Console/ }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Reload Console" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Close window" })).toBeNull();
     });
 
     it("should show the window and load the console version under tauri", async () => {
