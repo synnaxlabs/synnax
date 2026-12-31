@@ -54,11 +54,11 @@ const runtimeProps = (payload: Partial<WindowState> & { label: string }) => ({
 const sliceState = (windows: Record<string, WindowState>): SliceState => {
   const labelKeys: Record<string, string> = {};
   const keyLabels: Record<string, string> = {};
-  Object.entries(windows).forEach(([label, win]) => {
-    if (!win.reserved) return;
+  for (const [label, win] of Object.entries(windows)) {
+    if (!win.reserved) continue;
     labelKeys[label] = win.key;
     keyLabels[win.key] = label;
-  });
+  }
   return { ...ZERO_SLICE_STATE, windows, labelKeys, keyLabels };
 };
 
@@ -378,14 +378,13 @@ describe("window prop setters", () => {
     ["setWindowTitle", setWindowTitle({ key: "gone", title: "t" })],
   ];
 
-  SETTERS.forEach(([name, action]) =>
+  for (const [name, action] of SETTERS)
     it(`should ignore ${name} for a window that is already closed`, async () => {
       const store = await configureMockStore();
       const before = store.getState().drift;
       store.dispatch(action);
       expect(store.getState().drift).toEqual(before);
-    }),
-  );
+    });
 });
 
 describe("configureStore", () => {
