@@ -178,6 +178,7 @@ describe("range ref", () => {
           key: "window:1000:2000",
           color: RED,
           zero: new TimeStamp(1000),
+          label: expect.stringContaining(`, ${new TimeStamp(1000).localYear} `),
         }),
         {
           key: `window:${span}`,

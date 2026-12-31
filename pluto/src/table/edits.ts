@@ -14,6 +14,7 @@ import { Cell } from "@/table/cells";
 import { insert, type InsertOptions } from "@/table/insert";
 import { Merge } from "@/table/merge";
 import { useCells, useRead, useSetChanged, useSingleDispatch } from "@/table/queries";
+import { Text } from "@/text";
 
 const REGULAR = 400;
 const BOLD = 600;
@@ -39,7 +40,10 @@ export interface UseEditsReturn {
   erase: (cells: string[]) => void;
   /** Selects every cell of the types in the selection. */
   selectVariant: () => void;
-  /** Makes the selected text bold, or regular when all of it is bold. */
+  /**
+   * Makes the selected text bold, or regular when all of it is bold. It does nothing
+   * while the text style of a cell is not loaded.
+   */
   toggleBold: () => void;
 }
 
@@ -49,6 +53,8 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
   const dispatch = useSingleDispatch();
   const edit = Merge.useDispatch();
   const setChanged = useSetChanged();
+  const readText = Text.useRead();
+  const apply = Text.useApply();
   const merges = (): Merge.Merges => {
     const current = getCurrent();
     return Merge.mergesOf(current ?? { rows: [] });
@@ -96,13 +102,15 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
       const texts = selectedCells().flatMap(({ key, config }) =>
         config.variant === "text" ? [{ key, config }] : [],
       );
-      const isBold = texts.every(({ config }) => config.weight >= BOLD);
+      const looks = texts.map(({ config }) => readText(config.textStyle));
+      if (looks.includes(undefined)) return;
+      const isBold = looks.every((look) => look != null && look.weight >= BOLD);
       const weight = isBold ? REGULAR : BOLD;
       const actions = setChanged(
         texts.map(({ key, config }) => ({
           key,
           base: config,
-          next: { ...config, weight },
+          next: apply(config, { type: "fixed", weight }),
         })),
       );
       if (actions.length > 0) dispatch(actions);

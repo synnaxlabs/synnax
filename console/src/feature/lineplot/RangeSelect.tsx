@@ -81,8 +81,11 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
+        overflow="clip"
       />
-      <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
+      <Telem.Text.TimeRange level="small" shrink={0}>
+        {range.timeRange}
+      </Telem.Text.TimeRange>
     </Select.Item>
   );
 };

@@ -40,7 +40,7 @@ import { useFreeze } from "@/table/freeze";
 import { Frozen } from "@/table/frozen";
 import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
-import { coverageOf, findCellPosition } from "@/table/layout";
+import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
@@ -82,6 +82,12 @@ const EditTextHandler = ({
 }: EditTextHandlerProps): ReactElement | null => {
   if (!useCanEditText(selected)) return null;
   return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
+};
+
+const presentIn = (rows: RowLayout[], keys: string[]): string[] => {
+  if (keys.length === 0) return keys;
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  return keys.filter((key) => present.has(key));
 };
 
 export interface TableProps
@@ -186,8 +192,7 @@ export const Table = ({
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
-  const present = new Set(rows.flatMap(({ cells }) => cells));
-  const selected = given.filter((key) => present.has(key));
+  const selected = presentIn(rows, given);
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
