@@ -47,6 +47,7 @@
 #include "driver/task/status_cache.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
+#include "driver/transport/errors.h"
 #include "driver/websocket/testutil/testutil.h"
 #include "driver/websocket/websocket.h"
 
