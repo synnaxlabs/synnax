@@ -34,7 +34,7 @@ var _ = Describe("ReportConversion", func() {
 			symbol.NewRoot(nil, nil, opts...),
 		)
 		expression.ReportConversion(aCtx, aCtx.AST, from, to)
-		var messages []string
+		messages := make([]string, 0, len(*aCtx.Diagnostics))
 		for _, d := range *aCtx.Diagnostics {
 			Expect(d.Code).To(Equal(codes.UnitConverted.Code))
 			messages = append(messages, d.Message)

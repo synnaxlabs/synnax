@@ -588,14 +588,10 @@ class TestArcTask:
         assert [e.record.key for e in changes.effects] == [str(arc.key)]
         assert changes.effects[0].changes[0].message == "60psi is 4.13685 bar"
 
-    def test_retrieve_unit_changes_refuses_arc_and_channel(
-        self, client: sy.Synnax
-    ) -> None:
-        """Should refuse a request that names both an Arc and a channel."""
-        with pytest.raises(sy.ValidationError, match="must name an Arc or a channel"):
-            client.arcs.retrieve_unit_changes(  # type: ignore[call-overload]
-                arc=uuid4(), channel=1, labels=[]
-            )
+    def test_retrieve_unit_changes_of_missing_arc(self, client: sy.Synnax) -> None:
+        """Should raise when the Arc does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.arcs.retrieve_unit_changes(arc=uuid4())
 
     def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
         """Should turn on auto start and keep the performance level."""
