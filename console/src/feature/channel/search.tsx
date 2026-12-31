@@ -52,12 +52,11 @@ const useTarget = (item: resource.Resource): Open.View | undefined => {
 };
 
 /**
- * Enter adds the channel to the view in focus, or opens the page of the channel when it
- * goes to none. Cmd+Enter always creates a view.
+ * Enter adds the channel to the target, or opens the page of the channel when there is
+ * none. Cmd+Enter always creates a view.
  */
-const useActions = (item: resource.Resource): Palette.Action[] => {
+const useActions = (item: resource.Resource, target?: Open.View): Palette.Action[] => {
   const ch = useChannel(item);
-  const target = useTarget(item);
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
   const plan = Impact.useDialog();
@@ -165,7 +164,7 @@ const Facts = ({ channel: ch }: FactsProps): ReactElement => {
 
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const ch = useChannel(item);
-  const actions = useActions(item);
+  const actions = useActions(item, useTarget(item));
   return (
     <>
       <Search.Detail
@@ -198,8 +197,8 @@ const ADD_REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot"];
 const OPEN_REPLACED_ITEMS: MenuItemKey[] = [...ADD_REPLACED_ITEMS, "open"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
-  const actions = useActions(item);
   const target = useTarget(item);
+  const actions = useActions(item, target);
   return (
     <ChannelContextMenu
       keys={[Number(item.id.key)]}
