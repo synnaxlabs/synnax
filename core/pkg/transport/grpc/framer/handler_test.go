@@ -38,21 +38,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 )
 
-// selection names a unit in each of the ways that a reader can, and selectionPB is its
-// message.
+// selection names a unit in each of the ways that a gRPC reader can, and selectionPB is
+// its message.
 var (
 	selection = framer.UnitSelection{
-		Stored: true,
-		Texts:  map[channel.Key]string{3: "psi"},
-		Keys:   map[channel.Key]uint16{7: 2},
+		Texts: map[channel.Key]string{3: "psi"},
+		Keys:  map[channel.Key]uint16{7: 2},
 	}
 	selectionPB = &grpcframer.UnitSelection{
-		Stored: true,
-		Texts:  map[uint32]string{3: "psi"},
-		Keys:   map[uint32]uint32{7: 2},
+		Texts: map[uint32]string{3: "psi"},
+		Keys:  map[uint32]uint32{7: 2},
 	}
 )
 
@@ -687,22 +684,15 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Eventually(errs).Should(Receive(matchTooManyKeys()))
 		})
 
-		It("Should translate the units of the request and of the ack", func(
-			ctx SpecContext,
-		) {
+		It("Should translate the units of a request", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int32T)
-			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantAck,
-				Ack:     true,
-				Units:   selection,
-			})
+			requests, _ := serve(transport.FrameIterator, 1)
 			open := openRequest(keys)
 			open.Units = selectionPB
-			res := exchange(MustSucceed(client.Exec(ctx)), 1, open)[0]
+			exchange(MustSucceed(client.Exec(ctx)), 0, open)
 			var req framer.IteratorRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req.Units).To(Equal(selection))
-			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
 		})
 
 		It("Should send an ack without a frame or a buffer", func(ctx SpecContext) {
@@ -1020,32 +1010,16 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 		})
 
-		It("Should translate the units of a request and of an ack", func(
-			ctx SpecContext,
-		) {
-			requests, _ := serve(transport.FrameStreamer, 1, framer.StreamerResponse{
-				Ack:   true,
-				Units: selection,
-			})
-			res := exchange(
+		It("Should translate the units of a request", func(ctx SpecContext) {
+			requests, _ := serve(transport.FrameStreamer, 1)
+			exchange(
 				MustSucceed(client.Exec(ctx)),
-				1,
+				0,
 				&grpcframer.StreamerRequest{Units: selectionPB},
-			)[0]
+			)
 			var req framer.StreamerRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req.Units).To(Equal(selection))
-			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
-		})
-
-		It("Should send no units when a response names none", func(ctx SpecContext) {
-			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
-			res := exchange(
-				MustSucceed(client.Exec(ctx)),
-				1,
-				&grpcframer.StreamerRequest{},
-			)[0]
-			Expect(res.Units).To(BeNil())
 		})
 
 		It("Should receive a request for an ack", func(ctx SpecContext) {
