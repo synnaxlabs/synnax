@@ -89,7 +89,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Fills *late.Fills
-	// Deletes holds the deletes that the other Core has not made yet.
+	// Deletes holds what left this Core and what no Engine has handled yet.
 	//
 	// [REQUIRED]
 	Deletes *Deletes

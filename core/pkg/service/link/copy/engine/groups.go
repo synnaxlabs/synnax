@@ -161,7 +161,9 @@ func (s *groupSender) step(ctx, wCtx context.Context) (bool, error) {
 		return lo.HasKey(s.copies, key) && !s.waiting.Contains(key)
 	}); ok {
 		return true, s.split(d.Channels, func(keys channel.Keys) error {
-			return s.deleteThere(ctx, Delete{Channels: keys, TimeRange: d.TimeRange})
+			return s.deleteThere(ctx, Delete{
+				Channels: keys, TimeRange: d.TimeRange, Kept: d.Kept,
+			})
 		})
 	}
 	// Late spans can go on for days, and new values must not wait for them.

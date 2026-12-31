@@ -233,6 +233,9 @@ var _ = Describe("Engine", func() {
 				case svcframer.HistoryDeleted:
 					deletes.Add(c.Key, c.TimeRange, source.Channel.End(c.Key))
 				case svcframer.HistoryLost, svcframer.HistoryExpired:
+					if end := source.Channel.End(c.Key); end < c.TimeRange.End {
+						deletes.AddKept(c.Key, c.TimeRange, end)
+					}
 				default:
 				}
 			},
@@ -363,6 +366,20 @@ var _ = Describe("Engine", func() {
 			return nil
 		})).To(Succeed())
 	}
+
+	It("Should go back to the end of what is stored when its position is past it", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 1)
+		// A sample that this Core lost took the positions there.
+		cfg.Positions = map[channel.Key]telem.TimeStamp{keys[0]: at(7), keys[1]: at(7)}
+		e, _ := start(ctx)
+		Eventually(func() map[channel.Key]telem.TimeStamp {
+			return e.State().Positions
+		}).WithTimeout(10 * time.Second).Should(HaveEach(at(1) + 1))
+		store(ctx, svcframer.WriterModePersistOnly, 3)
+		arrive(ctx, 3)
+	})
 
 	It("Should send what is stored before the start, then the live samples", func(
 		ctx SpecContext,
@@ -1987,6 +2004,48 @@ var _ = Describe("Engine", func() {
 				point{9, 9}, point{10, 10}, point{14, 15}, point{26, 26}, point{30, 31},
 			)
 		})
+
+		It("Should send what an import stores after the newest samples went here", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
+			store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
+			start(ctx)
+			arrive(ctx, point{10, 11}, point{14, 15}, point{30, 31})
+			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(30).Range(at(40)))).
+				To(Succeed())
+			store(ctx, svcframer.WriterModePersistOnly, ticks(22, 26)...)
+			arrive(ctx,
+				point{10, 11}, point{14, 15}, point{22, 23}, point{30, 31},
+			)
+		})
+
+		DescribeTable(
+			"Should keep the value of a group that lost samples",
+			func(ctx SpecContext, more []int64, points ...point) {
+				reduceTo(telem.AggregationAverage)
+				store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
+				start(ctx)
+				arrive(ctx, point{10, 11}, point{14, 15})
+				Expect(from.Framer.ExpireTimeRange(ctx, keys, at(16).Range(at(18)))).
+					To(Succeed())
+				Expect(from.Stored(ctx, keys[0])).To(Equal(ticks(10, 16)))
+				Consistently(stored).WithArguments(ctx, copies[0]).
+					WithTimeout(time.Second).
+					Should(Equal([]point{{10, 11}, {14, 15}}))
+				// The newest group arrives after the engine has handled the loss.
+				store(ctx, svcframer.WriterModePersistStream, more...)
+				arrive(ctx, points...)
+				Consistently(stored).WithArguments(ctx, copies[0]).
+					WithTimeout(time.Second).
+					Should(Equal(points))
+			},
+			Entry("when more come after the lost ones", ticks(18, 20),
+				point{10, 11}, point{14, 15}, point{18, 18}),
+			Entry("when more come in the time of the lost ones", ticks(16, 18),
+				point{10, 11}, point{14, 15}, point{16, 16}),
+		)
 
 		It("Should give a channel the times of its own samples", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)

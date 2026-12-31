@@ -7,15 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { PathError, type Synnax, ValidationError } from "@synnaxlabs/client";
 import {
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@synnaxlabs/client";
+import {
+  CERTIFICATE,
   createTestClient,
   testClientParams,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -27,12 +35,23 @@ import {
   type RenderModalOpenerOptions,
 } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
+import { selectFromDropdown } from "@/platform/task/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   createConnectedConsoleWrapper,
   createConsoleWrapper,
   findDialogTriggerByText,
+  TLS_PROXY,
 } from "@/testutil";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "web",
+}));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 const client = createTestClient();
 
@@ -391,6 +410,139 @@ describe("CoreLink.useCreateModal", () => {
       SILENCE_WAIT,
     );
   }, 30_000);
+
+  describe("a chosen CA certificate in the desktop Console", () => {
+    /**
+     * Opens the dialog for a Core that this Console does not know, and chooses a CA
+     * certificate for it. The Core answers through the TLS proxy only, without a name.
+     * @param sendsCA - Whether that Core sends the chosen CA certificate. Null when it
+     * does not answer.
+     */
+    const chooseCA = async (sendsCA: boolean | null) => {
+      // The client of an earlier spec can still try to log in to its own address.
+      const host = `${id.create().toLowerCase()}.lan`;
+      const { ca, name } = await client.certificates
+        .create({
+          name: uniqueName("Central CA"),
+          source: "stored",
+          pem: CERTIFICATE.pem,
+        })
+        .then(({ details, name }) => ({ ca: details?.sha256, name }));
+      assert(ca != null);
+      mocks.engine = "tauri";
+      mocks.tlsProxy = TLS_PROXY;
+      mockIPC((command, args) => {
+        if (command !== "core_certificate") return undefined;
+        expect(args).toMatchObject({ host, port: 9098, accepted: ca });
+        if (sendsCA == null) return new Promise(() => {});
+        return { state: sendsCA ? "trusted" : "changed" };
+      });
+      const urls: string[] = [];
+      const real = globalThis.fetch;
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          if (!url.includes(host)) return await real(input, init);
+          urls.push(url);
+          if (!url.startsWith(TLS_PROXY) || !url.endsWith("/connectivity/check"))
+            throw new TypeError("Failed to fetch");
+          const answer = await real(
+            `http://${testCoreAddress().host}:${testCoreAddress().port}/api/v1/connectivity/check`,
+            init,
+          );
+          const { name: _, ...rest } = await answer.json();
+          return new Response(JSON.stringify(rest), { headers: answer.headers });
+        });
+      onTestFinished(() => {
+        cleanup();
+        clearMocks();
+        spy.mockRestore();
+        mocks.engine = "web";
+        mocks.tlsProxy = undefined;
+      });
+      await openDialog();
+      type("Name", uniqueName("Central"));
+      type(/Host/, host);
+      type(/Port/, "9098");
+      fireEvent.click(screen.getByRole("button", { name: "TLS" }));
+      await selectFromDropdown("System roots", "Certificate authority");
+      fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+      fireEvent.click(await findOption("certificate", name));
+      return { ca, host, urls };
+    };
+
+    const logIn = (): void => {
+      type(/Username/, "operator");
+      fireEvent.change(document.querySelector("input[type=password]")!, {
+        target: { value: "typed" },
+      });
+      pressSubmit();
+    };
+
+    it("should log in to a Core that sends it through the TLS proxy", async () => {
+      const { ca, host, urls } = await chooseCA(true);
+      logIn();
+      await waitFor(
+        () =>
+          expect(urls).toContain(
+            `${TLS_PROXY}/ca=${ca}/${host}/9098/api/v1/auth/session/create`,
+          ),
+        CONNECT_WAIT,
+      );
+      expect(urls.filter((url) => /^https:.*\/auth\//.test(url))).toEqual([]);
+    });
+
+    it("should say that a Core that sends it has no name yet", async () => {
+      await chooseCA(true);
+      await screen.findByText(NAMES_THERE, {}, CONNECT_WAIT);
+    });
+
+    it("should leave a Core that does not send it to the system", async () => {
+      const { host, urls } = await chooseCA(false);
+      logIn();
+      await screen.findByText(
+        new RegExp(`cannot reach a Core at ${host}:9098`),
+        {},
+        CONNECT_WAIT,
+      );
+      expect(urls).not.toEqual([]);
+      expect(urls.filter((url) => url.startsWith(TLS_PROXY))).toEqual([]);
+    });
+
+    it("should count the read of its certificate in the limit of the login", async () => {
+      const { host } = await chooseCA(null);
+      logIn();
+      await screen.findByText(
+        new RegExp(`cannot reach a Core at ${host}:9098`),
+        {},
+        SILENCE_WAIT,
+      );
+    }, 30_000);
+
+    it("should log in without the chosen certificate when it cannot read it", async () => {
+      const { host, urls } = await chooseCA(true);
+      const read = vi
+        .spyOn(client.certificates, "retrieve")
+        .mockRejectedValue(new NotFoundError("no certificate"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => {
+        read.mockRestore();
+        warn.mockRestore();
+      });
+      logIn();
+      await screen.findByText(
+        new RegExp(`cannot reach a Core at ${host}:9098`),
+        {},
+        CONNECT_WAIT,
+      );
+      expect(warn).toHaveBeenCalledWith(
+        "Failed to read the chosen CA certificate",
+        expect.any(NotFoundError),
+      );
+      expect(urls).toContain(`https://${host}:9098/api/v1/auth/session/create`);
+    });
+  });
 
   it("should show why the other Core refused the link", async () => {
     const { host, port } = testCoreAddress();
