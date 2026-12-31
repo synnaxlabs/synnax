@@ -120,10 +120,14 @@ export class APIKeyRenewer {
         // Another client can have rotated the key during the wait.
         key = await this.retry("retrieve the API key", async () => await this.own());
       else if (this.save == null) {
+        // Synnax Desktop replaces its own key, so no save can keep the streams open.
+        const help = this.client.apiKeyLoadable
+          ? "Synnax Desktop makes a new key before then. To use it, create the " +
+            "client again."
+          : `To keep them open, see ${DOCS}`;
         this.onWarning(
           `The API key ${key.name} expires at ${key.expires.toString()}. The Core ` +
-            "then ends the session of this client and closes its streams. To keep " +
-            `them open, see ${DOCS}`,
+            `then ends the session of this client and closes its streams. ${help}`,
         );
         return;
       } else {

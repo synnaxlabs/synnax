@@ -136,6 +136,18 @@ describe("APIKeyRenewer", () => {
     await createTestAuthClient({ apiKey: token }).sessions.retrieve();
   });
 
+  it("should say how to use the next key when Synnax Desktop gave this one", async () => {
+    const { token } = await createKey(TimeSpan.seconds(20));
+    const keyed = createTestAuthClient({ loadAPIKey: async () => token });
+    // The client loads the key at its first login.
+    await keyed.sessions.retrieve();
+    const { promise: warning, resolve } = Promise.withResolvers<string>();
+    new auth.APIKeyRenewer(keyed, { renewLead: 0.99, onWarning: resolve }).start();
+    const message = await warning;
+    expect(message).toContain("create the client again");
+    expect(message).not.toContain("save-api-key");
+  });
+
   it("should warn and stop when the Core refuses the key", async () => {
     const { token, key } = await createKey(TimeSpan.days(1));
     await createTestClient().auth.apiKeys.delete(key.key);
