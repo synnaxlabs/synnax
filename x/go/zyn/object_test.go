@@ -245,12 +245,6 @@ var _ = Describe("Object", func() {
 			Expect(schema.Parse(nil, &dest)).
 				To(MatchError(ContainSubstring("required")))
 		})
-		Specify("optional whole object with nil data", func() {
-			type TestStruct struct{ Name string }
-			schema := zyn.Object(map[string]zyn.Schema{"Name": zyn.String()}).Optional()
-			var dest TestStruct
-			Expect(schema.Parse(nil, &dest)).To(Succeed())
-		})
 	})
 	Describe("Dump", func() {
 		Specify("basic object", func() {
@@ -375,20 +369,6 @@ var _ = Describe("Object", func() {
 				var data *TestStruct
 				Expect(schema.Dump(data)).Error().
 					To(MatchError(ContainSubstring("required")))
-			})
-			Specify("optional nil value", func() {
-				schema := zyn.Object(map[string]zyn.Schema{
-					"Name": zyn.String(),
-				}).Optional()
-				Expect(schema.Dump(nil)).To(BeNil())
-			})
-			Specify("optional nil pointer", func() {
-				type TestStruct struct{ Name string }
-				schema := zyn.Object(map[string]zyn.Schema{
-					"Name": zyn.String(),
-				}).Optional()
-				var data *TestStruct
-				Expect(schema.Dump(data)).To(BeNil())
 			})
 			Specify("non-struct value", func() {
 				schema := zyn.Object(map[string]zyn.Schema{"Name": zyn.String()})

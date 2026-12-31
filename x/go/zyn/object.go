@@ -55,9 +55,6 @@ func (o ObjectZ) fieldByName(v reflect.Value, field string) reflect.Value {
 	return v.FieldByName(field)
 }
 
-// Optional marks the object field as optional. Optional fields can be nil or omitted.
-func (o ObjectZ) Optional() ObjectZ { o.optional = true; return o }
-
 type objectShape struct {
 	fields map[string]Shape
 	baseZ
@@ -116,9 +113,6 @@ func (o ObjectZ) validateDestination(dest reflect.Value) error {
 // converted to snake_case in the output.
 func (o ObjectZ) Dump(data any) (any, error) {
 	if data == nil {
-		if o.optional {
-			return nil, nil
-		}
 		return nil, errors.WithStack(validate.ErrRequired)
 	}
 	if dataMap, ok := data.(map[string]any); ok {
@@ -127,9 +121,6 @@ func (o ObjectZ) Dump(data any) (any, error) {
 	val := reflect.ValueOf(data)
 	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
-			if o.optional {
-				return nil, nil
-			}
 			return nil, errors.WithStack(validate.ErrRequired)
 		}
 		val = val.Elem()
