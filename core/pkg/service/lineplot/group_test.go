@@ -139,7 +139,13 @@ var _ = Describe("Writer in concurrent transactions", func() {
 						continue
 					}
 					Expect(moveDB.WithTx(ctx, func(tx gorp.Tx) error {
-						return groups.NewWriter(tx).Rename(ctx, g.Key, "renamed")
+						return groups.NewWriter(tx).Apply(
+							ctx,
+							g.Key,
+							group.NewSetAction(group.SetPayload{
+								Path: []string{"name"}, Value: "renamed",
+							}),
+						)
 					})).To(Succeed())
 				}
 			})

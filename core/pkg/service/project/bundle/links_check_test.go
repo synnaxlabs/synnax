@@ -73,6 +73,16 @@ var _ = Describe("Import link checks", func() {
 		})).To(Succeed())
 		return g.Key
 	}
+	setHandle := func(
+		ctx context.Context,
+		w group.Writer,
+		key group.Key,
+		handle string,
+	) error {
+		return w.Apply(ctx, key, group.NewSetAction(group.SetPayload{
+			Path: []string{"handle"}, Value: handle,
+		}))
+	}
 	createIn := func(ctx SpecContext, g group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -119,8 +129,9 @@ var _ = Describe("Import link checks", func() {
 		before, after []string
 	}
 
-	DescribeTable("Should resolve every path of one import against one state when "+
-		"another viewer changes the channel folders during it",
+	DescribeTable(
+		"Should resolve every path of one import against one state when "+
+			"another viewer changes the channel folders during it",
 		func(ctx SpecContext, build func(ctx SpecContext) world) {
 			w := build(ctx)
 			var (
@@ -172,7 +183,7 @@ var _ = Describe("Import link checks", func() {
 			Expect(decoded).To(Equal(2))
 			Expect(err).To(SatisfyAny(missing(w.before...), missing(w.after...)))
 		},
-		Entry("a swap of the names of two folders", func(ctx SpecContext) world {
+		Entry("a swap of the handles of two folders", func(ctx SpecContext) world {
 			a, b := uniqueName(), uniqueName()
 			aKey, bKey := createFolder(ctx, a), createFolder(ctx, b)
 			x, y := createIn(ctx, aKey), createIn(ctx, bKey)
@@ -181,10 +192,10 @@ var _ = Describe("Import link checks", func() {
 				change: func(ctx SpecContext, tx gorp.Tx) error {
 					w := groupSvc.NewWriter(tx)
 					t := uniqueName()
-					if err := w.Rename(ctx, aKey, t); err != nil {
+					if err := setHandle(ctx, w, aKey, t); err != nil {
 						return err
 					}
-					return w.Rename(ctx, bKey, a)
+					return setHandle(ctx, w, bKey, a)
 				},
 				before: []string{a + "." + y.Handle},
 				after:  []string{a + "." + x.Handle},
@@ -203,7 +214,7 @@ var _ = Describe("Import link checks", func() {
 				after:  []string{a + "." + c.Handle},
 			}
 		}),
-		Entry("a rename of a folder and a new empty folder of its old name",
+		Entry("a new handle of a folder and a new empty folder of its old handle",
 			func(ctx SpecContext) world {
 				a, z := uniqueName(), uniqueName()
 				aKey := createFolder(ctx, a)
@@ -214,8 +225,12 @@ var _ = Describe("Import link checks", func() {
 						{a + "." + y.Handle, z + "." + y.Handle},
 					},
 					change: func(ctx SpecContext, tx gorp.Tx) error {
-						if err := groupSvc.NewWriter(tx).
-							Rename(ctx, aKey, z); err != nil {
+						if err := setHandle(
+							ctx,
+							groupSvc.NewWriter(tx),
+							aKey,
+							z,
+						); err != nil {
 							return err
 						}
 						g := group.Group{Name: a, Scope: resource.TypeChannel}
@@ -226,7 +241,8 @@ var _ = Describe("Import link checks", func() {
 				}
 			},
 		),
-		Entry("a rename of a folder, a new folder of its old name, and a move into it",
+		Entry(
+			"a new handle of a folder, a new folder of its old handle, and a move into it",
 			func(ctx SpecContext) world {
 				a, z := uniqueName(), uniqueName()
 				aKey := createFolder(ctx, a)
@@ -237,8 +253,12 @@ var _ = Describe("Import link checks", func() {
 						{a + "." + y.Handle, z + "." + x.Handle},
 					},
 					change: func(ctx SpecContext, tx gorp.Tx) error {
-						if err := groupSvc.NewWriter(tx).
-							Rename(ctx, aKey, z); err != nil {
+						if err := setHandle(
+							ctx,
+							groupSvc.NewWriter(tx),
+							aKey,
+							z,
+						); err != nil {
 							return err
 						}
 						g := group.Group{Name: a, Scope: resource.TypeChannel}
