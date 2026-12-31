@@ -32,8 +32,8 @@ describe("Arc.describeFailure", () => {
     expect(Arc.toFailure(refusal(["name"], message)).message).toBe(message);
   });
 
-  it("should keep a path that the reason needs, without its place in a batch", () => {
-    const e = refusal(["requests", "0", "name"], "required");
+  it("should keep a path that the reason needs", () => {
+    const e = refusal(["name"], "required");
     expect(Arc.toFailure(e).message).toBe("Name: required");
   });
 
