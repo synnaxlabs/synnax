@@ -17,6 +17,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -265,14 +266,15 @@ type ServiceConfig[T any, E entry[T]] struct {
 		e E,
 		h *content.Hash,
 	) error
-	// HashedTables names the tables of the records that HashReferences reads.
+	// HashedTables names the tables of the records that HashReferences reads. Leave out
+	// channels: the hash of every task covers the data types of its channels.
 	//
 	// [REQUIRED] - when HashReferences is set, and empty otherwise.
 	HashedTables []string
 	// CheckReferences returns an error wrapping validate.ErrValidation when e no longer
-	// fits the records of HashedTables that it references, read through snap. It
-	// writes nothing. The task status shows the error without its path, so the error
-	// names what it is about.
+	// fits its channels or the records of HashedTables that it references, read through
+	// snap. It writes nothing. The task status shows the error without its path, so the
+	// error names what it is about.
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e E) error
@@ -487,7 +489,9 @@ func (c ServiceConfig[T, E]) Validate() error {
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
-	hooks Hooks
+	// hooks is atomic because the calculation graph can write a channel, which runs a
+	// hook, on another goroutine before SetHooks.
+	hooks atomic.Pointer[Hooks]
 }
 
 // OpenService opens a Service for one task type. The service must be closed by
@@ -527,10 +531,11 @@ func OpenService[T any, E entry[T]](
 			cfg.References...,
 		),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
-			if s.hooks.OnRewrite == nil {
+			h := s.hooks.Load()
+			if h == nil || h.OnRewrite == nil {
 				return nil
 			}
-			return s.hooks.OnRewrite(ctx, tx, e.GorpKey())
+			return h.OnRewrite(ctx, tx, e.GorpKey())
 		},
 		OnTargetSet:     onTargetSet,
 		Instrumentation: cfg.Instrumentation,
@@ -1099,13 +1104,14 @@ func (s *Service[T, E]) Format() imex.Format {
 }
 
 // SetHooks implements Store.
-func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }
+func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks.Store(&hooks) }
 
 func (s *Service[T, E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
-	if s.hooks.OnTargetSet == nil {
+	h := s.hooks.Load()
+	if h == nil || h.OnTargetSet == nil {
 		return nil
 	}
-	return s.hooks.OnTargetSet(ctx, tx, e.GorpKey())
+	return h.OnTargetSet(ctx, tx, e.GorpKey())
 }
 
 func (s *Service[T, E]) retrieve(
