@@ -131,12 +131,13 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
       : [edge, body.animate(HOLD, options)];
   };
 
-  // A change of size with no motion, such as of the window.
+  // A change of size with no motion, such as of the window or of a text area.
   const refresh = (): void => {
     if (!isMoving()) last = measure();
   };
   const resizes = new ResizeObserver(refresh);
   resizes.observe(surface);
+  last.lines.forEach((_, el) => resizes.observe(el));
 
   const handleChange = (): void => {
     // Read before the old moves stop, so a change in the middle of one starts from what
@@ -149,6 +150,9 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     const { height } = moving ? getPlace(surface) : last;
     settle();
     last = measure();
+    last.lines.forEach((_, el) => {
+      if (!before.has(el)) resizes.observe(el);
+    });
     const duration = getDuration(surface);
     if (!(duration > 0)) return;
     const kept = [...last.lines]
@@ -188,7 +192,7 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     last.scroll = getBody()?.scrollTop ?? 0;
   };
   const mutations = new MutationObserver(handleChange);
-  mutations.observe(surface, { childList: true, subtree: true });
+  mutations.observe(surface, { childList: true, characterData: true, subtree: true });
   surface.addEventListener("scroll", handleScroll, { capture: true, passive: true });
   const duration = getDuration(surface);
   if (from != null && duration > 0)

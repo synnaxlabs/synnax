@@ -120,6 +120,30 @@ const Roomy = (): ReactElement => {
   );
 };
 
+/** A modal of one height, with a line that a style makes taller. */
+const Growing = ({ added }: { added: boolean }): ReactElement => {
+  const [open, setOpen] = useState(!added);
+  const [tall, setTall] = useState(false);
+  const [marked, setMarked] = useState(false);
+  return (
+    <Modal.Frame style={{ height: 500 }}>
+      <Modal.Body justify="start">
+        {open && <div style={{ ...LINE, height: tall ? 120 : 40 }} />}
+        <button style={LINE} onClick={() => setOpen(true)}>
+          Add
+        </button>
+        <button style={LINE} onClick={() => setTall(true)}>
+          Grow
+        </button>
+        <button style={LINE} onClick={() => setMarked(true)}>
+          Mark
+          {marked && <span data-testid="mark" />}
+        </button>
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
 /** Adds a line above its button, and a line under it. */
 const Around = (): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -131,6 +155,22 @@ const Around = (): ReactElement => {
           Toggle
         </button>
         {open && <Line name="added" />}
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
+/** A line whose text wraps onto more lines, with no new element. */
+const Wrapping = (): ReactElement => {
+  const [long, setLong] = useState(false);
+  return (
+    <Modal.Frame style={{ width: 300 }}>
+      <Modal.Body justify="start">
+        <button style={LINE} onClick={() => setLong(true)}>
+          Lengthen
+        </button>
+        <p style={{ flexShrink: 0 }}>{long ? "Long ".repeat(100) : "Short"}</p>
+        <Line name="below" />
       </Modal.Body>
     </Modal.Frame>
   );
@@ -367,6 +407,40 @@ describe("useModalMotion", () => {
       const after = topOf("below");
       moves().forEach((move) => move.cancel());
       expect(topOf("below")).toBeCloseTo(after, 0);
+    });
+  });
+
+  it.each([
+    ["a line", false],
+    ["a new line", true],
+  ])("should start from where a line is after a style grew %s", async (_, added) => {
+    await withModal(<Growing added={added} />, async (moves) => {
+      if (added) {
+        await click("Add");
+        await expect.poll(() => moves().length).toBeGreaterThan(0);
+        moves().forEach((move) => move.finish());
+        await scheduler.nextFrame();
+      }
+      const button = page.getByRole("button", { name: "Mark" }).element();
+      const before = button.getBoundingClientRect().top;
+      await click("Grow");
+      await expect
+        .poll(() => button.getBoundingClientRect().top)
+        .toBeGreaterThan(before);
+      await scheduler.nextFrame();
+      await click("Mark");
+      await expect.element(page.getByTestId("mark")).toBeInTheDocument();
+      expect(moves()).toHaveLength(0);
+    });
+  });
+
+  it("should move the bottom edge when a text wraps", async () => {
+    await withModal(<Wrapping />, async (moves) => {
+      const before = { height: heightOf(), below: topOf("below") };
+      await click("Lengthen");
+      await expect.poll(() => moves().length).toBeGreaterThan(1);
+      expect(heightOf()).toBeCloseTo(before.height, 0);
+      expect(topOf("below")).toBeCloseTo(before.below, 0);
     });
   });
 
