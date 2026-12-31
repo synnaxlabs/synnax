@@ -23,6 +23,7 @@ import * as z from "zod";
 
 import { Core } from "@/platform/core";
 import { dial, NameError, pair, retrieveName } from "@/platform/core-link/pair";
+import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
 
 /** The port of a Core whose address has none. */
@@ -92,18 +93,40 @@ export const findKnown = (
       insecure === (transport.type === "plaintext"),
   );
 
-/** What a client needs to reach the Core at the address of the values. */
-export const reachParamsOf = (
+/**
+ * Returns what a client of this Console needs to reach the Core at the address of the
+ * values. The Console trusts the CA certificate that the values choose only when that
+ * Core sends it. Without that, the operating system decides.
+ */
+export const retrieveReachParams = async (
+  here: Synnax,
   { address, transport }: Pick<Values, "address" | "transport">,
   known?: Session.Core.Core,
-): Session.Core.ReachParams =>
-  Session.Core.reachParamsOf({
+): Promise<Session.Core.ReachParams> => {
+  const reach: Session.Core.Reach = {
     host: address.host,
     port: address.port ?? DEFAULT_PORT,
     insecure: transport.type === "plaintext",
     ca: known?.ca,
     cnsa2: known?.cnsa2,
-  });
+  };
+  if (
+    reach.ca == null &&
+    transport.type === "tls" &&
+    transport.serverTrust.type === "certificate_authority" &&
+    transport.serverTrust.certificate !== ""
+  ) {
+    const { details } = await here.certificates.retrieve({
+      key: transport.serverTrust.certificate,
+    });
+    if (details != null) {
+      const chosen = { ...reach, ca: details.sha256 };
+      const certificate = await Trust.retrieve(chosen);
+      if (certificate?.state === "trusted") return Session.Core.reachParamsOf(chosen);
+    }
+  }
+  return Session.Core.reachParamsOf(reach);
+};
 
 /** Says why a login to the Core at the address failed, and what the person can do. */
 const explainLoginFailure = (
@@ -126,6 +149,7 @@ const explainLoginFailure = (
 };
 
 const loginParamsOf = async (
+  here: Synnax,
   values: Values,
   login: ClientLogin,
   known: Session.Core.Core | undefined,
@@ -137,7 +161,7 @@ const loginParamsOf = async (
     return params;
   }
   return {
-    ...reachParamsOf(values, known),
+    ...(await retrieveReachParams(here, values, known)),
     username: login.username,
     password: login.password,
   };
@@ -180,7 +204,7 @@ export const connect = async ({
       secret: login.secret,
     });
   const there = new Synnax({
-    ...(await loginParamsOf(values, login, known)),
+    ...(await loginParamsOf(here, values, login, known)),
     retry: LOGIN_RETRY,
   });
   let isLoggedIn = false;

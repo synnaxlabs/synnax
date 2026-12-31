@@ -9,7 +9,7 @@
 
 import type { link, status, tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
+import { useAsyncEffect, useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -29,7 +29,7 @@ import {
   formZ,
   type LoginType,
   NO_RACK,
-  reachParamsOf,
+  retrieveReachParams,
   type Values,
   ZERO_LOGINS,
 } from "@/platform/core-link/connection";
@@ -192,13 +192,28 @@ const useIsThereNameless = (
   { address, transport }: Pick<Values, "address" | "transport">,
   known?: Session.Core.Core,
 ): boolean => {
-  const [settled, setSettled] = useState<Session.Core.ReachParams | null>(null);
-  const settle = useDebouncedCallback(setSettled, ADDRESS_DEBOUNCE, []);
-  const reach = useMemoDeepEqual(
-    address.host.trim() === "" ? null : reachParamsOf({ address, transport }, known),
+  const client = Synnax.use();
+  const target = useMemoDeepEqual(
+    address.host.trim() === "" ? null : { address, transport, known },
   );
-  useEffect(() => settle(reach), [reach, settle]);
-  const checked = Synnax.useCheckConnection(settled === reach ? reach : null);
+  const [settled, setSettled] = useState<typeof target>(null);
+  const settle = useDebouncedCallback(setSettled, ADDRESS_DEBOUNCE, []);
+  useEffect(() => settle(target), [target, settle]);
+  const [reached, setReached] = useState<{
+    target: typeof target;
+    params: Session.Core.ReachParams;
+  }>();
+  useAsyncEffect(
+    async (signal) => {
+      if (client == null || settled == null || signal.aborted) return;
+      const params = await retrieveReachParams(client, settled, settled.known);
+      if (!signal.aborted) setReached({ target: settled, params });
+    },
+    [client, settled],
+  );
+  const checked = Synnax.useCheckConnection(
+    reached != null && reached.target === target ? reached.params : null,
+  );
   return checked?.variant === "success" && primitive.isZero(checked.details.coreName);
 };
 
