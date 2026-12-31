@@ -133,8 +133,8 @@ var _ = Describe("Struct name upgrade", func() {
 				`'struct' there, or its path when the channel is in a folder.`,
 		))
 		// The program read the variable above its declaration, which Arc now refuses.
-		_, err := l.Arc.CompileProgram(ctx, key)
-		Expect(err).To(MatchError(ContainSubstring("struct_1")))
+		Expect(l.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring("struct_1")))
 	})
 
 	It("Should rename a local of a calculation", func(ctx SpecContext) {
@@ -213,27 +213,29 @@ var _ = Describe("Struct name upgrade", func() {
 		Expect(arcOf(ctx, n, key).Base().Name).To(Equal("struct"))
 	})
 
-	It("Should rename a function of a graph and its input", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		key := storeNamedArcV062(ctx, n, "graph", arcv4.Source{
-			Variant: arcv4.GraphSource{Graph: graph.Graph{Functions: ir.Functions{
-				{
-					Key:    "f",
-					Body:   ir.Body{Raw: "{ x := struct }"},
-					Inputs: types.Params{{Name: "struct", Type: types.F32()}},
-				},
-				{Key: "struct", Body: ir.Body{Raw: "{ x := 1 }"}},
-			}}},
-		})
-		open(ctx, n)
-		src, ok := arcOf(ctx, n, key).Base().Source.Variant.(arc.TextSource)
-		Expect(ok).To(BeTrue())
-		Expect(src.Text.Materialize().Raw).To(And(
-			ContainSubstring("func f(struct_1 f32)"),
-			ContainSubstring("x := struct_1"),
-			ContainSubstring("func struct_1()"),
-		))
-	})
+	DescribeTable("Should rename a name of a graph, which then becomes text",
+		func(ctx SpecContext, f ir.Function, expected ...string) {
+			n := testutil.NewNode(ctx)
+			key := storeNamedArcV062(ctx, n, "drawing", arcv4.Source{
+				Variant: arcv4.GraphSource{Graph: graph.Graph{
+					Functions: ir.Functions{f},
+				}},
+			})
+			open(ctx, n)
+			raw := sourceOf(ctx, n, key)
+			for _, part := range expected {
+				Expect(raw).To(ContainSubstring(part))
+			}
+		},
+		Entry("an input", ir.Function{
+			Key:    "f",
+			Body:   ir.Body{Raw: "{ x := struct }"},
+			Inputs: types.Params{{Name: "struct", Type: types.F32()}},
+		}, "func f(struct_1 f32)", "x := struct_1"),
+		Entry("a function", ir.Function{
+			Key: "struct", Body: ir.Body{Raw: "{ x := 1 }"},
+		}, "func struct_1()"),
+	)
 
 	// The Core holds struct_1, so its upgrade chose struct_2.
 	DescribeTable("Should upgrade the names of an imported v0.62 file as in the Core",

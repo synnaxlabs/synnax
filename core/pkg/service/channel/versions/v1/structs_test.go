@@ -116,6 +116,19 @@ var _ = Describe("NewFileStructs", func() {
 			"import lib\nstruct_1 := 1.0\nstruct := 2.0\ny := lib.struct() + struct",
 			"import lib\nstruct_1 := 1.0\nstruct_2 := 2.0\n"+
 				"y := lib.struct_1() + struct_2", "struct_2"),
+		Entry("for a module that the file imports beside its own name", "struct_1",
+			"import struct\nstruct_1 := 1.0\ny := struct.struct() + struct_1",
+			"import struct_1 as struct_2\nstruct_1 := 1.0\n"+
+				"y := struct_2.struct_1() + struct_1", "struct_2"),
+		Entry("for a module in a folder of the Core", "struct_1",
+			"import (\n    struct.lib\n    lib.struct\n)\n"+
+				"struct_1 := 1.0\ny := lib.f() + struct.f()",
+			"import (\n    struct_1.lib\n    lib.struct_1 as struct_2\n)\n"+
+				"struct_1 := 1.0\ny := lib.f() + struct_2.f()", "struct_2"),
+		Entry("for an alias that the file gives", "struct_1",
+			"import authority.struct as struct\nstruct_1 := 1.0\ny := struct.f()",
+			"import authority.struct_1 as struct_2\nstruct_1 := 1.0\n"+
+				"y := struct_2.f()", "struct_2"),
 	)
 })
 

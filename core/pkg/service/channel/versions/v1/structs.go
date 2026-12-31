@@ -56,7 +56,10 @@ func StructName(r kv.Reader) (string, error) {
 		return "", err
 	}
 	name := string(value)
-	return name, closer.Close()
+	if err = closer.Close(); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 // HoldStructs writes HeldStruct for each name struct in src, text of a v0.62 Core, so
@@ -115,8 +118,9 @@ var HoldStructMigration = migrate.NewEntry(
 // Dashes and every other pass that knows the channels.
 type Structs struct {
 	rewriter Rewriter
-	// name is the new name, and shared the one of a module member and of a module. They
-	// differ only in a file that holds another shared.
+	// name is the new name, and shared the one of a module member and in an import
+	// path.
+	// They differ only in a file that holds another shared.
 	name, shared string
 }
 
@@ -234,9 +238,6 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 	}
 	w := s.rewriter
 	src.Text, w.Config = s.joinDashes(src.Text)
-	refs, spans := w.find(src.Text, func(name string) (string, bool) {
-		return StructWord, name == HeldStruct
-	})
 	base, parsed, err := w.parse(ctx, src, src.Text, resolverOf(w))
 	if err != nil {
 		return Result{}, err
@@ -244,28 +245,11 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 	if !parsed {
 		return Result{Text: strings.ReplaceAll(src.Text, HeldStruct, StructWord)}, nil
 	}
-	base.analyze()
-	reads, err := w.readsOf(ctx, src, refs, spans)
+	channels, captured, err := channelReads(ctx, w, src, base)
 	if err != nil {
 		return Result{}, err
 	}
-	// channels holds the offset of each name that reads the channel, and captured of
-	// each that a later symbol of the text takes.
-	channels, captured := make(set.Set[int]), make(set.Set[int])
-	for i, r := range refs {
-		if len(reads[i]) == 0 {
-			continue
-		}
-		if r, err = bind(ctx, base, r, reads[i]); err != nil {
-			return Result{}, err
-		}
-		switch {
-		case r.Captured:
-			captured.Add(spans[i].start)
-		case r.Binding == symbol.KindChannel:
-			channels.Add(spans[i].start)
-		}
-	}
+	paths := s.importPaths(src.Text, base.ast)
 	res := Result{Parsed: true}
 	var b strings.Builder
 	last := 0
@@ -274,7 +258,9 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 			return
 		}
 		name := s.name
-		if id.qualified {
+		if path, ok := paths[id.start]; ok {
+			name = path
+		} else if id.qualified {
 			name = s.shared
 		} else if channels.Contains(id.start) {
 			// Each string that has placeholders can hold a single quote.
@@ -300,6 +286,70 @@ func (s Structs) rewrite(ctx context.Context, src Source) (Result, error) {
 	b.WriteString(src.Text[last:])
 	res.Text = b.String()
 	return res, nil
+}
+
+// channelReads returns the offset of each HeldStruct in the text of src that reads the
+// channel, and of each that a later symbol of the text takes. base is src, parsed.
+func channelReads(
+	ctx context.Context,
+	w Rewriter,
+	src Source,
+	base parsed,
+) (channels, captured set.Set[int], err error) {
+	base.analyze()
+	refs, spans := w.find(src.Text, func(name string) (string, bool) {
+		return StructWord, name == HeldStruct
+	})
+	reads, err := w.readsOf(ctx, src, refs, spans)
+	if err != nil {
+		return nil, nil, err
+	}
+	channels, captured = make(set.Set[int]), make(set.Set[int])
+	for i, r := range refs {
+		if len(reads[i]) == 0 {
+			continue
+		}
+		if r, err = bind(ctx, base, r, reads[i]); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case r.Captured:
+			captured.Add(spans[i].start)
+		case r.Binding == symbol.KindChannel:
+			channels.Add(spans[i].start)
+		}
+	}
+	return channels, captured, nil
+}
+
+// importPaths returns the new text of each HeldStruct in an import path of text, by its
+// offset. ast is text, parsed. A module that an import binds to HeldStruct gets the
+// alias s.name where that differs, so that the uses of the module keep one name.
+func (s Structs) importPaths(text string, ast antlr.ParserRuleContext) map[int]string {
+	program, ok := ast.(parser.IProgramContext)
+	if !ok {
+		return nil
+	}
+	paths := make(map[int]string)
+	offset := byteOffsets(text)
+	for _, imported := range parser.Imports(program) {
+		path := imported.AST.ImportPath()
+		segments := path.AllIDENTIFIER()
+		if head := path.ImportPathHead().IDENTIFIER(); head != nil {
+			segments = append([]antlr.TerminalNode{head}, segments...)
+		}
+		for i, segment := range segments {
+			if segment.GetText() != HeldStruct {
+				continue
+			}
+			name := s.shared
+			if i == len(segments)-1 && imported.AST.AS() == nil && s.name != s.shared {
+				name += " as " + s.name
+			}
+			paths[offset[segment.GetSymbol().GetStart()]] = name
+		}
+	}
+	return paths
 }
 
 // joinDashes returns the config that lexes text as a v0.62 Core read it, with struct
