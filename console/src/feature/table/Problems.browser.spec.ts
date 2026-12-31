@@ -27,9 +27,11 @@ import {
 import {
   createControlRegistry,
   inPointer,
+  opacityOf,
   POINTER_REGISTRY,
 } from "@/platform/vis/testutil";
 import { Session } from "@/session";
+import { getBySelector } from "@/testutil";
 
 const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
 
@@ -117,13 +119,8 @@ describe("Table problems", () => {
   };
 
   /** @returns whether a person sees the count. */
-  const isSeen = (): boolean => {
-    let opacity = 1;
-    let el: Element | null = screen.getByRole("button", { name: COUNT });
-    for (; el != null; el = el.parentElement)
-      opacity *= Number(getComputedStyle(el).opacity);
-    return opacity === 1;
-  };
+  const isSeen = (): boolean =>
+    opacityOf(screen.getByRole("button", { name: COUNT })) === 1;
 
   /** @returns whether the count is over a cell of the table. */
   const covers = (): boolean => {
@@ -168,7 +165,9 @@ describe("Table problems", () => {
     await userEvent.click(count);
     await screen.findByRole("button", { name: /No data yet/ });
     await userEvent.unhover(document.body);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The rest of the toolbar fades out, which would take the count with it.
+    const [button] = getBySelector(document.body, ".console-controls").children;
+    await expect.poll(() => opacityOf(button)).toBe(0);
     expect(isSeen()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await expect

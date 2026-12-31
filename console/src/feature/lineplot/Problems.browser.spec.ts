@@ -29,7 +29,7 @@ import {
   createStubRegistry,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
-import { inPointer } from "@/platform/vis/testutil";
+import { inPointer, opacityOf } from "@/platform/vis/testutil";
 import { getBySelector } from "@/testutil";
 
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
@@ -89,14 +89,6 @@ const setup = async ({ legendHidden = false, as }: Options = {}): Promise<void> 
 
 const findCount = async (): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: COUNT }, TIMEOUT);
-
-/** @returns the opacity that a person sees the element at. */
-const opacityOf = (el: Element | null): number => {
-  let opacity = 1;
-  for (; el != null; el = el.parentElement)
-    opacity *= Number(getComputedStyle(el).opacity);
-  return opacity;
-};
 
 /** @returns whether a person sees the count. */
 const isSeen = (): boolean =>
