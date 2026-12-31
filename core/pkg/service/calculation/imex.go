@@ -195,7 +195,7 @@ func (s *Service) ImportOrder(
 		}
 		byOutput[output.Key()] = i
 		result, err := analyzer.AnalyzeExpression(
-			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations), c.Units,
 		)
 		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
 			continue
