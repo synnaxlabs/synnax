@@ -101,6 +101,20 @@ describe("tree", () => {
       expect(panel.findTabByResource(withResource, lp)?.key).toEqual("r");
     });
 
+    it("should tell the same resource of two Cores apart", () => {
+      const core = "7b0b9f0e-5c0a-4d5e-9a53-0d6f6c3a1f11";
+      const both: panel.Node = {
+        variant: "leaf",
+        tabs: [
+          { variant: "resource", key: "far", resource: lp, core },
+          { variant: "resource", key: "local", resource: lp },
+        ],
+      };
+      expect(panel.findTabByResource(both, lp)?.key).toEqual("local");
+      expect(panel.findTabByResource(both, lp, core)?.key).toEqual("far");
+      expect(panel.findTabByResource(withResource, lp, core)).toBeUndefined();
+    });
+
     it("should return null when no tab backs the resource", () => {
       expect(
         panel.findTabByResource(withResource, { type: "schematic", key: "lp-1" }),

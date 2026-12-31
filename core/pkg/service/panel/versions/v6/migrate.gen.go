@@ -14,16 +14,75 @@ package v6
 import (
 	"context"
 
+	"github.com/samber/lo"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
+	"github.com/synnaxlabs/x/errors"
 )
 
-func autoMigratePanel(_ context.Context, old v5.Panel) (Panel, error) {
+func autoMigratePanel(ctx context.Context, old v5.Panel) (Panel, error) {
+	root, err := autoMigrateNode(ctx, old.Root)
+	if err != nil {
+		return Panel{}, err
+	}
 	return Panel{
 		Key:     old.Key,
 		Name:    old.Name,
-		Root:    old.Root,
+		Root:    root,
 		Icon:    old.Icon,
 		Project: old.Project,
 		Owner:   old.Owner,
 	}, nil
+}
+
+func autoMigrateNode(ctx context.Context, old v5.Node) (Node, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return Node{}, nil
+	case v5.LeafNode:
+		tabs, err := lo.MapErr(variant.Tabs, func(v v5.Tab, _ int) (Tab, error) {
+			return MigrateTab(ctx, v)
+		})
+		if err != nil {
+			return Node{}, err
+		}
+		return Node{Variant: LeafNode{
+			Tabs: tabs,
+		}}, nil
+	case v5.SplitNode:
+		first, err := autoMigrateNode(ctx, variant.First)
+		if err != nil {
+			return Node{}, err
+		}
+		last, err := autoMigrateNode(ctx, variant.Last)
+		if err != nil {
+			return Node{}, err
+		}
+		return Node{Variant: SplitNode{
+			Direction: variant.Direction,
+			Size:      variant.Size,
+			First:     first,
+			Last:      last,
+		}}, nil
+	default:
+		return Node{}, errors.Newf("unknown Node variant %T", variant)
+	}
+}
+
+func autoMigrateTab(_ context.Context, old v5.Tab) (Tab, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return Tab{}, nil
+	case v5.ResourceTab:
+		return Tab{Variant: ResourceTab{
+			TabBase:  variant.TabBase,
+			Resource: variant.Resource,
+		}}, nil
+	case v5.ViewTab:
+		return Tab{Variant: ViewTab{
+			TabBase: variant.TabBase,
+			View:    variant.View,
+		}}, nil
+	default:
+		return Tab{}, errors.Newf("unknown Tab variant %T", variant)
+	}
 }
