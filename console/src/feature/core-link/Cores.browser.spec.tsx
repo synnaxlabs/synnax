@@ -135,6 +135,7 @@ describe("CoreLink.Cores", () => {
     // It sorts before this Core by name.
     const { name } = await createLink(uniqueName("A Core"));
     const { version } = await renderCores();
+    assert(version != null, "the Core gave no version");
     await findLine(name);
     const [first] = screen.getAllByRole("option");
     expect(first).toBe(await findLine("Engine"));
