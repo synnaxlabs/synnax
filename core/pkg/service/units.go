@@ -32,6 +32,30 @@ type unitAdopter interface {
 		labels map[channel.Key]channel.UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
+	// KeepUnits gives each record that uses the channel with key, and that names no
+	// unit for it, the one that move leaves, so its numbers mean what they did.
+	KeepUnits(
+		ctx context.Context,
+		tx gorp.Tx,
+		key channel.Key,
+		move channel.UnitMove,
+	) error
+}
+
+// keepUnits runs KeepUnits of each of adopters.
+func keepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+	adopters ...unitAdopter,
+) error {
+	for _, a := range adopters {
+		if err := a.KeepUnits(ctx, tx, key, move); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // adoptUnits runs AdoptUnits of each of adopters.

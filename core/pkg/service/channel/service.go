@@ -114,6 +114,12 @@ type ServiceConfig struct {
 		labels map[Key]UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
+	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
+	// given key into another unit, so each record with such a number and no unit of its
+	// own gets the one that the channel had.
+	//
+	// [OPTIONAL] - Defaults to doing nothing.
+	UnitMoved func(ctx context.Context, tx gorp.Tx, key Key, move UnitMove) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
@@ -159,6 +165,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
+	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c

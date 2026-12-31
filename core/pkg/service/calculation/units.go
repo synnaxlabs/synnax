@@ -72,6 +72,37 @@ func (s *Service) AdoptUnits(
 	return nil
 }
 
+// KeepUnits makes each calculation that uses the channel with key, and that names no
+// unit for it, keep the unit that move leaves. So a calculation that reads the channel
+// gives the same results, and one that writes it gives the same numbers in the old
+// unit, which each reader converts. It returns an error wrapping validate.ErrValidation
+// when a calculation writes the channel in a unit that does not convert to the new one.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+) error {
+	var calcs []Calculation
+	if err := s.NewRetrieve().
+		Where(Or(MatchReads(key), MatchOutputs(key))).
+		Entries(&calcs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, c := range calcs {
+		units := channel.PinUnit(c.Units, key, move.Key)
+		if len(units) == len(c.Units) {
+			continue
+		}
+		if err := w.setUnits(ctx, c.Key, units); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // channelsOf returns the channels that c reads and the one that it writes.
 func channelsOf(c Calculation) []channel.Key {
 	return append(slices.Clone(c.Reads), c.Output)

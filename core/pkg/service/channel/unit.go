@@ -44,28 +44,35 @@ type UnitLabel struct {
 	New string
 }
 
-// setUnit returns c with the unit that text names for its new samples. The samples that
-// c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
-// another unit, because no automation can keep reading in the old one yet, when c has
-// no entry left for the unit, and when text is not one short line.
+// UnitMove is a change of the unit that the new samples of a channel are in. The
+// samples that the channel has keep theirs.
+type UnitMove struct {
+	// Key is the entry of Channel.Units that numbers beside the channel were in: the
+	// unit of its new samples, or the first unit when those had none.
+	Key UnitKey
+	// Old is the text of the entry, which is never empty.
+	Old string
+	// New is the text of the same entry of the channel after the change.
+	New string
+}
+
+// setUnit returns c with the unit that text names for its new samples, or with no unit
+// for empty text. The samples that c has keep theirs. It returns an error wrapping
+// validate.ErrValidation when c has no entry left for the unit, and when text is not
+// one short line.
 func setUnit(c Channel, text string) (Channel, error) {
 	text, err := parseUnit(text)
 	if err != nil {
 		return Channel{}, err
 	}
-	has := c.UnitText()
-	if text == has {
+	if text == c.UnitText() {
 		return c, nil
 	}
-	if has != "" {
-		return Channel{}, validate.PathedError(
-			validate.Errorf("channel %q already has the unit %q", c.Name, has),
-			"unit",
-		)
-	}
+	// Samples with no unit can be in any one, so each stretch of them has an entry that
+	// a person can label on its own.
 	found, ok := c.Distribution().FindUnit(text)
 	key := UnitKey(found)
-	if !ok {
+	if !ok || text == "" {
 		if c, key, err = addUnit(c, text); err != nil {
 			return Channel{}, err
 		}
@@ -139,6 +146,30 @@ func labelChange(prev, next Channel) (UnitLabel, bool) {
 	}
 	label := UnitLabel{Old: prev.Units[key], New: next.Units[key]}
 	return label, label.Old != label.New
+}
+
+// unitMove returns the change of the unit from prev to next, and false when numbers
+// beside the channel stay in the same entry, or were in none.
+func unitMove(prev, next Channel) (UnitMove, bool) {
+	from, to := unitEntry(prev), unitEntry(next)
+	move := UnitMove{Key: from, Old: next.Units[from], New: next.Units[to]}
+	return move, move.Old != "" && from != to
+}
+
+// unitsChanged runs the hooks of the Service for a change of the units of a channel
+// from prev to next.
+func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
+	if label, ok := labelChange(prev, next); ok {
+		labels := map[Key]UnitLabel{next.Key(): label}
+		if err := w.unitsLabeled(ctx, labels, nil); err != nil {
+			return err
+		}
+	}
+	move, ok := unitMove(prev, next)
+	if !ok || w.svc.cfg.UnitMoved == nil {
+		return nil
+	}
+	return w.svc.cfg.UnitMoved(ctx, w.tx, next.Key(), move)
 }
 
 // unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,

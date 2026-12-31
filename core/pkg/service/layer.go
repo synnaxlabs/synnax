@@ -842,6 +842,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				)
 			})
 		},
+		UnitMoved: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key channel.Key,
+			move channel.UnitMove,
+		) error {
+			return gorp.Derive(tx, func() error {
+				return keepUnits(
+					ctx, tx, key, move, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					l.Calculation,
+				)
+			})
+		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},

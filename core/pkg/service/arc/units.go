@@ -67,16 +67,44 @@ func (s *Service) AdoptUnits(
 			continue
 		}
 		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
-		if len(units) == len(b.Units) {
-			continue
-		}
-		if err := w.storeBase(ctx, b.Key, func(b *Base) {
-			b.Units = units
-		}); err != nil {
+		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// KeepUnits makes each Arc that uses the channel with key, and that names no unit for
+// it, keep the unit that move leaves. So each number in the Arc still means what it
+// did.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+) error {
+	arcs, err := s.users(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		b := a.Base()
+		units := channel.PinUnit(b.Units, key, move.Key)
+		if err := w.storeUnits(ctx, b, units); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// storeUnits stores units as the units of the Arc with base b, which can only have more
+// entries than b.
+func (w Writer) storeUnits(ctx context.Context, b Base, units []channel.UnitUse) error {
+	if len(units) == len(b.Units) {
+		return nil
+	}
+	return w.storeBase(ctx, b.Key, func(b *Base) { b.Units = units })
 }
 
 // settle sets b.followed when the Arc of b ignores the unit of a channel and gets the

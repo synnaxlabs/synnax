@@ -33,7 +33,38 @@ func (s *Service) AdoptUnits(
 	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	keys := slices.Collect(maps.Keys(labels))
+	return s.editUnits(ctx, tx, slices.Collect(maps.Keys(labels)), keep, func(
+		texts []vis.UnitText,
+	) ([]patch.Set, error) {
+		return vis.AdoptUnits(ctx, tx, texts, labels, s.cfg.Units)
+	})
+}
+
+// KeepUnits gives each symbol and line that shows the channel with key the unit that move
+// leaves where it names none, so no number, limit, or command changes, as vis.KeepUnits
+// says. Like AdoptUnits, it checks nothing else.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+) error {
+	return s.editUnits(ctx, tx, []channel.Key{key}, nil, func(
+		texts []vis.UnitText,
+	) ([]patch.Set, error) {
+		return vis.KeepUnits(ctx, tx, texts, key, move, s.cfg.Units)
+	})
+}
+
+// editUnits applies the sets that edit returns for the units of each schematic that uses a
+// channel of keys, except for one that keep accepts.
+func (s *Service) editUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys []channel.Key,
+	keep func(holder gorp.Target) bool,
+	edit func([]vis.UnitText) ([]patch.Set, error),
+) error {
 	var using []Schematic
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Or(
@@ -53,7 +84,7 @@ func (s *Service) AdoptUnits(
 			keep(gorp.NewTarget(string(resource.TypeSchematic), sch.Key)) {
 			continue
 		}
-		sets, err := vis.AdoptUnits(ctx, tx, unitTexts(sch), labels, s.cfg.Units)
+		sets, err := edit(unitTexts(sch))
 		if err != nil {
 			return err
 		}
@@ -94,7 +125,8 @@ func (s *Service) adoptAllUnits(
 	return nil
 }
 
-// unitTexts returns the unit of each symbol and line of s that shows one.
+// unitTexts returns the place for the unit of each symbol and line of s that shows a
+// number of a channel.
 func unitTexts(s Schematic) []vis.UnitText {
 	var texts []vis.UnitText
 	add := func(
@@ -103,21 +135,19 @@ func unitTexts(s Schematic) []vis.UnitText {
 		path []string,
 		channels ...channel.Key,
 	) {
-		if text != "" {
-			texts = append(texts, vis.UnitText{
-				At:       unitSet(list, key, variant, path),
-				Text:     text,
-				Channels: channels,
-			})
-		}
+		texts = append(texts, vis.UnitText{
+			At:       unitSet(list, key, variant, path),
+			Text:     text,
+			Channels: channels,
+		})
 	}
 	addStates := func(list, key, variant string, states []StateBinding) {
 		for _, b := range states {
-			if b.Units == nil || b.Source == nil {
+			if b.Source == nil {
 				continue
 			}
 			if src, ok := b.Source.Variant.(ChannelSource); ok {
-				add(list, key, variant, *b.Units, []string{"states", b.Key},
+				add(list, key, variant, lo.FromPtr(b.Units), []string{"states", b.Key},
 					lo.FromPtr(src.Command), lo.FromPtr(src.Key))
 			}
 		}

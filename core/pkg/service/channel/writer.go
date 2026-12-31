@@ -168,12 +168,26 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if label, ok := labelChange(prev, next); ok {
-		if err = w.unitsLabeled(ctx, map[Key]UnitLabel{key: label}, nil); err != nil {
-			return nil, err
+	return computed, w.unitsEdited(ctx, prev, acts)
+}
+
+// unitsEdited runs unitsChanged for each of acts, the edits of prev, that changes its
+// units. One at a time, a label that a later edit leaves still reaches the numbers that
+// it names.
+func (w Writer) unitsEdited(ctx context.Context, prev Channel, acts []Action) error {
+	for _, act := range acts {
+		next, err := Reduce(prev, act)
+		if err != nil {
+			return err
 		}
+		if act.Type == ActionTypeSetUnit || act.Type == ActionTypeLabelUnit {
+			if err = w.unitsChanged(ctx, prev, next); err != nil {
+				return err
+			}
+		}
+		prev = next
 	}
-	return computed, nil
+	return nil
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it

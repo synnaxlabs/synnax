@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/x/unit"
 )
 
-// UnitText is a unit that a document shows beside a number.
+// UnitText is the place in a document for the unit beside a number.
 type UnitText struct {
 	// At holds the path and the guards of the text in its document.
 	At patch.Set
-	// Text is the unit that a person typed, which can be any text.
+	// Text is the unit that a person typed, which can be any text, or empty for none.
 	Text string
 	// Channels are the channels whose numbers the text names, or 0 for none. The text
 	// goes with the first one whose numbers it can show, so a control names its command
@@ -52,18 +52,58 @@ func AdoptUnits(
 	labels map[channel.Key]channel.UnitLabel,
 	units UnitsFunc,
 ) ([]patch.Set, error) {
-	others, err := otherUnits(ctx, snap, texts, labels, units)
+	others, err := otherUnits(
+		ctx,
+		snap,
+		texts,
+		func(key channel.Key) bool { _, ok := labels[key]; return ok },
+		units,
+	)
 	if err != nil {
 		return nil, err
 	}
+	return setTexts(texts, func(t UnitText) (string, bool) {
+		return adopted(t, labels, others)
+	}), nil
+}
+
+// KeepUnits returns the sets that keep each number, limit, and command of a document
+// with texts as it is while the channel with key moves to another unit. Each text that
+// names no unit for the channel becomes the unit that move leaves. units returns the
+// units of the other channels.
+func KeepUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts []UnitText,
+	key channel.Key,
+	move channel.UnitMove,
+	units UnitsFunc,
+) ([]patch.Set, error) {
+	others, err := otherUnits(
+		ctx,
+		snap,
+		texts,
+		func(k channel.Key) bool { return k == key },
+		units,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return setTexts(texts, func(t UnitText) (string, bool) {
+		return kept(t, key, move, others)
+	}), nil
+}
+
+// setTexts returns a set of each of texts that change gives another text.
+func setTexts(texts []UnitText, change func(UnitText) (string, bool)) []patch.Set {
 	var sets []patch.Set
 	for _, t := range texts {
-		if text, ok := adopted(t, labels, others); ok {
+		if text, ok := change(t); ok {
 			t.At.Value = text
 			sets = append(sets, t.At)
 		}
 	}
-	return sets, nil
+	return sets
 }
 
 // AdoptAllUnits returns what AdoptUnits returns when every channel of texts that has a
@@ -109,13 +149,13 @@ func Follows(text string, label channel.UnitLabel) bool {
 	return !plain || label.Old != "" && unit.Normalize(text) == label.Old
 }
 
-// otherUnits returns the units of the channels that share a text with a channel of
-// labels.
+// otherUnits returns the units of the channels that share a text with a channel that
+// changed accepts.
 func otherUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	labels map[channel.Key]channel.UnitLabel,
+	changed func(channel.Key) bool,
 	units UnitsFunc,
 ) (map[channel.Key]string, error) {
 	var keys []channel.Key
@@ -124,7 +164,7 @@ func otherUnits(
 			continue
 		}
 		for _, key := range t.Channels {
-			if _, ok := labels[key]; !ok && key != 0 {
+			if key != 0 && !changed(key) {
 				keys = append(keys, key)
 			}
 		}
@@ -152,6 +192,28 @@ func adopted(
 		// The numbers of this channel depend on the text, so no later one changes it.
 		if fits, _ := show(has, t.Text); has != "" && fits {
 			return "", false
+		}
+	}
+	return "", false
+}
+
+// kept returns the unit that t must have to keep its numbers when the channel with key
+// moves to another unit, and false when t keeps its text.
+func kept(
+	t UnitText,
+	key channel.Key,
+	move channel.UnitMove,
+	others map[channel.Key]string,
+) (string, bool) {
+	for _, k := range t.Channels {
+		has := others[k]
+		if k == key {
+			has = move.Old
+		}
+		// The numbers of the first channel that the text fits depend on it.
+		if fits, plain := show(has, t.Text); has != "" && fits {
+			named := unit.Normalize(t.Text) == move.Old
+			return move.Old, k == key && plain && !named
 		}
 	}
 	return "", false

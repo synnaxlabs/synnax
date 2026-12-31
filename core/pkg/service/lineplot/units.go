@@ -40,9 +40,42 @@ func (s *Service) AdoptUnits(
 	if len(fixed) == 0 {
 		return nil
 	}
+	return s.editUnits(ctx, tx, slices.Collect(maps.Keys(fixed)), keep, func(
+		p LinePlot,
+	) ([]Action, error) {
+		return s.adoptedUnits(ctx, tx, p, fixed)
+	})
+}
+
+// KeepUnits gives each axis that takes its unit from the channel with key, and that has
+// a limit from a person or a rule, the unit that move leaves. So its bounds and its
+// rules keep their numbers. An axis with neither follows the channel. Like AdoptUnits,
+// KeepUnits checks nothing else.
+func (s *Service) KeepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+) error {
+	return s.editUnits(ctx, tx, []channel.Key{key}, nil, func(
+		p LinePlot,
+	) ([]Action, error) {
+		return s.keptUnits(ctx, tx, p, key, move)
+	})
+}
+
+// editUnits applies the edits that edit returns for each line plot that uses a channel
+// of keys, except for one that keep accepts.
+func (s *Service) editUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys []channel.Key,
+	keep func(holder gorp.Target) bool,
+	edit func(LinePlot) ([]Action, error),
+) error {
 	var using []LinePlot
 	if err := gorp.BindValues(s.table.NewRetrieve().
-		Where(s.channels.Filter(slices.Collect(maps.Keys(fixed))...)), &using).
+		Where(s.channels.Filter(keys...)), &using).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -50,7 +83,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeLineplot), p.Key)) {
 			continue
 		}
-		acts, err := s.adoptedUnits(ctx, tx, p, fixed)
+		acts, err := edit(p)
 		if err != nil {
 			return err
 		}
@@ -76,17 +109,7 @@ func (s *Service) adoptedUnits(
 	fixed map[channel.Key]channel.UnitLabel,
 ) ([]Action, error) {
 	var acts []Action
-	for _, a := range []struct {
-		key      AxisKey
-		units    string
-		channels []channel.Key
-	}{
-		{AxisKeyX1, p.Axes.X1.Units, valueChannels(p)},
-		{AxisKeyY1, p.Axes.Y1.Units, p.Channels.Y1},
-		{AxisKeyY2, p.Axes.Y2.Units, p.Channels.Y2},
-		{AxisKeyY3, p.Axes.Y3.Units, p.Channels.Y3},
-		{AxisKeyY4, p.Axes.Y4.Units, p.Channels.Y4},
-	} {
+	for _, a := range axisUnits(p) {
 		if a.units == "" {
 			continue
 		}
@@ -103,6 +126,61 @@ func (s *Service) adoptedUnits(
 	return acts, nil
 }
 
+// keptUnits returns the edits that give each axis of p with a number, and no unit of its
+// own, the unit that the channel with key leaves with move.
+func (s *Service) keptUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p LinePlot,
+	key channel.Key,
+	move channel.UnitMove,
+) ([]Action, error) {
+	var acts []Action
+	for _, a := range axisUnits(p) {
+		if a.units != "" || !hasNumber(p, a) || !slices.Contains(a.channels, key) {
+			continue
+		}
+		moved := func(c channel.Channel) bool { return c.Key() == key }
+		found, err := s.unitChannel(ctx, snap, a.channels, moved)
+		if err != nil {
+			return nil, err
+		}
+		if moved(found) {
+			acts = append(acts, NewSetAxisUnitsAction(
+				SetAxisUnitsPayload{Key: a.key, Units: move.Old},
+			))
+		}
+	}
+	return acts, nil
+}
+
+// axisUnit is the unit of an axis, and what gives it one.
+type axisUnit struct {
+	key      AxisKey
+	units    string
+	bounds   ManualBounds
+	channels []channel.Key
+}
+
+// axisUnits returns the unit of each axis of p.
+func axisUnits(p LinePlot) [5]axisUnit {
+	x1, y1, y2 := &p.Axes.X1, &p.Axes.Y1, &p.Axes.Y2
+	y3, y4 := &p.Axes.Y3, &p.Axes.Y4
+	return [5]axisUnit{
+		{AxisKeyX1, x1.Units, x1.ManualBounds, valueChannels(p)},
+		{AxisKeyY1, y1.Units, y1.ManualBounds, p.Channels.Y1},
+		{AxisKeyY2, y2.Units, y2.ManualBounds, p.Channels.Y2},
+		{AxisKeyY3, y3.Units, y3.ManualBounds, p.Channels.Y3},
+		{AxisKeyY4, y4.Units, y4.ManualBounds, p.Channels.Y4},
+	}
+}
+
+// hasNumber reports whether a person gave the axis a of p a limit or a rule.
+func hasNumber(p LinePlot, a axisUnit) bool {
+	return a.bounds.Lower || a.bounds.Upper ||
+		slices.ContainsFunc(p.Rules, func(r Rule) bool { return r.Axis == a.key })
+}
+
 // valueChannels returns the channel that the x1 axis of p plots the values of. A time
 // axis has none.
 func valueChannels(p LinePlot) []channel.Key {
@@ -113,8 +191,7 @@ func valueChannels(p LinePlot) []channel.Key {
 }
 
 // axisLabel returns the label of the unit that an axis with the channels of keys takes
-// from them, which is that of the first one with a unit. It returns false when fixed
-// does not hold that channel. Pluto picks the unit of an axis by the same rule.
+// from them. It returns false when fixed does not hold the channel that gives the unit.
 func (s *Service) axisLabel(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -127,28 +204,39 @@ func (s *Service) axisLabel(
 	}) {
 		return channel.UnitLabel{}, false, nil
 	}
+	labeled := func(c channel.Channel) bool {
+		label, ok := fixed[c.Key()]
+		return ok && c.UnitText() == label.New
+	}
+	found, err := s.unitChannel(ctx, snap, keys, labeled)
+	return fixed[found.Key()], labeled(found), err
+}
+
+// unitChannel returns the channel that gives an axis with the channels of keys its
+// unit, which is the first one that has a unit or that changed accepts. It returns a
+// zero Channel for none. Pluto picks the unit of an axis by the same rule.
+func (s *Service) unitChannel(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+	changed func(channel.Channel) bool,
+) (channel.Channel, error) {
 	var found []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return channel.UnitLabel{}, false, err
+		return channel.Channel{}, err
 	}
 	for _, key := range keys {
 		i := slices.IndexFunc(found, func(c channel.Channel) bool {
 			return c.Key() == key
 		})
-		if i < 0 || !unit.Measures(found[i].DataType) {
-			continue
-		}
-		has := found[i].UnitText()
-		if label, ok := fixed[key]; ok && has == label.New {
-			return label, true, nil
-		}
-		if has != "" {
-			return channel.UnitLabel{}, false, nil
+		if i >= 0 && unit.Measures(found[i].DataType) &&
+			(found[i].UnitText() != "" || changed(found[i])) {
+			return found[i], nil
 		}
 	}
-	return channel.UnitLabel{}, false, nil
+	return channel.Channel{}, nil
 }

@@ -70,17 +70,21 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 // first and that uses do not name. A program with these uses reads the numbers of the
 // channel as it did before the channel had a unit.
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
-	uses = slices.Clone(uses)
 	for _, k := range used {
-		named := slices.ContainsFunc(
-			uses,
-			func(u UnitUse) bool { return u.Channel == k },
-		)
-		if _, ok := first[k]; ok && !named {
-			uses = append(uses, UnitUse{Channel: k, Unit: UnitKey(telem.UnknownUnit)})
+		if _, ok := first[k]; ok {
+			uses = PinUnit(uses, k, UnitKey(telem.UnknownUnit))
 		}
 	}
 	return uses
+}
+
+// PinUnit returns uses with an entry that takes the channel with key in unit, unless
+// uses name the channel.
+func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
+	if slices.ContainsFunc(uses, func(u UnitUse) bool { return u.Channel == key }) {
+		return uses
+	}
+	return append(slices.Clone(uses), UnitUse{Channel: key, Unit: unit})
 }
 
 // FollowUnits returns uses without the entries that ignore the unit of a channel. A
