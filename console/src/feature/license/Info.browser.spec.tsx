@@ -17,7 +17,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { License } from "@/feature/license";
-import { findPortalLink, HANDOFF_CODE } from "@/feature/license/testutil";
+import { findPortalLink, HANDOFF_CODE, stubLicense } from "@/feature/license/testutil";
 import { License as PlatformLicense } from "@/platform/license";
 import { findButton } from "@/platform/modals/testutil";
 import { Portal } from "@/platform/portal";
@@ -47,7 +47,7 @@ describe("License.Info", () => {
     if (info.license == null) throw new Error("test Core has no license");
     const client = createTestClient();
     const exp = 1_803_859_200;
-    vi.spyOn(client.license, "retrieve").mockResolvedValue({
+    stubLicense(client, {
       ...info,
       warning: "",
       license: { ...info.license, edition: "e", exp },

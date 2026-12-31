@@ -11,12 +11,14 @@ import { license } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { settleWrites } from "@synnaxlabs/pluto/testutil";
+import { Access, License as PLicense } from "@synnaxlabs/pluto";
 import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { License } from "@/feature/license";
+import { stubLicense } from "@/feature/license/testutil";
 import {
   createTestClientWithGrants,
   type Grants,
@@ -49,6 +51,28 @@ const ADMIN: Grants = {
 
 const root = createTestClient();
 
+const QUERIES = {
+  retrieve: { objects: license.RESOURCE_ID, action: "retrieve" },
+  update: { objects: license.RESOURCE_ID, action: "update" },
+} as const;
+
+interface ProbeProps {
+  onLoad: (loaded: boolean) => void;
+}
+
+/**
+ * Reports whether the grants and the license have loaded. React runs the effects of
+ * siblings in order, so a Probe after the notice reports after the notice has acted.
+ */
+const Probe = ({ onLoad }: ProbeProps): null => {
+  const canRead = Access.useResultGranted(QUERIES.retrieve).data;
+  const canActivate = Access.useResultGranted(QUERIES.update).data;
+  const { data } = PLicense.useResult({});
+  const loaded = canRead != null && canActivate != null && data != null;
+  useEffect(() => onLoad(loaded), [loaded, onLoad]);
+  return null;
+};
+
 interface SetupParams {
   /** The time before the expiry. Negative after it. */
   before: CrudeTimeSpan;
@@ -76,31 +100,34 @@ const setup = async ({
     license: { ...ENTERPRISE, ...overrides },
   };
   const client = await createTestClientWithGrants(root, grants);
-  const retrieve = vi.spyOn(client.license, "retrieve").mockResolvedValue(info);
+  stubLicense(client, info);
+  // The first render then has the grants and the license.
+  const user = await client.users.current.retrieve();
+  await client.access.granted.retrieve(user, QUERIES.retrieve);
+  await client.access.granted.retrieve(user, QUERIES.update);
+  await client.license.retrieve();
   let time = EXPIRY.sub(before);
   const clock = (): TimeStamp => time;
+  const onLoad = vi.fn<(loaded: boolean) => void>();
   const onAdd = vi.fn<(status: Status.Status) => void>();
   const harness = await renderWithStatus(
     <ClockProvider value={clock}>
       <Status.Aggregator onAdd={onAdd}>
         <License.ExpiryNotice />
+        <Probe onLoad={onLoad} />
       </Status.Aggregator>
     </ClockProvider>,
     { client },
   );
-  const settle = async (): Promise<void> => {
-    if (grants === ADMIN) await waitFor(() => expect(retrieve).toHaveBeenCalled());
-    await settleWrites(client);
-  };
-  await settle();
+  await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith(true));
   return {
     ...harness,
     added: () => onAdd.mock.calls.map(([added]) => added),
     reconnect: async () => {
       harness.setClient(null);
-      retrieve.mockClear();
+      await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith(false));
       harness.setClient(client);
-      await settle();
+      await waitFor(() => expect(onLoad).toHaveBeenLastCalledWith(true));
     },
     setTime: (next) => {
       time = next;
