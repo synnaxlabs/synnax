@@ -50,8 +50,8 @@ describe("Link.useCopyToClipboard", () => {
     ["localhost", "warning", "This Core's address works only on this computer."],
     ["127.0.0.2", "warning", "This Core's address works only on this computer."],
     ["::1", "warning", "This Core's address works only on this computer."],
-    ["10.0.0.4", "success", undefined],
-    ["core.example.com", "success", undefined],
+    ["10.0.0.4", "success", ""],
+    ["core.example.com", "success", ""],
   ])("copies a link to %s with a %s", async (host, variant, description) => {
     const { result } = await renderHookWithConsole(() => ({
       copy: Link.useCopyToClipboard(),

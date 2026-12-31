@@ -18,12 +18,12 @@ export interface Copy {
 export const useCopy = (): Copy => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  return (text, what, name = "", warning) => {
+  return (text, what, name = "", warning = "") => {
     handleError(
       async () => {
         await clipboard.writeText(text);
         addStatus({
-          variant: warning == null ? "success" : "warning",
+          variant: warning === "" ? "success" : "warning",
           name,
           message: `Copied ${what} to clipboard`,
           description: warning,

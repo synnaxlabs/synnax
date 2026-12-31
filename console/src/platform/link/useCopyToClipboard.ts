@@ -41,7 +41,7 @@ export const useCopyToClipboard = (): CopyToClipboard => {
     if (!URL.canParse(Address.toURL(core)))
       return fail("The address of the Core is not valid. Edit the Core to correct it.");
     const localOnly = Address.localOnlyReason(core.host);
-    const warning = localOnly == null ? undefined : `${localOnly}.`;
+    const warning = localOnly == null ? "" : `${localOnly}.`;
     return copy(create(core, resourceID), "link", name, warning);
   };
 };
