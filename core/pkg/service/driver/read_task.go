@@ -221,9 +221,8 @@ func (t *ReadTask) open(ctx context.Context) (func(context.Context) error, error
 // errWriterClosed is the error of a run whose writer stops before the run does.
 var errWriterClosed = errors.New("writer closed unexpectedly")
 
-// run reads frames from r and writes them until ending closes, ctx ends, or a read or
-// a write fails. When ending closes, the writer still writes the last frame and
-// commits.
+// run reads frames from r and writes them until ending closes, ctx ends, or a read or a
+// write fails. When ending closes, the writer still writes the last frame and commits.
 func (t *ReadTask) run(
 	ctx context.Context,
 	r Reader,
@@ -231,8 +230,7 @@ func (t *ReadTask) run(
 ) (err error) {
 	// A failed write cancels readCtx, so that a source that waits for its next frame
 	// does not hide the failure. A stop cancels it too, so that the run writes no
-	// status
-	// after the stop.
+	// status after the stop.
 	readCtx, fail := context.WithCancelCause(ctx)
 	var (
 		w  *frameWriter
@@ -264,24 +262,35 @@ func (t *ReadTask) run(
 			return context.Cause(readCtx)
 		}
 	}
+	if w, err = t.openWriter(ctx, fail); err != nil {
+		return err
+	}
+	return t.copy(readCtx, r, w, stopped)
+}
+
+// copy writes each frame of r to w until ctx ends or a read or a write fails. stopped
+// returns the result of a run whose ctx ended.
+func (t *ReadTask) copy(
+	ctx context.Context,
+	r Reader,
+	w *frameWriter,
+	stopped func() error,
+) error {
 	brk, err := breaker.NewBreaker(t.cfg.Breaker)
 	if err != nil {
 		return err
 	}
-	if w, err = t.openWriter(ctx, fail); err != nil {
-		return err
-	}
 	r.Start(w.clocks)
-	t.showScaling(readCtx)
+	t.showScaling(ctx)
 	for {
-		b, err := r.Read(readCtx)
-		if b.Empty() && readCtx.Err() != nil {
+		b, err := r.Read(ctx)
+		if b.Empty() && ctx.Err() != nil {
 			return stopped()
 		}
 		if errors.Is(err, ErrTemporary) {
-			t.Report(readCtx, "Failed to read data", err)
-			if !brk.Wait(readCtx) {
-				if readCtx.Err() != nil {
+			t.Report(ctx, "Failed to read data", err)
+			if !brk.Wait(ctx) {
+				if ctx.Err() != nil {
 					return stopped()
 				}
 				return err
@@ -292,8 +301,8 @@ func (t *ReadTask) run(
 			return err
 		}
 		brk.Reset()
-		t.Report(readCtx, "Failed to read some data", err)
-		t.showScaling(readCtx)
+		t.Report(ctx, "Failed to read some data", err)
+		t.showScaling(ctx)
 		if !w.write(b) {
 			return stopped()
 		}
