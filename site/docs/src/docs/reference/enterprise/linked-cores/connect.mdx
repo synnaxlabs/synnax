@@ -238,6 +238,21 @@ API key**.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message="The user of this link is disabled on <name>. This link opens again on its own when the user is enabled.">
+<Problem.Cause>
+
+Someone disabled the user of this link on the other Core.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Enable that user on the other Core, with `client.users.set_disabled(key, False)` in
+Python or `client.users.setDisabled(key, false)` in TypeScript. The link keeps its API
+key.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message="You may not make users on <name>. Ask an Owner of <name> to link the Cores, or use an API key.">
 <Problem.Cause>
 

@@ -166,12 +166,7 @@ x::args::Parser keyed_args(
     };
     values.insert(values.end(), extra.begin(), extra.end());
     auto args = fresh_args(values);
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    const auto cluster_key = client.connectivity->check().cluster_key;
-    EXPECT_NIL(kv->set(
-        "remote_info",
-        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
-    ));
+    remember_rack(client, rack);
     return args;
 }
 
