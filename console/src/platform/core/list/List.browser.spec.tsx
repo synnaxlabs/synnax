@@ -195,9 +195,24 @@ describe("Core List", () => {
     const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Remove"));
-    expect(onChange).toHaveBeenCalledWith(BRAVO.key);
+    await screen.findByText(/^This Console forgets the address of the Core/);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(BRAVO.key));
     expect(Session.Core.selectState(store.getState(), ALPHA.key)).toBeUndefined();
     expect(Session.Core.selectState(store.getState(), BRAVO.key)).toBeDefined();
+  });
+
+  it("should keep a Core when the user cancels its removal", async () => {
+    const onChange = vi.fn();
+    const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
+    fireEvent.contextMenu(await screen.findByText("Alpha"));
+    fireEvent.click(await screen.findByText("Remove"));
+    await screen.findByText("Are you sure you want to remove Alpha?");
+    fireEvent.click(findButton("Cancel"));
+    await waitFor(() => expect(screen.queryByText(/^Are you sure/)).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(Session.Core.selectState(store.getState(), ALPHA.key)).toBeDefined();
   });
 
   it("should list a Core added through the connect modal", async () => {

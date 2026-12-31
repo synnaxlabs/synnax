@@ -43,7 +43,7 @@ import (
 // of its task, and deleting the task deletes the record.
 type Store interface {
 	preparer
-	channelReader
+	channelStore
 	fitChecker
 	rewriter
 	// Type returns the task type whose records the store owns.
@@ -145,8 +145,10 @@ type preparer interface {
 	) (Record, error)
 }
 
-// channelReader is the part of Store that reads the channels of a stored record.
-type channelReader interface {
+// channelStore is the part of Store that reads the channels of a stored record and
+// moves its entries.
+type channelStore interface {
+	placer
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
@@ -415,6 +417,11 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Placement moves the entries of a config to other points. The Points of the config
+	// then name the entry of each point.
+	//
+	// [OPTIONAL] - nil when no entry can move.
+	Placement *Placement[E]
 	// Slots returns the slots of an entry that hold a channel, so that a deploy can
 	// make the channels that the entry leaves out.
 	//
@@ -454,6 +461,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Points = override.Nil(c.Points, other.Points)
+	c.Placement = override.Nil(c.Placement, other.Placement)
 	c.Slots = override.Nil(c.Slots, other.Slots)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -1150,7 +1158,7 @@ func (s *Service[T, E]) retrieve(
 		Entry(&e).
 		Exec(ctx, snap)
 	if err != nil {
-		return e, errors.Wrapf(err, "%s config %s", s.cfg.Type, key)
+		return e, errors.Wrapf(err, "config %s of the task type %s", key, s.cfg.Type)
 	}
 	return e, nil
 }

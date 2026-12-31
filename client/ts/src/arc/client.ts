@@ -29,7 +29,7 @@ import {
   scopedActionZ,
   set,
 } from "@/arc/actions.gen";
-import { directory } from "@/arc/directory";
+import { folder } from "@/arc/folder";
 import { validateIdentifier } from "@/arc/identifier";
 import { task as arcTask } from "@/arc/task";
 import {
@@ -154,8 +154,8 @@ export class Client extends query.Retriever<
   SingleRetrieveParams,
   SingleRetrieveParams
 > {
-  /** directories creates, renames, deletes, and moves the directories of Arcs. */
-  readonly directories: directory.Client;
+  /** folders creates, renames, deletes, and moves the folders of Arcs. */
+  readonly folders: folder.Client;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Arc, Action>;
   private readonly store: query.Table<Key, Arc>;
@@ -176,11 +176,11 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Arc, Action>({
       store,
       listed: (action) =>
-        action.type === "set_directory" || actions.changesField(action, LIST_FIELDS),
+        action.type === "set_folder" || actions.changesField(action, LIST_FIELDS),
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       isUndoable,
       kindOf,
       compact,
@@ -214,7 +214,7 @@ export class Client extends query.Retriever<
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
-    this.directories = new directory.Client({
+    this.folders = new folder.Client({
       unary: cfg.unary,
       cache,
       arcs: store,

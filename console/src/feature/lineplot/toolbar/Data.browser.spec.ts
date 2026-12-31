@@ -36,6 +36,7 @@ import {
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  pickOption,
   uniqueToken,
 } from "@/testutil";
 
@@ -301,7 +302,7 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyUp(input, { key: "Enter" });
       };
       enter(`failing${uniqueToken()}`);
-      await screen.findByText("no answer");
+      await screen.findByText("No answer");
       await expectRanges(key, []);
       fails = false;
       enter(name);
@@ -787,10 +788,7 @@ describe("lineplot/toolbar/Data", () => {
     ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
-    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-      target: { value: data.name },
-    });
-    fireEvent.click(await screen.findByText(data.name));
+    await pickOption(data.name, "Search channels...");
     await waitFor(async () => {
       const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);

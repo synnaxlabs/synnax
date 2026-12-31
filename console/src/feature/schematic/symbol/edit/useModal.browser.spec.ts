@@ -66,6 +66,7 @@ import {
   interceptFilePicker,
   openContextMenu,
   openSubmenu,
+  pickOption,
   queryIcon,
 } from "@/testutil";
 
@@ -174,17 +175,17 @@ const percent = (zoom: number): string => `${Math.round(zoom * 100)}%`;
 const ZOOM_STEP = 1.2;
 
 const findNameInput = (): HTMLInputElement =>
-  screen.getByPlaceholderText<HTMLInputElement>("Symbol name");
+  screen.getByLabelText<HTMLInputElement>("Symbol name");
 
 // expectWhole waits for the inspector of the whole drawing.
 const expectWhole = async (): Promise<void> => {
-  await screen.findByPlaceholderText("Symbol name");
+  await screen.findByLabelText("Symbol name");
 };
 
 // expectPart waits for the inspector of the part with name.
 const expectPart = async (name: string): Promise<void> =>
   await waitFor(() =>
-    expect(screen.getByPlaceholderText<HTMLInputElement>("Part name").value).toBe(name),
+    expect(screen.getByLabelText<HTMLInputElement>("Part name").value).toBe(name),
   );
 
 // expectHeading waits for the inspector of a state, command, handle, or selection.
@@ -1008,9 +1009,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     };
 
     const expectClosed = async (): Promise<void> => {
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Symbol name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Symbol name")).toBeNull());
       expect(screen.queryByText("Discard unsaved edits?")).toBeNull();
     };
 
@@ -1091,9 +1090,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(findNameInput().value).toBe(renamed);
       closeEditor();
       fireEvent.click(await waitFor(() => findButton("Discard")));
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Symbol name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Symbol name")).toBeNull());
       expect((await retrieveStored(symbol.key)).name).toBe(symbol.name);
     });
 
@@ -2020,11 +2017,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         states: [{ ...createState(), key: "fault", name: "Fault" }],
       });
       await selectData("Fault");
-      const options = await openSelect("Enumeration", getInspector());
-      fireEvent.change(screen.getByPlaceholderText("Search enumerations..."), {
-        target: { value: enumeration.name },
-      });
-      fireEvent.click(await options.findByRole("option", { name: enumeration.name }));
+      await openSelect("Enumeration", getInspector());
+      await pickOption(enumeration.name, "Search enumerations...");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect((await retrieveStored(symbol.key)).data.states).toEqual([
@@ -2371,7 +2365,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await awaitTextEditingElement();
       const inspector = within(getInspector());
       expect(inspector.queryByRole("heading", { name: "Command 1" })).toBeNull();
-      expect(inspector.getByPlaceholderText("Symbol name")).toBeDefined();
+      expect(inspector.getByLabelText("Symbol name")).toBeDefined();
     });
 
     it("starts a fixed value at the default of a new state", async () => {

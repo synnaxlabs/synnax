@@ -65,6 +65,20 @@ func (c changing) Authenticate(
 	return identity, err
 }
 
+// changingKeys is a changing authenticator of API keys.
+type changingKeys struct {
+	changing
+	keys *apikey.Service
+}
+
+func (c changingKeys) MarkUsed(
+	ctx context.Context,
+	tx gorp.Tx,
+	uses map[uuid.UUID]telem.TimeStamp,
+) error {
+	return c.keys.MarkUsed(ctx, tx, uses)
+}
+
 // unreadable fails each read of a credential version with err, once err is set.
 type unreadable struct {
 	auth.Authenticator
@@ -304,8 +318,12 @@ var _ = Describe("Service", func() {
 				To(MatchError(validate.ErrValidation))
 		})
 		Describe("With no authenticator for the method", func() {
-			BeforeEach(func() {
-				authenticators = auth.Authenticators{APIKey: pw}
+			BeforeEach(func(ctx SpecContext) {
+				authenticators = auth.Authenticators{
+					APIKey: MustOpen(
+						apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}),
+					),
+				}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
 				Expect(svc.LogIn(ctx, proof(username, "synnax-password"), nil)).Error().
@@ -524,8 +542,69 @@ var _ = Describe("Service", func() {
 				Expect(svc.Authenticate(ctx, token)).To(Equal(session))
 			})
 	})
+	Describe("The last use of an API key", func() {
+		var (
+			keys  *apikey.Service
+			key   apikey.APIKey
+			token string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+				DB:    db,
+				Clock: clock,
+			}))
+			authenticators.APIKey = keys
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				key, token, err = keys.NewWriter(tx).
+					Create(ctx, alice, "ci", apikey.Expiry{})
+				return err
+			})).To(Succeed())
+		})
+		lastUsed := func(ctx SpecContext) *telem.TimeStamp {
+			GinkgoHelper()
+			var k apikey.APIKey
+			Expect(keys.NewRetrieve().Where(apikey.MatchKeys(key.Key)).Entry(&k).
+				Exec(ctx, db)).To(Succeed())
+			return k.LastUsed
+		}
+		now := func() telem.TimeStamp { return telem.NewTimeStamp(clock.Now()) }
+		It("Should be the login of the key", func(ctx SpecContext) {
+			clock.Advance(time.Minute)
+			MustSucceed2(svc.LogIn(ctx, keyProof(token), nil))
+			Expect(lastUsed(ctx)).To(HaveValue(Equal(now())))
+		})
+		It("Should not change for a second login in the hour", func(ctx SpecContext) {
+			first := now()
+			MustSucceed2(svc.LogIn(ctx, keyProof(token), nil))
+			clock.Advance(time.Minute)
+			MustSucceed2(svc.LogIn(ctx, keyProof(token), nil))
+			Expect(lastUsed(ctx)).To(HaveValue(Equal(first)))
+		})
+		It("Should not change for a login that fails", func(ctx SpecContext) {
+			wrong, _ := MustSucceed2(auth.NewToken("syk_", key.Key))
+			Expect(svc.LogIn(ctx, keyProof(wrong), nil)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(lastUsed(ctx)).To(BeNil())
+		})
+		It("Should not change for a login with a password", func(ctx SpecContext) {
+			logIn(ctx)
+			Expect(lastUsed(ctx)).To(BeNil())
+		})
+		It("Should follow a session that a stream holds", func(ctx SpecContext) {
+			session, _ := MustSucceed2(svc.LogIn(ctx, keyProof(token), nil))
+			_, release := MustSucceed2(svc.Hold(ctx, session.Key))
+			defer release()
+			clock.Advance(2 * idle)
+			Expect(svc.Sweep(ctx)).To(Succeed())
+			Expect(lastUsed(ctx)).To(HaveValue(Equal(now())))
+		})
+	})
 	Describe("Methods", func() {
-		BeforeEach(func() { authenticators.APIKey = pw })
+		BeforeEach(func(ctx SpecContext) {
+			authenticators.APIKey = MustOpen(
+				apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}),
+			)
+		})
 		It("Should list the accepted methods in order", func() {
 			Expect(svc.Methods()).To(Equal([]auth.Method{
 				auth.MethodAPIKey,
@@ -708,7 +787,10 @@ var _ = Describe("Service", func() {
 				hook := func(ctx context.Context) { race(ctx) }
 				authenticators = auth.Authenticators{
 					Password: changing{Authenticator: pw, change: hook},
-					APIKey:   changing{Authenticator: keys, change: hook},
+					APIKey: changingKeys{
+						changing: changing{Authenticator: keys, change: hook},
+						keys:     keys,
+					},
 				}
 			})
 			inTx := func(ctx context.Context, f func(gorp.Tx) error) {

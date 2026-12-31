@@ -15,6 +15,7 @@ package connectivity
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"sync"
 	"uuid"
@@ -57,6 +58,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Replayable func() []bind.Route
+	// Large returns the routes that take larger requests than the others.
+	//
+	// [REQUIRED]
+	Large func() []bind.LargeRoute
 	// Instrumentation logs the reads of the name that fail.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -76,6 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Core = override.Nil(c.Core, other.Core)
 	c.License = override.Nil(c.License, other.License)
 	c.Replayable = override.Nil(c.Replayable, other.Replayable)
+	c.Large = override.Nil(c.Large, other.Large)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -89,6 +95,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("core", c.Core)
 	v.NotNil("license", c.License)
 	v.NotNil("replayable", c.Replayable)
+	v.NotNil("large", c.Large)
 	return v.Error()
 }
 
@@ -99,9 +106,11 @@ type Service struct {
 	core       *core.Service
 	license    *license.Service
 	replayable func() []bind.Route
+	large      func() []bind.LargeRoute
 	replay     struct {
 		once   sync.Once
 		routes []bind.Route
+		large  []bind.LargeRoute
 		hash   string
 	}
 }
@@ -118,13 +127,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		core:            cfg.Core,
 		license:         cfg.License,
 		replayable:      cfg.Replayable,
+		large:           cfg.Large,
 	}, nil
 }
 
 // CheckRequest is a request to check the connection to the Core.
 type CheckRequest struct {
-	// ReplayableHash is the hash of the replayable routes that the client holds. The
-	// Core sends its routes only when this hash differs from its own.
+	// ReplayableHash is the hash of the replayable and large routes that the client
+	// holds. The Core sends its routes only when this hash differs from its own.
 	ReplayableHash string `json:"replayable_hash" msgpack:"replayable_hash"`
 }
 
@@ -143,7 +153,10 @@ type CheckResponse struct {
 	// ReplayableRoutes are the routes that a client can safely send again after a
 	// transport error. They are left out when the request held the current hash.
 	ReplayableRoutes []bind.Route `json:"replayable_routes,omitempty"`
-	// ReplayableHash is the hash of the Core's replayable routes.
+	// LargeRoutes are the routes that take larger requests than the others. They are
+	// left out when the request held the current hash.
+	LargeRoutes []bind.LargeRoute `json:"large_routes,omitempty"`
+	// ReplayableHash is the hash of the Core's replayable and large routes.
 	ReplayableHash string `json:"replayable_hash"`
 }
 
@@ -157,7 +170,8 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (CheckResponse, e
 	// not change after that.
 	s.replay.once.Do(func() {
 		s.replay.routes = s.replayable()
-		s.replay.hash = hashRoutes(s.replay.routes)
+		s.replay.large = s.large()
+		s.replay.hash = hashRoutes(s.replay.routes, s.replay.large)
 	})
 	res := CheckResponse{
 		ClusterKey:     s.identity.Key.String(),
@@ -171,11 +185,12 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (CheckResponse, e
 	}
 	if req.ReplayableHash != s.replay.hash {
 		res.ReplayableRoutes = s.replay.routes
+		res.LargeRoutes = s.replay.large
 	}
 	return res, nil
 }
 
-func hashRoutes(routes []bind.Route) string {
+func hashRoutes(routes []bind.Route, large []bind.LargeRoute) string {
 	h := sha256.New()
 	for _, r := range routes {
 		h.Write([]byte(r.Path))
@@ -184,6 +199,10 @@ func hashRoutes(routes []bind.Route) string {
 		} else {
 			h.Write([]byte{0})
 		}
+	}
+	for _, r := range large {
+		h.Write([]byte(r.Path))
+		h.Write(binary.BigEndian.AppendUint64(nil, uint64(r.SizeLimit)))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }

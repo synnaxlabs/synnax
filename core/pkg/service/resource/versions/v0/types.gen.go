@@ -71,7 +71,6 @@ const (
 	TypeNIChassis      Type = "ni_chassis"
 	TypeNIDevice       Type = "ni_device"
 	TypeOPCUAServer    Type = "opcua_server"
-	TypeArcDirectory   Type = "arc_directory"
 	// TypeSecret identifies a secret.
 	TypeSecret Type = "secret"
 	// TypeCertificate identifies a certificate.
@@ -114,17 +113,19 @@ const (
 	TypeGitRemote Type = "git_remote"
 	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = "retention_rule"
-	// TypeCoreLink identifies a link to another Core.
-	TypeCoreLink Type = "core_link"
 	// TypeTextStyle identifies a text style.
 	TypeTextStyle Type = "text_style"
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = "arc_folder"
+	// TypeCoreLink identifies a link to another Core.
+	TypeCoreLink Type = "core_link"
 )
 
 // IsValid reports whether t is one of the defined Type
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit, TypeScale, TypeGitRemote, TypeRetentionRule, TypeCoreLink, TypeTextStyle:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit, TypeScale, TypeGitRemote, TypeRetentionRule, TypeTextStyle, TypeArcFolder, TypeCoreLink:
 		return true
 	default:
 		return false

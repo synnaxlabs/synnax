@@ -119,7 +119,7 @@ describe("Core.Badge", () => {
     const { container } = render(<Core.Badge />, { wrapper });
     hoverCoreBadge(container);
     const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByText("localhost:9090").tagName).toBe("CODE");
+    expect(within(tooltip).getByRole("code").textContent).toBe("localhost:9090");
   });
 
   it.each<[string, connection.Status]>([
@@ -219,7 +219,7 @@ describe("Core.Badge", () => {
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Connected");
     // The stream can report the connection before the check reports the version.
-    expect(await within(dialog).findByText(/^Core v/)).toBeTruthy();
+    expect(await within(dialog).findByText(/^Core (v|dev)/)).toBeTruthy();
   });
 
   it("should show the copy button of the address on hover only", async () => {

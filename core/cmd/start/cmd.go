@@ -382,6 +382,7 @@ func setDurations(cfg *CoreConfig) error {
 		{FlagSessionIdleTimeout, &cfg.sessionIdleTimeout},
 		{FlagIdempotencyTTL, &cfg.idempotencyTTL},
 		{FlagKeyMaxLifetime, &cfg.apiKeyMaxLifetime},
+		{FlagHSTSMaxAge, &cfg.hstsMaxAge},
 		{FlagTaskOpTimeout, &cfg.taskOpTimeout},
 		{FlagTaskPollInterval, &cfg.taskPollInterval},
 		{FlagTaskShutdownTimeout, &cfg.taskShutdownTimeout},

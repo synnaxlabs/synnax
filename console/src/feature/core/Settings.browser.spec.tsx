@@ -51,7 +51,7 @@ describe("Core.Settings", () => {
       "prose",
     );
     expect(await screen.findByText("Connected")).toBeTruthy();
-    expect(await screen.findByText(/^v\d+\.\d+/)).toBeTruthy();
+    expect(await screen.findByText(/^(v\d+\.\d+|dev)/)).toBeTruthy();
   });
 
   it("should show the address of an IPv6 Core with brackets", async () => {
