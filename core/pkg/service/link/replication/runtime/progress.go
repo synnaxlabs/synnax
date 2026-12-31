@@ -125,12 +125,15 @@ func (r *registry) forget(ctx context.Context, there uuid.UUID) error {
 		return err
 	}
 	// The progress stays the same object, since a save can hold it.
-	if err := r.at(there).forget(ctx); err != nil {
+	if err := r.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.WrapWriter[uuid.UUID, *Memory](tx).Delete(ctx, there)
+	}); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.unread, there)
+	delete(r.byCore, there)
 	return nil
 }
 
