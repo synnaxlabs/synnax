@@ -208,10 +208,7 @@ export const Settings = ({ selected, onShowSelected }: SettingsProps): ReactElem
     (records.variant === "success" ? records.data : []).map((s) => [s.key, s]),
   );
   const sorted = list.data
-    .flatMap((k) => {
-      const s = byKey.get(k);
-      return s == null ? [] : [s];
-    })
+    .flatMap((k) => byKey.get(k) ?? [])
     .sort((a, b) => a.name.localeCompare(b.name));
   const setOpen = (key: scale.Key, open: boolean): void =>
     setOpened((prev) => {

@@ -12,6 +12,7 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import {
   compare,
+  map,
   math,
   type Size,
   TimeRange,
@@ -139,9 +140,7 @@ const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
       .sort(LONGEST_FIRST)
       .map(({ flow }) => flow);
     const id = sorted.map((flow) => flows.indexOf(flow)).join();
-    const order = orders.get(id);
-    if (order == null) orders.set(id, { flows: sorted, views: [view] });
-    else order.views.push(view);
+    map.getOrInsert(orders, id, () => ({ flows: sorted, views: [] })).views.push(view);
   });
   return [...orders.values()].map(({ flows, views }) => ({
     flows,
