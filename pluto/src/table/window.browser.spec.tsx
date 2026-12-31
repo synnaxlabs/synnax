@@ -460,6 +460,13 @@ describe("Table window", () => {
       observer.observe(tableEl(), { childList: true, subtree: true });
       onTestFinished(() => observer.disconnect());
     };
+    const isInView = (view: Element, cell: Element): boolean => {
+      const { left, right, top, bottom } = cell.getBoundingClientRect();
+      const box = view.getBoundingClientRect();
+      return (
+        left > box.left && right < box.right && top > box.top && bottom < box.bottom
+      );
+    };
     const placeOf = (cell: Element): string => {
       const { left, top, width, height } = cell.getBoundingClientRect();
       const from = tableEl().getBoundingClientRect();
@@ -489,7 +496,6 @@ describe("Table window", () => {
 
     it("should never empty a cell that has its content", async () => {
       const { key, view } = await setup();
-      // By key, because a cell that loses its content is a new element.
       const keysOf = (all: Element[]) => new Set(all.map(({ id }) => id));
       let filled = keysOf(cells());
       let sawEmpty = false;
@@ -527,6 +533,31 @@ describe("Table window", () => {
       await seeAll();
       expect(cellAt(LAST, LAST)).not.toBeNull();
       expect(empty).not.toContain(cellKey(LAST, LAST));
+    });
+
+    it("should keep the element of an empty cell that a person drags from", async () => {
+      const { view } = await setup();
+      const at = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
+      const pointIn = (cell: Element) => {
+        const { left, top } = cell.getBoundingClientRect();
+        return { ...at, clientX: left + 5, clientY: top + 5 };
+      };
+      let pressed: Element | undefined;
+      watch(() => {
+        if (pressed != null) return;
+        pressed = cells().find((cell) => isEmpty(cell) && isInView(view, cell));
+        if (pressed != null) fireEvent.pointerDown(pressed, pointIn(pressed));
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => pressed).toBeDefined();
+      await seeAll();
+      const cell = document.getElementById(pressed!.id)!;
+      expect(cell).toBe(pressed);
+      const next = cell.nextElementSibling!;
+      fireEvent.pointerMove(window, pointIn(next));
+      fireEvent.pointerUp(window, { ...pointIn(next), buttons: 0 });
+      await expect.poll(() => next.classList).toContain("lyra--selected");
+      expect(cell.classList).toContain("lyra--selected");
     });
 
     it("should give a screen reader the place of a cell with no content yet", async () => {
