@@ -138,6 +138,21 @@ describe("Legacy.clearPasswords", () => {
       expect(await Legacy.migrate()).toEqual(before);
     });
 
+    it("should clear the other slots when it cannot read one", async () => {
+      localStorage.setItem(`${PREFIX}${SLOT}.0`, '{"cluster":{"clus');
+      localStorage.setItem(
+        `${PREFIX}${SLOT}.1`,
+        JSON.stringify(createSlot("first-secret")),
+      );
+      await expect(Legacy.clearPasswords()).rejects.toThrow(
+        "failed to read a legacy state slot",
+      );
+      expect(readLocalStorage()).toEqual({
+        [`${PREFIX}${SLOT}.0`]: '{"cluster":{"clus',
+        [`${PREFIX}${SLOT}.1`]: JSON.stringify(createSlot("cleared")),
+      });
+    });
+
     it.each<[string, unknown]>([
       ["null", null],
       ["no Cores", { layout: {} }],

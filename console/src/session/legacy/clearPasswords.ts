@@ -42,15 +42,25 @@ const clearSlot = (state: unknown): boolean => {
  * placeholder, in every slot. Everything else stays as it is, so a rollback finds its
  * state and only has to log in again. Writes nothing when there is no password.
  * @param open - Opens the legacy store. Defaults to the real one.
+ * @throws {AggregateError} if a slot is not readable, after it clears the others.
  */
 export const clearPasswords = async (
   open: () => Promise<Store> = openStore,
 ): Promise<void> => {
   const store = await open();
   try {
-    const slots = await store.readSlots();
-    const changed = new Map([...slots].filter(([, state]) => clearSlot(state)));
-    if (changed.size > 0) await store.writeSlots(changed);
+    const changed = new Map<string, unknown>();
+    const unreadable: unknown[] = [];
+    for (const key of await store.slotKeys())
+      try {
+        const state = await store.get(key);
+        if (clearSlot(state)) changed.set(key, state);
+      } catch (err) {
+        unreadable.push(err);
+      }
+    if (changed.size > 0) await store.setMany(changed);
+    if (unreadable.length > 0)
+      throw new AggregateError(unreadable, "failed to read a legacy state slot");
   } finally {
     await store.close();
   }

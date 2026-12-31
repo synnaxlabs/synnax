@@ -44,12 +44,14 @@ const localStorageReader = (): Reader => {
 export const openReader = (): Reader =>
   Runtime.ENGINE === "tauri" ? tauriReader() : localStorageReader();
 
-/** The legacy store, opened to change its slots in place. */
+/** The legacy store, opened to change its state slots in place. */
 export interface Store {
-  /** Every state slot the store holds, by key. */
-  readSlots: () => Promise<Map<string, unknown>>;
+  /** The key of every state slot the store holds. */
+  slotKeys: () => Promise<string[]>;
+  /** @throws if the slot is not readable. */
+  get: Reader;
   /** Overwrites the given slots and leaves every other key as it is. */
-  writeSlots: (slots: Map<string, unknown>) => Promise<void>;
+  setMany: (slots: Map<string, unknown>) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -58,13 +60,9 @@ const isSlotKey = (key: string): boolean => key.startsWith(`${STATE_KEY}.`);
 const openTauriStore = async (): Promise<Store> => {
   const store = await TauriStore.load(STORE_PATH, { autoSave: false, defaults: {} });
   return {
-    readSlots: async () => {
-      const slots = new Map<string, unknown>();
-      for (const key of (await store.keys()).filter(isSlotKey))
-        slots.set(key, await store.get(key));
-      return slots;
-    },
-    writeSlots: async (slots) => {
+    slotKeys: async () => (await store.keys()).filter(isSlotKey),
+    get: async (key) => await store.get(key),
+    setMany: async (slots) => {
       for (const [key, value] of slots) await store.set(key, value);
       await store.save();
     },
@@ -76,18 +74,13 @@ const openTauriStore = async (): Promise<Store> => {
 const openLocalStorageStore = (): Store => {
   const prefix = `${STORE_PATH}:`;
   return {
-    readSlots: async () =>
-      new Map(
-        Object.keys(localStorage)
-          .filter(
-            (key) => key.startsWith(prefix) && isSlotKey(key.slice(prefix.length)),
-          )
-          .map((key) => [
-            key.slice(prefix.length),
-            JSON.parse(localStorage.getItem(key) ?? "null"),
-          ]),
-      ),
-    writeSlots: async (slots) =>
+    slotKeys: async () =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => key.slice(prefix.length))
+        .filter(isSlotKey),
+    get: localStorageReader(),
+    setMany: async (slots) =>
       slots.forEach((value, key) =>
         localStorage.setItem(`${prefix}${key}`, JSON.stringify(value)),
       ),
