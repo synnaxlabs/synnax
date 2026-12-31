@@ -478,7 +478,7 @@ func (t *there) mirrorUnits(
 ) error {
 	for _, ch := range channels {
 		held, ok := copies[ch.Key()]
-		if !ok || held.mirrors(ch) {
+		if ok || held.mirrors(ch) {
 			continue
 		}
 		if err := t.edit(ctx, held.Key, channel.NewMirrorUnitsAction(
