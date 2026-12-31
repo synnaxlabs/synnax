@@ -215,11 +215,29 @@ func (y *MemFS) Rename(oldName, newName string) error {
 				Err: errors.New("memfs: cannot move a directory into itself"),
 			}
 		}
+		if err := renameOverError(n, target.children[targetFrag]); err != nil {
+			return &os.LinkError{Op: "rename", Old: oldName, New: newName, Err: err}
+		}
 		delete(dir.children, frag)
 		target.children[targetFrag] = n
 		n.name = targetFrag
 		return nil
 	})
+}
+
+// renameOverError returns the error of a disk for a rename of n over old, or nil when
+// the rename can replace old. As os.Rename, it refuses to replace a directory, and to
+// put a directory in place of a file.
+func renameOverError(n, old *memNode) error {
+	switch {
+	case old == nil || old == n:
+		return nil
+	case old.isDir:
+		return syscall.EEXIST
+	case n.isDir:
+		return syscall.ENOTDIR
+	}
+	return nil
 }
 
 // SyncDir implements FS.SyncDir. A MemFS holds nothing durable, so SyncDir only checks

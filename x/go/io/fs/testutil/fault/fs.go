@@ -250,6 +250,15 @@ func (f *FS) Rename(oldPath, newPath string) error {
 	if strings.HasPrefix(to, from+"/") {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EINVAL}
 	}
+	// As os.Rename, refuse to replace a directory, or a file with a directory.
+	if old := toDir.entries[toBase]; old != nil && old != n {
+		if old.dir {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EEXIST}
+		}
+		if n.dir {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.ENOTDIR}
+		}
+	}
 	d.record(from, d.set(fromDir, fromBase, nil), d.set(toDir, toBase, n))
 	return nil
 }

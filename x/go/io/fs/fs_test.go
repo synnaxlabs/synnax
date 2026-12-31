@@ -637,6 +637,52 @@ var _ = Describe("FS", func() {
 						To(MatchError(os.ErrNotExist))
 					Expect(fs.Exists("a.txt")).To(BeTrue())
 				})
+				// create makes an empty file at name.
+				create := func(name string) {
+					GinkgoHelper()
+					f := MustSucceed(fs.Open(name, os.O_CREATE|os.O_WRONLY))
+					Expect(f.Close()).To(Succeed())
+				}
+				isLinkError := func(err error) bool {
+					_, ok := errors.AsType[*os.LinkError](err)
+					return ok
+				}
+				It("Should keep a directory that a file is moved over", func() {
+					MustSucceed(fs.Sub("d"))
+					create("d/x")
+					create("a")
+					Expect(fs.Rename("a", "d")).To(MatchError(
+						isLinkError,
+						"be an *os.LinkError",
+					))
+					Expect(fs.Exists("a")).To(BeTrue())
+					Expect(MustSucceed(fs.Stat("d")).IsDir()).To(BeTrue())
+					Expect(fs.Exists("d/x")).To(BeTrue())
+				})
+				It("Should keep a directory that a directory is moved over", func() {
+					MustSucceed(fs.Sub("e"))
+					create("e/y")
+					MustSucceed(fs.Sub("g"))
+					create("g/z")
+					Expect(fs.Rename("e", "g")).To(MatchError(
+						isLinkError,
+						"be an *os.LinkError",
+					))
+					Expect(fs.Exists("e/y")).To(BeTrue())
+					Expect(fs.Exists("g/z")).To(BeTrue())
+					Expect(fs.Exists("g/y")).To(BeFalse())
+				})
+				It("Should keep a file that a directory is moved over", func() {
+					MustSucceed(fs.Sub("e"))
+					create("e/y")
+					create("h")
+					Expect(fs.Rename("e", "h")).To(MatchError(
+						isLinkError,
+						"be an *os.LinkError",
+					))
+					Expect(fs.Exists("e/y")).To(BeTrue())
+					Expect(MustSucceed(fs.Stat("h")).IsDir()).To(BeFalse())
+				})
 				It("Should keep a directory moved into its own subtree", func() {
 					Expect(fs.Sub("a")).ToNot(BeNil())
 					Expect(fs.Rename("a", "a/b")).To(MatchError(
