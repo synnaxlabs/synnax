@@ -36,6 +36,8 @@ const std::string_view LOGICAL_WAT = R"wat(
   (import "series" "not" (func $not (param i32) (result i32)))
   (import "series" "element_mul_i64" (func $mul (param i32 i64) (result i32)))
   (import "series" "scale_i64" (func $scale (param i32 f64) (result i32)))
+  (import "series" "order_i64" (func $order (param i32 i32 f64 f64) (result i32)))
+  (import "series" "compare_gt_scalar_i8" (func $gt (param i32 i32) (result i32)))
   (func (export "and") (param i32 i32) (result i32)
     (call $and (local.get 0) (local.get 1)))
   (func (export "or") (param i32 i32) (result i32)
@@ -50,6 +52,10 @@ const std::string_view LOGICAL_WAT = R"wat(
     (call $mul (local.get 0) (local.get 1)))
   (func (export "scale") (param i32 f64) (result i32)
     (call $scale (local.get 0) (local.get 1)))
+  (func (export "compare_units") (param i32 i32 f64) (result i32)
+    (call $gt
+      (call $order (local.get 0) (local.get 1) (local.get 2) (f64.const 1))
+      (i32.const 0)))
 )
 )wat";
 
@@ -179,5 +185,35 @@ void BM_ConvertNotWhole(benchmark::State &state) {
     run_conversion(state, "scale", wasmtime::Val(6894.757293168));
 }
 BENCHMARK(BM_ConvertNotWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+/// @brief measures a comparison of two i64 series in two units, by a factor.
+void run_compare_units(benchmark::State &bstate, const double factor) {
+    Fixture f;
+    const auto size = static_cast<size_t>(bstate.range(0));
+    const auto lhs = x::telem::Series(std::vector<int64_t>(size, 3));
+    const auto rhs = x::telem::Series(std::vector<int64_t>(size, 1500));
+    auto fn = f.get("compare_units");
+    run_with_alloc_tracking(bstate, [&] {
+        f.state->clear();
+        (void) fn
+            .call(
+                f.store,
+                {wasmtime::Val(store(f, lhs)),
+                 wasmtime::Val(store(f, rhs)),
+                 wasmtime::Val(factor)}
+            )
+            .unwrap();
+    });
+}
+
+void BM_CompareUnitsWhole(benchmark::State &state) {
+    run_compare_units(state, 1000);
+}
+BENCHMARK(BM_CompareUnitsWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+void BM_CompareUnitsNotWhole(benchmark::State &state) {
+    run_compare_units(state, 6894.757293168);
+}
+BENCHMARK(BM_CompareUnitsNotWhole)->Arg(1)->Arg(1024)->Arg(1000000);
 
 }}

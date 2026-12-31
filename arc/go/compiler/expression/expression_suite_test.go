@@ -180,12 +180,16 @@ func compileWithAnalyzerAndHint(
 		}
 	}
 	resolver := resolve.NewResolver()
-	for i, name := range []string{
+	helpers := []string{
 		resolve.IndexFromName(types.I64()),
 		resolve.IndexFromName(types.U64()),
 		resolve.AbsName(types.I32()),
 		resolve.AbsName(types.I64()),
-	} {
+	}
+	for _, o := range resolve.Orders() {
+		helpers = append(helpers, o.Name())
+	}
+	for i, name := range helpers {
 		resolver.RegisterLocal(name, uint32(i))
 	}
 	compilerCtx := ccontext.NewRoot(

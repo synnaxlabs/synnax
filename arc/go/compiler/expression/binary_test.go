@@ -3168,6 +3168,14 @@ var _ = Describe("CompileOperand", func() {
 		Entry("a quotient by a 64-bit value in i64",
 			"/", narrow(ms), in(s), types.I64(),
 			OpI64ExtendI32S, OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
+		Entry("a quotient of a series by a larger unit in i64",
+			"/", types.Series(narrow(ms)), types.Series(narrow(s)), types.I64(),
+			OpCall, uint32(0), OpLocalGet, 0, OpCall, uint32(0),
+			OpF64Const, float64(1000), OpCall, uint32(1)),
+		Entry("a remainder of a series of a larger unit in i64",
+			"%", types.Series(narrow(s)), narrow(ms), types.I64(),
+			OpCall, uint32(0), OpI64Const, int64(1000), OpCall, uint32(1),
+			OpLocalGet, 0, OpI64ExtendI32S),
 		Entry("a comparison in one unit",
 			">", narrow(s), narrow(s), types.I32(), OpLocalGet, 0),
 		Entry("a comparison of a 64-bit type",
@@ -3200,26 +3208,39 @@ var _ = Describe("CompileRemainder", func() {
 	compile := func(
 		bCtx SpecContext,
 		left, operand types.Type,
-	) ([]byte, types.Type, bool) {
+	) ([]byte, expression.Operand, bool) {
 		GinkgoHelper()
 		ctx := NewContext(bCtx)
 		assignment := MustSucceed(parser.ParseStatement("x %= 2")).Assignment()
 		ctx.TypeMap[assignment.Expression()] = operand
-		calc, ok := MustSucceed2(expression.CompileRemainder(
+		right, ok := MustSucceed2(expression.CompileRemainder(
 			ctx.Child(assignment), left, assignment.Expression(),
 		))
-		return FinalizeContext(ctx), calc, ok
+		return FinalizeContext(ctx), right, ok
 	}
 
 	It("should calculate in i64 for a narrow integer in another unit", func(
 		bCtx SpecContext,
 	) {
-		bytes, calc, ok := compile(bCtx,
+		bytes, right, ok := compile(bCtx,
 			types.WithUnit(types.I32(), ms), types.WithUnit(types.I32(), s))
 		Expect(ok).To(BeTrue())
-		Expect(calc).To(Equal(types.I64()))
+		Expect(right.Calculation).To(Equal(types.I64()))
 		Expect(bytes).To(MatchOpcodes(
 			OpI64ExtendI32S, OpI32Const, int32(2), OpI64ExtendI32S,
+		))
+	})
+
+	It("should calculate in i64 for a series of narrow integers in another unit", func(
+		bCtx SpecContext,
+	) {
+		bytes, right, ok := compile(bCtx,
+			types.Series(types.WithUnit(types.I32(), ms)),
+			types.Series(types.WithUnit(types.I32(), s)))
+		Expect(ok).To(BeTrue())
+		Expect(right.Calculation).To(Equal(types.I64()))
+		Expect(bytes).To(MatchOpcodes(
+			OpCall, uint32(0), OpI32Const, int32(2), OpI64ExtendI32S,
 		))
 	})
 
@@ -3235,18 +3256,36 @@ var _ = Describe("CompileRemainder", func() {
 
 	DescribeTable("should compile nothing when the type is wide enough",
 		func(bCtx SpecContext, left, operand types.Type) {
-			bytes, calc, ok := compile(bCtx, left, operand)
+			bytes, right, ok := compile(bCtx, left, operand)
 			Expect(ok).To(BeFalse())
-			Expect(calc).To(Equal(left))
+			Expect(right.Calculation).To(Equal(left))
 			Expect(bytes).To(BeEmpty())
 		},
 		Entry("one unit",
 			types.WithUnit(types.I32(), s), types.WithUnit(types.I32(), s)),
 		Entry("a 64-bit integer",
 			types.WithUnit(types.I64(), ms), types.WithUnit(types.I64(), s)),
-		Entry("a series operand", types.WithUnit(types.I32(), ms),
-			types.Series(types.WithUnit(types.I32(), s))),
 	)
+})
+
+var _ = Describe("EmitSeriesCalculation", func() {
+	DescribeTable("should write the operator and convert the result",
+		func(bCtx SpecContext, calc, elem types.Type, ops ...any) {
+			ctx := NewContext(bCtx)
+			Expect(expression.EmitSeriesCalculation(ctx, "/", calc, elem, false)).
+				To(Succeed())
+			Expect(FinalizeContext(ctx)).To(MatchOpcodes(ops...))
+		},
+		Entry("in one type", types.I32(), types.I32(), OpCall, uint32(0)),
+		Entry("in a wider type", types.I64(), types.I32(),
+			OpCall, uint32(0), OpCall, uint32(1)),
+	)
+
+	It("should return the error of an unknown operator", func(bCtx SpecContext) {
+		Expect(expression.EmitSeriesCalculation(
+			NewContext(bCtx), "?", types.I64(), types.I32(), false,
+		)).To(MatchError(ContainSubstring("?")))
+	})
 })
 
 var _ = Describe("EmitScalarArithmetic", func() {

@@ -89,6 +89,10 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		helpers,
 		compileAbsFunctions(compCtx, len(compiled)+len(helpers))...,
 	)
+	helpers = append(
+		helpers,
+		compileOrderFunctions(compCtx, len(compiled)+len(helpers))...,
+	)
 
 	resolver.FinalizeAndPatch(compCtx.Module)
 

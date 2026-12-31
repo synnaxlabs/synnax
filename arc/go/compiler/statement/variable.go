@@ -252,13 +252,13 @@ func compileCompoundValue(
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
-		if op == "%" && target.Kind != types.KindSeries {
-			calc, ok, err := expression.CompileRemainder(ctx, target, expr)
+		if op == "%" {
+			right, ok, err := expression.CompileRemainder(ctx, target, expr)
 			if err != nil {
 				return types.Type{}, types.Type{}, err
 			}
 			if ok {
-				return elem, calc, nil
+				return right.Type, right.Calculation, nil
 			}
 		}
 		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
@@ -348,17 +348,13 @@ func compileSeriesCompoundAssignment(
 
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	exprType, _, err := compileCompoundValue(ctx, op, varType)
+	exprType, calc, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
 	isScalar := exprType.Kind != types.KindSeries
-	if err = ctx.Resolver.EmitSeriesArithmetic(
-		ctx.Writer,
-		ctx.WriterID,
-		op,
-		elemType,
-		isScalar,
+	if err = expression.EmitSeriesCalculation(
+		ctx, op, calc, elemType, isScalar,
 	); err != nil {
 		return err
 	}

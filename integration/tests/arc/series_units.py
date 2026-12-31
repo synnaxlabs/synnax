@@ -101,6 +101,90 @@ CALCULATION_CASES = [
 ]
 
 
+def compared(
+    name: str, kind: str, left: str, op: str, right: str, expected: bool
+) -> Case:
+    """The number of forms in which left op right holds: two numbers, two series, a
+    series and a number, and a number and a series.
+    """
+    a, a_unit = left.split()
+    b, b_unit = right.split()
+    return Case(
+        name,
+        f"p {kind} {a_unit} := {a}\nps series {kind} {a_unit} := [{a}]\n"
+        f"q {kind} {b_unit} := {b}\nqs series {kind} {b_unit} := [{b}]\n"
+        f"n := 0\nif p {op} q {{ n = n + 1 }}\n"
+        f"r1 := ps {op} qs\nif r1[0] {{ n = n + 1 }}\n"
+        f"r2 := ps {op} q\nif r2[0] {{ n = n + 1 }}\n"
+        f"r3 := p {op} qs\nif r3[0] {{ n = n + 1 }}",
+        "n",
+        4 if expected else 0,
+    )
+
+
+def calculated(
+    name: str, kind: str, left: str, op: str, right: str, expected: int
+) -> Case:
+    """The value of left op right for two series."""
+    a, a_unit = left.split()
+    b, b_unit = right.split()
+    return Case(
+        name,
+        f"ps series {kind} {a_unit} := [{a}]\nqs series {kind} {b_unit} := [{b}]\n"
+        f"r := ps {op} qs",
+        "r[0]",
+        expected,
+    )
+
+
+# An operator on two units uses the values before they wrap.
+OPERATOR_CASES = [
+    compared("gt_i8", "i8", "3 min", ">", "100 s", True),
+    compared("lt_i8", "i8", "100 s", "<", "3 min", True),
+    compared("ge_i8", "i8", "-3 min", ">=", "-100 s", False),
+    compared("le_u8", "u8", "5 min", "<=", "44 s", False),
+    compared("eq_i8", "i8", "3 min", "==", "-76 s", False),
+    compared("ne_i16", "i16", "3 min", "!=", "2048 ns", True),
+    compared("gt_u16", "u16", "3 min", ">", "50000 ms", True),
+    compared("gt_i32", "i32", "100000 min", ">", "1705032704 ms", True),
+    compared("eq_u32", "u32", "3 min", "==", "3906340864 ns", False),
+    compared("gt_i8_psi", "i8", "100 psi", ">", "100 kPa", True),
+    compared("gt_i64", "i64", "9223372036854775807 s", ">", "0 ms", True),
+    compared(
+        "eq_i64", "i64", "9223372036854775 s", "==", "9223372036854775000 ms", True
+    ),
+    compared(
+        "gt_i64_psi",
+        "i64",
+        "9223372036854775807 psi",
+        ">",
+        "9223372036854775807 Pa",
+        True,
+    ),
+    compared("gt_u64", "u64", "18446744073709552 s", ">", "384 ms", True),
+    compared(
+        "gt_u64_psi",
+        "u64",
+        "18446744073709551615 psi",
+        ">",
+        "18446744073709551615 Pa",
+        True,
+    ),
+    calculated("div_i8", "i8", "3 min", "/", "2 s", 90),
+    calculated("div_i8_larger", "i8", "100 s", "/", "3 min", 0),
+    calculated("mod_i8", "i8", "3 min", "%", "100 s", 80),
+    calculated("mod_u16", "u16", "3 min", "%", "50000 ms", 30_000),
+    calculated("div_i32", "i32", "100000 min", "/", "6000 ms", 1_000_000),
+    calculated("add_i8", "i8", "3 min", "+", "1 s", -75),
+    Case(
+        "mod_compound",
+        "ps series i8 s := [100]\nqs series i8 min := [3]\nps %= qs",
+        "ps[0]",
+        100,
+    ),
+]
+
+
 def element(
     name: str, kind: str, value: str, units: str, expected: int | float
 ) -> Case:
@@ -158,7 +242,7 @@ TYPE_CASES = [
     ),
 ]
 
-CASES = WRITE_CASES + CALCULATION_CASES + TYPE_CASES
+CASES = WRITE_CASES + CALCULATION_CASES + OPERATOR_CASES + TYPE_CASES
 
 
 class SeriesUnits(ArcCase):
