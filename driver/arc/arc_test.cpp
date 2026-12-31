@@ -5800,6 +5800,17 @@ protected:
         return ch;
     }
 
+    /// @brief creates a virtual FLOAT32 channel that is in kPa and was in Pa.
+    [[nodiscard]] synnax::channel::Channel create_moved(const std::string &name) const {
+        const auto ch = this->create_channel(name, x::telem::FLOAT32_T);
+        dispatch(ch, {{"type", "set_unit"}, {"set_unit", {{"unit", "kPa"}}}});
+        dispatch(
+            ch,
+            {{"type", "label_unit"}, {"label_unit", {{"key", 0}, {"unit", "Pa"}}}}
+        );
+        return ch;
+    }
+
     /// @brief creates a calculated channel that returns expression.
     [[nodiscard]] synnax::channel::Channel
     create_calculated(const std::string &name, const std::string &expression) const {
@@ -5917,10 +5928,11 @@ protected:
         const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
         std::shared_ptr<pipeline::StreamerFactory> watch_factory = nullptr,
         std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr,
-        nlohmann::json config = nlohmann::json::object()
+        nlohmann::json config = nlohmann::json::object(),
+        UnitUses units = {}
     ) const {
         synnax::arc::AutomationArc arc_prog{
-            {.name = make_unique_channel_name("outage_test")}
+            {.name = make_unique_channel_name("outage_test"), .units = std::move(units)}
         };
         arc_prog.source = synnax::arc::TextSource{
             .text = ::arc::text::Text{.raw = source}
@@ -6846,12 +6858,78 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     EXPECT_EQ(
         this->mock_writer->config.units,
-        (synnax::framer::Units{{out.key, {.key = 0, .text = "bar"}}})
+        (synnax::framer::Units{
+            {out.key, {.key = 0, .text = "bar", .first_text = "bar"}}
+        })
     );
     wait_out_open_reload();
     this->set_expression(calc, a.name + " + " + b.name);
     const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
     ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
+}
+
+/// @brief it should read and write each channel in the unit that the automation names,
+/// beside a calculation that takes the same channel in its unit of now.
+TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
+    const auto in = this->create_moved("in");
+    const auto out = this->create_moved("out");
+    const auto twice = this->create_channel("twice", x::telem::FLOAT32_T);
+    const auto calc = this->create_calculated("calc", in.name + " * 2");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        in.name + " -> " + out.name + "\n" + calc.name + " -> " + twice.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control,
+        nlohmann::json::object(),
+        {{.channel = in.key, .unit = 0}, {.channel = out.key, .unit = 0}}
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const synnax::framer::Units opened{{in.key, {.key = 0, .text = "Pa"}}};
+    ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            x::telem::Series in_kpa(5.0f);
+            in_kpa.unit_key = 1;
+            control->push(x::telem::Frame(in.key, std::move(in_kpa)));
+            return this->wrote(out.key, 5000.0f) && this->wrote(twice.key, 10.0f);
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
+    );
+    EXPECT_EQ(
+        this->mock_writer->config.units,
+        (synnax::framer::Units{{out.key, {.key = 0, .text = "Pa", .first_text = "Pa"}}})
+    );
+}
+
+/// @brief it should read a sample that another local task publishes in the unit that
+/// the automation names.
+TEST_F(OutageTest, KeepsTheUnitsOfTheProgramOnTheBus) {
+    const auto in = this->create_moved("in");
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto task = this->create_task(
+        in.name + " -> " + out.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        nullptr,
+        nlohmann::json::object(),
+        {{.channel = in.key, .unit = 0}}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    x::telem::Series in_kpa(5.0f);
+    in_kpa.unit_key = 1;
+    this->bus->publish(
+        x::telem::Frame(in.key, std::move(in_kpa)),
+        bypass::Origin(
+            in.key,
+            {},
+            {{in.key, {.key = 1, .text = "kPa", .first_text = "Pa"}}}
+        )
+    );
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 5000.0f));
 }
 
 /// @brief it should put the old calculations back when a channel change fails after

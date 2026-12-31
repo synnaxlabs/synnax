@@ -120,6 +120,22 @@ cc_test(
 )
 
 cc_test(
+    name = "units_test",
+    srcs = ["units_test.cpp"],
+    deps = [
+        "//arc/cpp/stl/channels",
+        "//arc/cpp/types",
+        "//client/cpp/arc",
+        "//client/cpp/channel",
+        "//driver/arc",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "calculator_test",
     srcs = ["calculator_test.cpp"],
     data = ["//x/testdata/hold:loaded_stamps"],

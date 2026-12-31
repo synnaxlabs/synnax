@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/arc/types.gen.h"
+#include "client/cpp/channel/channel.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
+
+#include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/types/types.h"
+#include "driver/arc/units.h"
+
+namespace driver::arc {
+/// @brief it should give each digest the unit that the program names for it, and keep
+/// the unit of a channel that it does not name.
+TEST(WithUnits, GivesDigestsTheUnitsOfTheProgram) {
+    const auto retrieve = with_units(
+        [](const std::vector<::arc::types::ChannelKey> &keys)
+            -> std::pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
+            std::vector<::arc::stl::channels::Digest> found;
+            found.reserve(keys.size());
+            for (const auto key: keys)
+                found.push_back({
+                    .key = key,
+                    .data_type = x::telem::FLOAT64_T,
+                    .unit = 1,
+                    .units = {{0, "psi"}, {1, "bar"}},
+                });
+            return {std::move(found), x::errors::NIL};
+        },
+        {{.channel = 5, .unit = 0}}
+    );
+    const auto digests = ASSERT_NIL_P(retrieve({5, 6}));
+    ASSERT_EQ(digests.size(), 2U);
+    EXPECT_EQ(digests[0].unit, 0);
+    EXPECT_EQ(digests[1].unit, 1);
+}
+
+/// @brief it should return the error of the retrieve.
+TEST(WithUnits, ReturnsTheErrorOfTheRetrieve) {
+    const auto retrieve = with_units(
+        [](const std::vector<::arc::types::ChannelKey> &)
+            -> std::pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
+            return {{}, x::errors::NOT_FOUND};
+        },
+        {{.channel = 5, .unit = 0}}
+    );
+    ASSERT_OCCURRED_AS_P(retrieve({5}), x::errors::NOT_FOUND);
+}
+
+/// @returns a channel that is in bar and was in psi.
+synnax::channel::Channel in_bar(const synnax::channel::Key key) {
+    synnax::channel::Channel ch;
+    ch.key = key;
+    ch.unit_key = 1;
+    ch.unit = "bar";
+    ch.units = std::unordered_map<synnax::channel::UnitKey, std::string>{
+        {0, "psi"},
+        {1, "bar"},
+    };
+    return ch;
+}
+
+/// @brief it should give a channel the first unit that names it, and keep the unit of a
+/// channel with no name.
+TEST(UseUnits, GivesChannelsTheirFirstNamedUnit) {
+    std::vector channels{in_bar(5), in_bar(6)};
+    use_units(channels, {{.channel = 5, .unit = 0}, {.channel = 5, .unit = 1}});
+    EXPECT_EQ(channels[0].unit_key, 0);
+    EXPECT_EQ(channels[0].unit, "psi");
+    EXPECT_EQ(channels[1].unit_key, 1);
+    EXPECT_EQ(channels[1].unit, "bar");
+}
+
+/// @brief it should clear the text of a unit that has none.
+TEST(UseUnits, ClearsTheTextOfAUnitWithNone) {
+    std::vector channels{in_bar(5)};
+    channels[0].units->erase(0);
+    use_units(channels, {{.channel = 5, .unit = 0}});
+    EXPECT_EQ(channels[0].unit_key, 0);
+    EXPECT_EQ(channels[0].unit, "");
+}
+
+/// @brief it should name the units of the Arc before those of its calculations.
+TEST(StreamedUnits, NamesTheUnitsOfTheArcFirst) {
+    synnax::arc::Calculation calculation;
+    calculation.program_units = {
+        {.channel = 5, .unit = 1},
+        {.channel = 6, .unit = 1},
+    };
+    const auto units = streamed_units({{.channel = 5, .unit = 0}}, {calculation});
+    ASSERT_EQ(units.size(), 3U);
+    std::vector channels{in_bar(5), in_bar(6)};
+    channels[1].unit_key = 0;
+    use_units(channels, units);
+    EXPECT_EQ(channels[0].unit_key, 0);
+    EXPECT_EQ(channels[1].unit_key, 1);
+}
+}
