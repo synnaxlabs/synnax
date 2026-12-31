@@ -109,6 +109,26 @@ TEST(NameUnits, NamesAUnitOfTheProgramWithNoText) {
     EXPECT_EQ(cfg.units.at(6).key, 1);
 }
 
+/// @brief it should name the unit of the oldest samples when only its text is gone, and
+/// not when the channel has no unit at all.
+TEST(NameUnits, NamesTheUnitOfTheOldestSamplesWithNoText) {
+    std::vector channels{in_bar(5), in_bar(6), in_bar(7)};
+    channels[0].units = {{0, ""}, {1, "bar"}};
+    channels[1].units = {{0, ""}};
+    channels[2].units = {{1, "bar"}};
+    const UnitUses uses{
+        {.channel = 5, .unit = 0},
+        {.channel = 6, .unit = 0},
+        {.channel = 7, .unit = 0},
+    };
+    use_units(channels, uses);
+    synnax::framer::WriterConfig cfg{.channels = {5, 6, 7}};
+    name_units(cfg, channels, uses);
+    ASSERT_EQ(cfg.units.size(), 1U);
+    EXPECT_EQ(cfg.units.at(5).key, 0);
+    EXPECT_EQ(cfg.units.at(5).text, "");
+}
+
 /// @brief it should not name the unit of a channel that never had one, so that the Core
 /// refuses a first unit while the writer has the channel open.
 TEST(NameUnits, SkipsAChannelThatNeverHadAUnit) {

@@ -124,12 +124,14 @@ func NewDependencies(
 	for _, ch := range channels {
 		unit, _ := channel.UnitOf(ch, units)
 		unitKeys[ch.Key()] = uint16(unit)
-		if writes.Contains(ch.Key()) &&
-			(unit != channel.UnlabeledUnit || ch.Units[unit] != "") {
-			writeUnits[ch.Key()] = uint16(unit)
-		}
-		if !channel.IsFirstUnit(ch, unit) {
+		first := channel.IsFirstUnit(ch, unit)
+		if !first {
 			laterUnits[ch.Key()] = uint16(unit)
+		}
+		// A channel with no unit is not named, so that it can get its first one.
+		named := !first || unit != channel.UnlabeledUnit || ch.Units[unit] != ""
+		if named && writes.Contains(ch.Key()) {
+			writeUnits[ch.Key()] = uint16(unit)
 		}
 		names[ch.Key()] = ch.Name
 		if ch.Virtual {
