@@ -26,7 +26,7 @@ import {
   useTestDeviceResult,
 } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import { createTestClientWithGrants, findDialogTriggerByText } from "@/testutil";
 
@@ -162,7 +162,7 @@ describe("Device.Select menu", () => {
     fireEvent.click(await within(menu).findByText("Delete"));
     await screen.findByText(`Are you sure you want to delete ${other.name}?`);
     expect(screen.queryByRole("option", { name: new RegExp(other.name) })).toBeNull();
-    fireEvent.click(findLastButton("Delete"));
+    fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () => {
       const left = await client.ni.devices.retrieve({
         where: { key: { in: [chosen.key, other.key] } },

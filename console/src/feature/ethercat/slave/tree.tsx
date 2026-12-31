@@ -23,7 +23,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteSlave = Device.createUseDelete({
   type: "EtherCAT slave",
-  icon: "Logo.EtherCAT",
+  icon: <Icon.Logo.EtherCAT />,
   useUpdate: useDelete,
 });
 

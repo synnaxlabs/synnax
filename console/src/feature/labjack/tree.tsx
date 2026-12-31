@@ -22,7 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = PlatformDevice.createUseDelete({
   type: "LabJack device",
-  icon: "Logo.LabJack",
+  icon: <Icon.Logo.LabJack />,
   useUpdate: Device.useDelete,
 });
 

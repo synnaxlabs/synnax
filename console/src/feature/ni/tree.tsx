@@ -24,7 +24,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = PlatformDevice.createUseDelete({
   type: "NI device",
-  icon: "Logo.NI",
+  icon: <Icon.Logo.NI />,
   useUpdate: Device.useDelete,
 });
 
