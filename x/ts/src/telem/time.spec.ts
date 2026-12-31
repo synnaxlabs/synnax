@@ -1909,6 +1909,60 @@ describe("Rate", () => {
 });
 
 describe("TimeRange", () => {
+  describe("crude inputs", () => {
+    const tr = new TimeRange(1000n, 3000n);
+    const start = new Date(TimeStamp.seconds(1).milliseconds);
+    const second = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
+
+    it("should compare with a crude time range and a crude delta", () => {
+      expect(tr.equals({ start: 1000n, end: new TimeSpan(3000) })).toBe(true);
+      expect(tr.equals({ start: 1000n, end: 3001n })).toBe(false);
+      expect(tr.equals({ start: 1000n, end: 3001n }, 1)).toBe(true);
+      expect(second.equals({ start, end: TimeSpan.seconds(2) })).toBe(true);
+    });
+
+    it("should find an overlap with a crude time range and a crude delta", () => {
+      expect(tr.overlapsWith({ start: 2000n, end: 4000n })).toBe(true);
+      expect(tr.overlapsWith({ start: 3000n, end: 4000n })).toBe(false);
+      expect(tr.overlapsWith({ start: 2000n, end: 4000n }, 1000)).toBe(true);
+      expect(tr.overlapsWith({ start: 2000n, end: 4000n }, 1001)).toBe(false);
+    });
+
+    it("should contain a crude time range, up to its own end", () => {
+      expect(tr.contains({ start: 1000n, end: 3000n })).toBe(true);
+      expect(tr.contains({ start: 1000n, end: 3001n })).toBe(false);
+      expect(second.contains({ start, end: TimeSpan.seconds(2) })).toBe(true);
+      expect(second.contains(start)).toBe(true);
+    });
+
+    it("should bound by a crude time range", () => {
+      const bounded = tr.boundBy({ start: 2000n, end: 5000n });
+      expect(bounded).toBeInstanceOf(TimeRange);
+      expect(bounded.equals(new TimeRange(2000n, 3000n))).toBe(true);
+    });
+  });
+
+  describe("crude spans", () => {
+    const day = Number(TimeSpan.DAY.valueOf());
+    const ts = TimeStamp.days(2).add(TimeSpan.HOUR);
+
+    it("should truncate and take the remainder of a timestamp", () => {
+      expect(ts.truncate(day).equals(TimeStamp.days(2))).toBe(true);
+      expect(ts.remainder(day).equals(TimeSpan.HOUR)).toBe(true);
+    });
+
+    it("should truncate and take the remainder of a span", () => {
+      const span = TimeSpan.days(2).add(TimeSpan.HOUR);
+      expect(span.truncate(day).equals(TimeSpan.days(2))).toBe(true);
+      expect(span.remainder(TimeSpan.DAY.valueOf()).equals(TimeSpan.HOUR)).toBe(true);
+    });
+
+    it("should choose a format", () => {
+      expect(ts.formatBySpan(day)).toBe("dateTime");
+      expect(ts.formatBySpan(day * 30)).toBe("date");
+    });
+  });
+
   test("construct", () => {
     const tr = new TimeRange(new TimeStamp(0), new TimeStamp(1000));
     expect(tr.start.equals(new TimeStamp(0))).toBe(true);
