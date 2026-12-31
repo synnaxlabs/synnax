@@ -1184,12 +1184,14 @@ describe("Read channel field", () => {
     const good = uniqueName("lj_good");
     const { draft, container } = await openField([
       createAnalogReadChannel("AIN0", { name: good }),
-      createAnalogReadChannel("AIN1", { name: "tank.pressure" }),
+      createAnalogReadChannel("AIN1", { name: "tank..pressure" }),
     ]);
     await clickFailedDeploy(container);
     fireEvent.click(await findChannelListItem("AIN1"));
     expect(
-      await within(await findDetailsPane()).findByText(/must hold a visible character/),
+      await within(await findDetailsPane()).findByText(
+        /a folder in 'tank\.\.' has no name/i,
+      ),
     ).toBeTruthy();
     expect((await readConfig(draft.key)).channels.map((c) => c.channel)).toEqual([
       0, 0,
