@@ -105,8 +105,8 @@ type ChannelSlot struct {
 	// Unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
 	Unit string `json:"unit" msgpack:"unit"`
-	// UnitKey is the key of unit on the channel. Zero when it never had the unit.
-	UnitKey channel.UnitKey `json:"unit_key" msgpack:"unit_key"`
+	// UnitKey is the key of unit on the channel. Absent when it never had the unit.
+	UnitKey *channel.UnitKey `json:"unit_key,omitzero" msgpack:"unit_key,omitempty"`
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific

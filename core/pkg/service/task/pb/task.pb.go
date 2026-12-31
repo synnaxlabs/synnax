@@ -216,8 +216,8 @@ type ChannelSlot struct {
 	// unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
 	Unit string `protobuf:"bytes,6,opt,name=unit,proto3" json:"unit,omitempty"`
-	// unit_key is the key of unit on the channel. Zero when it never had the unit.
-	UnitKey       uint32 `protobuf:"varint,7,opt,name=unit_key,json=unitKey,proto3" json:"unit_key,omitempty"`
+	// unit_key is the key of unit on the channel. Absent when it never had the unit.
+	UnitKey       *uint32 `protobuf:"varint,7,opt,name=unit_key,json=unitKey,proto3,oneof" json:"unit_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -295,8 +295,8 @@ func (x *ChannelSlot) GetUnit() string {
 }
 
 func (x *ChannelSlot) GetUnitKey() uint32 {
-	if x != nil {
-		return x.UnitKey
+	if x != nil && x.UnitKey != nil {
+		return *x.UnitKey
 	}
 	return 0
 }
@@ -1045,19 +1045,20 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x01R\x06offset\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\tR\x05input\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"\xd9\x01\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\xeb\x01\n" +
 	"\vChannelSlot\x12\x12\n" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
 	"\aaccepts\x18\x04 \x03(\tR\aaccepts\x12\x1d\n" +
 	"\achannel\x18\x05 \x01(\rH\x01R\achannel\x88\x01\x01\x12\x12\n" +
-	"\x04unit\x18\x06 \x01(\tR\x04unit\x12\x19\n" +
-	"\bunit_key\x18\a \x01(\rR\aunitKeyB\f\n" +
+	"\x04unit\x18\x06 \x01(\tR\x04unit\x12\x1e\n" +
+	"\bunit_key\x18\a \x01(\rH\x02R\aunitKey\x88\x01\x01B\f\n" +
 	"\n" +
 	"_data_typeB\n" +
 	"\n" +
-	"\b_channel\"G\n" +
+	"\b_channelB\v\n" +
+	"\t_unit_key\"G\n" +
 	"\x0fChannelSlotList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.task.pb.ChannelSlotR\x06values\"\xab\x03\n" +
 	"\x04Task\x12\x10\n" +

@@ -100,7 +100,7 @@ class ChannelSlot(BaseModel):
         channel: Is the channel in the slot. Absent when it holds none.
         unit: Is the unit that the task gives the samples of the channel in, or takes
             them in. Empty when the task does not know it.
-        unit_key: Is the key of unit on the channel. Zero when it never had the unit.
+        unit_key: Is the key of unit on the channel. Absent when it never had the unit.
     """
 
     path: list[str] = Field(default_factory=list)
@@ -109,7 +109,7 @@ class ChannelSlot(BaseModel):
     accepts: list[telem.DataType] = Field(default_factory=list)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     unit: str = ""
-    unit_key: channel_.UnitKey = Field(default=channel_.UnitKey(0), ge=0, le=65535)
+    unit_key: channel_.UnitKey | None = Field(default=None, ge=0, le=65535)
 
 
 class KeyedConfig(BaseModel):

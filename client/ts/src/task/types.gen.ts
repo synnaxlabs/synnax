@@ -116,8 +116,8 @@ const channelSlotZSchema = z.object({
    * in. Empty when the task does not know it.
    */
   unit: z.string().default(""),
-  /** unitKey is the key of unit on the channel. Zero when it never had the unit. */
-  unitKey: channel.unitKeyZ.default(0),
+  /** unitKey is the key of unit on the channel. Absent when it never had the unit. */
+  unitKey: channel.unitKeyZ.optional(),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;
 export interface ChannelSlotZ extends ChannelSlotZSchema {}

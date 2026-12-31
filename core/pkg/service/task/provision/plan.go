@@ -76,8 +76,9 @@ func (s *Service) Slots(
 		}
 		if key := st.channel.Key(); key != 0 {
 			out.Channel, out.DataType = new(key), new(types[key])
-			unitKey, _ := st.prev.Distribution().FindUnit(st.slot.Unit)
-			out.UnitKey = channel.UnitKey(unitKey)
+			if k, ok := st.prev.Distribution().FindUnit(st.slot.Unit); ok {
+				out.UnitKey = new(channel.UnitKey(k))
+			}
 			return out
 		}
 		out.Name = st.channel.Name

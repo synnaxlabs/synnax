@@ -95,6 +95,7 @@ TEST(StateUnits, NamesTheUnitsOfTheTask) {
             {.channel = 1, .unit = "bar", .unit_key = 7},
             {.channel = 2, .unit = "kPa"},
             {.channel = 3},
+            {.channel = 4, .unit = "psi", .unit_key = 0},
             {.channel = 9, .unit = "V"},
             {.unit = "V"},
         },
@@ -103,13 +104,14 @@ TEST(StateUnits, NamesTheUnitsOfTheTask) {
         {1, {.key = 4, .text = "psi", .first_key = 4, .first_text = "psi"}},
         {3, {.key = 5, .text = "V"}},
     };
-    state_units(units, {1, 2, 3}, task);
+    state_units(units, {1, 2, 3, 4}, task);
     EXPECT_EQ(
         units,
         (Units{
             {1, {.key = 7, .text = "bar", .first_key = 4, .first_text = "psi"}},
             {2, {.key = x::unit::NAMED_KEY, .text = "kPa"}},
             {3, {.key = 5, .text = "V"}},
+            {4, {.key = 0, .text = "psi"}},
         })
     );
 }

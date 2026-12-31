@@ -125,8 +125,10 @@ ChannelSlot struct {
             in. Empty when the task does not know it.
         """
     }
-    unit_key  channel.UnitKey = 0 {
-        @doc value "is the key of unit on the channel. Zero when it never had the unit."
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel. Absent when it never had the unit.
+        """
     }
 
     @doc value "is a place in the config of a task that holds the key of a channel."

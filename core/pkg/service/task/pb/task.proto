@@ -70,8 +70,8 @@ message ChannelSlot {
   // unit is the unit that the task gives the samples of the channel in, or takes them
   // in. Empty when the task does not know it.
   string unit = 6;
-  // unit_key is the key of unit on the channel. Zero when it never had the unit.
-  uint32 unit_key = 7;
+  // unit_key is the key of unit on the channel. Absent when it never had the unit.
+  optional uint32 unit_key = 7;
 }
 message ChannelSlotList {
   repeated ChannelSlot values = 1;

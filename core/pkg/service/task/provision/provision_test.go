@@ -1511,13 +1511,25 @@ var _ = Describe("Service", func() {
 			Expect(slots).To(HaveLen(3))
 			Expect(slots[0].Unit).To(Equal("bar"))
 			// The channel never had the unit, so it has no key for it.
-			Expect(slots[0].UnitKey).To(BeZero())
+			Expect(slots[0].UnitKey).To(BeNil())
 			Expect(slots[0].Channel).To(HaveValue(Equal(held.Key())))
 			Expect(slots[1].Unit).To(Equal("V"))
 			Expect(slots[1].Channel).To(BeNil())
 			Expect(slots[2].Unit).To(Equal("bar"))
-			Expect(slots[2].UnitKey).To(Equal(known.Unit))
+			Expect(slots[2].UnitKey).To(HaveValue(Equal(known.Unit)))
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+		})
+
+		It("Should state no unit when a channel cannot take its text", func(
+			ctx SpecContext,
+		) {
+			ch := in(ctx, "psi")
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": ch.Key(), "scale": pressure(ctx, "bar\nabsolute"),
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(stated(ctx, t.Key, ch.Key())).To(BeEmpty())
+			Expect(unitAt(ctx, t, "channel")).To(Equal("psi"))
 		})
 
 		It("Should give one key to a new unit of a command and state channel", func(
@@ -1530,7 +1542,7 @@ var _ = Describe("Service", func() {
 			store(ctx, &t)
 			for _, slot := range MustSucceed(plan(ctx, t)) {
 				Expect(slot.Unit).To(Equal("V"))
-				Expect(slot.UnitKey).To(BeZero())
+				Expect(slot.UnitKey).To(BeNil())
 			}
 		})
 

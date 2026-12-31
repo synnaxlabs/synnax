@@ -141,9 +141,9 @@ struct ChannelSlot {
     /// @brief unit is the unit that the task gives the samples of the channel in, or
     /// takes them in. Empty when the task does not know it.
     std::string unit = "";
-    /// @brief unit_key is the key of unit on the channel. Zero when it never had the
+    /// @brief unit_key is the key of unit on the channel. Absent when it never had the
     /// unit.
-    ::synnax::channel::UnitKey unit_key = ::synnax::channel::UnitKey(0);
+    std::optional<::synnax::channel::UnitKey> unit_key;
 
     static ChannelSlot parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

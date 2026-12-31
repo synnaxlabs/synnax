@@ -75,8 +75,7 @@ inline void state_units(
         if (slot.unit.empty() || !slot.channel.has_value()) continue;
         if (!keys.contains(*slot.channel)) continue;
         auto &unit = units[*slot.channel];
-        // Key 0 is also the first unit of a channel, so only the text is sure.
-        unit.key = slot.unit_key == 0 ? x::unit::NAMED_KEY : slot.unit_key;
+        unit.key = slot.unit_key.value_or(x::unit::NAMED_KEY);
         unit.text = slot.unit;
     }
 }
