@@ -112,32 +112,26 @@ var _ = Describe("Analysis", func() {
 	})
 
 	Describe("ValidatePowerOp", func() {
-		DescribeTable("valid power operations",
-			func(baseUnit, expUnit string, isLiteral bool) {
-				base, exp := makeType(baseUnit), makeType(expUnit)
-				Expect(units.ValidatePowerOp(base, exp, isLiteral)).To(Succeed())
-			},
-			Entry("dimensionless base and exponent", "", "", false),
-			Entry("dimensioned base with literal exponent", "m", "", true),
-			Entry("dimensionless base with dimensionless exponent", "", "", true),
-		)
+		It("Should accept an exponent with no unit or a ratio", func() {
+			Expect(units.ValidatePowerOp(makeType(""))).To(Succeed())
+			Expect(units.ValidatePowerOp(makeType("pct"))).To(Succeed())
+		})
 
 		DescribeTable(
-			"invalid power operations",
-			func(baseUnit, expUnit string, isLiteral bool, expectedErr error, msgSubstring string) {
-				base, exp := makeType(baseUnit), makeType(expUnit)
-				Expect(units.ValidatePowerOp(base, exp, isLiteral)).
-					Error().To(SatisfyAll(
-					MatchError(expectedErr),
-					MatchError(ContainSubstring(msgSubstring)),
-				))
+			"Should refuse an exponent with a unit",
+			func(unit *types.Unit, message string) {
+				Expect(units.ValidatePowerOp(types.WithUnit(types.F64(), unit))).
+					To(SatisfyAll(
+						MatchError(units.ErrDimensions),
+						MatchError(ContainSubstring(message)),
+					))
 			},
-			Entry("dimensioned exponent",
-				"m", "s", false,
-				units.ErrDimensions, "dimensionless"),
-			Entry("non-literal exponent with dimensioned base",
-				"m", "", false,
-				units.ErrDimensions, "literal integer exponent"),
+			Entry("with a size", MustBeOK(units.Resolve("s")), "dimensionless, got s"),
+			Entry(
+				"with no size",
+				units.In(types.F64(), "°C").Unit,
+				"dimensionless, got °C",
+			),
 		)
 	})
 
@@ -176,6 +170,9 @@ var _ = Describe("Analysis", func() {
 			Entry("incompatible dimensions",
 				MustBeOK(units.Resolve("psi")), MustBeOK(units.Resolve("s")),
 				units.ErrIncompatibleDimensions, "cannot convert"),
+			Entry("a unit with no size",
+				MustBeOK(units.Resolve("K")), units.In(types.F64(), "°C").Unit,
+				units.ErrIncompatibleDimensions, "cannot convert K to °C"),
 			Entry(
 				"nil to dimensioned",
 				nil,
@@ -195,10 +192,10 @@ var _ = Describe("Analysis", func() {
 
 	Describe("Diagnostic messages of dimension errors", func() {
 		It("Should put the detail of a power error after the headline", func() {
-			err := units.ValidatePowerOp(makeType("m"), makeType(""), false)
+			err := units.ValidatePowerOp(makeType("m"))
 			Expect(diagnostics.Error(err, nil).Message).To(Equal(
-				"incompatible dimensions: power operation with dimensioned base " +
-					"requires a literal integer exponent: dimensions",
+				"incompatible dimensions: exponent in power operation must be " +
+					"dimensionless, got m: dimensions",
 			))
 		})
 

@@ -53,6 +53,11 @@
     }
 }
 
+/* the caret sits over the icons of the entries, and the title over their names */
+.console-impact__heading {
+    --pluto-header-group-caret-width: 3.5rem;
+}
+
 /* an entry is not a control: it keeps no hover or press tint */
 .console-impact__entry {
     padding-inline: 1.5rem;
@@ -119,11 +124,6 @@
 .console-impact__all {
     padding-inline: 2.5rem;
     height: var(--pluto-height-large);
-
-    /* a scrolling list's entries end 1rem sooner, at its scrollbar */
-    &.console--scrolls {
-        padding-right: 3.5rem;
-    }
 }
 
 .console-impact__folders {

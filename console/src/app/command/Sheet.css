@@ -51,9 +51,14 @@
 }
 
 .console-shortcut-sheet__body {
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
     min-height: 0;
-    padding: 0.5rem var(--pluto-modal-body-inset);
+    padding: 0.5rem calc(var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width))
+        0.5rem var(--pluto-modal-body-inset);
+}
+
+.console-shortcut-sheet__requirement {
+    padding-bottom: 1.5rem;
 }
 
 .console-shortcut-sheet__columns {
@@ -65,6 +70,8 @@
     visibility: hidden;
 }
 
+/* Each lies over the hidden columns, so the dialog keeps its size. */
+.console-shortcut-sheet__body--unavailable,
 .console-shortcut-sheet__empty {
     position: absolute;
     inset: 0;

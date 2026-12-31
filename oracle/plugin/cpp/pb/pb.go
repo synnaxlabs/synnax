@@ -12,7 +12,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -316,11 +315,7 @@ func (p *Plugin) generateProto(
 		len(data.ArrayWrappers) == 0 && len(data.UnionTranslators) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	if err := protoTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(protoTemplate, data)
 }
 
 // addProtoIncludes includes the generated protobuf header of each type's pb output

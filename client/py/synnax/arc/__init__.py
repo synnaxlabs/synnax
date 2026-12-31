@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.arc import compiler, directory, graph, ir, program, text, types
+from synnax.arc import compiler, folder, graph, ir, program, text, types
 from synnax.arc.actions_gen import (
     Action,
     AddEdgePayload,
@@ -21,7 +21,7 @@ from synnax.arc.actions_gen import (
     RemoveEdgePayload,
     RemoveNodePayload,
     RemovePayload,
-    SetDirectoryPayload,
+    SetFolderPayload,
     SetNodeInputsPayload,
     SetNodePayload,
     SetNodePositionPayload,
@@ -38,12 +38,12 @@ from synnax.arc.actions_gen import (
     remove_edge,
     remove_node,
     set,
-    set_directory,
+    set_folder,
     set_node,
     set_node_inputs,
     set_node_position,
 )
-from synnax.arc.client import Arc, Automation, Client, Module
+from synnax.arc.client import Arc, Automation, Client, Module, UnitChanges
 from synnax.arc.graph import Edge as GraphEdge, Graph, Node as GraphNode
 from synnax.arc.ir import Edge, Handle
 from synnax.arc.task import Task, TaskConfig
@@ -98,7 +98,7 @@ __all__ = [
     "RemoveEdgePayload",
     "RemoveNodePayload",
     "RemovePayload",
-    "SetDirectoryPayload",
+    "SetFolderPayload",
     "SetNodeInputsPayload",
     "SetNodePayload",
     "SetNodePositionPayload",
@@ -108,13 +108,14 @@ __all__ = [
     "TaskConfig",
     "Text",
     "TextSource",
+    "UnitChanges",
     "Where",
     "WhereInput",
     "add_edge",
     "compiler",
     "create",
     "delete_char",
-    "directory",
+    "folder",
     "forget_chars",
     "graph",
     "insert",
@@ -128,7 +129,7 @@ __all__ = [
     "remove_node",
     "resource_id",
     "set",
-    "set_directory",
+    "set_folder",
     "set_node",
     "set_node_inputs",
     "set_node_position",

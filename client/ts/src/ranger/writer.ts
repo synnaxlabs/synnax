@@ -33,7 +33,10 @@ const attachConfigurationResZ = z.object({
 });
 type AttachConfigurationResponse = z.infer<typeof attachConfigurationResZ>;
 
-/** Creates and deletes ranges. Reach it through `client.ranges`. */
+/**
+ * Creates and deletes ranges, and records on a range the commit that the Core applied.
+ * Reach it through `client.ranges`.
+ */
 export class Writer {
   client: UnaryClient;
 

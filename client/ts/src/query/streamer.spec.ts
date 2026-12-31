@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, disposable, Series, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  DataType,
+  disposable,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
@@ -399,6 +406,49 @@ describe("openStreamer", () => {
       await expect.poll(() => onChange.mock.calls.length).toBe(2);
       expect(skims[0].mock.calls[0][0]).toEqual({ key: "k" });
       expect(skims[1].mock.calls[0][0]).toBe(skims[0].mock.calls[0][0]);
+      await close();
+    });
+
+    it("gives a large sample to parseSliced, and a small one to the schema", async () => {
+      const onChange = vi.fn();
+      const text = "x".repeat(300 * 1024);
+      const parseSliced = vi.fn(async () => ({ fullName: "sliced" }));
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({
+                data: [{ full_name: text }, { full_name: "small" }],
+                dataType: DataType.JSON,
+              }),
+            }),
+          ]),
+          listeners: [
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              parseSliced,
+              onChange,
+            },
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              onChange,
+            },
+          ],
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(parseSliced).toHaveBeenCalledExactlyOnceWith(
+        { full_name: text },
+        expect.any(scheduler.Slicer),
+      );
+      expect(onChange.mock.calls).toEqual([
+        [[{ fullName: "sliced" }, { fullName: "small" }]],
+        [[{ fullName: text }, { fullName: "small" }]],
+      ]);
       await close();
     });
 
