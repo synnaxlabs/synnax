@@ -64,10 +64,14 @@ const awaitClosed = async (): Promise<void> =>
     expect(screen.queryByRole("dialog", { name: "Folders" })).toBeNull(),
   );
 
-const optionsOf = (list: HTMLElement): (string | null)[] =>
-  within(list)
-    .getAllByRole("option")
-    .map(({ textContent }) => textContent);
+const textOf = (option: HTMLElement): string =>
+  [...option.childNodes]
+    .map((node) => node.textContent)
+    .join(" ")
+    .trim();
+
+const optionsOf = (list: HTMLElement): string[] =>
+  within(list).getAllByRole("option").map(textOf);
 
 const openAll = async (): Promise<HTMLElement> => {
   await click(screen.getByRole("button", { name: "Choose folder" }));
@@ -90,8 +94,8 @@ describe("PathInput", () => {
     const list = await openAll();
     expect(optionsOf(list)).toEqual([
       "engine",
-      "fuelengine",
-      "oxengine",
+      "fuel engine",
+      "ox engine",
       "valves",
       "No folder",
     ]);
@@ -104,8 +108,8 @@ describe("PathInput", () => {
   it("should mark the folder of the name in the list", async () => {
     await renderInput({ initial: "engine.ox.tank" });
     const list = await openAll();
-    expect(within(list).getByRole("option", { selected: true }).textContent).toBe(
-      "oxengine",
+    expect(textOf(within(list).getByRole("option", { selected: true }))).toBe(
+      "ox engine",
     );
   });
 
@@ -147,7 +151,7 @@ describe("PathInput", () => {
     const input = await renderInput({ initial: "" });
     await type(input, "ox");
     const list = await findFolders();
-    expect(optionsOf(list)).toEqual(["oxengine"]);
+    expect(optionsOf(list)).toEqual(["ox engine"]);
     await pick(list, "ox engine");
     expect(input.value).toBe("engine.ox.");
   });

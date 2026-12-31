@@ -19,8 +19,8 @@ import {
   ChannelList as Base,
   type ChannelListProps as BaseProps,
 } from "@/platform/task/ChannelList";
-import { useInheritFolder } from "@/platform/task/nameFields";
-import { type Channel, channelToCopy } from "@/platform/task/types";
+import type { Channel } from "@/platform/task/types";
+import { useAddChannels } from "@/platform/task/useAddChannels";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 interface HeaderProps {
@@ -74,14 +74,13 @@ export const useAdd = <C extends Channel>({
   copy,
 }: UseAddProps<C>): (() => void) | undefined => {
   const ctx = Form.useContext();
-  const { push } = Form.useFieldList(path);
-  const inheritFolder = useInheritFolder();
+  const addChannels = useAddChannels(path);
   if (createChannel == null) return undefined;
   return () => {
     const channels = ctx.get(path).value;
     const channel = createChannel(channels, copy);
     if (channel == null) return;
-    push(inheritFolder(channel, channelToCopy(channels, copy)));
+    addChannels([channel], copy);
     if (!checkable) onSelect([channel.key]);
   };
 };
