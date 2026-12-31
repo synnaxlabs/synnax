@@ -169,6 +169,7 @@ mod tests {
     use hyper::service::service_fn;
     use hyper::{Request, Uri};
     use hyper_util::rt::TokioIo;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
 
@@ -229,6 +230,59 @@ mod tests {
         let pool = Arc::new(Pool::default());
         drop(response(&pool, target(1)).await);
         assert!(pool.take(&target(1)).await.is_none());
+    }
+
+    /// A body that never ends.
+    struct Endless;
+
+    impl Body for Endless {
+        type Data = Bytes;
+        type Error = Infallible;
+
+        fn poll_frame(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drops_a_connection_that_still_sends_its_last_request() {
+        // The request forwards the body of a response that never ends.
+        let (near, far) = tokio::io::duplex(1024);
+        let service =
+            service_fn(async |_: Request<Incoming>| Ok::<_, Infallible>(Response::new(Endless)));
+        tokio::spawn(
+            hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(far), service),
+        );
+        let (mut source, conn) = hyper::client::conn::http1::handshake(TokioIo::new(near))
+            .await
+            .unwrap();
+        tokio::spawn(conn);
+        let req = Request::new(Full::new(Bytes::new()));
+        let endless = source.send_request(req).await.unwrap().into_body();
+        // The Core answers at once and keeps the connection open.
+        let (near, mut core) = tokio::io::duplex(1024);
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(near))
+            .await
+            .unwrap();
+        tokio::spawn(conn);
+        let answer = async {
+            core.read_u8().await.unwrap();
+            let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello";
+            core.write_all(answer).await.unwrap();
+        };
+        let req = Request::post("/").body(endless).unwrap();
+        let (res, ()) = tokio::join!(sender.send_request(req), answer);
+        let pool = Arc::new(Pool::default());
+        let res = pool.respond(target(1), sender, res.unwrap());
+        assert_eq!(res.into_body().collect().await.unwrap().to_bytes(), "hello");
+        assert_eq!(pool.0.lock().unwrap().len(), 1);
+        let start = Instant::now();
+        assert!(pool.take(&target(1)).await.is_none());
+        assert!(start.elapsed() >= READY_LIMIT);
+        assert!(pool.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test(start_paused = true)]
