@@ -58,6 +58,8 @@ const BOOLEAN_QUERY: Channel.ListQuery = {
   where: { dataType: { eq: DataType.BOOLEAN } },
 };
 
+const CLASS = "channel-edit-calculated";
+
 const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
   level: "h2",
@@ -291,11 +293,11 @@ const Calculated = ({
     }, "Failed to save calculated channel");
   };
   return (
-    <Modal.Frame className={CSS.B("channel", "edit", "calculated")}>
+    <Modal.Frame className={CSS.cls(CSS.B(CLASS), isEdit && CSS.BM(CLASS, "edit"))}>
       <Modal.Header icon={<Icon.Channel />}>
         {isEdit ? `${name}.Edit` : "Channel.Create.Calculated"}
       </Modal.Header>
-      <Modal.Body justify="start">
+      <Modal.Body justify="start" className={CSS.BE(CLASS, "body")}>
         <Form.Form<typeof Channel.calculatedFormSchema> {...form}>
           <Form.TextField
             path={path.name}

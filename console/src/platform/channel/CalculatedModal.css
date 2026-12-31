@@ -13,12 +13,28 @@
     width: 145rem;
     height: 116rem;
 
-    /* height: 0 + grow makes the editor fill exactly the free space in the body.
-    The min-height keeps it usable when the window is small; the body scrolls
-    instead of collapsing the editor. */
+    --pluto-expression-height: 25rem;
+
+    /* The editor takes the space of the folder field, which an edit does not show: its
+    label, control, and gap. */
+    &.console-channel-edit-calculated--edit {
+        --pluto-expression-height: calc(
+            26rem + var(--pluto-small-line-height) + var(--pluto-height-medium) +
+                var(--pluto-field-gap)
+        );
+    }
+
+    /* The editor holds its height, so the operation buttons stay still when their row
+    grows. The body scrolls when the window is small. */
     & .lyra-field__expression {
-        height: 0;
-        min-height: 25rem;
+        flex-shrink: 0;
+        height: var(--pluto-expression-height);
+        max-height: var(--pluto-expression-height);
+    }
+
+    /* Room for the help text of a windowed operation with no scroll. */
+    & .console-channel-edit-calculated__body {
+        padding-bottom: 3rem;
     }
 
     .console-calculated-editor {
@@ -32,7 +48,13 @@
     }
 
     .console-operations {
-        height: 13rem;
+        flex-shrink: 0;
+
+        /* The help text of the window and the reset channel wraps past the field gap
+        that it draws in, so these fields keep the gap below it. */
+        & > :not(:first-child) {
+            margin-bottom: 0;
+        }
 
         /* The window holds a seconds value; the reset channel holds channel names
         and takes the width the window doesn't need. */
