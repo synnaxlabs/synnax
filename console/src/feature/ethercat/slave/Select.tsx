@@ -14,7 +14,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -43,9 +42,7 @@ const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("ethercat-slave-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {item.name}
-        </Text.Text>
+        <Select.ItemName itemKey={props.itemKey}>{item.name}</Select.ItemName>
         {slot != null && (
           <Location.Location
             value={formatLocation("", slot)}

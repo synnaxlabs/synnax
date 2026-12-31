@@ -16,7 +16,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
@@ -38,9 +37,9 @@ const ListItem = ({
   return (
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
-      <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
+      <Select.ItemName itemKey={itemKey} className={CSS.BE("channel", "name")}>
         {item?.name}
-      </Text.Text>
+      </Select.ItemName>
       {item != null && <Folder channel={item} />}
     </Select.Item>
   );

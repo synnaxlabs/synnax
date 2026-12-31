@@ -73,20 +73,21 @@ describe("app channel context", () => {
     await awaitTextEditingExit();
   });
 
-  it("should rename a channel after its menu and the list close", async () => {
+  it("should rename a channel in an open list, and keep the list open", async () => {
     const ch = await newVirtualChannel(client);
     await renderSelect(0, { where: { key: { in: [ch.key] } } });
     fireEvent.click(screen.getByRole("button", { name: "Channel" }));
     fireEvent.contextMenu(await screen.findByText(ch.name));
     const menu = await screen.findByRole("menu");
     fireEvent.click(await within(menu).findByText("Rename"));
-    const input = await screen.findByDisplayValue(ch.name);
-    expect(screen.queryByRole("menu")).toBeNull();
+    const field = await awaitTextEditingElement();
+    expect(screen.getByRole("option").contains(field)).toBe(true);
     const name = uniqueName("renamed");
-    fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    commitTextEdit(field, name);
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).name).toBe(name),
     );
+    await awaitTextEditingExit();
+    expect(screen.getByRole("option").textContent).toContain(name);
   });
 });

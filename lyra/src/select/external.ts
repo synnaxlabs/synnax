@@ -15,6 +15,7 @@ export * from "@/select/Dialog";
 export * from "@/select/flex";
 export * from "@/select/Frame";
 export * from "@/select/Item";
+export { ItemName, type ItemNameProps } from "@/select/ItemName";
 export * from "@/select/Items";
 export * from "@/select/Label";
 export * from "@/select/List";

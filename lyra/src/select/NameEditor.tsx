@@ -9,8 +9,10 @@
 
 import "@/select/NameEditor.css";
 
-import { type ReactElement, useId, useLayoutEffect, useState } from "react";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useId, useLayoutEffect, useState } from "react";
 
+import { context } from "@/context";
 import { CSS } from "@/css";
 import type { Menu } from "@/menu";
 import { Text } from "@/text";
@@ -46,6 +48,27 @@ export const useNameEdit = (): UseNameEditReturn => {
   return { edit, editNameOf };
 };
 
+/** Holds the edit of the name of an option in an open `Select.Dialog`. */
+export const [OptionNameEditContext, useOptionNameEdit] =
+  context.create<NameEdit | null>({
+    defaultValue: null,
+    displayName: "Select.OptionNameEditContext",
+  });
+
+// The longest a saved edit waits for the new name.
+const LANDING_LIMIT = TimeSpan.seconds(1);
+
+interface Landing {
+  landed: Promise<void>;
+  land: () => void;
+}
+
+const createLanding = (): Landing => {
+  let land = (): void => {};
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  return { landed, land };
+};
+
 /** Props for {@link NameEditor}. */
 export interface NameEditorProps {
   edit: NameEdit;
@@ -65,9 +88,29 @@ export const NameEditor = ({ edit, children }: NameEditorProps): ReactElement =>
       if (!renamed) edit.end();
     });
   }, [edit]);
+  // A press outside can close a list around the name before the focus moves, and the
+  // edit saves only when the name loses the focus.
+  useEffect(() => {
+    const handlePress = ({ target }: PointerEvent): void => {
+      const { activeElement: active } = document;
+      if (!(active instanceof HTMLElement) || active.id !== id) return;
+      if (!(target instanceof Node && active.contains(target))) active.blur();
+    };
+    document.addEventListener("pointerdown", handlePress, true);
+    return () => document.removeEventListener("pointerdown", handlePress, true);
+  }, [id]);
+  // A save can end before the new name arrives, and the old one would flash between.
+  const [{ landed, land }] = useState(createLanding);
+  useEffect(() => {
+    if (children !== name) land();
+  }, [children, name, land]);
   const handleChange = (next: string): Promise<boolean> => {
     const saved = edit.save(next);
-    edit.end(saved);
+    edit.end(
+      saved.then(async (ok) => {
+        if (ok) await Promise.race([landed, sleep.sleep(LANDING_LIMIT)]);
+      }),
+    );
     // The caller of the edit reports the error.
     return saved.catch(() => false);
   };

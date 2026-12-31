@@ -190,6 +190,28 @@ describe("Device.Select menu", () => {
     await awaitTextEditingExit();
   });
 
+  it("should rename a device in the open list, and keep the list open", async () => {
+    const [chosen, other] = await Promise.all([
+      createTestDevice(client),
+      createTestDevice(client),
+    ]);
+    await renderSelect(chosen.key);
+    fireEvent.click(await findDialogTriggerByText(chosen.name));
+    const option = await findOption(other.name);
+    const menu = await openMenu(option);
+    fireEvent.click(await within(menu).findByText("Rename"));
+    const field = await awaitTextEditingElement();
+    expect(field.textContent).toEqual(other.name);
+    expect(option.contains(field)).toBe(true);
+    const name = uniqueName("renamed");
+    commitTextEdit(field, name);
+    await waitFor(async () =>
+      expect((await client.ni.devices.retrieve({ key: other.key })).name).toBe(name),
+    );
+    await awaitTextEditingExit();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("should offer no Rename for a type that has none", async () => {
     const dev = await createTestDevice(client);
     const onLoad = vi.fn();

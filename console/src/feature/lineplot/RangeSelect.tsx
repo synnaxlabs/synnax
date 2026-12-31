@@ -80,6 +80,7 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
   return (
     <Select.Item {...props} justify="between">
       <Ranger.Breadcrumb
+        itemKey={props.itemKey}
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}

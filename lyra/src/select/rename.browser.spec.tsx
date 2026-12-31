@@ -12,7 +12,9 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { Button } from "@/button";
 import { Component } from "@/component";
+import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
@@ -20,7 +22,6 @@ import { TEST_DATA, type TestEntry } from "@/select/testutil";
 import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
 import { disableActEnvironment } from "@/testutil";
-import { Text } from "@/text";
 
 disableActEnvironment();
 
@@ -30,7 +31,7 @@ const item = Component.renderProp((props: List.ItemProps<string>): ReactElement 
   const entry = List.useItem<string, TestEntry>(props.itemKey);
   return (
     <Select.Item {...props}>
-      <Text.Text el="span">{entry?.name}</Text.Text>
+      <Select.ItemName itemKey={props.itemKey}>{entry?.name}</Select.ItemName>
     </Select.Item>
   );
 });
@@ -50,9 +51,15 @@ const useProps = () => {
         onClick={() => {
           void editName?.(async (name) => {
             onRename(name);
-            await Promise.resolve();
-            setEntries((prev) => prev.map((e) => (e.key === key ? { key, name } : e)));
-            return true;
+            // The new name arrives after the save ends.
+            setTimeout(
+              () =>
+                setEntries((prev) =>
+                  prev.map((e) => (e.key === key ? { key, name } : e)),
+                ),
+              50,
+            );
+            return await Promise.resolve(true);
           });
         }}
       >
@@ -234,6 +241,186 @@ describe("Select rename", () => {
     await userEvent.click(screen.getAllByText("First Item")[0]);
     await screen.findByRole("dialog");
     expect(countEditors()).toBe(0);
+  });
+
+  describe("an option of an open list", () => {
+    const search = () => screen.getByRole<HTMLInputElement>("textbox");
+    const option = (name: string) => {
+      const el = screen
+        .getAllByRole("option")
+        .find(({ textContent }) => textContent === name);
+      if (el == null) throw new Error(`no option ${name}`);
+      return el;
+    };
+    beforeEach(async () => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <div style={{ width: 300 }}>
+            <Single />
+          </div>
+        </Shortcut.Provider>,
+      );
+      await userEvent.click(screen.getByText("First Item"));
+      await screen.findByRole("dialog");
+      await waitFor(() => expect(document.activeElement).toBe(search()));
+    });
+
+    it("should edit the name in the option and keep the list open", async () => {
+      const name = await rename(option("Second Item"));
+      expect(option("Second Item").contains(name)).toBe(true);
+      expect(selected()).toEqual("Second Item");
+      await userEvent.keyboard("Main valve 2{ArrowUp}{ArrowDown}{Enter}");
+      await waitFor(() => expect(onRename).toHaveBeenCalledWith("Main valve 2"));
+      await waitFor(() => expect(countEditors()).toBe(0));
+      expect(option("Main valve 2")).toBeTruthy();
+      expect(document.activeElement).toBe(search());
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should never show the old name again after a save", async () => {
+      const el = option("Second Item");
+      await rename(el);
+      const shown = new Set<string>();
+      const observer = new MutationObserver(() => shown.add(el.textContent));
+      await userEvent.keyboard("Other");
+      observer.observe(el, { subtree: true, childList: true, characterData: true });
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(countEditors()).toBe(0));
+      observer.disconnect();
+      expect([...shown]).toEqual(["Other"]);
+    });
+
+    it("should end only the edit on Escape", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other{Escape}");
+      await waitFor(() => expect(countEditors()).toBe(0));
+      expect(onRename).not.toHaveBeenCalled();
+      expect(option("Second Item")).toBeTruthy();
+      expect(document.activeElement).toBe(search());
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should give the keys back to the options after the edit", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other{Enter}");
+      await waitFor(() => expect(countEditors()).toBe(0));
+      await userEvent.keyboard("{ArrowDown}{Enter}");
+      await waitFor(() => expect(onChange).toHaveBeenCalledWith("2"));
+    });
+
+    it("should move the caret on a click in the name", async () => {
+      const name = await rename(option("Second Item"));
+      await userEvent.click(name);
+      expect(document.activeElement).toBe(name);
+      expect(selected()).toEqual("");
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    it("should save on a click elsewhere in the list", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other");
+      await userEvent.click(search());
+      await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
+      expect(document.activeElement).toBe(search());
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+
+    it("should save on a click outside the list", async () => {
+      await rename(option("Second Item"));
+      await userEvent.keyboard("Other");
+      await userEvent.click(document.body, { position: { x: 380, y: 580 } });
+      await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("should fit the edit box to the name and keep the option in place", async () => {
+      const el = option("Second Item");
+      // The list takes its place and width after it opens.
+      await rename(el);
+      await userEvent.keyboard("{Escape}");
+      const before = el.getBoundingClientRect();
+      const text = screen.getByText("Second Item").getBoundingClientRect();
+      const name = await rename(el);
+      const box = name.getBoundingClientRect();
+      expect(box.left).toBeCloseTo(text.left, 0);
+      expect(box.top).toBeCloseTo(text.top, 0);
+      expect(box.width).toBeLessThan(before.width);
+      await userEvent.keyboard(
+        "A name far wider than the option that holds it, by far",
+      );
+      expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(before.right);
+      expect(el.getBoundingClientRect().height).toBe(before.height);
+      expect(el.getBoundingClientRect().width).toBe(before.width);
+    });
+  });
+
+  describe("a save that a modal confirms", () => {
+    const Confirmed = (): ReactElement => {
+      const [settle, setSettle] = useState<{ saved: (ok: boolean) => void } | null>(
+        null,
+      );
+      const answer = (ok: boolean) => () => {
+        settle?.saved(ok);
+        setSettle(null);
+      };
+      const { data, getItem, search } = List.useStaticData<string, TestEntry>({
+        data: TEST_DATA,
+      });
+      const save = async (): Promise<boolean> =>
+        await new Promise<boolean>((saved) => setSettle({ saved }));
+      return (
+        <>
+          <Select.Single<string, TestEntry>
+            data={data}
+            getItem={getItem}
+            onSearch={search}
+            resourceName="item"
+            value="1"
+            onChange={onChange}
+            closeOnMenuItem
+            menu={({ editName }) => (
+              <Menu.Menu>
+                <Menu.Item itemKey="rename" onClick={() => void editName?.(save)}>
+                  Rename
+                </Menu.Item>
+              </Menu.Menu>
+            )}
+          >
+            {item}
+          </Select.Single>
+          {settle != null && (
+            <Dialog.Frame variant="modal" visible>
+              <Dialog.Dialog>
+                <Button.Button onClick={answer(true)}>Yes</Button.Button>
+                <Button.Button onClick={answer(false)}>No</Button.Button>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          )}
+        </>
+      );
+    };
+
+    it.each(["Yes", "No"])("should keep the list open on %s", async (choice) => {
+      await renderThemed(
+        <Shortcut.Provider>
+          <Confirmed />
+        </Shortcut.Provider>,
+      );
+      await userEvent.click(screen.getByText("First Item"));
+      const option = await screen.findByRole("option", { name: "Second Item" });
+      await rename(option);
+      await userEvent.keyboard("Other{Enter}");
+      const confirm = await screen.findByText(choice);
+      expect(option.textContent).toEqual("Other");
+      await userEvent.click(confirm);
+      await waitFor(() => expect(confirm.isConnected).toBe(false));
+      await waitFor(() => expect(countEditors()).toBe(0));
+      expect(option.isConnected).toBe(true);
+      expect(option.textContent).toEqual("Second Item");
+      expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    });
   });
 
   describe("a chosen item of a multiple select", () => {

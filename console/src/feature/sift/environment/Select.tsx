@@ -13,7 +13,6 @@ import { sift } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -37,9 +36,7 @@ const ListItem = (props: List.ItemRenderProps<sift.environment.Key>) => {
       align="center"
     >
       <Flex.Box y grow className={CSS.BE("sift-environment-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
+        <LSelect.ItemName itemKey={itemKey}>{name}</LSelect.ItemName>
         <Location.Location
           value={Device.formatAddress(address.host, address.port)}
           format={NETWORK.location}
