@@ -413,10 +413,11 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 	return stored, leased
 }
 
-// commit commits the channels the session controls, then syncs the Cesium writer when
-// the persist rule asks, also after a commit refused for no control. It returns the
-// latest end of the clocks, and true with a zero end when the session lacked control of
-// a channel with samples to commit.
+// commit commits the channels the session controls, then syncs the Cesium writer as
+// syncCommit does, also after a commit refused for no control. It returns the latest
+// end
+// of the clocks, and true with a zero end when the session lacked control of a channel
+// with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	for _, c := range s.ws {
 		c.readControl(s.gates.lacks)
@@ -425,7 +426,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	if err = s.maybeSync(ctx); err != nil {
+	if err = s.syncCommit(ctx); err != nil {
 		return 0, false, err
 	}
 	if refused {

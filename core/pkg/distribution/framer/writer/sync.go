@@ -133,3 +133,18 @@ func (s *session) maybeSync(ctx context.Context) error {
 	}
 	return s.w.Sync(ctx)
 }
+
+// syncCommit syncs an explicit commit as maybeSync does. When the commit must wait for
+// the sync, the sync runs beside the next requests, and synced receives its error.
+func (s *session) syncCommit(ctx context.Context) error {
+	if s.syncsLater() {
+		return s.maybeSync(ctx)
+	}
+	if err := s.syncer.takeErr(); err != nil {
+		return err
+	}
+	synced := make(chan error, 1)
+	s.synced = synced
+	go func() { synced <- timeOfError(s.cfg.TimeOf, s.w.Sync(ctx)) }()
+	return nil
+}
