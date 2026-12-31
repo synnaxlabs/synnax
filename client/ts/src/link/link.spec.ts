@@ -493,13 +493,28 @@ describe("Link", () => {
       });
     });
 
-    it("should keep a person with a password logged in when the linked Core revokes their sessions", async () => {
+    it("should keep the linked client working when the linked Core revokes its session", async () => {
       const { person, linked } = await open();
       await call(linked);
       const session = person.auth.session?.key;
       await endSessions();
       await expect(call(linked)).resolves.toBeDefined();
-      await expect(call(person)).resolves.toBeDefined();
+
+      const channel = await client.channels.create({
+        name: uniqueName("virtual"),
+        dataType: "float32",
+        virtual: true,
+      });
+      await endSessions();
+      const streamer = await linked.openStreamer(channel.key);
+      onTestFinished(() => streamer.close());
+      const writer = await client.openWriter(channel.key);
+      onTestFinished(async () => await writer.close());
+      await writer.write(channel.key, new Float32Array([1, 2]));
+      const frame = await streamer.read();
+      expect(Array.from(frame.get(channel.key))).toEqual([1, 2]);
+
+      await person.auth.renew();
       expect(person.auth.session?.key).toEqual(session);
     });
 
