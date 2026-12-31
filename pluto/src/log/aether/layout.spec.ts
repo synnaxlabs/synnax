@@ -110,6 +110,21 @@ describe("layout", () => {
       expect(layoutRows(lines, 1, 0)).toHaveLength(1);
     });
 
+    it("should wrap a wide value again when the width changes", () => {
+      const lines = createLines(["日本語日本語日本語日"], 20);
+      expect(rowsOf(lines)).toEqual(["日本語日本語日本語日"]);
+      const narrow = { ...lines, region: createLines([], 16).region };
+      expect(rowsOf(narrow)).toEqual(["日本語日本語日本", "語日"]);
+      expect(rowsOf(lines)).toEqual(["日本語日本語日本語日"]);
+    });
+
+    it("should wrap the new value of a wide entry that fit on one row", () => {
+      const lines = createLines(["日本語"], 16);
+      expect(rowsOf(lines)).toEqual(["日本語"]);
+      lines.entries[0].value = "日本語 日本語日本";
+      expect(rowsOf(lines)).toEqual(["日本語 ", "日本語日本"]);
+    });
+
     it("should wrap the new value of an entry again", () => {
       const lines = createLines(["alpha beta gamma delta"], 16);
       expect(rowsOf(lines)).toHaveLength(2);

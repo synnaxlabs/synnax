@@ -42,8 +42,8 @@ export interface Lines {
   // The name of each channel, alias first, and the padding that aligns the names.
   displayNames: Record<string, string>;
   namePadding: Record<string, string>;
-  // The row starts of each wrapped value. They change only with the width or the
-  // value.
+  // The row starts of each value that wraps or has wide characters. They change only
+  // with the width or the value.
   wrapRows: WeakMap<LogEntry, { columns: number; value: string; starts: number[] }>;
 }
 
@@ -248,8 +248,7 @@ export const formatEntry = (
 export const rowCapacity = ({ region, lineHeight }: Lines): number =>
   Math.floor((box.height(region) - CONTENT_PADDING * 2) / lineHeight);
 
-// Returns the row starts of a wrapped value, which only change with the width or the
-// value.
+// Returns the row starts of a value, which only change with the width or the value.
 const wrapStarts = (
   lines: Lines,
   entry: number,
@@ -275,7 +274,8 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   // A value takes at least one column for each code unit.
   const fitsIn = (cols: number): boolean =>
     value.length === 0 ||
-    (value.length <= cols && (!wide || startsOf(value, cols).length === 1));
+    (value.length <= cols &&
+      (!wide || wrapStarts(lines, entry, value, cols).length === 1));
   const rowsOf = (cols: number): { rows: number; starts?: number[] } => {
     if (fitsIn(cols)) return { rows: 1 };
     const starts = wrapStarts(lines, entry, value, cols);
