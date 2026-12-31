@@ -5147,6 +5147,24 @@ describe("MQTT read form", () => {
       expect(entry).not.toHaveProperty("dataType");
     });
 
+    it("should add a tag in the folder of the selected one", async () => {
+      const { draft } = await renderRead({
+        entries: [
+          createTagEntry("flow", { name: "tank.flow" }),
+          createTagEntry("level", { name: "level" }),
+        ],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /flow/ }));
+      const dialog = await openAddData();
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+      await waitFor(async () =>
+        expect(
+          (await retrieveEntries(draft.key)).map((e) => sparkplugOf(e).name),
+        ).toEqual(["tank.flow", "level", "tank."]),
+      );
+    });
+
     it("should add a picked tag once", async () => {
       const NODES = [{ group: "plant", edgeNode: "line1", devices: [] }];
       const TAG = {

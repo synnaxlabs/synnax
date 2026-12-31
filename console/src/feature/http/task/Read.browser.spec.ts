@@ -1110,10 +1110,11 @@ describe("Read", () => {
       await createEndpoint({ path: "/data", fields: [createField("level")] }),
     ]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
-    const path = `${uniqueName("engine")}..level`;
-    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const folder = `${uniqueName("engine")}..`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), `${folder}level`);
     await clickFailedDeploy(container);
-    await screen.findByText(new RegExp(`a folder in '${path}' has no name`, "i"));
+    // The toast says the same with a capital letter.
+    await screen.findByText(`a folder in '${folder}' has no name`);
   });
 
   it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {

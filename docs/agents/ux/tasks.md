@@ -38,7 +38,10 @@
   it is added: the add button, a duplicate, a free port, or a drop. The list shows the
   folder, dim, after the name of a new channel only.
 - "Move to folder" on the selected inputs moves the channels that exist and changes the
-  names of the new ones.
+  names of the new ones. In a tree of fields, it also shows on a message, topic, or
+  endpoint, and moves each of its fields, with the switched-off ones and the time field.
+- In a tree of fields, the details hold the name of a channel that exists too, because
+  the tree lists fields and not channels.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.

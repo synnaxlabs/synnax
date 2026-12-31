@@ -950,7 +950,7 @@ const Entries: FC<EntriesProps> = ({
   const handleError = Status.useErrorHandler();
   const discover = useDiscoverModal();
   const formats = ICD.useFormats();
-  const { push } = PForm.useFieldList(root.config.entries);
+  const addEntries = Task.useAddChannels(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const treeRef = useRef<HTMLDivElement>(null);
   const tagMove = (key: string): ICD.Move => {
@@ -1046,7 +1046,7 @@ const Entries: FC<EntriesProps> = ({
             entries: plain,
             drafts,
           });
-    push([...added, ...tags]);
+    addEntries([...added, ...tags], current?.source);
     // A held message that the add starts to read stays in its ICD when the read goes.
     const reused = new Set(
       drafts.flatMap(({ target }) => target?.fit?.message.key ?? []),
