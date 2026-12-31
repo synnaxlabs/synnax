@@ -41,10 +41,11 @@ const CHILD_LAYOUTS: view.RangeLayout[] = ["tree", "timeline"];
 
 interface ChildrenProps {
   range: ranger.Range;
+  /** Creates a child range. Omit it for a user who cannot create ranges. */
   onCreate?: () => void;
 }
 
-const Internal = ({ range, onCreate }: ChildrenProps): ReactElement => {
+const Section = ({ range, onCreate }: ChildrenProps): ReactElement => {
   const openedAt = useNow(() => null);
   const [chosenLayout, setLayout] = useState<view.RangeLayout | null>(null);
   const layout = chosenLayout ?? defaultLayout(range, openedAt);
@@ -108,12 +109,28 @@ const Internal = ({ range, onCreate }: ChildrenProps): ReactElement => {
   );
 };
 
+interface AddChildProps {
+  rangeKey: ranger.Key;
+  onCreate: () => void;
+}
+
+const AddChild = ({ rangeKey, onCreate }: AddChildProps): ReactElement => (
+  <RecordPage.AddLine {...Tree.useDropTarget(rangeKey)} onClick={onCreate}>
+    Child range
+  </RecordPage.AddLine>
+);
+
 /**
- * The children of a range. A range dropped on the section becomes a child of the range,
- * and one dropped on a child becomes a child of that child.
+ * The children of a range, or the line that adds the first one. A range dropped on
+ * either becomes a child of the range, and one dropped on a child becomes a child of
+ * that child.
  */
-export const Children = (props: ChildrenProps): ReactElement => (
+export const Children = ({ range, onCreate }: ChildrenProps): ReactElement => (
   <Tree.DropProvider>
-    <Internal {...props} />
+    {range.hasChildren ? (
+      <Section range={range} onCreate={onCreate} />
+    ) : (
+      onCreate != null && <AddChild rangeKey={range.key} onCreate={onCreate} />
+    )}
   </Tree.DropProvider>
 );

@@ -43,13 +43,7 @@ const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
       menu={({ keys }) => <ContextMenu keys={keys} pageKey={key} />}
     >
       <Header range={range} />
-      {range.hasChildren ? (
-        <Children range={range} onCreate={handleCreate} />
-      ) : (
-        handleCreate != null && (
-          <RecordPage.AddLine onClick={handleCreate}>Child range</RecordPage.AddLine>
-        )
-      )}
+      <Children range={range} onCreate={handleCreate} />
       {showMetadata ? (
         <Metadata
           rangeKey={key}

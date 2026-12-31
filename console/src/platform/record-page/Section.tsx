@@ -97,20 +97,23 @@ export const AddButton = ({ tooltip, onClick }: AddButtonProps): ReactElement =>
   </Button.Button>
 );
 
-export interface AddLineProps {
+export interface AddLineProps extends Omit<
+  Button.ButtonProps,
+  "variant" | "size" | "textColor" | "gap" | "className"
+> {
   onClick: () => void;
   children: string;
 }
 
 /** Stands in for an empty section: one muted line that adds its first item. */
-export const AddLine = ({ onClick, children }: AddLineProps): ReactElement => (
+export const AddLine = ({ children, ...rest }: AddLineProps): ReactElement => (
   <Button.Button
+    {...rest}
     variant="text"
     size="small"
     textColor={9}
     gap="small"
     className={CSS.BE("record-page", "add")}
-    onClick={onClick}
   >
     <Icon.Add />
     {children}
