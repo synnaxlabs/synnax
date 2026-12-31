@@ -367,7 +367,9 @@ var _ = Describe("Channels in projects", func() {
 		)
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
-		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Handle}))
+		Expect(
+			paths[2],
+		).To(Equal(channel.Path{Project: stand4.Key, Handle: top.Handle}))
 	})
 
 	Describe("MoveToTop", func() {
