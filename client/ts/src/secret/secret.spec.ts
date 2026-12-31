@@ -1065,10 +1065,7 @@ describe("Secret", () => {
 
     it("should run the command that a grant holds with its secrets", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({
-        embedded: true,
-        integrations: "kafka",
-      });
+      const r = await client.racks.retrieveEmbedded("kafka");
       const scan = await client.tasks.retrieve({
         type: "kafka_scan",
         rack: r.key,
