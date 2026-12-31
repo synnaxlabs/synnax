@@ -57,7 +57,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(layer.Open(ctx, node))
+	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apirole.NewService(apirole.ServiceConfig{RBAC: svc.RBAC}))
 	binder := apitestutil.NewBinder(node.DB, svc)
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())

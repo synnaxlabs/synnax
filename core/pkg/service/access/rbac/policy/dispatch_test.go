@@ -19,8 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -37,7 +35,6 @@ func notWhole(path string) OmegaMatcher {
 }
 
 var _ = Describe("Dispatch", func() {
-	type frame = actions.Scoped[policy.Key, policy.Action]
 	var (
 		editable role.Role
 		p        policy.Policy
@@ -77,11 +74,6 @@ var _ = Describe("Dispatch", func() {
 				Apply(ctx, key, acts...)
 		})
 	}
-	record := func() *Recorder[policy.Key, policy.Action] {
-		rec := &Recorder[policy.Key, policy.Action]{}
-		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		return rec
-	}
 	set := func(path string, value any) policy.Action {
 		return policy.NewSetAction(
 			policy.SetPayload{Path: []string{path}, Value: value},
@@ -104,7 +96,6 @@ var _ = Describe("Dispatch", func() {
 			set("objects", objects),
 			set("actions", []access.Action{access.ActionRetrieve, access.ActionUpdate}),
 		}
-		rec := record()
 		Expect(dispatch(ctx, p.Key, acts...)).To(Succeed())
 		Expect(retrieve(ctx, p.Key)).To(Equal(policy.Policy{
 			Key:     p.Key,
@@ -113,16 +104,6 @@ var _ = Describe("Dispatch", func() {
 			Objects: objects,
 			Actions: []access.Action{access.ActionRetrieve, access.ActionUpdate},
 			Role:    editable.Key,
-		}))
-		frames := rec.Snapshot()
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         p.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions:     acts,
-			},
 		}))
 	})
 
@@ -133,10 +114,8 @@ var _ = Describe("Dispatch", func() {
 			act policy.Action,
 			matcher OmegaMatcher,
 		) {
-			rec := record()
 			Expect(dispatch(ctx, p.Key, set("name", "edit ranges"), act)).To(matcher)
 			Expect(retrieve(ctx, p.Key)).To(Equal(p))
-			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 		Entry(
 			"a path outside the editable fields",
@@ -200,14 +179,8 @@ var _ = Describe("Dispatch", func() {
 	It("Should move the policy to another role", func(ctx SpecContext) {
 		other := role.Role{Name: "other"}
 		createRole(ctx, &other)
-		rec := record()
-		act := set("role", other.Key)
-		Expect(dispatch(ctx, p.Key, act)).To(Succeed())
+		Expect(dispatch(ctx, p.Key, set("role", other.Key))).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Role).To(Equal(other.Key))
-		Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-			"Actions",
-			Equal([]policy.Action{act}),
-		)))
 	})
 
 	It("Should refuse to move a policy to a built-in role", func(ctx SpecContext) {
@@ -234,17 +207,5 @@ var _ = Describe("Dispatch", func() {
 	It("Should return not found for a missing policy", func(ctx SpecContext) {
 		Expect(dispatch(ctx, uuid.New(), set("name", "edit ranges"))).
 			To(MatchError(query.ErrNotFound))
-	})
-
-	It("Should broadcast a create", func(ctx SpecContext) {
-		rec := record()
-		created := policy.Policy{Name: "created", Role: editable.Key}
-		create(ctx, &created)
-		Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-			"Actions",
-			Equal([]policy.Action{
-				policy.NewCreateAction(policy.CreatePayload{Policy: created}),
-			}),
-		)))
 	})
 })

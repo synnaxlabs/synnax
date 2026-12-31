@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -385,32 +384,6 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		})).To(Succeed())
 		Expect(provision(ctx, "epsilon", "first-password-1").Disabled).To(BeFalse())
 		Expect(findUser(ctx, "epsilon").Disabled).To(BeFalse())
-	})
-	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
-		prev := provision(ctx, "old-root", "synnax-password")
-		next := createUser(ctx, "gamma", false)
-		rec := &Recorder[user.Key, user.Action]{}
-		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		provision(ctx, "gamma", "third-password-3")
-		set := func(path string, value any) user.Action {
-			return user.NewSetAction(
-				user.SetPayload{Path: []string{path}, Value: value},
-			)
-		}
-		Expect(rec.Snapshot()).To(ConsistOf(
-			SatisfyAll(
-				HaveField("Key", next.Key),
-				HaveField("Actions", Equal([]user.Action{
-					set("root_user", true),
-					set("role", owner),
-					set("disabled", false),
-				})),
-			),
-			SatisfyAll(
-				HaveField("Key", prev.Key),
-				HaveField("Actions", Equal([]user.Action{set("root_user", false)})),
-			),
-		))
 	})
 	It("Should demote every stale root", func(ctx SpecContext) {
 		provision(ctx, "root-bootstrap", "synnax-password")

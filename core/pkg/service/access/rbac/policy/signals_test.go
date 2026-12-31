@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -67,4 +68,43 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish the created policy and its move to another role", func(
+		ctx SpecContext,
+	) {
+		type batch = actions.Scoped[policy.Key, policy.Action]
+		other := role.Role{Name: "other"}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return env.Role.NewWriter(tx, false).Create(ctx, &other)
+		})).To(Succeed())
+		acts := env.OpenStreamer(ctx, "sy_policy_action_set")
+		p := policy.Policy{
+			Name:    "read channels",
+			Objects: []resource.ID{{Type: resource.TypeChannel}},
+			Actions: []access.Action{access.ActionRetrieve},
+			Role:    holder.Key,
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx, false).Create(ctx, &p)
+		})).To(Succeed())
+		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
+			HaveField("Key", p.Key),
+			HaveField("Actions", Equal([]policy.Action{
+				policy.NewCreateAction(policy.CreatePayload{Policy: p}),
+			})),
+		))
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx, false).Apply(ctx, p.Key, policy.NewSetAction(
+				policy.SetPayload{Path: []string{"role"}, Value: other.Key},
+			))
+		})).To(Succeed())
+		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
+			HaveField("Key", p.Key),
+			HaveField("Actions", HaveExactElements(SatisfyAll(
+				HaveField("Type", "set"),
+				HaveField("Set.Path", Equal([]string{"role"})),
+				HaveField("Set.Value", other.Key.String()),
+			))),
+		))
+	})
 })

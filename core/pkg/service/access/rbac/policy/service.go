@@ -142,9 +142,6 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		Fill(ctx, tx, func(p *Policy) bool { return p.Internal })
 }
 
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
-
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),

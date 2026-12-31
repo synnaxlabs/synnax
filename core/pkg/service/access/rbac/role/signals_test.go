@@ -37,7 +37,9 @@ var _ = Describe("Signals", func() {
 		Expect(svctestutil.ReceiveJSON[actions.Scoped[role.Key, role.Action]](acts)).
 			To(SatisfyAll(
 				HaveField("Key", r.Key),
-				HaveField("Actions", HaveExactElements(HaveField("Type", "create"))),
+				HaveField("Actions", Equal([]role.Action{
+					role.NewCreateAction(role.CreatePayload{Role: r}),
+				})),
 			))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return env.Role.NewWriter(tx, false).Delete(ctx, r.Key)

@@ -10,40 +10,87 @@
 package user_test
 
 import (
+	"encoding/json/v2"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/confluence"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Signals", func() {
-	It("Should publish the sets, deletes, and actions of a user", func(
-		ctx SpecContext,
-	) {
-		env := svctestutil.OpenSignals(ctx)
-		users := MustOpen(user.OpenService(ctx, user.ServiceConfig{
+	var (
+		env    *svctestutil.Signals
+		users  *user.Service
+		holder role.Role
+	)
+	BeforeEach(func(ctx SpecContext) {
+		env = svctestutil.OpenSignals(ctx)
+		users = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 			DB:      env.Node.DB,
 			Signals: env.Provider,
 		}))
-		holder := role.Role{Name: "holder"}
+		holder = role.Role{Name: "holder"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return env.Role.NewWriter(tx, false).Create(ctx, &holder)
 		})).To(Succeed())
 		env.Run()
-		sets := env.OpenStreamer(ctx, "sy_user_set")
-		deletes := env.OpenStreamer(ctx, "sy_user_delete")
-		acts := env.OpenStreamer(ctx, "sy_user_action_set")
+	})
+	create := func(ctx SpecContext, name string) user.User {
+		GinkgoHelper()
 		var u user.User
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			u, err = users.NewWriter(tx).
-				Create(ctx, user.User{Name: "ada", Role: holder.Key})
+				Create(ctx, user.User{Name: name, Role: holder.Key})
 			return err
 		})).To(Succeed())
+		return u
+	}
+	// expectBatches waits until acts has carried a batch for each of the matchers.
+	expectBatches := func(
+		acts confluence.Outlet[framer.StreamerResponse],
+		matchers ...any,
+	) {
+		GinkgoHelper()
+		var batches []actions.Scoped[user.Key, user.Action]
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(acts.Outlet()).To(Receive(&res))
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
+				var b actions.Scoped[user.Key, user.Action]
+				g.Expect(json.Unmarshal(sample, &b)).To(Succeed())
+				batches = append(batches, b)
+			}
+			g.Expect(batches).To(ContainElements(matchers...))
+		}, 5*time.Second).Should(Succeed())
+	}
+	set := func(path string, value any) OmegaMatcher {
+		return SatisfyAll(
+			HaveField("Type", "set"),
+			HaveField("Set.Path", Equal([]string{path})),
+			HaveField("Set.Value", value),
+		)
+	}
+
+	It("Should publish the sets, deletes, and actions of a user", func(
+		ctx SpecContext,
+	) {
+		sets := env.OpenStreamer(ctx, "sy_user_set")
+		deletes := env.OpenStreamer(ctx, "sy_user_delete")
+		acts := env.OpenStreamer(ctx, "sy_user_action_set")
+		u := create(ctx, "ada")
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(u.Key))
 		svctestutil.ExpectDispatchedActions(acts, u.Key, func(name string) error {
 			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -60,5 +107,71 @@ var _ = Describe("Signals", func() {
 			return users.NewWriter(tx).Delete(ctx, u.Key)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{u.Key}))
+	})
+
+	It("Should publish the created user and a set of its role", func(ctx SpecContext) {
+		acts := env.OpenStreamer(ctx, "sy_user_action_set")
+		u := create(ctx, "ada")
+		expectBatches(acts, SatisfyAll(
+			HaveField("Key", u.Key),
+			HaveField("Actions", Equal([]user.Action{
+				user.NewCreateAction(user.CreatePayload{User: u}),
+			})),
+		))
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return users.NewWriter(tx).SetRole(ctx, holder.Key, u.Key)
+		})).To(Succeed())
+		expectBatches(acts, SatisfyAll(
+			HaveField("Key", u.Key),
+			HaveField("Actions", HaveExactElements(set("role", holder.Key.String()))),
+		))
+	})
+
+	It("Should publish the promotion and the demotion of a root user", func(
+		ctx SpecContext,
+	) {
+		passwords := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:     secrettestutil.NewCipher(),
+			DB:         env.Node.DB,
+			WeakHashes: new(true),
+		}))
+		provision := func(username string) user.User {
+			GinkgoHelper()
+			root, _ := MustSucceed2(user.ProvisionRoot(
+				ctx,
+				users,
+				passwords,
+				auth.Credentials{Username: username, Password: "synnax-password"},
+				holder.Key,
+			))
+			return root
+		}
+		prev := provision("ada")
+		next := create(ctx, "grace")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return passwords.NewWriter(tx).Set(
+				ctx,
+				next.ResourceID(),
+				"grace",
+				hash(ctx, passwords, "synnax-password"),
+			)
+		})).To(Succeed())
+		acts := env.OpenStreamer(ctx, "sy_user_action_set")
+		provision("grace")
+		expectBatches(
+			acts,
+			SatisfyAll(
+				HaveField("Key", next.Key),
+				HaveField("Actions", HaveExactElements(
+					set("root_user", true),
+					set("role", holder.Key.String()),
+					set("disabled", false),
+				)),
+			),
+			SatisfyAll(
+				HaveField("Key", prev.Key),
+				HaveField("Actions", HaveExactElements(set("root_user", false))),
+			),
+		)
 	})
 })

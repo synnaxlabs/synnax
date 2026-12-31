@@ -62,11 +62,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	creds := auth.Credentials{Username: "root", Password: "synnax-password"}
-	svc = MustOpenContext(layer.Open(
+	svc = layer.Start(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: creds},
-	))
+	)
 	root, _ = MustSucceed2(user.ProvisionRoot(
 		ctx,
 		svc.User,
