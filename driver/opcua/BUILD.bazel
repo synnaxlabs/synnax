@@ -78,7 +78,6 @@ cc_test(
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/common",
-        "//driver/common:input",
         "//driver/common:last_stored",
         "//driver/common:testutil",
         "//driver/errors",

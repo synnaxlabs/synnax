@@ -169,6 +169,10 @@ With a scale, a new channel is a `float64`. An entry with a float `data_type` or
 needs a `float32` or a `float64` channel. When you deploy the task, the Core changes an
 integer channel to a float.
 
+An entry with no `data_type`, or with one that is not the type of its tag, can leave a
+`REAL` or `LREAL` tag on an integer channel. The Driver then drops the fraction of each
+value, and the task shows a warning.
+
 <Divider.Divider x />
 
 ## Tare channels

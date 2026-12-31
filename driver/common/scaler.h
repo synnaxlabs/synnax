@@ -37,6 +37,9 @@ class Scaler {
     /// @brief holds each input that has a curve, by the key of its channel.
     std::unordered_map<synnax::channel::Key, Scaled> inputs;
     /// @brief names the scaled channels of an integer type.
+    std::set<std::string> scaled;
+    /// @brief names the channels with no scale that dropped a fraction since the last
+    /// reset.
     std::set<std::string> truncated;
     /// @brief names the channels that did not hold a value since the last reset.
     std::set<std::string> misfits;
@@ -48,12 +51,24 @@ public:
             if (!in.curve.has_value()) continue;
             this->inputs.emplace(in.ch.key, Scaled{*in.curve, in.ch});
             if (x::telem::truncates(in.read_type(), in.ch.data_type))
-                this->truncated.insert(typed_name(in.ch));
+                this->scaled.insert(typed_name(in.ch));
         }
     }
 
-    /// @brief forgets the values that did not fit.
-    void reset() { this->misfits.clear(); }
+    /// @brief forgets the values that did not fit, and the channels of add_truncated.
+    void reset() {
+        this->misfits.clear();
+        this->truncated.clear();
+    }
+
+    /// @brief adds channels with no scale, by typed_name, for which the source dropped
+    /// the fraction of a value.
+    /// @returns true when warning() changed.
+    bool add_truncated(const std::set<std::string> &names) {
+        const auto held = this->truncated.size();
+        this->truncated.insert(names.begin(), names.end());
+        return this->truncated.size() != held;
+    }
 
     /// @brief replaces each reading of a scaled input in fr by its value on the curve.
     /// @throws std::runtime_error when the source did not fill a scaled input as
@@ -95,15 +110,18 @@ public:
                                ", so the Driver writes the closest value that fits. "
                                "Check the scale, or use a float64 channel.",
             };
-        if (!this->truncated.empty())
-            return {
-                .message = "Scaled values lose their fraction",
-                .description =
-                    "The Driver drops the fraction of each scaled value in " +
-                    list_channels(this->truncated) +
-                    ". To keep it, use a float channel.",
-            };
-        return {};
+        auto names = this->truncated;
+        names.insert(this->scaled.begin(), this->scaled.end());
+        if (names.empty()) return {};
+        const bool only_scaled = this->truncated.empty();
+        return {
+            .message = only_scaled ? "Scaled values lose their fraction"
+                                   : "Values lose their fraction",
+            .description = "The Driver drops the fraction of each " +
+                           std::string(only_scaled ? "scaled value" : "value") +
+                           " in " + list_channels(names) +
+                           ". To keep it, use a float channel.",
+        };
     }
 };
 }

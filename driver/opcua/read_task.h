@@ -284,13 +284,14 @@ class Quality {
     std::vector<std::string> problems;
     /// @brief the name of the time node when its time stopped increasing, else empty.
     std::string stalled;
-    /// @brief names the integer channels of float values.
-    std::set<std::string> truncated;
     bool bad = false;
     /// @brief how long the time node may drop samples before warning names it.
     x::telem::TimeSpan stall_delay;
 
 public:
+    /// @brief names the integer channels of float values.
+    std::set<std::string> truncated;
+
     explicit Quality(const x::telem::TimeSpan stall_delay): stall_delay(stall_delay) {}
 
     /// @brief records a bad value, or a value that failed to convert.
@@ -302,11 +303,6 @@ public:
     /// @brief records an uncertain value.
     void add_uncertain(const std::string &problem) {
         this->problems.push_back(problem);
-    }
-
-    /// @brief records that ch drops the fraction of its value.
-    void add_truncated(const synnax::channel::Channel &ch) {
-        this->truncated.insert(common::typed_name(ch));
     }
 
     /// @brief records that the time node name gave no time to a reading.
@@ -324,20 +320,12 @@ public:
                 " or more, so the Driver drops their samples. Check that the device "
                 "updates its clock."
             );
-        if (!this->truncated.empty())
-            sentences.push_back(
-                "The Driver drops the fraction of each value in " +
-                common::list_channels(this->truncated) +
-                ". To keep it, use a float channel."
-            );
         if (sentences.empty()) return {};
-        std::string message = "Values lose their fraction";
+        std::string message = "Timestamps not increasing";
         if (this->bad)
             message = "Received bad values";
         else if (!this->problems.empty())
             message = "Received uncertain values";
-        else if (!this->stalled.empty())
-            message = "Timestamps not increasing";
         return {
             .message = std::move(message),
             .description = x::strings::join(sentences, " "),
@@ -578,7 +566,8 @@ protected:
             q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
             return std::nullopt;
         }
-        if (this->truncates(i, result.value)) q.add_truncated(this->cfg.inputs[i].ch);
+        if (this->truncates(i, result.value))
+            q.truncated.insert(common::typed_name(this->cfg.inputs[i].ch));
         return std::move(v);
     }
 
@@ -858,6 +847,7 @@ public:
             );
         this->prev_end = end;
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 };
@@ -976,6 +966,7 @@ public:
                 );
         if (!this->stamps.empty()) fr.emplace_time(0, x::telem::Series(this->stamps));
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 
