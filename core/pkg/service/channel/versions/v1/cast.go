@@ -40,6 +40,8 @@ type Cast struct {
 	// Shared is true when the result of the cast was the same series as its operand,
 	// the new text makes a copy, and the text writes an element of one of the two.
 	Shared bool `json:"shared,omitempty"`
+	// Number is true for a kept cast between a series and a number.
+	Number bool `json:"number,omitempty"`
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"-"`
 	Column int `json:"-"`
@@ -49,12 +51,15 @@ type Cast struct {
 // at the position at in the text that where names.
 func (c Cast) report(where, at string) (message, description string) {
 	if c.NewText == "" {
+		did := "did not convert the elements: it read their bytes as the other type"
+		if c.Number {
+			did = "went between a series and a number, so it gave a wrong value"
+		}
 		return "Kept a cast that Arc no longer has", fmt.Sprintf(
-			"%s holds %s at %s. The cast did not convert the elements: it read their "+
-				"bytes as the other type. Arc no longer does this, and the "+
-				"update has no text with the same value. The Arc does not compile "+
-				"with the cast. Write the value that you need there.",
-			where, c.Text, at,
+			"%s holds %s at %s. The cast %s. Arc no longer does this, and the update "+
+				"has no text with the same value. The Arc does not compile with the "+
+				"cast. Write the value that you need there.",
+			where, c.Text, at, did,
 		)
 	}
 	if c.From == "" {
@@ -231,7 +236,10 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 	if !series || cast.Source.Kind != types.KindSeries ||
 		(from.Kind != to.Kind && !untyped) {
 		start, end := w.span(cast.AST)
-		return nil, w.at(start, Cast{Text: string(w.runes[start:end])})
+		return nil, w.at(start, Cast{
+			Text:   string(w.runes[start:end]),
+			Number: !series || cast.Source.Kind != types.KindSeries,
+		})
 	}
 	if untyped {
 		edits := w.literals(cast)

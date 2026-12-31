@@ -445,18 +445,18 @@ var _ = Describe("Casts", func() {
 	})
 
 	DescribeTable("Should keep and warn about a cast that no text replaces",
-		func(ctx SpecContext, expr string) {
+		func(ctx SpecContext, expr string, number bool) {
 			src := body(expr)
 			res := rewrite(ctx, v1.Source{Text: src, Form: v1.FormProgram})
 			Expect(res).To(Equal(v1.Result{Text: src, Parsed: true, Casts: []v1.Cast{
-				{Text: expr, Line: 8, Column: 9},
+				{Text: expr, Number: number, Line: 8, Column: 9},
 			}}))
 		},
-		Entry("a series of integers to floats", "series f64(raw)"),
-		Entry("a series of floats to integers", "series i64 ms(slows)"),
-		Entry("a series to a wider type", "series i32(raw)"),
-		Entry("a series to a number", "f64(raw)"),
-		Entry("a number to a series", "series i64(rate)"),
+		Entry("a series of integers to floats", "series f64(raw)", false),
+		Entry("a series of floats to integers", "series i64 ms(slows)", false),
+		Entry("a series to a wider type", "series i32(raw)", false),
+		Entry("a series to a number", "f64(raw)", true),
+		Entry("a number to a series", "series i64(rate)", true),
 	)
 
 	DescribeTable("Should keep another text",
@@ -561,6 +561,13 @@ var _ = Describe("Casts", func() {
 				"Arc no longer does this, and the update has no text with the same "+
 				"value. The Arc does not compile with the cast. Write the value that "+
 				"you need there."),
+		Entry("between a series and a number",
+			v1.Cast{Text: "f64(xs)", Number: true},
+			"Kept a cast that Arc no longer has",
+			"went between a series and a number, so it gave a wrong value. Arc no "+
+				"longer does this, and the update has no text with the same value. "+
+				"The Arc does not compile with the cast. Write the value that you "+
+				"need there."),
 	)
 
 	It("Should report a series that the cast shared", func() {
