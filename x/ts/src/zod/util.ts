@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import * as z from "zod";
+import type { z } from "zod";
 import {
-  $ZodDiscriminatedUnion,
+  type $ZodDiscriminatedUnion,
   type $ZodType,
   type $ZodTypes,
   getDiscriminatedOption,
@@ -37,12 +37,19 @@ type NotFound = typeof NOT_FOUND;
 
 type TypeName = $ZodTypes["_zod"]["def"]["type"];
 
-// Compares the type name, because instanceof on a Zod class is several times slower.
+// These guards read a property, because instanceof on a Zod class is several times
+// slower.
 const is = <T extends TypeName>(
   schema: $ZodType,
   type: T,
 ): schema is Extract<$ZodTypes, { _zod: { def: { type: T } } }> =>
   schema._zod.def.type === type;
+
+const isDiscriminated = (schema: $ZodType): schema is $ZodDiscriminatedUnion =>
+  "discriminator" in schema._zod.def;
+
+// Schemas of zod/v4/core and zod/mini have no such method.
+const isClassic = (schema: $ZodType): schema is z.ZodType => "optional" in schema;
 
 /** Resolves an optional, default, nullable, pipe, or lazy wrapper to what it wraps. */
 export const unwrap = (schema: $ZodType): $ZodType => {
@@ -83,8 +90,8 @@ const child = (values: unknown, part: string): unknown => {
   return narrow.isObject(values) ? values[part] : undefined;
 };
 
-// Zod types the value by the outputs of the options, which are not known here, and leaves
-// out that no option can match.
+// Zod types the value by the outputs of the options, which are not known here. Its type
+// also leaves out that no option can match.
 const findOption = (
   union: $ZodDiscriminatedUnion,
   value: unknown,
@@ -135,7 +142,7 @@ const walk = (
     return walk(valueType, parts, index + 1, child(values, part), found);
   }
   if (is(schema, "union")) {
-    if (schema instanceof $ZodDiscriminatedUnion) {
+    if (isDiscriminated(schema)) {
       const { discriminator } = schema._zod.def;
       const value = narrow.isObject(values) ? values[discriminator] : undefined;
       const option = findOption(schema, value);
@@ -189,7 +196,7 @@ export function getFieldSchema(
       ? []
       : path.split(deep.SEPARATOR);
   const res = walk(schema, parts, 0, values, []);
-  if (res instanceof z.ZodType) return res;
+  if (res !== NOT_FOUND && isClassic(res)) return res;
   if (optional) return null;
   throw new Error(`Schema does not contain the path ${parts.join(deep.SEPARATOR)}`);
 }
