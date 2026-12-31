@@ -41,12 +41,10 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => (
-  <>
-    <Flex.Box x grow wrap>
-      <Task.Fields.ExecutionRate />
-      <Task.Fields.StateUpdateRate />
-    </Flex.Box>
-  </>
+  <Flex.Box x grow wrap>
+    <Task.Fields.ExecutionRate />
+    <Task.Fields.StateUpdateRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {

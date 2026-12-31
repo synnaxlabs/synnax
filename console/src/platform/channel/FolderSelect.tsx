@@ -9,7 +9,6 @@
 
 import { group, type project as clientProject } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Group } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
