@@ -64,6 +64,9 @@ const STORED: PChannel.ListQuery = { where: { virtual: false } };
 
 const NO_KEYS: channel.Key[] = [];
 
+/** What to do after a delete that failed on its way. */
+const PARTIAL = "Some of it may be gone. Delete it again to take the rest.";
+
 /** @returns the channels that the dialog starts with, once the choices load. */
 const startingKeys = (
   { channels, folders, range }: DeleteDataModalParams,
@@ -146,7 +149,11 @@ const DeleteData = ({
           message: `Deleted ${size} of saved data`,
         });
       },
-      { message: "Failed to delete saved data", name },
+      {
+        message: "Failed to delete saved data",
+        name,
+        description: client == null ? undefined : PARTIAL,
+      },
     );
   };
 

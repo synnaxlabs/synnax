@@ -203,8 +203,14 @@ describe("useDeleteDataModal", () => {
     await chooseTime("All time");
     await pressDelete();
     await waitFor(() =>
-      expect(statuses.map(({ message }) => message)).toContain(
-        "Failed to delete saved data",
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: ch.name,
+          message: "Failed to delete saved data",
+          description:
+            "Some of it may be gone. Delete it again to take the rest. Disk gone",
+        }),
       ),
     );
     expect(await samplesOf(ch)).toHaveLength(10);
@@ -390,6 +396,22 @@ describe("useDeleteDataModal", () => {
         expect(screen.getByText("16 B saved")).toBeTruthy();
       });
       expect(labels()).toEqual(before);
+    });
+
+    it("should not load the ranges again for new data", async () => {
+      const { ch, at } = await createWritten();
+      const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
+      await open({ channels: [ch.key], refresh });
+      await chooseTime("All time");
+      await findSizedDelete();
+      await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+      await waitFor(() => findButton("Delete 176 B"));
+      // The client can read a list again for its own reasons, but not for another time.
+      const times = requestsTo(send, "/range/retrieve")
+        .map((req) => (req as ranger.RetrieveRequest).where?.overlaps?.toString())
+        .filter((time) => time != null);
+      expect(new Set(times).size).toBe(1);
     });
 
     it("should keep the size when a later read fails, and say so", async () => {
