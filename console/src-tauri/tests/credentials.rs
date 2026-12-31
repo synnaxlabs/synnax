@@ -16,7 +16,7 @@ use std::env;
 use std::process::Command;
 
 use desktop::credentials::entry;
-use keyring_core::Error;
+use keyring_core::{Entry, Error};
 use secret_service::EncryptionType;
 use secret_service::blocking::SecretService;
 
@@ -48,6 +48,11 @@ fn with_keyring(name: &str, spec: fn()) {
     );
 }
 
+/// Returns whether the entry holds the secret. It keeps the secret out of the output.
+fn holds(entry: &Entry, secret: &str) -> bool {
+    entry.get_password().unwrap() == secret
+}
+
 #[test]
 fn stores_replaces_and_deletes_a_secret() {
     with_keyring("stores_replaces_and_deletes_a_secret", || {
@@ -58,11 +63,11 @@ fn stores_replaces_and_deletes_a_secret() {
         first.set_password("sys_a").unwrap();
         second.set_password("sys_b").unwrap();
         first.set_password("sys_c").unwrap();
-        assert_eq!(first.get_password().unwrap(), "sys_c");
-        assert_eq!(second.get_password().unwrap(), "sys_b");
+        assert!(holds(&first, "sys_c"));
+        assert!(holds(&second, "sys_b"));
         first.delete_credential().unwrap();
         assert!(matches!(first.get_password(), Err(Error::NoEntry)));
-        assert_eq!(second.get_password().unwrap(), "sys_b");
+        assert!(holds(&second, "sys_b"));
     });
 }
 
@@ -83,13 +88,13 @@ fn reads_a_secret_saved_through_the_encrypted_session() {
             )
             .unwrap();
         let entry = entry(SERVICE, "account", None).unwrap();
-        assert_eq!(entry.get_password().unwrap(), "sys_old");
+        assert!(holds(&entry, "sys_old"));
         entry.set_password("sys_new").unwrap();
         let found = secrets
             .search_items(HashMap::from([("service", SERVICE)]))
             .unwrap();
         assert_eq!(found.unlocked.len(), 1);
-        assert_eq!(found.unlocked[0].get_secret().unwrap(), b"sys_new");
+        assert!(found.unlocked[0].get_secret().unwrap() == b"sys_new");
     });
 }
 
@@ -109,18 +114,52 @@ fn fails_when_two_items_match() {
                 .unwrap();
         }
         let entry = entry(SERVICE, "account", None).unwrap();
-        for result in [entry.set_password("sys_b"), entry.delete_credential()] {
-            assert!(
-                matches!(result, Err(Error::BadStoreFormat(_))),
-                "{result:?}"
-            );
-        }
+        let ambiguous = |result| matches!(result, Err(Error::BadStoreFormat(_)));
+        assert!(ambiguous(entry.set_password("sys_b")));
+        assert!(ambiguous(entry.delete_credential()));
     });
 }
 
 #[test]
-fn takes_no_modifiers() {
-    let modifiers = HashMap::from([("target", "other")]);
-    assert!(entry(SERVICE, "account", Some(&modifiers)).is_err());
-    assert!(entry(SERVICE, "account", Some(&HashMap::new())).is_ok());
+fn finds_an_entry_only_when_it_is_stored() {
+    with_keyring("finds_an_entry_only_when_it_is_stored", || {
+        let entry = entry(SERVICE, "account", None).unwrap();
+        assert!(matches!(entry.get_credential(), Err(Error::NoEntry)));
+        entry.set_password("sys_a").unwrap();
+        assert!(entry.get_credential().is_ok());
+    });
+}
+
+// No prompt can open in the spec, so the keyring stays locked.
+#[test]
+fn has_no_access_while_the_keyring_is_locked() {
+    with_keyring("has_no_access_while_the_keyring_is_locked", || {
+        let stored = entry(SERVICE, "stored", None).unwrap();
+        let missing = entry(SERVICE, "missing", None).unwrap();
+        stored.set_password("sys_a").unwrap();
+        let secrets = SecretService::connect(EncryptionType::Plain).unwrap();
+        secrets.get_default_collection().unwrap().lock().unwrap();
+        let denied = |error| matches!(error, Some(Error::NoStorageAccess(_)));
+        assert!(denied(stored.get_password().err()));
+        assert!(denied(missing.set_password("sys_b").err()));
+    });
+}
+
+#[test]
+fn fails_without_a_session_bus() {
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "fails_when_the_bus_is_gone", "--ignored"])
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success() && text.contains("1 passed"));
+}
+
+#[test]
+#[ignore = "fails_without_a_session_bus runs it"]
+fn fails_when_the_bus_is_gone() {
+    let entry = entry(SERVICE, "account", None).unwrap();
+    let error = entry.get_password().err();
+    assert!(matches!(error, Some(Error::PlatformFailure(_))));
 }

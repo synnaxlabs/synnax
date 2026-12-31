@@ -15,41 +15,17 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use keyring_core::api::{CredentialApi, CredentialStoreApi};
+use keyring_core::api::CredentialApi;
 use keyring_core::{Entry, Error, Result};
 use secret_service::blocking::{Item, SecretService};
 use secret_service::{EncryptionType, Error as ServiceError};
 
-#[derive(Debug)]
-pub struct Store;
-
-impl CredentialStoreApi for Store {
-    fn vendor(&self) -> String {
-        "Synnax Secret Service store".to_string()
-    }
-
-    fn id(&self) -> String {
-        env!("CARGO_PKG_VERSION").to_string()
-    }
-
-    fn build(
-        &self,
-        service: &str,
-        user: &str,
-        modifiers: Option<&HashMap<&str, &str>>,
-    ) -> Result<Entry> {
-        if modifiers.is_some_and(|modifiers| !modifiers.is_empty()) {
-            return Err(Error::NotSupportedByStore("entry modifiers".to_string()));
-        }
-        Ok(Entry::new_with_credential(Arc::new(Credential {
-            service: service.to_string(),
-            user: user.to_string(),
-        })))
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
+/// Returns the entry of the user under the service. It does not read the store.
+pub fn entry(service: &str, user: &str) -> Entry {
+    Entry::new_with_credential(Arc::new(Credential {
+        service: service.to_string(),
+        user: user.to_string(),
+    }))
 }
 
 #[derive(Debug)]

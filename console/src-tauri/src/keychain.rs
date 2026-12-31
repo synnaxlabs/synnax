@@ -90,6 +90,12 @@ mod tests {
     }
 
     #[test]
+    fn names_an_entry_by_the_service_and_its_account() {
+        let names = (SERVICE.to_string(), "account".to_string());
+        assert_eq!(entry("account").unwrap().get_specifiers(), Some(names));
+    }
+
+    #[test]
     fn deletes_the_token_it_expects() {
         let entry = stored("sys_old");
         delete(&entry, Some("sys_old")).unwrap();
