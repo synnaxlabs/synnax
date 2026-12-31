@@ -887,14 +887,14 @@ func translateChannelsForward(
 	for i, ch := range channels {
 		translated[i] = Channel{
 			Key:         ch.Key(),
-			Handle:        ch.Handle,
+			Handle:      ch.Handle,
 			Leaseholder: svc.Leaseholder(ch.Key()),
 			DataType:    ch.DataType,
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency(),
 			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
-			Name: ch.Name,
+			Name:        ch.Name,
 			Project:     ch.Project,
 			Unit:        ch.UnitText(),
 			Units:       ch.Units,
@@ -918,13 +918,13 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
 		}
 		translated[i], err = channel.LabelUnit(channel.Channel{
-			RawKey:      key,
-			Handle:        ch.Handle,
-			DataType:    ch.DataType,
-			Virtual:     ch.Virtual,
-			Group:       ch.Group,
-			Name: ch.Name,
-			Project:     ch.Project,
+			RawKey:   key,
+			Handle:   ch.Handle,
+			DataType: ch.DataType,
+			Virtual:  ch.Virtual,
+			Group:    ch.Group,
+			Name:     ch.Name,
+			Project:  ch.Project,
 		}, channel.UnlabeledUnit, ch.Unit)
 		if err != nil {
 			return nil, validate.PathedError(err, strconv.Itoa(i))

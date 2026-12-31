@@ -117,7 +117,14 @@ func BenchmarkDispatch(b *testing.B) {
 		ch := createChannelWithArcs(b, db, layer, arcs)
 		req := apichannel.DispatchRequest{
 			Key: ch.Key(),
-			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle + "_renamed"})},
+			Actions: []channel.Action{
+				channel.NewSetAction(
+					channel.SetPayload{
+						Path:  []string{"handle"},
+						Value: ch.Handle + "_renamed",
+					},
+				),
+			},
 		}
 		pass, err := svc.PrepareDispatch(ctx, req)
 		if err != nil {
@@ -149,7 +156,7 @@ func createChannelWithArcs(
 	b.Helper()
 	ctx := b.Context()
 	ch := channel.Channel{
-		Handle:     fmt.Sprintf("bench_dispatch_%d", arcs),
+		Handle:   fmt.Sprintf("bench_dispatch_%d", arcs),
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}

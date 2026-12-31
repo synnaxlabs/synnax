@@ -91,7 +91,7 @@ var _ = Describe("Service helpers", func() {
 
 		It("Should refuse a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

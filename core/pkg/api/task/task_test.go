@@ -222,7 +222,7 @@ var _ = Describe("Tare", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u, t = createUser(ctx), createTask(ctx)
 		ch = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -781,7 +781,7 @@ var _ = Describe("Create", func() {
 		"retrieve the channel", func(ctx SpecContext) {
 		u := createUser(ctx)
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -1190,7 +1190,7 @@ var _ = Describe("Delete", func() {
 		t := createRunningTask(ctx, true)
 		grantAll(ctx, u, deleteNeeds(t)...)
 		ch := channel.Channel{
-			Handle:     "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+			Handle:   "task_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
 			DataType: telem.TimestampT,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

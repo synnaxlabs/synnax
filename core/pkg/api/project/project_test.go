@@ -258,7 +258,7 @@ var _ = Describe("Import", func() {
 		ctx SpecContext,
 	) {
 		ch := channel.Channel{
-			Handle:     "hidden_" + uuid.New().String()[:8],
+			Handle:   "hidden_" + uuid.New().String()[:8],
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

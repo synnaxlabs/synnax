@@ -59,7 +59,8 @@ var _ = Describe("Folder after a user change", func() {
 		return channels.NewWriter(tx).Create(ctx, &ch)
 	}
 
-	It("Should open after a user deletes the folder and gives a root channel the handle metrics",
+	It(
+		"Should open after a user deletes the folder and gives a root channel the handle metrics",
 		func(ctx SpecContext) {
 			f := folder(ctx)
 			var members []channel.Channel
@@ -131,20 +132,24 @@ var _ = Describe("Folder after a user change", func() {
 		))
 	})
 
-	It("Should make a folder named Metrics after a user changes the handle of the folder", func(
-		ctx SpecContext,
-	) {
-		f := folder(ctx)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).ChangeHandle(ctx, f.Key, "host_metrics")
-		})).To(Succeed())
-		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
-		roots := topLevel(ctx)
-		Expect(roots).To(HaveLen(1))
-		Expect(roots[0].Key).ToNot(Equal(f.Key))
-	})
+	It(
+		"Should make a folder named Metrics after a user changes the handle of the folder",
+		func(
+			ctx SpecContext,
+		) {
+			f := folder(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).ChangeHandle(ctx, f.Key, "host_metrics")
+			})).To(Succeed())
+			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+			roots := topLevel(ctx)
+			Expect(roots).To(HaveLen(1))
+			Expect(roots[0].Key).ToNot(Equal(f.Key))
+		},
+	)
 
-	It("Should change the handle of a top-level channel metrics and warn at the next start",
+	It(
+		"Should change the handle of a top-level channel metrics and warn at the next start",
 		func(ctx SpecContext) {
 			f := folder(ctx)
 			var members []channel.Channel
@@ -211,7 +216,7 @@ var _ = Describe("Folder after a user change", func() {
 			Parent: new(stand3.ResourceID()),
 		}
 		ch := channel.Channel{
-			Handle:     "metrics",
+			Handle:   "metrics",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Project:  &stand4.Key,

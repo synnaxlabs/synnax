@@ -369,7 +369,7 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			text := svcchannel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.StringT,
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {

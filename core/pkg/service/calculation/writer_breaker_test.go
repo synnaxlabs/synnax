@@ -76,7 +76,7 @@ var _ = Describe("Writer breaker", func() {
 			createVirtual(ctx, "base")
 			// A boolean second leaves the cycle as the one fault of the last save.
 			second := channel.Channel{
-				Handle:     "second",
+				Handle:   "second",
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}

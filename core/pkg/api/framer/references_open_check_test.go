@@ -39,7 +39,7 @@ var _ = Describe("Reference changes at open", func() {
 			Entry(&references).
 			Exec(ctx, db)).To(Succeed())
 		shown := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

@@ -517,7 +517,10 @@ var _ = Describe("Channel links", func() {
 	) {
 		other := project.Project{Name: "Other imports"}
 		in := channel.Channel{
-			Handle: "pt_01", DataType: telem.Float32T, Virtual: true, Project: &proj.Key,
+			Handle:   "pt_01",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Project:  &proj.Key,
 		}
 		elsewhere := in
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

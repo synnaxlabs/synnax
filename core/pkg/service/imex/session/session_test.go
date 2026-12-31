@@ -53,7 +53,7 @@ var _ = Describe("Session", func() {
 		db = node.DB
 		l = MustOpenContext(layer.Open(ctx, node))
 		ch = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

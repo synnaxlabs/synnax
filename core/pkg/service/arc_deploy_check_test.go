@@ -50,13 +50,13 @@ var _ = Describe("Arc deploy check", func() {
 			fmt.Sprintf("Node %d", n.Identity.HostKey),
 		))
 		in := channel.Channel{
-			Handle:     "dc_in",
+			Handle:   "dc_in",
 			Virtual:  true,
 			DataType: telem.Float64T,
 			Project:  owner,
 		}
 		out := channel.Channel{
-			Handle:     "dc_out",
+			Handle:   "dc_out",
 			Virtual:  true,
 			DataType: telem.Float64T,
 			Project:  owner,

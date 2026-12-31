@@ -138,7 +138,7 @@ func (t *textBench) addMembers(b *testing.B, n int) {
 		w := t.layer.Channel.NewWriter(tx)
 		for range n {
 			ch := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &t.folder.Key,

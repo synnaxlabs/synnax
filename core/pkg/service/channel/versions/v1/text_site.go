@@ -118,7 +118,13 @@ func (s TextSite) reportKept(noun, holder, at string) (message, description stri
 	return "Kept an old channel name in text", fmt.Sprintf(
 		"The upgrade gave channel %q the handle %q, but the text of %s %q still reads the "+
 			"old name at %s, because %s. %s",
-		s.Name, s.NewName, noun, holder, at, why, fix,
+		s.Name,
+		s.NewName,
+		noun,
+		holder,
+		at,
+		why,
+		fix,
 	)
 }
 

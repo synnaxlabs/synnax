@@ -192,7 +192,9 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 					ctx, "one_"+inputs[0].Handle, inputs[0].Handle+" * 2",
 				)
 				sum := c.calculation(
-					ctx, "sum_"+inputs[0].Handle, inputs[0].Handle+" + "+inputs[1].Handle,
+					ctx,
+					"sum_"+inputs[0].Handle,
+					inputs[0].Handle+" + "+inputs[1].Handle,
 				)
 				// One queue of the relay feeds each stream, so s gets the samples of a
 				// and b in the order in which the calculations get them.

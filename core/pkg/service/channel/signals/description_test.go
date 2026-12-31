@@ -23,10 +23,10 @@ var _ = Describe("Description", func() {
 	) {
 		responses := openStreamer(ctx, "sy_channel_set")
 		ch := channel.Channel{
-			Handle:        UniqueChannelName(),
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Name: "Pressure at the inlet",
+			Handle:   UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Name:     "Pressure at the inlet",
 		}
 		createChannel(ctx, &ch)
 		Expect(receivePayloads(responses, ch.Handle)).To(ConsistOf(

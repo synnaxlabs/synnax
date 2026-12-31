@@ -135,7 +135,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 	storedIn := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Handle:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 			Group:    g,
 		}
@@ -169,13 +169,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Handle:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
 		}
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -205,7 +205,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		GinkgoHelper()
 		var out channel.Channel
 		idx := channel.Channel{
-			Handle:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -1184,7 +1184,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			&primary,
 		)
 		shared := channel.Channel{
-			Handle:     "shared",
+			Handle:   "shared",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

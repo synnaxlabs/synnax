@@ -2900,7 +2900,7 @@ var _ = Describe("Read task", func() {
 			) []kafka.ReadRecord,
 			) {
 				live := channel.Channel{
-					Handle:     "live_" + uuid.New().String()[:8],
+					Handle:   "live_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

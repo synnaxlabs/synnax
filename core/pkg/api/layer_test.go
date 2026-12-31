@@ -809,7 +809,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		virtual := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -824,7 +824,7 @@ var _ = Describe("BindTo", func() {
 
 	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -842,7 +842,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		source := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -871,7 +871,7 @@ var _ = Describe("BindTo", func() {
 		ctx SpecContext,
 	) {
 		data := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -30,7 +30,7 @@ var _ = Describe("Check: a stage variable with the name of a channel", func() {
 	DescribeTable("Should not bind to the channel that a rename edits",
 		func(ctx SpecContext, open, end string) {
 			ch := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

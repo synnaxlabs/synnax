@@ -65,8 +65,8 @@ var _ = Describe("CreateTimeOf", func() {
 		ctx SpecContext,
 	) {
 		key := MustSucceed(timeOf(ctx, source(ctx, "ai_0", nil), channel.Channel{
-			Handle:        "daq_time",
-			Name: "the clock of the rack",
+			Handle: "daq_time",
+			Name:   "the clock of the rack",
 		}))
 		var output channel.Channel
 		Expect(channels.NewRetrieve().Where(channel.MatchKeys(key)).Entry(&output).

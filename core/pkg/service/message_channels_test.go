@@ -113,7 +113,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 	createVirtual := func(ctx context.Context, dt telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: dt,
 			Virtual:  true,
 		}

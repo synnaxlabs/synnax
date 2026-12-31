@@ -43,7 +43,7 @@ func createDataChannels(
 	data := make([]channel.Channel, n)
 	for i := range data {
 		data[i] = channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 	}

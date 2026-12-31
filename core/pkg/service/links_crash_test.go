@@ -79,7 +79,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			Entry(&metric).
 			Exec(ctx, old.node.DB)).To(Succeed())
 		last := channel.Channel{
-			Handle:     "last_0_62_channel",
+			Handle:   "last_0_62_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

@@ -56,7 +56,8 @@ func migrateFolderHandles(ctx context.Context, tx gorp.Tx, index string) error {
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	// The group table opens first and migrates its folders, so they have a handle field.
+	// The group table opens first and migrates its folders, so they have a handle
+	// field.
 	var folders []group.Group
 	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {

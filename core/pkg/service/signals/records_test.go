@@ -205,9 +205,12 @@ var _ = Describe("Records", func() {
 		closer := MustSucceed(sigs.PublishFromObservable(
 			ctx,
 			signals.ObservablePublisherConfig{
-				Observable:    observe.New[[]signals.Change](),
-				SetChannel:    channel.Channel{Handle: setName, DataType: telem.JSONT},
-				DeleteChannel: channel.Channel{Handle: deleteName, DataType: telem.UUIDT},
+				Observable: observe.New[[]signals.Change](),
+				SetChannel: channel.Channel{Handle: setName, DataType: telem.JSONT},
+				DeleteChannel: channel.Channel{
+					Handle:   deleteName,
+					DataType: telem.UUIDT,
+				},
 			},
 		))
 		Expect(closer.Close()).To(Succeed())

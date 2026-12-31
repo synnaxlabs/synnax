@@ -55,7 +55,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 	createShown := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    g,

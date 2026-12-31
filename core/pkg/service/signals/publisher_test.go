@@ -54,11 +54,11 @@ var _ = Describe("Publisher", Serial, func() {
 		obs = observe.New[[]signals.Change]()
 		cfg = signals.ObservablePublisherConfig{
 			SetChannel: channel.Channel{
-				Handle:     publisherSetChannelName,
+				Handle:   publisherSetChannelName,
 				DataType: telem.UUIDT,
 			},
 			DeleteChannel: channel.Channel{
-				Handle:     publisherDeleteChannelName,
+				Handle:   publisherDeleteChannelName,
 				DataType: telem.UUIDT,
 			},
 			Observable: obs,

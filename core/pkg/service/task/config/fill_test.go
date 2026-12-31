@@ -43,7 +43,7 @@ var _ = Describe("Filler", Ordered, func() {
 		create := func(dt telem.DataType) channel.Key {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: dt,
 				Virtual:  true,
 			}

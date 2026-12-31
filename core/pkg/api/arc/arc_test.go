@@ -874,7 +874,12 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
-					if err := w.ChangeHandle(ctx, base.Key(), "cy_base", false); err != nil {
+					if err := w.ChangeHandle(
+						ctx,
+						base.Key(),
+						"cy_base",
+						false,
+					); err != nil {
 						return err
 					}
 					return w.ChangeHandle(ctx, a.Key(), "cy_a", false)

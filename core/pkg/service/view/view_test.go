@@ -140,7 +140,7 @@ var _ = Describe("View", func() {
 					s := view.View{Variant: view.ChannelView{
 						Base: view.Base{Name: "Pressures"},
 						Where: &channel.Where{
-							Handle:    &filter.String{Contains: new("pt")},
+							Handle:  &filter.String{Contains: new("pt")},
 							Virtual: new(false),
 						},
 						Grouping: view.ChannelGroupingDevice,

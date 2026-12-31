@@ -49,7 +49,7 @@ var _ = Describe("Calculation heal", Ordered, func() {
 		create := func(name string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,

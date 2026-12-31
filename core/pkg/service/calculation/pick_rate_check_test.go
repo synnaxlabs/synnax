@@ -57,11 +57,11 @@ var _ = Describe("Pick rate checks", func() {
 	) channel.Channel {
 		GinkgoHelper()
 		index := createChannel(ctx, channel.Channel{
-			Handle:     name + "_time",
+			Handle:   name + "_time",
 			DataType: telem.TimestampT,
 		})
 		data := createChannel(ctx, channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 		})
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

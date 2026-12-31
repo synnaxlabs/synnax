@@ -39,7 +39,7 @@ var _ = Describe("Calculation batch breaker", func() {
 	virtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

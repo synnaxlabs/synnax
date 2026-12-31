@@ -88,7 +88,7 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 	createRunning := func(ctx SpecContext) task.Task {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

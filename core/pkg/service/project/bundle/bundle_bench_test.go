@@ -140,7 +140,7 @@ func (w benchWorkspace) createLeafChannels(
 	chs := make([]channel.Channel, 10)
 	for i := range chs {
 		chs[i] = channel.Channel{
-			Handle:     fmt.Sprintf("%s_%d", prefix, i),
+			Handle:   fmt.Sprintf("%s_%d", prefix, i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &leaf.Key,

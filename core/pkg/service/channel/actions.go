@@ -31,12 +31,14 @@ func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group, project, handle, name, or data type.
+// Handle applies the remove to the channel's group, project, handle, name, or data
+// type.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group, project, handle, name, or data type.
+// Handle applies the insert to the channel's group, project, handle, name, or data
+// type.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }

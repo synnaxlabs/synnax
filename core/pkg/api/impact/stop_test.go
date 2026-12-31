@@ -49,7 +49,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	createChannel := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

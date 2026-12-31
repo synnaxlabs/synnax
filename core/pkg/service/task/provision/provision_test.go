@@ -424,7 +424,9 @@ var _ = Describe("Service", func() {
 			)
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "channel")).To(Equal(held))
-			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle).To(Equal(typed))
+			Expect(
+				retrieveChannel(ctx, keyAt(t, "b", "channel")).Handle,
+			).To(Equal(typed))
 			Expect(keyAt(t, "c", "channel")).To(BeZero())
 			Expect(plan(ctx, t)).To(HaveLen(3))
 		})

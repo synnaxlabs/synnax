@@ -74,7 +74,7 @@ var _ = Describe("Import link checks", func() {
 	createIn := func(ctx SpecContext, g group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     uniqueName(),
+			Handle:   uniqueName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g,

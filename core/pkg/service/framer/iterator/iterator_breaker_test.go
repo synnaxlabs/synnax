@@ -29,11 +29,11 @@ var _ = Describe("Iterator breaker", func() {
 		node := testutil.NewNode(ctx)
 		iteratorSvc, channelSvc, calcSvc := openServices(ctx, node)
 		sensor := channel.Channel{
-			Handle:     "brk_sensor",
+			Handle:   "brk_sensor",
 			DataType: telem.Float32T,
 		}
 		output := channel.Channel{
-			Handle:     "brk_output",
+			Handle:   "brk_output",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

@@ -81,7 +81,8 @@ func hostKeyV062(n testutil.Node, i distchannel.LocalKey) distchannel.Key {
 }
 
 // storeV062 makes n hold a store as a v0.62 Core left it: the chain steps before the
-// handle passes applied, a channel v1 record for each name, and the folders. edit changes
+// handle passes applied, a channel v1 record for each name, and the folders. edit
+// changes
 // the records before they are stored. It returns the records.
 func storeV062(
 	ctx context.Context,

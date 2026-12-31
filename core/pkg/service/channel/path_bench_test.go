@@ -47,7 +47,7 @@ func BenchmarkRetrieveByPath(b *testing.B) {
 					parent = &g.Key
 				}
 				ch := channel.Channel{
-					Handle:     "by_path",
+					Handle:   "by_path",
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    parent,

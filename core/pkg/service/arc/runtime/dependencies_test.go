@@ -150,11 +150,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 				"as shared",
 			func(ctx SpecContext) {
 				cmdCh := &channel.Channel{
-					Handle:     "names_cmd",
+					Handle:   "names_cmd",
 					DataType: telem.Float32T,
 				}
 				inputCh := &channel.Channel{
-					Handle:     "names_input",
+					Handle:   "names_input",
 					Virtual:  true,
 					DataType: telem.Int32T,
 				}
@@ -184,7 +184,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 		It("Should hold only the channel that a program reads", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Handle:     "data_with_index",
+				Handle:   "data_with_index",
 				Virtual:  false,
 				DataType: telem.Float32T,
 			})
@@ -202,7 +202,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 		It("Should hold only the channel that a program writes", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
-				Handle:     "write_data_with_index",
+				Handle:   "write_data_with_index",
 				Virtual:  false,
 				DataType: telem.Float32T,
 			})
@@ -403,7 +403,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should build complete dependencies with complex module",
 			func(ctx SpecContext) {
 				readCh1 := create(ctx, channel.Channel{
-					Handle:     "complex_read_1",
+					Handle:   "complex_read_1",
 					Virtual:  false,
 					DataType: telem.Float32T,
 				})
@@ -411,7 +411,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				readCh2 := createVirtual(ctx, "complex_read_2", telem.Float64T)
 
 				writeCh := create(ctx, channel.Channel{
-					Handle:     "complex_write",
+					Handle:   "complex_write",
 					Virtual:  false,
 					DataType: telem.Int32T,
 				})
@@ -461,7 +461,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		newData := func(ctx SpecContext) *channel.Channel {
 			GinkgoHelper()
 			ch := &channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 			}
 			create(ctx, ch)
@@ -506,7 +506,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should put a virtual output in no group",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

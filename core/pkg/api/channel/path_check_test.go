@@ -34,7 +34,7 @@ var _ = Describe("Path checks", func() {
 		func(ctx SpecContext) {
 			g := createChannelGroup(ctx, "hidden-"+uuid.New().String()[:8])
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,

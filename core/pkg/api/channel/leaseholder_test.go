@@ -104,7 +104,7 @@ var _ = Describe("Leaseholder and concurrency", func() {
 		message string,
 	) {
 		Expect(create(ctx, apichannel.Channel{
-			Handle:        UniqueChannelName(),
+			Handle:      UniqueChannelName(),
 			DataType:    telem.Float32T,
 			Concurrency: concurrency,
 		})).Error().To(SatisfyAll(

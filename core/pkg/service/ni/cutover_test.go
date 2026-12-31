@@ -132,7 +132,7 @@ var _ = Describe("Cutover", func() {
 		chs := make([]channel.Channel, count)
 		for i := range chs {
 			chs[i] = channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: dataType,
 				Virtual:  true,
 			}

@@ -52,7 +52,13 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 		return ch
 	}
 	applyRename := func(ctx SpecContext, k channel.Key, name string) error {
-		return x.apply(ctx, k, channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}))
+		return x.apply(
+			ctx,
+			k,
+			channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: name},
+			),
+		)
 	}
 	taken := func(name string) OmegaMatcher {
 		return MatchError(ContainSubstring(
@@ -208,7 +214,13 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 		})
 
 		It("Should let two channels share a name", func(ctx SpecContext) {
-			a, b := virtualIn(UniqueChannelName(), nil), virtualIn(UniqueChannelName(), nil)
+			a, b := virtualIn(
+				UniqueChannelName(),
+				nil,
+			), virtualIn(
+				UniqueChannelName(),
+				nil,
+			)
 			a.Name, b.Name = "Tank Pressure", "Tank Pressure"
 			Expect(x.createMany(ctx, a, b)).To(Succeed())
 		})
@@ -270,7 +282,9 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 		) {
 			other := x.createIn(ctx, UniqueChannelName(), nil)
 			live := x.createIn(ctx, UniqueChannelName(), nil)
-			refused := MatchError("0.handle: " + takenText("channel", other.Handle, nil))
+			refused := MatchError(
+				"0.handle: " + takenText("channel", other.Handle, nil),
+			)
 			Expect(x.svc.CheckHandle(ctx, x.db, live.Key(), other.Handle, nil)).
 				To(refused)
 			Expect(x.rename(ctx, live.Key(), other.Handle)).To(refused)
@@ -330,7 +344,9 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			)
 			Expect(x.rename(ctx, live.Key(), "")).To(required)
 			Expect(x.svc.CheckHandle(ctx, x.db, live.Key(), "", nil)).To(required)
-			fixed := MatchError(ContainSubstring("cannot change the handle of built-in channel"))
+			fixed := MatchError(
+				ContainSubstring("cannot change the handle of built-in channel"),
+			)
 			Expect(x.rename(ctx, builtin.Key(), UniqueChannelName())).To(fixed)
 			Expect(x.svc.CheckHandle(
 				ctx, x.db, builtin.Key(), UniqueChannelName(), nil,

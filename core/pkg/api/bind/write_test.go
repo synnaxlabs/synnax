@@ -898,7 +898,7 @@ var _ = Describe("Write", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			out = channel.Channel{
-				Handle:     "out_" + uuid.New().String()[:8],
+				Handle:   "out_" + uuid.New().String()[:8],
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -1171,7 +1171,7 @@ var _ = Describe("Mirror records", func() {
 		var ch channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

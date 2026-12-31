@@ -61,7 +61,7 @@ var _ = Describe("ImportFactsOf", func() {
 		ctx SpecContext,
 	) {
 		stays := channel.Channel{
-			Handle:     "lab_time_2",
+			Handle:   "lab_time_2",
 			RawKey:   distchannel.NewKey(1, 5),
 			DataType: telem.TimestampT,
 			Virtual:  true,

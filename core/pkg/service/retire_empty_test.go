@@ -128,7 +128,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 	})
 	It("Should delete a free virtual one", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, channel.Channel{
-			Handle:     "free_time",
+			Handle:   "free_time",
 			RawKey:   channel.FreeKey,
 			DataType: telem.TimestampT,
 			Virtual:  true,

@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -56,7 +55,7 @@ func BenchmarkWriterCreate(b *testing.B) {
 				created += batch
 				for j := range chs {
 					chs[j] = channel.Channel{
-						Handle:     fmt.Sprintf("create_%d_%d", i, j),
+						Handle:   fmt.Sprintf("create_%d_%d", i, j),
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -89,7 +88,8 @@ func BenchmarkWriterRename(b *testing.B) {
 	for i := range b.N {
 		name := fmt.Sprintf("rename_%d", i+1)
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-			return env.svc.NewWriter(tx).ChangeHandle(b.Context(), ch.Key(), name, false)
+			return env.svc.NewWriter(tx).
+				ChangeHandle(b.Context(), ch.Key(), name, false)
 		}); err != nil {
 			b.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func BenchmarkOpenService(b *testing.B) {
 		svc = open()
 		// A create waits for the populate of the indexes that it checks.
 		ch := channel.Channel{
-			Handle:     fmt.Sprintf("open_%d", i),
+			Handle:   fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

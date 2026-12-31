@@ -174,7 +174,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 			) {
 				g := createFolder(ctx)
 				dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
-				live := deleteHeld(ctx, channel.Channel{Handle: dead.Handle, Group: &g.Key})
+				live := deleteHeld(
+					ctx,
+					channel.Channel{Handle: dead.Handle, Group: &g.Key},
+				)
 				_, ok := tombstoneOf(ctx, dead.Key())
 				Expect(ok).To(BeFalse())
 				t := MustBeOK(tombstoneOf(ctx, live.Key()))
@@ -419,7 +422,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 						Key: dead.Key(), Handle: name, Project: &stand3,
 					}))
 				Expect(MustBeOK(tombstoneOf(ctx, inGlobal.Key())).Project).To(BeNil())
-				again := deleteHeld(ctx, channel.Channel{Handle: name, Project: &stand3})
+				again := deleteHeld(
+					ctx,
+					channel.Channel{Handle: name, Project: &stand3},
+				)
 				MustBeOK(tombstoneOf(ctx, again.Key()))
 				_, ok := tombstoneOf(ctx, dead.Key())
 				Expect(ok).To(BeFalse())
@@ -549,7 +555,11 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			dead := deleteHeld(ctx, channel.Channel{Handle: name + "_2"})
 			user := create(ctx, channel.Channel{Handle: name})
-			builtin := channel.Channel{Handle: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{
+				Handle:   name,
+				DataType: telem.JSONT,
+				Virtual:  true,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
@@ -566,7 +576,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				deleteHeld(ctx, channel.Channel{Handle: name + "_2", Group: &dead.Key})
 				user := create(ctx, channel.Channel{Handle: name})
 				builtin := channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					DataType: telem.JSONT,
 					Virtual:  true,
 				}

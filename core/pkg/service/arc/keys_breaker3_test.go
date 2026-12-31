@@ -206,7 +206,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 						}
 					}
 					ch := channel.Channel{
-						Handle:     "kb3_loop_in",
+						Handle:   "kb3_loop_in",
 						Virtual:  true,
 						DataType: telem.Float64T,
 					}

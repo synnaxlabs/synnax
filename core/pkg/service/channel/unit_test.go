@@ -257,7 +257,7 @@ var _ = Describe("Unit", func() {
 
 			It("Should set the unit of a virtual channel", func(ctx SpecContext) {
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
@@ -365,7 +365,7 @@ var _ = Describe("Unit", func() {
 
 			It("Should fail when the channel has no entry left", func(ctx SpecContext) {
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Units:    units{0: "V", math.MaxUint16 - 2: "psi"},
 				}

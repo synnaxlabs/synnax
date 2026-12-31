@@ -53,7 +53,7 @@ var _ = Describe("Resources", func() {
 		}, "Engine"),
 		Entry("a channel", func(ctx SpecContext) *resource.ID {
 			ch := channel.Channel{
-				Handle:     "fuel_pressure",
+				Handle:   "fuel_pressure",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

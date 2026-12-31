@@ -894,7 +894,7 @@ var _ = Describe("Write task", func() {
 			Entry("a channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					missing := channel.Channel{
-						Handle:     "missing",
+						Handle:   "missing",
 						DataType: telem.Float64T,
 					}
 					return writeConfig(dev, valueTarget(ctx, "plant/x", missing)),

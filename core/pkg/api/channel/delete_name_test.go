@@ -154,7 +154,7 @@ var _ = Describe("Delete by key and by name", func() {
 			}))
 			for range 2 {
 				over = channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 				}
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {

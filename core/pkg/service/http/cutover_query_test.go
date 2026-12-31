@@ -75,7 +75,7 @@ var _ = Describe("DeviceMigration of a host with a query", func() {
 		created = false
 		value = createChannel(ctx, telem.Float64T)
 		virtual = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

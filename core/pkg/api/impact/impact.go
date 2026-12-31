@@ -616,7 +616,8 @@ func (s *Service) editOf(c Change) (tree.Edit, bool) {
 	return tree.Edit{}, false
 }
 
-// editsOf returns the edits that c makes to its channel besides the change of its handle.
+// editsOf returns the edits that c makes to its channel besides the change of its
+// handle.
 func editsOf(c EditChannelChange) []channel.Action {
 	var edits []channel.Action
 	if c.Name != nil {

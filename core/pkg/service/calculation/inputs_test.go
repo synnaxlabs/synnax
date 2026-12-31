@@ -66,7 +66,7 @@ var _ = Describe("Service", func() {
 		create := func(ctx SpecContext, expression string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -93,7 +93,7 @@ var _ = Describe("Service", func() {
 		) {
 			base := create(ctx, "")
 			reset := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}
@@ -140,7 +140,7 @@ var _ = Describe("Service", func() {
 		It("Should read through the given snapshot", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			base := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}

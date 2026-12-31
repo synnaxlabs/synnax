@@ -196,7 +196,7 @@ var _ = Describe("Leaseholder", func() {
 		stored := channel.Channel{Handle: "stored", DataType: telem.Float32T}
 		free := channel.Channel{
 			RawKey:   channel.FreeKey,
-			Handle:     "free",
+			Handle:   "free",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

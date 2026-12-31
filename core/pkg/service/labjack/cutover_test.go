@@ -107,7 +107,7 @@ var _ = Describe("Cutover", func() {
 		chs := make([]channel.Channel, count)
 		for i := range chs {
 			chs[i] = channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -269,7 +269,7 @@ var _ = Describe("Cutover", func() {
 				chs := make([]channel.Channel, 4)
 				for i := range chs {
 					chs[i] = channel.Channel{
-						Handle:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: dt,
 						Virtual:  true,
 					}
@@ -1048,7 +1048,7 @@ var _ = Describe("Cutover", func() {
 				for _, key := range held {
 					if err := w.Set(ctx, &channel.Channel{
 						RawKey:   key,
-						Handle:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: telem.Float64T,
 						Virtual:  true,
 					}); err != nil {

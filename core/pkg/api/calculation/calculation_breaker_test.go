@@ -28,7 +28,7 @@ var _ = Describe("Calculation access breaker", func() {
 		func(ctx SpecContext) {
 			u := createUser(ctx)
 			hidden := channel.Channel{
-				Handle:     "calc_hidden_wide",
+				Handle:   "calc_hidden_wide",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}

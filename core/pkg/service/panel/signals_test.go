@@ -60,8 +60,10 @@ var _ = Describe("Signals", func() {
 	It("Should create the set and delete signal channels", func(ctx SpecContext) {
 		for _, name := range []string{setChannelName, deleteChannelName} {
 			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().Where(channel.MatchHandles(name)).Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				channelSvc.NewRetrieve().Where(channel.MatchHandles(name)).Entry(&ch).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(ch.Virtual).To(BeTrue())
 			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 		}

@@ -75,7 +75,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		return createChannel(ctx, channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		})

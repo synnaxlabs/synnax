@@ -227,7 +227,7 @@ var _ = Describe("Retired channels", func() {
 		chs := make([]channel.Channel, len(names))
 		for i, name := range names {
 			chs[i] = channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.StringT,
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
@@ -443,7 +443,9 @@ var _ = Describe("Metrics upgrade", func() {
 			),
 			calc.Name,
 		)
-		Expect(lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Handle })).
+		Expect(
+			lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Handle }),
+		).
 			To(ConsistOf(names))
 		for _, ch := range chs {
 			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Handle)

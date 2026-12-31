@@ -120,7 +120,11 @@ var _ = Describe("Folder edits", Ordered, func() {
 			plan := func(name string) string {
 				GinkgoHelper()
 				return MustSucceed(
-					e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{}),
+					e.plan(
+						ctx,
+						e.svc.ChangeGroupHandle(g.Key, name),
+						impact.PlanOptions{},
+					),
 				).Token
 			}
 			Expect(plan("a")).To(Equal(plan("a")))

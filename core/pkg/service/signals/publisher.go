@@ -93,7 +93,10 @@ func (c ObservablePublisherConfig) Validate() error {
 			c.SetChannel.Key(),
 		)
 		v.Ternaryf(
-			"set_channel.virtual", !c.SetChannel.Virtual, nonVirtual, c.SetChannel.Handle,
+			"set_channel.virtual",
+			!c.SetChannel.Virtual,
+			nonVirtual,
+			c.SetChannel.Handle,
 		)
 	}
 	if c.DeleteChannel.Handle != "" {
@@ -119,7 +122,11 @@ func (c ObservablePublisherConfig) Override(
 	other ObservablePublisherConfig,
 ) ObservablePublisherConfig {
 	c.Name = override.If(c.Name, other.Name, c.Name == "")
-	c.SetChannel = override.If(c.SetChannel, other.SetChannel, c.SetChannel.Handle == "")
+	c.SetChannel = override.If(
+		c.SetChannel,
+		other.SetChannel,
+		c.SetChannel.Handle == "",
+	)
 	c.DeleteChannel = override.If(
 		c.DeleteChannel, other.DeleteChannel, c.DeleteChannel.Handle == "",
 	)

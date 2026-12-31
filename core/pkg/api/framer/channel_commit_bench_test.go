@@ -30,7 +30,7 @@ func BenchmarkChannelCommit(b *testing.B) {
 				batches[i] = make([]channel.Channel, n)
 				for j := range batches[i] {
 					batches[i][j] = channel.Channel{
-						Handle:     fmt.Sprintf("commit_%d_%d", i, j),
+						Handle:   fmt.Sprintf("commit_%d_%d", i, j),
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}

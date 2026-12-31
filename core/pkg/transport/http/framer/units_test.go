@@ -55,7 +55,7 @@ var _ = Describe("Stored samples in several units", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		ch = svcchannel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Units: map[svcchannel.UnitKey]string{
 				svcchannel.UnlabeledUnit: "kPa",

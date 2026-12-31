@@ -26,7 +26,8 @@ import (
 // HandleMigration turns the name of each stored channel into its handle, which the
 // channel keeps in its name until version 3. A name that is a handle stays as it is. It
 // renames each other channel, and each one whose name an earlier channel in the same
-// group holds, and stages each rename (StageRename). Built-ins come first and keep their
+// group holds, and stages each rename (StageRename). Built-ins come first and keep
+// their
 // names, then the rest from the highest key down, so the channel with the highest key
 // keeps a repeated name: a v0.62 Core read any one of them, in no fixed order, and the
 // text passes read that one. A new name is what handle.FromDashed makes of the old one,
@@ -120,4 +121,8 @@ func markMoves(channels []Channel) ([]bool, set.Set[handle.Handle]) {
 	return moves, taken
 }
 
-func placeOf(c Channel) sibling { return sibling{group: lo.FromPtr(c.Group), handle: c.Name} }
+func placeOf(
+	c Channel,
+) sibling {
+	return sibling{group: lo.FromPtr(c.Group), handle: c.Name}
+}

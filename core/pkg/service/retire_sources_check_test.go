@@ -98,7 +98,7 @@ func (s *sourceStore) createChannels(
 	w := old.Channel.NewWriter(tx)
 	for g := range s.times {
 		s.times[g] = channel.Channel{
-			Handle:     fmt.Sprintf("time_%d", g),
+			Handle:   fmt.Sprintf("time_%d", g),
 			DataType: telem.TimestampT,
 		}
 		if err := w.Create(ctx, &s.times[g]); err != nil {
@@ -111,7 +111,7 @@ func (s *sourceStore) createChannels(
 			index = s.times[1].Key()
 		}
 		s.datas[g] = channel.Channel{
-			Handle:     fmt.Sprintf("data_%d", g),
+			Handle:   fmt.Sprintf("data_%d", g),
 			DataType: telem.Float32T,
 		}
 		if err := w.Create(ctx, &s.datas[g]); err != nil {

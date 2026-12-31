@@ -125,7 +125,7 @@ func (u pickUpgrade) create(
 func (u pickUpgrade) hold(ctx context.Context, out channel.Channel) drift.Key {
 	GinkgoHelper()
 	idx := channel.Channel{
-		Handle:     out.Handle + "_time",
+		Handle:   out.Handle + "_time",
 		DataType: telem.Float32T,
 		Virtual:  true,
 		RawKey:   channel.FreeKey,

@@ -39,7 +39,7 @@ var _ = Describe("LSP Rename", func() {
 	) (*lsp.Server, uri.URI, channel.Channel) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     "lsp_rename_ch",
+			Handle:   "lsp_rename_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -106,7 +106,7 @@ var _ = Describe("LSP Rename", func() {
 
 	It("Should reject rename on built-in channels", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Handle:     "lsp_rename_internal",
+			Handle:   "lsp_rename_internal",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}

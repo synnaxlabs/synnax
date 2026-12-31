@@ -44,7 +44,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
+			DB: db,
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,
@@ -86,7 +86,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	createChannel := func(ctx SpecContext, g *group.Group) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

@@ -30,7 +30,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 		func(ctx SpecContext, batched bool) {
 			to := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -56,7 +56,9 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			req := apichannel.DispatchRequest{
 				Key: ch.Key(),
 				Actions: []channel.Action{
-					channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+					channel.NewSetAction(
+						channel.SetPayload{Path: []string{"handle"}, Value: name},
+					),
 					channel.NewSetAction(channel.SetPayload{
 						Path:  []string{"group"},
 						Value: to.Key.String(),

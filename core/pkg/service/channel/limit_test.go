@@ -41,7 +41,7 @@ func fixedLimit(limit int) channel.LimitChecker {
 // newStored returns a channel that stores its samples and that no Core holds yet.
 func newStored() channel.Channel {
 	return channel.Channel{
-		Handle:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: telem.Float64T,
 	}
 }
@@ -234,7 +234,7 @@ var _ = Describe("Channel limit", func() {
 
 		It("Should find a stored channel by name", func(ctx SpecContext) {
 			found := channel.Channel{
-				Handle:     created[2].Handle,
+				Handle:   created[2].Handle,
 				DataType: telem.Float64T,
 			}
 			Expect(write(ctx, func(w channel.Writer) error {
@@ -252,7 +252,7 @@ var _ = Describe("Channel limit", func() {
 
 		It("Should create a virtual channel", func(ctx SpecContext) {
 			virtual := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

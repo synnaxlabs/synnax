@@ -170,7 +170,8 @@ const (
 	folderHandle handle.Handle = "metrics"
 )
 
-// openFolder returns the top-level channel folder with folderHandle, and creates it when
+// openFolder returns the top-level channel folder with folderHandle, and creates it
+// when
 // there is none. Each channel and folder that holds the handle yields first
 // (channel.Writer.Vacate).
 func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {

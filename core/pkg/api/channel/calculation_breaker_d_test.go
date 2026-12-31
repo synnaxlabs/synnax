@@ -137,7 +137,7 @@ var _ = Describe("Old API breaker d", func() {
 		createTimed := func(ctx SpecContext) (input, ch apichannel.Channel) {
 			GinkgoHelper()
 			input = create(ctx, apichannel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 			})
 			ch = createOne(ctx, calculated(channel.Channel{Handle: input.Handle}))
@@ -230,9 +230,17 @@ var _ = Describe("Old API breaker d", func() {
 			other := createChannel(ctx, telem.Float32T)
 			ch := createOne(ctx, calculated(input))
 			c := calculationOf(ctx, ch.Key)
-			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", input.Handle)))
+			apply(
+				ctx,
+				ch.Key,
+				setExpression(fmt.Sprintf("return %s * 3", input.Handle)),
+			)
 			Expect(actionsOn(ch.Key, "breaker-d")).To(BeEmpty())
-			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", other.Handle)))
+			apply(
+				ctx,
+				ch.Key,
+				setExpression(fmt.Sprintf("return %s * 3", other.Handle)),
+			)
 			Expect(actionsOn(ch.Key, "breaker-d")).
 				To(ConsistOf(set("calculation", new(c.Key))))
 		})
@@ -308,7 +316,7 @@ var _ = Describe("Old API breaker d", func() {
 		It("Should not call a virtual channel that no calculation writes calculated",
 			func(ctx SpecContext) {
 				plain := create(ctx, apichannel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				})
@@ -346,7 +354,9 @@ var _ = Describe("Old API breaker d", func() {
 			Expect(dispatch(AuthedCtx(ctx, r), apichannel.DispatchRequest{
 				Key: ch.Key,
 				Actions: []channel.Action{
-					channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+					channel.NewSetAction(
+						channel.SetPayload{Path: []string{"handle"}, Value: name},
+					),
 				},
 			})).Error().To(Succeed())
 			Expect(retrieveChannel(ctx, ch.Key).Handle).To(Equal(name))
@@ -434,7 +444,9 @@ var _ = Describe("Old API breaker d", func() {
 							Where: &channel.Where{
 								Handle: &filter.String{StartsWith: &prefix},
 							},
-							Order: &apichannel.Order{Field: apichannel.OrderFieldHandle},
+							Order: &apichannel.Order{
+								Field: apichannel.OrderFieldHandle,
+							},
 							After: after,
 							Limit: new(uint32(2)),
 						},

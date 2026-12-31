@@ -572,7 +572,7 @@ var _ = Describe("Projects", func() {
 		createIn := func(ctx SpecContext, g group.Group) channel.Channel {
 			GinkgoHelper()
 			chs := []channel.Channel{{
-				Handle:     "pt_01",
+				Handle:   "pt_01",
 				DataType: telem.Float64T,
 				Virtual:  true,
 				Group:    &g.Key,

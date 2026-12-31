@@ -91,7 +91,7 @@ var _ = Describe("Resource", func() {
 				channels := make([]channel.Channel, 3)
 				for i := range channels {
 					channels[i] = channel.Channel{
-						Handle:     fmt.Sprintf("%s_%d", term, i),
+						Handle:   fmt.Sprintf("%s_%d", term, i),
 						DataType: telem.Float64T,
 						Virtual:  true,
 					}
@@ -225,12 +225,12 @@ var _ = Describe("Calculation", func() {
 	BeforeEach(func(ctx SpecContext) {
 		term := "calc_" + uuid.New().String()[:8]
 		input = channel.Channel{
-			Handle:     term + "_in",
+			Handle:   term + "_in",
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		output = channel.Channel{
-			Handle:     term + "_out",
+			Handle:   term + "_out",
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

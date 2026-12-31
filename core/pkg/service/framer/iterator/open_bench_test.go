@@ -29,7 +29,7 @@ func BenchmarkOpen(b *testing.B) {
 	channels := make([]channel.Channel, 10_000)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Handle:     fmt.Sprintf("open_%d", i),
+			Handle:   fmt.Sprintf("open_%d", i),
 			DataType: telem.Float32T,
 		}
 	}

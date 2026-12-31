@@ -788,7 +788,7 @@ var _ = Describe("Upload", func() {
 			GinkgoHelper()
 			ctx := context.Background()
 			virtual := channel.Channel{
-				Handle:     "virtual_" + uuid.New().String()[:8],
+				Handle:   "virtual_" + uuid.New().String()[:8],
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}

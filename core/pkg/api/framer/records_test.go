@@ -544,7 +544,7 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				virtual := func(name string) channel.Channel {
 					return channel.Channel{
-						Handle:     name + "_" + uuid.New().String()[:8],
+						Handle:   name + "_" + uuid.New().String()[:8],
 						DataType: telem.Float32T,
 						Virtual:  true,
 					}
@@ -647,7 +647,11 @@ var _ = Describe("Change channels", func() {
 		ctx SpecContext,
 	) {
 		virtual := func(name string) channel.Channel {
-			return channel.Channel{Handle: name, DataType: telem.Float32T, Virtual: true}
+			return channel.Channel{
+				Handle:   name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
 		}
 		hidden, shown := virtual(
 			"reference_target_hidden",
@@ -706,7 +710,7 @@ var _ = Describe("Change channels", func() {
 		) {
 			virtual := func(name string) channel.Channel {
 				return channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

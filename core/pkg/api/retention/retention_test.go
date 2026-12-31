@@ -54,7 +54,7 @@ func createFolder(ctx context.Context) resource.ID {
 func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Handle:     channeltestutil.UniqueChannelName(),
+		Handle:   channeltestutil.UniqueChannelName(),
 		DataType: telem.Float64T,
 		Virtual:  true,
 	}
@@ -254,7 +254,7 @@ var _ = Describe("Applied", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
 		c := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 		createLegacySlaves(ctx, tasksCfg)
 		statuses = tasksCfg.Status
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
+			DB: node.DB,
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,

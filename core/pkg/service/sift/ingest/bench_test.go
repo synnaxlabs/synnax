@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -55,7 +54,7 @@ func openBenchEnv(b *testing.B) benchEnv {
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
 	groups := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
+		DB: node.DB,
 	}))
 	labels := MustSucceed(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := MustSucceed(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
@@ -112,7 +111,7 @@ func (e benchEnv) createChannels(b *testing.B, n int) channel.Keys {
 		w := e.channel.NewWriter(tx)
 		for i := range n {
 			ch := channel.Channel{
-				Handle:     fmt.Sprintf("data_%d", i),
+				Handle:   fmt.Sprintf("data_%d", i),
 				DataType: telem.Float64T,
 			}
 			if err := w.Create(ctx, &ch); err != nil {

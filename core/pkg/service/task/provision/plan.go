@@ -355,7 +355,7 @@ func (p planner) create(
 ) error {
 	st.change = changeCreate
 	st.channel = channel.Channel{
-		Handle:     st.slot.Name,
+		Handle:   st.slot.Name,
 		DataType: st.slot.DataType,
 		Virtual:  st.slot.Virtual,
 	}

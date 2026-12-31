@@ -83,7 +83,10 @@ var _ = Describe("Built-in channels", func() {
 		ctx SpecContext,
 	) {
 		leasedChannel := func() channel.Channel {
-			return channel.Channel{Handle: UniqueChannelName(), DataType: telem.Float64T}
+			return channel.Channel{
+				Handle:   UniqueChannelName(),
+				DataType: telem.Float64T,
+			}
 		}
 		before, beforeStored := freeCommand(), leasedChannel()
 		Expect(x.create(ctx, &before)).To(Succeed())
@@ -529,7 +532,7 @@ var _ = Describe("Built-in channels", func() {
 			ctx SpecContext,
 		) {
 			held := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.TimestampT,
 			}
 			Expect(x.create(ctx, &held)).To(Succeed())
@@ -575,7 +578,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 			)
 			defer func() { Expect(node.Close()).To(Succeed()) }()
 			groupSvc := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-				DB:        node.DB,
+				DB: node.DB,
 			}))
 			defer func() { Expect(groupSvc.Close()).To(Succeed()) }()
 			statusSvc := MustSucceed(status.OpenService(ctx, status.ServiceConfig{
@@ -593,7 +596,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 			}))
 			defer func() { Expect(svc.Close()).To(Succeed()) }()
 			ch := channel.Channel{
-				Handle:     "sy_restart",
+				Handle:   "sy_restart",
 				DataType: telem.JSONT,
 				Virtual:  true,
 			}

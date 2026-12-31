@@ -31,7 +31,6 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -363,7 +362,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	groups, err := group.OpenService(ctx, group.ServiceConfig{
-		DB:        e.db,
+		DB: e.db,
 	})
 	if err != nil {
 		return err
@@ -583,7 +582,10 @@ func (e *crashEngine) checkScratch(
 		return err
 	}
 	if !bytes.Equal(kept, data) && e.broken == nil {
-		e.broken = errors.Newf("%s kept its record and lost its samples", scratch.Handle)
+		e.broken = errors.Newf(
+			"%s kept its record and lost its samples",
+			scratch.Handle,
+		)
 	}
 	return nil
 }

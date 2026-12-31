@@ -299,7 +299,7 @@ var _ = Describe("Built-in channels", func() {
 	var builtin channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		builtin = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.JSONT,
 			Virtual:  true,
 		}

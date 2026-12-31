@@ -495,7 +495,8 @@ func (s *Service) LSP(
 			return allowed, nil
 		},
 		Rename: func(ctx context.Context, key channel.Key, to string) error {
-			// Text names a channel by its handle. The LSP renames with a context of its own, which holds no request
+			// Text names a channel by its handle. The LSP renames with a context of its
+			// own, which holds no request
 			// metadata.
 			req := md
 			req.Context = ctx

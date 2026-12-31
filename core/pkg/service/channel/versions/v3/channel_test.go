@@ -25,12 +25,12 @@ import (
 var _ = Describe("Channel", func() {
 	stored := v3.Channel{
 		RawKey:   channel.NewKey(1, 7),
-		Handle:     "pressure",
+		Handle:   "pressure",
 		DataType: telem.Float32T,
 	}
 	virtual := v3.Channel{
 		RawKey:   channel.NewKey(node.KeyFree, 9),
-		Handle:     "doubled",
+		Handle:   "doubled",
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}

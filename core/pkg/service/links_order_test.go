@@ -50,7 +50,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		// The newest free key that the 0.62 Core issued.
 		last := channel.Channel{
-			Handle:     "last_0_62_channel",
+			Handle:   "last_0_62_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

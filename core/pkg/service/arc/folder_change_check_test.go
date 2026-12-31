@@ -36,7 +36,7 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 	create := func(ctx SpecContext, name string, g group.Key) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g,
@@ -89,7 +89,8 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 			Eventually(client.Diagnostics).
 				Should(doesNotExist("lsp_heal_plant.lsp_heal_pt"))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).ChangeHandle(ctx, stand.Key, "lsp_heal_plant")
+				return groupSvc.NewWriter(tx).
+					ChangeHandle(ctx, stand.Key, "lsp_heal_plant")
 			})).To(Succeed())
 			Eventually(client.Diagnostics).Should(BeEmpty())
 		})

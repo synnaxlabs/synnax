@@ -153,7 +153,7 @@ func createUsedChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel
 	channels := make([]channel.Channel, 100)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Handle:     fmt.Sprintf("bench_used_%d", i),
+			Handle:   fmt.Sprintf("bench_used_%d", i),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

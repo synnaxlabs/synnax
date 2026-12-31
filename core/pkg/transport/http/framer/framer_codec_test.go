@@ -251,7 +251,7 @@ var _ = Describe("FramerCodec", func() {
 			ctx SpecContext,
 		) {
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.BooleanT,
 				Virtual:  true,
 			}
@@ -527,8 +527,16 @@ var _ = Describe("FramerCodec", func() {
 			"Should keep the keys of the frames at the Applied of an empty request",
 			func(ctx SpecContext) {
 				channels := []channel.Channel{
-					{Handle: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
-					{Handle: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+					{
+						Handle:   UniqueChannelName(),
+						DataType: telem.Int64T,
+						Virtual:  true,
+					},
+					{
+						Handle:   UniqueChannelName(),
+						DataType: telem.Int64T,
+						Virtual:  true,
+					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
@@ -1056,7 +1064,7 @@ func createVirtualChannels(ctx context.Context, count int) channel.Keys {
 	channels := make([]channel.Channel, count)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}

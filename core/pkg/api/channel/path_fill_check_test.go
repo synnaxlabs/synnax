@@ -59,7 +59,7 @@ var _ = Describe("Path fill checks", func() {
 			}
 			virtual := func(g *group.Key) channel.Channel {
 				return channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    g,
@@ -92,7 +92,9 @@ var _ = Describe("Path fill checks", func() {
 			paths[ch.Handle] = ch.Path
 		}
 		Expect(paths).To(Equal(map[string]*string{
-			shownChain.Handle:  new(top.Name + "." + mid.Name + "." + shownChain.Handle),
+			shownChain.Handle: new(
+				top.Name + "." + mid.Name + "." + shownChain.Handle,
+			),
 			underHidden.Handle: nil,
 		}))
 	})

@@ -181,7 +181,10 @@ var _ = Describe("Check: an edit that leaves a read of a hidden channel", func()
 	It("Should refuse a dispatch of the operations with a denial that hides the "+
 		"channel, and keep the operations", func(ctx SpecContext) {
 		in, out := createVirtual(ctx), createVirtual(ctx)
-		c := calculation.Calculation{Output: out.Key(), Expression: "return " + in.Handle}
+		c := calculation.Calculation{
+			Output:     out.Key(),
+			Expression: "return " + in.Handle,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())

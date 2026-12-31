@@ -450,7 +450,11 @@ sequence main() {
 
 	It("Should name an Arc and its task as uses of a channel and keep both after the "+
 		"channel is deleted", func(ctx SpecContext) {
-		ch := channel.Channel{Handle: "ck_gone", Virtual: true, DataType: telem.Float64T}
+		ch := channel.Channel{
+			Handle:   "ck_gone",
+			Virtual:  true,
+			DataType: telem.Float64T,
+		}
 		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		a := createArc(
 			ctx,
@@ -531,7 +535,7 @@ sequence main() {
 				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Handle:     p + "_pt",
+				Handle:   p + "_pt",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
@@ -574,7 +578,7 @@ sequence main() {
 				groupSvc.CreateOrRetrieve(ctx, "cm_plant", resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Handle:     "cm_pt",
+				Handle:   "cm_pt",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,

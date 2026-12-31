@@ -128,7 +128,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 	createChannel := func(ctx SpecContext, p *project.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Project:  p,

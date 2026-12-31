@@ -52,7 +52,11 @@ var _ = Describe("Groups", func() {
 	}
 	newVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Handle: "group_src", Virtual: true, DataType: telem.Uint8T}
+		ch := channel.Channel{
+			Handle:   "group_src",
+			Virtual:  true,
+			DataType: telem.Uint8T,
+		}
 		create(ctx, &ch)
 		return ch
 	}

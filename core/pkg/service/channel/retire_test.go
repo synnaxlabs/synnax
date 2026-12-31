@@ -272,7 +272,7 @@ var _ = Describe("RetireIndexes", func() {
 			folder = g.Key
 			w := svc.NewWriter(tx)
 			index = channel.Channel{
-				Handle:     "clock",
+				Handle:   "clock",
 				Group:    &folder,
 				DataType: telem.TimestampT,
 			}
@@ -486,7 +486,9 @@ var _ = Describe("RetireIndexes", func() {
 			ctx SpecContext,
 		) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				Expect(w.FreeHandle(ctx, index.Key(), nil)).To(Equal(index.Handle + "_2"))
+				Expect(
+					w.FreeHandle(ctx, index.Key(), nil),
+				).To(Equal(index.Handle + "_2"))
 				name := MustSucceed(w.FreeHandle(
 					ctx, index.Key(), set.New(index.Handle+"_2", index.Handle+"_4"),
 				))

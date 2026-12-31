@@ -74,7 +74,7 @@ var _ = Describe("Tombstone", func() {
 			GinkgoHelper()
 			res, err := createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Handle:     dead.Handle,
+					Handle:   dead.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},

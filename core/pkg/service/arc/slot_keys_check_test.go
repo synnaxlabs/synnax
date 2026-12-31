@@ -99,23 +99,23 @@ sequence main() {
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			free = channel.Channel{
-				Handle:     "sk_free",
+				Handle:   "sk_free",
 				Virtual:  true,
 				RawKey:   channel.FreeKey,
 				DataType: telem.Float64T,
 			}
 			low = channel.Channel{
-				Handle:     "sk_low",
+				Handle:   "sk_low",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			sink = channel.Channel{
-				Handle:     "sk_sink",
+				Handle:   "sk_sink",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
 			src = channel.Channel{
-				Handle:     "sk_src",
+				Handle:   "sk_src",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}

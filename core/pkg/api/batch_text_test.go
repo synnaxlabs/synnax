@@ -45,7 +45,7 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		parent := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -118,7 +118,7 @@ var _ = Describe(
 			func(ctx SpecContext, retrievable bool) {
 				f := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

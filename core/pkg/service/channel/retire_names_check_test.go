@@ -43,7 +43,7 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 			for i := range pairs {
 				for _, suffix := range []string{"", "_2"} {
 					ch := channel.Channel{
-						Handle:     fmt.Sprintf("clock_%c%s", 'a'+i, suffix),
+						Handle:   fmt.Sprintf("clock_%c%s", 'a'+i, suffix),
 						DataType: telem.TimestampT,
 					}
 					if err := w.Create(ctx, &ch); err != nil {

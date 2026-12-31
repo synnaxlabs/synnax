@@ -49,7 +49,7 @@ func createFolderChannel(ctx SpecContext, folder, name string) channel.Key {
 			return err
 		}
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    new(g.Key),
@@ -214,7 +214,7 @@ var _ = Describe("Channel links", func() {
 				return err
 			}
 			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-				Handle:     "pt_01",
+				Handle:   "pt_01",
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,

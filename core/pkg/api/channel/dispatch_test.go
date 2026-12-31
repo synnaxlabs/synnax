@@ -36,7 +36,9 @@ var _ = Describe("Dispatch text", func() {
 		return apichannel.DispatchRequest{
 			Key: key,
 			Actions: []channel.Action{
-				channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+				channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				),
 			},
 		}
 	}
@@ -53,7 +55,7 @@ var _ = Describe("Dispatch text", func() {
 			"name the Arc only to a subject that can retrieve it",
 		func(ctx SpecContext, retrievable bool) {
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

@@ -301,7 +301,7 @@ func environmentStatus(
 func createData(ctx context.Context) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Handle:     "data_" + uuid.New().String()[:8],
+		Handle:   "data_" + uuid.New().String()[:8],
 		DataType: telem.Float64T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

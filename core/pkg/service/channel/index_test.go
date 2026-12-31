@@ -26,23 +26,23 @@ var _ = Describe("Index facts", func() {
 		db    *gorp.DB
 		index = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 1),
-			Handle:     "daq_time",
+			Handle:   "daq_time",
 			DataType: telem.TimestampT,
 		}
 		data = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 2),
-			Handle:     "ai_0",
+			Handle:   "ai_0",
 			DataType: telem.Float64T,
 		}
 		virtual = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 3),
-			Handle:     "calc_time",
+			Handle:   "calc_time",
 			DataType: telem.TimestampT,
 			Virtual:  true,
 		}
 		plain = channel.Channel{
 			RawKey:   distchannel.NewKey(1, 4),
-			Handle:     "ai_1",
+			Handle:   "ai_1",
 			DataType: telem.Float64T,
 		}
 	)
@@ -111,10 +111,14 @@ var _ = Describe("Index facts", func() {
 			Expect(
 				channel.IndexFacts(ctx, db),
 			).To(Equal(map[channel.Key]channel.IndexFact{
-				index.Key():   facts[index.Key()],
-				data.Key():    {Key: data.Key(), Name: data.Handle},
-				virtual.Key(): {Key: virtual.Key(), Name: virtual.Handle, Virtual: true},
-				plain.Key():   facts[plain.Key()],
+				index.Key(): facts[index.Key()],
+				data.Key():  {Key: data.Key(), Name: data.Handle},
+				virtual.Key(): {
+					Key:     virtual.Key(),
+					Name:    virtual.Handle,
+					Virtual: true,
+				},
+				plain.Key(): facts[plain.Key()],
 			}))
 		})
 		It("Should change nothing for no keys", func(ctx SpecContext) {

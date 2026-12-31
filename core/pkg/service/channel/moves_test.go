@@ -120,7 +120,9 @@ var _ = Describe("Moves", func() {
 			SetGroup:   func(g group.Key) channel.Action { return set("group", g) },
 			SetProject: func(p project.Key) channel.Action { return set("project", p) },
 			SetName: func(name string) channel.Action {
-				return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
+				return channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				)
 			},
 			Resource: resource.TypeChannel,
 			HasGroup: func(

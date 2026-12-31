@@ -44,7 +44,7 @@ var _ = Describe("AwaitLists", Ordered, func() {
 	createReader := func(ctx SpecContext) (channel.Channel, arc.Arc) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

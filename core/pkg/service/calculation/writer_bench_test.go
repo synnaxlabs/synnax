@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
@@ -37,7 +36,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		b.Fatalf("failed to open status service: %v", err)
 	}
 	groups, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB:        node.DB,
+		DB: node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -67,7 +66,7 @@ func benchServices(b *testing.B) (*calculation.Service, *gorp.DB) {
 		}
 	})
 	input := channel.Channel{
-		Handle:     "bench_input",
+		Handle:   "bench_input",
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}

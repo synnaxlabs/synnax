@@ -62,7 +62,7 @@ var _ = Describe("Text holders", func() {
 		It("Should edit the text of an Arc and of a calculation on a rename of the "+
 			"channel that both read", func(ctx SpecContext) {
 			in := channel.Channel{
-				Handle:     "th_in",
+				Handle:   "th_in",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}
@@ -119,7 +119,7 @@ var _ = Describe("Text holders", func() {
 		) {
 			g := group.Group{Name: "th_folder", Scope: resource.TypeChannel}
 			ch := channel.Channel{
-				Handle:     "th_in",
+				Handle:   "th_in",
 				Virtual:  true,
 				DataType: telem.Float64T,
 			}

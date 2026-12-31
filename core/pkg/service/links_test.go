@@ -135,7 +135,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	createChannel := func(ctx SpecContext, c core) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -308,7 +308,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		old := openOld(ctx)
 		last := channel.Channel{
 			RawKey:   distchannel.NewKey(3, 9),
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

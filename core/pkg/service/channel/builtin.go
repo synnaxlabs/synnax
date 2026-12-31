@@ -102,7 +102,8 @@ func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 
 // Declare finds the channel with the handle of ch at the top level or creates ch there,
 // and makes its key a built-in channel when the transaction commits. A channel of that
-// handle at the top level, with the data type and virtual flag of ch, becomes the built-in,
+// handle at the top level, with the data type and virtual flag of ch, becomes the
+// built-in,
 // unless the holder of one of its uses computes it. Otherwise Declare gives that
 // channel the first free suffix (_2, _3) and writes a warning status for it. Before it
 // creates ch, it takes the handle from each other holder, as Vacate does.
@@ -183,7 +184,8 @@ func (w Writer) addBuiltin(key Key) {
 }
 
 // ChangeBuiltinHandle gives the virtual channel with the handle from at the top level
-// the handle next, so a built-in channel that changes its handle keeps its key. First it
+// the handle next, so a built-in channel that changes its handle keeps its key. First
+// it
 // takes next from each other holder, as Vacate does. It does nothing when no virtual
 // channel at the top level has the handle from. Call it before Declare declares next.
 func (w Writer) ChangeBuiltinHandle(ctx context.Context, from, next Handle) error {

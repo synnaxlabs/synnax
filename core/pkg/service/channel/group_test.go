@@ -37,7 +37,7 @@ var _ = Describe("Group", Ordered, func() {
 	create := func(ctx context.Context, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Group:    g,
 		}
@@ -87,7 +87,7 @@ var _ = Describe("Group", Ordered, func() {
 
 	It("Should reject a group that does not exist", func(ctx SpecContext) {
 		Expect(x.createMany(ctx, channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Group:    new(uuid.New()),
 		})).To(MatchError(ContainSubstring("does not exist")))

@@ -46,7 +46,7 @@ var _ = Describe("Channel reference breaker 3", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		ch := channel.Channel{
-			Handle:     "rb3_channel",
+			Handle:   "rb3_channel",
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}

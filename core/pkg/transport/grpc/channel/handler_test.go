@@ -142,7 +142,7 @@ var _ = Describe("Retrieve", func() {
 	) {
 		ch := channel.Channel{
 			Key:         1048577,
-			Handle:        "pressure",
+			Handle:      "pressure",
 			DataType:    telem.Float32T,
 			Virtual:     true,
 			Calculated:  true,

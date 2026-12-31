@@ -40,7 +40,7 @@ import (
 func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Handle:     "plotted_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
+		Handle:   "plotted_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
 		DataType: telem.Float64T,
 		Virtual:  true,
 	}

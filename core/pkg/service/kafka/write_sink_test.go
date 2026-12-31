@@ -72,7 +72,7 @@ var _ = Describe("Write task with targets", func() {
 	createVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     "cmd_" + uuid.New().String()[:8],
+			Handle:   "cmd_" + uuid.New().String()[:8],
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
@@ -136,7 +136,7 @@ var _ = Describe("Write task with targets", func() {
 	createFree := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     "free_" + uuid.New().String()[:8],
+			Handle:   "free_" + uuid.New().String()[:8],
 			DataType: telem.Float64T,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
@@ -196,7 +196,7 @@ var _ = Describe("Write task with targets", func() {
 	It("Should give the record of a virtual timestamp command the time it was produced",
 		func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     "cmd_" + uuid.New().String()[:8],
+				Handle:   "cmd_" + uuid.New().String()[:8],
 				DataType: telem.TimestampT,
 				Virtual:  true,
 			}
@@ -415,7 +415,7 @@ var _ = Describe("Write task with targets", func() {
 	It("Should send each command in the type it had at the start after a type change",
 		func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     "cmd_" + uuid.New().String()[:8],
+				Handle:   "cmd_" + uuid.New().String()[:8],
 				DataType: telem.Int32T,
 				Virtual:  true,
 			}

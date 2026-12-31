@@ -116,7 +116,7 @@ var _ = Describe("LSP", func() {
 	var ch channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Handle:     "api_lsp_ch",
+			Handle:   "api_lsp_ch",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

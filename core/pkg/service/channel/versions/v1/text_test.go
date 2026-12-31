@@ -112,7 +112,8 @@ var _ = Describe("CalculationTextMigration", func() {
 
 	It("Should write the new handle of a channel in a folder, whose path a later pass "+
 		"writes", func(ctx SpecContext) {
-		// "pt" reads the user's channel, the higher key, and the built-in of the name in
+		// "pt" reads the user's channel, the higher key, and the built-in of the name
+		// in
 		// its folder takes the name from it.
 		builtin := channel(1, "pt", &first)
 		builtin.Internal = true

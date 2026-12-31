@@ -307,7 +307,9 @@ func (a *Analyzer) AnalyzeExpression(
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
-			t, "the expression of calculated channel %q returns no value", output.Handle,
+			t,
+			"the expression of calculated channel %q returns no value",
+			output.Handle,
 		))
 		return AnalysisResult{
 			Deps: reads(aCtx, t),

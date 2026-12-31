@@ -35,7 +35,7 @@ var _ = Describe("Written", func() {
 	})
 	virtual := func() channel.Channel {
 		return channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}

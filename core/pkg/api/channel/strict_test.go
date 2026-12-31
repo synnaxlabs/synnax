@@ -168,7 +168,7 @@ var _ = Describe("Strict retrieve", func() {
 		func(ctx SpecContext) {
 			path, nested := shown.Name+"."+solo, shown.Name+"."+name
 			match := channel.Where{
-				Path: &filter.Set[string]{Eq: &path, In: []string{nested}},
+				Path:   &filter.Set[string]{Eq: &path, In: []string{nested}},
 				Handle: &filter.String{Eq: &top.Handle, In: []string{top.Handle}},
 				Key: &filter.Set[channel.Key]{
 					Eq: new(inHidden.Key()),
@@ -328,7 +328,7 @@ var _ = Describe("Strict retrieve", func() {
 			{},
 		}}),
 		Entry("a data type", channel.Where{
-			Handle:     &filter.String{In: []string{"x"}},
+			Handle:   &filter.String{In: []string{"x"}},
 			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
 		}),
 		Entry("a used filter in an or branch", channel.Where{Or: []channel.Where{
@@ -354,7 +354,7 @@ var _ = Describe("Strict retrieve", func() {
 			{And: []channel.Where{{Handle: &filter.String{In: []string{"x"}}}}},
 		}}),
 		Entry("an or beside another match", channel.Where{
-			Or:   []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
+			Or:     []channel.Where{{Handle: &filter.String{In: []string{"x"}}}},
 			Handle: &filter.String{In: []string{"y"}},
 		}),
 		Entry("an or beside a key", channel.Where{
@@ -483,7 +483,7 @@ func otherWhereFields() []TableEntry {
 // write past the writer.
 func storedChannel(name string, key channel.Key, g *group.Key) channel.Channel {
 	return channel.Channel{
-		Handle:     name,
+		Handle:   name,
 		RawKey:   channel.FreeKey + key,
 		DataType: telem.Float32T,
 		Virtual:  true,

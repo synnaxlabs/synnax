@@ -145,7 +145,11 @@ func virtuals(ctx context.Context, dt telem.DataType, count int) []channel.Chann
 	GinkgoHelper()
 	chs := make([]channel.Channel, count)
 	for i := range chs {
-		chs[i] = channel.Channel{Handle: UniqueChannelName(), DataType: dt, Virtual: true}
+		chs[i] = channel.Channel{
+			Handle:   UniqueChannelName(),
+			DataType: dt,
+			Virtual:  true,
+		}
 	}
 	commit(ctx, func(tx gorp.Tx) error {
 		return svcs.Channel.NewWriter(tx).CreateMany(ctx, &chs)
@@ -288,7 +292,7 @@ func settle(ctx context.Context) {
 		})
 		commit(ctx, func(tx gorp.Tx) error {
 			return svcs.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Int64T,
 				Virtual:  true,
 			})

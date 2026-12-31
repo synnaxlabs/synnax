@@ -149,7 +149,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 	It("Should keep the key on the read node and the write node of a channel that a "+
 		"graph reads and writes when the channel is deleted", func(ctx SpecContext) {
 		gone := channel.Channel{
-			Handle:     "kc5_gone",
+			Handle:   "kc5_gone",
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}

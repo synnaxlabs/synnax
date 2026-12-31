@@ -244,7 +244,7 @@ var _ = Describe("Restrict", func() {
 				Scope: resource.TypeChannel,
 			}
 			ch := channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -309,7 +309,7 @@ var _ = Describe("Restrict", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Handle:     channeltestutil.UniqueChannelName(),
+				Handle:   channeltestutil.UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}

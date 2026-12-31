@@ -492,14 +492,14 @@ var _ = Describe("Cutover", func() {
 				w := e.channels.NewWriter(tx)
 				for _, name := range []string{"A", "B"} {
 					idx := channel.Channel{
-						Handle:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: telem.TimestampT,
 					}
 					if err := w.Create(ctx, &idx); err != nil {
 						return err
 					}
 					data := channel.Channel{
-						Handle:     channeltestutil.UniqueChannelName(),
+						Handle:   channeltestutil.UniqueChannelName(),
 						DataType: telem.Float64T,
 					}
 					if err := w.Create(ctx, &data); err != nil {
@@ -510,7 +510,7 @@ var _ = Describe("Cutover", func() {
 					keys[strings.ToLower(name)] = data.Key()
 				}
 				virt := channel.Channel{
-					Handle:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

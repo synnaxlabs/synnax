@@ -97,7 +97,9 @@ var _ = Describe("ConvertGraph", func() {
 			},
 		})
 		Expect(convert(ctx, &a)).To(Succeed())
-		Expect(rawOf(a)).To(Equal(folder + "." + src.Handle + " -> " + dst.Handle + "\n"))
+		Expect(
+			rawOf(a),
+		).To(Equal(folder + "." + src.Handle + " -> " + dst.Handle + "\n"))
 	})
 
 	It("Should write a comparison with a wired constant that sets a status",

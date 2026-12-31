@@ -20,7 +20,8 @@ const PathSeparator = '.'
 // reservedPath is the path that a write gives the time of its channels under.
 const reservedPath = "time"
 
-// checkPath returns a validation error when a channel cannot take the handle h in the folder
+// checkPath returns a validation error when a channel cannot take the handle h in the
+// folder
 // g,
 // or at the top level when g is nil. A stored channel keeps a path that it refuses.
 func checkPath(g *group.Key, h Handle) error {

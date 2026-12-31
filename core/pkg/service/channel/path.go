@@ -173,7 +173,8 @@ type top struct {
 	place  group.Sibling
 }
 
-// topsAt returns the entry that holds the handle name at the top of each unit that r reads, as
+// topsAt returns the entry that holds the handle name at the top of each unit that r
+// reads, as
 // snap sees it.
 func (r Retrieve) topsAt(
 	ctx context.Context,
@@ -279,7 +280,8 @@ func (s *Service) VacantPlace(
 	return p, true, nil
 }
 
-// FreeHandle returns the handle that a new channel can take in place p of project, or of
+// FreeHandle returns the handle that a new channel can take in place p of project, or
+// of
 // Global when project is nil: the handle of p, or that handle with _2, _3, and so on
 // when a channel, folder, or tombstone holds it. It steps over the handles of promised.
 func (s *Service) FreeHandle(
@@ -446,11 +448,14 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
 // allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
-// handles of the folders from the top level down and the handle of the channel, joined by
+// handles of the folders from the top level down and the handle of the channel, joined
+// by
 // '.', so a path with no '.' is a channel at the top level. The top level is the one of
-// Global and of project, or of every project when project is nil. A channel that allowed refuses is missing, and so is a path through a
+// Global and of project, or of every project when project is nil. A channel that
+// allowed refuses is missing, and so is a path through a
 // folder that it refuses. The first missing path returns a query.ErrNotFound error that
-// names the paths of the channels of its last handle that the subject can see. A path at
+// names the paths of the channels of its last handle that the subject can see. A path
+// at
 // which the subject can see channels in several projects returns a
 // query.ErrMultipleFound error that names those projects.
 func (s *Service) KeysByPaths(
@@ -488,7 +493,8 @@ func (s *Service) KeysByPaths(
 }
 
 // notFound returns the query.ErrNotFound error of path, which names the path and the
-// project of each channel of its last handle that a subject that allowed accepts can see.
+// project of each channel of its last handle that a subject that allowed accepts can
+// see.
 func (s *Service) notFound(
 	ctx context.Context,
 	snap gorp.Snapshot,

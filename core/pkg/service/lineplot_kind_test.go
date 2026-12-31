@@ -36,7 +36,7 @@ var _ = Describe("Line plot x1 kind at start", func() {
 		db := node.DB
 		first := MustSucceed(svclayer.Open(ctx, node))
 		base := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

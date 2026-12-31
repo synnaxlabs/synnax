@@ -45,14 +45,14 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		channelSvc = OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		data = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -63,7 +63,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			return nil
 		})).To(Succeed())
 		virtual = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

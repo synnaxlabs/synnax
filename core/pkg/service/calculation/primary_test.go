@@ -43,7 +43,7 @@ var _ = Describe("Stored samples of an input", func() {
 	create := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: dataType,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &ch)
@@ -104,12 +104,12 @@ var _ = Describe("Stored samples of an input", func() {
 	storedIndex := func(ctx SpecContext, n int) channel.Channel {
 		GinkgoHelper()
 		index := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &index)
 		data := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &data)
@@ -596,7 +596,7 @@ var _ = Describe("Stored samples of an input", func() {
 
 	It("Should return no sample for a virtual channel", func(ctx SpecContext) {
 		virtual := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

@@ -97,14 +97,14 @@ var _ = Describe("Migrations", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(migrated).To(ConsistOf(
 			v3.Channel{
-				RawKey:      1<<20 | 2,
-				Handle:        "ai_0",
-				DataType:    telem.Float32T,
-				Group:       &g,
+				RawKey:   1<<20 | 2,
+				Handle:   "ai_0",
+				DataType: telem.Float32T,
+				Group:    &g,
 			},
 			v3.Channel{
 				RawKey:   channel.NewKey(node.KeyFree, 3),
-				Handle:     "doubled",
+				Handle:   "doubled",
 				DataType: telem.Float64T,
 				Virtual:  true,
 			},

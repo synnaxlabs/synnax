@@ -43,7 +43,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		))
 		sent := channel.Channel{Handle: "sent", DataType: telem.TimestampT}
 		trigger := channel.Channel{
-			Handle:     "trigger",
+			Handle:   "trigger",
 			DataType: telem.Uint8T,
 			Virtual:  true,
 		}

@@ -304,7 +304,7 @@ var _ = Describe("Projects", func() {
 		It("Should create a channel at the top of a project", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			res := MustSucceed(create(ctx, apichannel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand3.Key,
@@ -322,7 +322,7 @@ var _ = Describe("Projects", func() {
 		) {
 			name := UniqueChannelName()
 			Expect(create(ctx, apichannel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Project:  &stand4.Key,

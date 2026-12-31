@@ -87,7 +87,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 				parent = CreateFolder(ctx, db, groupSvc, UniqueChannelName()).Key
 			}
 			held := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &parent,
@@ -137,7 +137,9 @@ var _ = Describe("Folders that hold a built-in name", func() {
 		Expect(declare(ctx, &again)).To(Succeed())
 		Expect(again.Key()).To(Equal(ch.Key()))
 		Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle + "_2"))
-		Expect(warnings(ctx, "Changed handle of folder", top.Handle+"_2")).To(HaveLen(1))
+		Expect(
+			warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+		).To(HaveLen(1))
 		Expect(warnings(ctx, "Changed handle of folder", top.Handle+"_3")).To(BeEmpty())
 	})
 
@@ -153,12 +155,16 @@ var _ = Describe("Folders that hold a built-in name", func() {
 				return end(tx)
 			})).To(MatchError(errRollback))
 			Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle))
-			Expect(warnings(ctx, "Changed handle of folder", top.Handle+"_2")).To(BeEmpty())
+			Expect(
+				warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+			).To(BeEmpty())
 			again := builtin(top.Handle)
 			Expect(declare(ctx, &again)).To(Succeed())
 			Expect(svc.IsBuiltin(again.Key())).To(BeTrue())
 			Expect(folderHandle(ctx, top.Key)).To(Equal(top.Handle + "_2"))
-			Expect(warnings(ctx, "Changed handle of folder", top.Handle+"_2")).To(HaveLen(1))
+			Expect(
+				warnings(ctx, "Changed handle of folder", top.Handle+"_2"),
+			).To(HaveLen(1))
 		},
 		Entry("when the transaction returns an error", bodyFails),
 		Entry("when a later hook fails the commit", laterHookFails),

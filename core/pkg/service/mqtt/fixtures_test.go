@@ -447,7 +447,7 @@ func createChannels(
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dt,
 		}
 	}
@@ -463,7 +463,7 @@ func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Chan
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dt,
 			Virtual:  true,
 			RawKey:   channel.FreeKey,

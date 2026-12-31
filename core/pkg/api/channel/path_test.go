@@ -40,7 +40,7 @@ var _ = Describe("Paths", func() {
 		hidden = group.Group{Name: hidDir, Scope: resource.TypeChannel}
 		virtual := func(g *group.Key) channel.Channel {
 			return channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -87,7 +87,12 @@ var _ = Describe("Paths", func() {
 	}
 	byKeys := func(ctx SpecContext) *channel.Where {
 		return &channel.Where{Key: &filter.Set[channel.Key]{In: []channel.Key{
-			keyOf(ctx, atTop.Handle), keyOf(ctx, inShown.Handle), keyOf(ctx, inHidden.Handle),
+			keyOf(
+				ctx,
+				atTop.Handle,
+			),
+			keyOf(ctx, inShown.Handle),
+			keyOf(ctx, inHidden.Handle),
 		}}}
 	}
 

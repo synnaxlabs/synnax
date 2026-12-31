@@ -88,7 +88,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	createShown := func(ctx SpecContext, g group.Group, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     name,
+			Handle:   name,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -251,7 +251,8 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		renameOnto := func(ctx SpecContext, ch channel.Channel, name string) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).ChangeHandle(ctx, ch.Key(), name, false)
+				return layer.Channel.NewWriter(tx).
+					ChangeHandle(ctx, ch.Key(), name, false)
 			})).To(Succeed())
 		}
 
@@ -279,7 +280,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
 			live := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -304,7 +305,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	) (channel.Channel, schematic.Schematic) {
 		GinkgoHelper()
 		dead := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -346,7 +347,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolder(ctx)
 		dead, sch := deleteInSchematic(ctx, g)
 		live := channel.Channel{
-			Handle:     dead.Handle,
+			Handle:   dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -364,7 +365,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			create := func(name string) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Group:    &g.Key,
@@ -414,7 +415,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		create := func(ctx SpecContext, g *group.Key, name string) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    g,
@@ -555,7 +556,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			})
 			deleteAll(ctx, x)
 			index := channel.Channel{
-				Handle:     x.Handle,
+				Handle:   x.Handle,
 				DataType: telem.TimestampT,
 				Group:    &g.Key,
 			}
@@ -657,7 +658,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	) (channel.Channel, schematic.Schematic) {
 		GinkgoHelper()
 		dead := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -750,7 +751,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			nodeOf, commandOf := command(ctx)
 			dead, sch := deleteWith(ctx, g, nodeOf)
 			live := channel.Channel{
-				Handle:     dead.Handle,
+				Handle:   dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -818,7 +819,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolder(ctx)
 		dead, sch := deleteWith(ctx, g, button)
 		live := channel.Channel{
-			Handle:     dead.Handle,
+			Handle:   dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -853,7 +854,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		"button's command as kept", func(ctx SpecContext) {
 		g := createFolder(ctx)
 		dead := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -875,7 +876,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
 		live := channel.Channel{
-			Handle:     dead.Handle,
+			Handle:   dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -900,7 +901,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		g := createFolderIn(ctx, &p)
 		dead, sch := deleteInSchematic(ctx, p)
 		live := channel.Channel{
-			Handle:     dead.Handle,
+			Handle:   dead.Handle,
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &g.Key,
@@ -924,7 +925,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: dt,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -1181,7 +1182,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			channels := make([]channel.Channel, len(names))
 			for i, name := range names {
 				channels[i] = channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					DataType: telem.Float64T,
 					Virtual:  true,
 					Group:    g,

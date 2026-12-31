@@ -39,12 +39,14 @@ type keepChange struct {
 var (
 	keepRename = keepChange{
 		dispatch: func(_ group.Group, name string) channel.Action {
-			return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name})
+			return channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: name},
+			)
 		},
 		impact: func(ch channel.Channel, _ group.Group, name string) apiimpact.Change {
 			return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 				Channel: ch.Key(),
-				Handle:    name,
+				Handle:  name,
 			}}
 		},
 	}
@@ -80,7 +82,7 @@ var _ = Describe(
 					Scope: resource.TypeChannel,
 				}
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

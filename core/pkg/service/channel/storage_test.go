@@ -201,7 +201,7 @@ var _ = Describe("Storage", func() {
 			"above each key that its records and storage hold",
 			func(ctx SpecContext, recorded, stored channel.Key) {
 				createStored(ctx, node.DB, channel.Channel{
-					Handle:     channeltestutil.UniqueChannelName(),
+					Handle:   channeltestutil.UniqueChannelName(),
 					RawKey:   recorded,
 					DataType: telem.Float64T,
 				})

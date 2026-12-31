@@ -77,7 +77,7 @@ var _ = Describe(
 			GinkgoHelper()
 			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			dead := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -95,7 +95,7 @@ var _ = Describe(
 				return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 			})).To(Succeed())
 			live := channel.Channel{
-				Handle:     dead.Handle,
+				Handle:   dead.Handle,
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,

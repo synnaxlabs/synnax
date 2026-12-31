@@ -38,7 +38,8 @@ var _ = Describe("Folder", func() {
 		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 
-	It("Should open after a user changes the handle of the folder and gives a root channel the handle metrics",
+	It(
+		"Should open after a user changes the handle of the folder and gives a root channel the handle metrics",
 		func(ctx SpecContext) {
 			folder := MustSucceed(
 				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
@@ -49,7 +50,7 @@ var _ = Describe("Folder", func() {
 					return err
 				}
 				ch := channel.Channel{
-					Handle:     "metrics",
+					Handle:   "metrics",
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

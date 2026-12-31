@@ -102,7 +102,7 @@ var _ = Describe("Unit", func() {
 			AuthedCtx(ctx, u),
 			apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
-					Handle:     stored.Handle,
+					Handle:   stored.Handle,
 					DataType: telem.Float32T,
 					Virtual:  true,
 					Unit:     "bar",

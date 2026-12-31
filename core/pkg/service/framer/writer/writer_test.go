@@ -82,7 +82,7 @@ var _ = Describe("Writer", func() {
 	createVirtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Int64T,
 			Virtual:  true,
 		}
@@ -514,7 +514,7 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				n, channels, writers := openServices(ctx)
 				free := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Int64T,
 				}
 				Create(ctx, n.DB, channels, &free)
@@ -550,7 +550,7 @@ var _ = Describe("Writer", func() {
 			"channel", func(ctx SpecContext) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
 			Create(ctx, n.DB, channels, &free)
@@ -573,7 +573,7 @@ var _ = Describe("Writer", func() {
 			"channel, so that late data lands", func(ctx SpecContext, autoCommit bool) {
 			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Int64T,
 			}
 			Create(ctx, n.DB, channels, &free)
@@ -679,12 +679,12 @@ var _ = Describe("Writer", func() {
 			) {
 				n, channels, writers := openServices(ctx)
 				idx := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.TimestampT,
 					Virtual:  virtual,
 				}
 				data := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  virtual,
 				}
@@ -1010,7 +1010,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a video sample with no valid header", func(ctx SpecContext) {
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.VideoT,
 				Virtual:  true,
 			}
@@ -1115,7 +1115,7 @@ var _ = Describe("Writer", func() {
 			"Should stamp alignments on free writes and stream them through the relay",
 			func(ctx SpecContext) {
 				dataCh := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					RawKey:   channel.FreeKey,
 					Virtual:  true,
@@ -1168,7 +1168,7 @@ var _ = Describe("Writer", func() {
 			GinkgoHelper()
 			idxCh := createStored(ctx, telem.TimestampT)
 			outCh := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				RawKey:   channel.FreeKey,
 				Virtual:  true,

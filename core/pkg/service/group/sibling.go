@@ -24,11 +24,13 @@ import (
 )
 
 // Sibling is the place of a record or a group: its name or its handle in the group with
-// key Parent, or at the top of a tree when Parent is the zero key. A scope has one global tree and
+// key Parent, or at the top of a tree when Parent is the zero key. A scope has one
+// global tree and
 // one for each project, and the device scope has one for each rack. A name at the top
 // of the global tree is at the top of no project. A namespaced scope keeps the Sibling
 // of each handle unique among its records and its groups, and its names can repeat. Any
-// other scope keeps the Sibling of each name and of each handle unique among its groups,
+// other scope keeps the Sibling of each name and of each handle unique among its
+// groups,
 // and NewNameIndex keeps it unique among the records of one space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
@@ -333,7 +335,8 @@ func (s *Service) NumberDuplicateNames(
 }
 
 // CheckRename returns the error that Writer.Rename of the group key to name returns for
-// a name that a group beside the group holds, as seen by snap. It returns nil for a name whose holder allowed
+// a name that a group beside the group holds, as seen by snap. It returns nil for a
+// name whose holder allowed
 // refuses, so that its answer names no record that the caller cannot see. A nil allowed
 // accepts each record.
 func (s *Service) CheckRename(

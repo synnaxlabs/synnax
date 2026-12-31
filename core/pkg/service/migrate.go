@@ -232,7 +232,8 @@ func storedArcSymbols() []*symbol.Symbol {
 	)
 }
 
-// moduleClashMigration changes the handle of each top-level channel folder through which
+// moduleClashMigration changes the handle of each top-level channel folder through
+// which
 // a stored Arc reads a module member: the folder has the handle of the module and holds
 // a channel with the handle of the member, so the path would also name the member. The
 // folder takes the first free suffix among the top-level channels and folders. It runs

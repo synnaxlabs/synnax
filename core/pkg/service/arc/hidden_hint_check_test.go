@@ -62,7 +62,7 @@ var _ = Describe("Check: the stored compile hint of a misspelled channel name", 
 	misspelled := func(ctx SpecContext) (string, string) {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     "hidden_hint_" + strings.ToLower(rand.Text()),
+			Handle:   "hidden_hint_" + strings.ToLower(rand.Text()),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

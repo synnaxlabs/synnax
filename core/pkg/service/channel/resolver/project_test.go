@@ -102,7 +102,7 @@ var _ = Describe("Readers in projects", Ordered, func() {
 		ctx SpecContext,
 	) {
 		top := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Project:  stand3,

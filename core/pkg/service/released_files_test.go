@@ -80,7 +80,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			for key := first; key <= last; key++ {
 				ch := channel.Channel{
 					RawKey:   key,
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}

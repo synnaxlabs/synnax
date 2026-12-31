@@ -32,7 +32,7 @@ var _ = Describe("Dispatch text checks", func() {
 		func(ctx SpecContext, act func(ch channel.Channel) channel.Action) {
 			g := createChannelGroup(ctx, UniqueChannelName())
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -75,7 +75,9 @@ var _ = Describe("Dispatch text checks", func() {
 			Expect(src.Source).To(Equal(raw))
 		},
 		Entry("a rename to its own name", func(ch channel.Channel) channel.Action {
-			return channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle})
+			return channel.NewSetAction(
+				channel.SetPayload{Path: []string{"handle"}, Value: ch.Handle},
+			)
 		}),
 		Entry("a move to its own folder", func(ch channel.Channel) channel.Action {
 			return channel.NewSetAction(channel.SetPayload{

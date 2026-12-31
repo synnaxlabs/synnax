@@ -248,7 +248,7 @@ var _ = Describe("NewLSP", func() {
 		).To(ContainSubstring("undefined symbol"))
 
 		ch := channel.Channel{
-			Handle:     "test_lsp_channel",
+			Handle:   "test_lsp_channel",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
@@ -269,7 +269,7 @@ var _ = Describe("NewLSP", func() {
 			return groupSvc.NewWriter(tx).Create(ctx, &folder)
 		})).To(Succeed())
 		ch := channel.Channel{
-			Handle:     "lsp_pt",
+			Handle:   "lsp_pt",
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &folder.Key,
@@ -304,12 +304,12 @@ var _ = Describe("NewLSP", func() {
 		var visible, hidden channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			visible = channel.Channel{
-				Handle:     "lsp_visible_ch",
+				Handle:   "lsp_visible_ch",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
 			hidden = channel.Channel{
-				Handle:     "lsp_hidden_ch",
+				Handle:   "lsp_hidden_ch",
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
@@ -529,7 +529,7 @@ var _ = Describe("Channel names", func() {
 	var ch channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		ch = channel.Channel{
-			Handle:     "new_root_ch",
+			Handle:   "new_root_ch",
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}

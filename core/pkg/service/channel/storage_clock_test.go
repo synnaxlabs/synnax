@@ -83,7 +83,7 @@ var _ = Describe("The end of a clock", func() {
 		cfg, _ = serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ix := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		data := []channel.Channel{
@@ -391,11 +391,11 @@ var _ = Describe("Recorded clocks", func() {
 	create := func(ctx context.Context, svc *channel.Service) (index, data channel.Key) {
 		GinkgoHelper()
 		ix := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
 		}
 		d := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			DataType: telem.Float64T,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -540,7 +540,7 @@ var _ = Describe("Recorded clocks", func() {
 		)).To(Equal([]cesium.ChannelKey{uint32(fresh)}))
 		// The record of the clock goes past the service, and before Run starts.
 		record := channel.Channel{
-			Handle:     channeltestutil.UniqueChannelName(),
+			Handle:   channeltestutil.UniqueChannelName(),
 			RawKey:   fresh,
 			DataType: telem.TimestampT,
 		}

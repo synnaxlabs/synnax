@@ -101,7 +101,7 @@ var _ = Describe("Service", func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
+			DB: db,
 		}))
 		channels = OpenService(ctx, node, statuses, groups)
 		enumerations = MustOpen(enumeration.OpenService(
@@ -316,7 +316,7 @@ var _ = Describe("Service", func() {
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -991,7 +991,7 @@ var _ = Describe("Service", func() {
 			)
 			ic = icd.ICD{Name: "Plant", Messages: []icd.Message{setpoint}}
 			value = channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float64T,
 				Virtual:  true,
 			}
@@ -1449,7 +1449,7 @@ var _ = Describe("Service", func() {
 			ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
 			chs = lo.Times(2, func(int) channel.Channel {
 				return channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}

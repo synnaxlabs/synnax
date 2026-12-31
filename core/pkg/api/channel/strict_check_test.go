@@ -66,7 +66,7 @@ var _ = Describe("Strict retrieve check", func() {
 	It("Should refuse an or inside a branch of the or", func(ctx SpecContext) {
 		Expect(retrieve(ctx, &channel.Where{Or: []channel.Where{{
 			Handle: &filter.String{In: []string{"x"}},
-			Or:   []channel.Where{{Handle: &filter.String{In: []string{"y"}}}},
+			Or:     []channel.Where{{Handle: &filter.String{In: []string{"y"}}}},
 		}}})).Error().To(refused)
 	})
 })

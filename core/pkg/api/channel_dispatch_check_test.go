@@ -32,7 +32,7 @@ var _ = Describe("Channel dispatch text checks", func() {
 	createData := func(ctx SpecContext, g *group.Key) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    g,
@@ -65,7 +65,9 @@ var _ = Describe("Channel dispatch text checks", func() {
 		return apichannel.DispatchRequest{
 			Key: key,
 			Actions: []channel.Action{
-				channel.NewSetAction(channel.SetPayload{Path: []string{"handle"}, Value: name}),
+				channel.NewSetAction(
+					channel.SetPayload{Path: []string{"handle"}, Value: name},
+				),
 			},
 		}
 	}

@@ -230,7 +230,7 @@ func indexSymbol(name string, key channel.Key) *symbol.Symbol {
 func indexChannel(clock channel.RetiredClock) channel.Channel {
 	return channel.Channel{
 		RawKey:   clock.Key,
-		Handle:     clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
+		Handle:   clock.Path[strings.LastIndexByte(clock.Path, channel.PathSeparator)+1:],
 		DataType: telem.TimestampT,
 	}
 }

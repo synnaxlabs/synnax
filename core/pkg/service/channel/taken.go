@@ -20,9 +20,11 @@ import (
 )
 
 // CheckMove returns the error that a write returns when it moves each channel of keys
-// to the folder and the project that next returns for it, for a handle that a channel or
+// to the folder and the project that next returns for it, for a handle that a channel
+// or
 // a folder there holds, or that two of the channels share, as seen by snap. It passes
-// over a handle whose holder allowed refuses, so that its answer names no record that the
+// over a handle whose holder allowed refuses, so that its answer names no record that
+// the
 // caller cannot see. A nil allowed accepts each record.
 func (s *Service) CheckMove(
 	ctx context.Context,

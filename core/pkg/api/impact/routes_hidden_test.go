@@ -347,7 +347,7 @@ var _ = Describe(
 				))
 				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
 					Channel: live.Key(),
-					Handle:    name,
+					Handle:  name,
 				}}
 				Expect(plan(
 					AuthedCtx(ctx, u),
@@ -431,7 +431,11 @@ var _ = Describe(
 				case apiimpact.EditChannelChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.ChangeHandle(v.Channel, v.Handle), nil, opts,
+							ctx,
+							db,
+							layer.Tree.ChangeHandle(v.Channel, v.Handle),
+							nil,
+							opts,
 						),
 					)
 				case apiimpact.MoveChannelsChange:
@@ -443,7 +447,11 @@ var _ = Describe(
 				case apiimpact.EditGroupChange:
 					p = MustSucceed(
 						layer.Tree.Plan(
-							ctx, db, layer.Tree.ChangeGroupHandle(v.Group, v.Handle), nil, opts,
+							ctx,
+							db,
+							layer.Tree.ChangeGroupHandle(v.Group, v.Handle),
+							nil,
+							opts,
 						),
 					)
 				case apiimpact.MoveGroupsChange:
@@ -510,7 +518,7 @@ var _ = Describe(
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditChannelChange{
 							Channel: x.ch.Key(),
-							Handle:    x.ch.Handle + "_renamed",
+							Handle:  x.ch.Handle + "_renamed",
 						}}
 					},
 				),
@@ -532,8 +540,8 @@ var _ = Describe(
 				Entry("for a rename of a folder in the folder",
 					func(x fixture) apiimpact.Change {
 						return apiimpact.Change{Variant: apiimpact.EditGroupChange{
-							Group: x.g.Key,
-							Handle:  x.g.Name + "_renamed",
+							Group:  x.g.Key,
+							Handle: x.g.Name + "_renamed",
 						}}
 					},
 				),

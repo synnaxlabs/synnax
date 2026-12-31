@@ -140,9 +140,12 @@ func (p *Provider) PublishTable[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	f := &tableFeed[K, E]{
-		cfg:          cfg,
-		L:            p.cfg.L,
-		del:          channel.Channel{Handle: cfg.DeleteName, DataType: keyDataType[K]()},
+		cfg: cfg,
+		L:   p.cfg.L,
+		del: channel.Channel{
+			Handle:   cfg.DeleteName,
+			DataType: keyDataType[K](),
+		},
 		setChecks:    newCommitChecks(p.checkCommits),
 		deleteChecks: newCommitChecks(p.checkCommits),
 	}
@@ -260,7 +263,10 @@ func (f *tableFeed[K, E]) checkDelete(
 	if f.del.DataType.IsVariable() {
 		value, n := telem.UnmarshalVariableSample(sample)
 		if n != len(sample) {
-			f.L.DPanic("a delete is not one sample", zap.String("channel", f.del.Handle))
+			f.L.DPanic(
+				"a delete is not one sample",
+				zap.String("channel", f.del.Handle),
+			)
 			return
 		}
 		sample = value

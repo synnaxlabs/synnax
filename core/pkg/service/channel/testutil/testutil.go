@@ -29,7 +29,10 @@ func UniqueChannelName() string {
 
 // Names returns the handles of channels, in order.
 func Names(channels []channel.Channel) []channel.Handle {
-	return lo.Map(channels, func(c channel.Channel, _ int) channel.Handle { return c.Handle })
+	return lo.Map(
+		channels,
+		func(c channel.Channel, _ int) channel.Handle { return c.Handle },
+	)
 }
 
 // CreateVirtual creates count virtual channels with unique names through svc in db and
@@ -43,7 +46,7 @@ func CreateVirtual(
 	channels := make([]channel.Channel, count)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}

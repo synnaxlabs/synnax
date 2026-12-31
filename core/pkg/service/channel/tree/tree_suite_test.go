@@ -78,7 +78,7 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	e := env{db: DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))}
 	StartRun(e.db.Run)
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        e.db,
+		DB: e.db,
 		// channels and rules open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(

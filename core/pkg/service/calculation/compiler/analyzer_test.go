@@ -60,7 +60,7 @@ type formula struct {
 
 func (f formula) output() channel.Channel {
 	return channel.Channel{
-		Handle:   f.Name,
+		Handle: f.Name,
 		RawKey: f.RawKey,
 	}
 }

@@ -80,23 +80,27 @@ var _ = Describe("Resources", func() {
 		).To(Equal([]resource.ID{named}))
 	})
 
-	It("Should not let a built-in channel whose handle matches every word leave out the "+
-		"channels that match only some words", func(ctx SpecContext) {
-		// The handle of the built-in matches both words within one edit, so it ranks
-		// below the channel whose name matches both words exactly.
-		create(ctx, "quokkx_wombax", true)
-		createChannel(
-			ctx,
-			channel.Channel{Handle: "koala_marker", Name: "quokka wombat"},
-			false,
-		)
-		quokka := create(ctx, "quokka", false)
-		Expect(MustSucceed(svc.Resources().Search(
-			ctx,
-			db,
-			search.Query[resource.ID]{Term: "quokka wombat", Limit: 1},
-		)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
-	})
+	It(
+		"Should not let a built-in channel whose handle matches every word leave out the "+
+			"channels that match only some words",
+		func(ctx SpecContext) {
+			// The handle of the built-in matches both words within one edit, so it
+			// ranks
+			// below the channel whose name matches both words exactly.
+			create(ctx, "quokkx_wombax", true)
+			createChannel(
+				ctx,
+				channel.Channel{Handle: "koala_marker", Name: "quokka wombat"},
+				false,
+			)
+			quokka := create(ctx, "quokka", false)
+			Expect(MustSucceed(svc.Resources().Search(
+				ctx,
+				db,
+				search.Query[resource.ID]{Term: "quokka wombat", Limit: 1},
+			)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
+		},
+	)
 
 	It(
 		"Should list each channel by its name, but no built-in one",
@@ -219,7 +223,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should correctly return the resource.ID for the specified channel",
 			func(ctx SpecContext) {
 				ch := &channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
@@ -235,7 +239,7 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should include the policy for concurrent writes",
 			func(virtual bool, want control.Concurrency) {
 				ch := channel.Channel{
-					Handle:     "payload",
+					Handle:   "payload",
 					DataType: telem.Float64T,
 					Virtual:  virtual,
 				}
@@ -259,12 +263,12 @@ var _ = Describe("Resource", Ordered, func() {
 			"Should return the channels whose name matches the term",
 			func(ctx SpecContext) {
 				inlet := channel.Channel{
-					Handle:     "turbopump_inlet_pressure",
+					Handle:   "turbopump_inlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
 				outlet := channel.Channel{
-					Handle:     "turbopump_outlet_pressure",
+					Handle:   "turbopump_outlet_pressure",
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}

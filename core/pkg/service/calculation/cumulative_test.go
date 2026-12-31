@@ -63,7 +63,7 @@ var _ = Describe("Cumulative", func() {
 	create := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: dataType,
 			Virtual:  true,
 		}

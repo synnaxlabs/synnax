@@ -100,7 +100,8 @@ type Input struct {
 	// Calculation is the calculation to create. When its output is 0, the create makes
 	// a virtual output for it, typed by its expression.
 	Calculation calculation.Calculation `json:"calculation" msgpack:"calculation"`
-	// Handle is the handle of the output to make, or empty to make it from Name. Set one
+	// Handle is the handle of the output to make, or empty to make it from Name. Set
+	// one
 	// of the two when, and only when, the output of Calculation is 0.
 	Handle channel.Handle `json:"handle" msgpack:"handle"`
 	// Name is the name of the output to make.

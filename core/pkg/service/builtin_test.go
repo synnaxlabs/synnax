@@ -72,7 +72,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		})).To(Succeed())
 		output := outputs[0]
 		builtin := channel.Channel{
-			Handle:     output.Handle,
+			Handle:   output.Handle,
 			DataType: output.DataType,
 			Virtual:  true,
 		}
@@ -88,7 +88,11 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
-		held := channel.Channel{Handle: "written", DataType: telem.Uint8T, Virtual: true}
+		held := channel.Channel{
+			Handle:   "written",
+			DataType: telem.Uint8T,
+			Virtual:  true,
+		}
 		proj := project.Project{Name: "Writers"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := l.Channel.NewWriter(tx).Create(ctx, &held); err != nil {
@@ -111,7 +115,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			return l.Schematic.NewWriter(tx).Create(ctx, &sch)
 		})).To(Succeed())
 		builtin := channel.Channel{
-			Handle:     held.Handle,
+			Handle:   held.Handle,
 			DataType: held.DataType,
 			Virtual:  true,
 		}

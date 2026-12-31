@@ -750,7 +750,7 @@ var _ = Describe("Runner", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
