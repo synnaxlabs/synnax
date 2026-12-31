@@ -25,7 +25,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -420,5 +420,31 @@ describe("Channel.Chooser", () => {
     await waitFor(() =>
       expect(namesOfLines()).toEqual(["All channels", valve.name, pressure.name]),
     );
+  });
+
+  it("should say why it has no sizes, and read them again on a click", async () => {
+    const { all } = await createStand();
+    let fails = true;
+    failRequests(
+      client,
+      (target) => fails && target === "/frame/disk-usage",
+      new Error("the records are gone"),
+    );
+    await renderChooser({ of: all, sized: true });
+    const failed = await screen.findByRole("button", { name: /Name/ });
+    await waitFor(() => expect(failed.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.pointerOver(failed, { pointerType: "mouse" });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(
+      within(tooltip).getByText(
+        "Failed to read the sizes. Click to try again. The records are gone",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No data")).toBeNull();
+    fails = false;
+    fireEvent.click(failed);
+    expect(await screen.findAllByText("No data")).not.toHaveLength(0);
+    fireEvent.click(screen.getByText("Name"));
+    expect(await screen.findByText("Largest first")).toBeTruthy();
   });
 });

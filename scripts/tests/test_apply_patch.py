@@ -302,6 +302,20 @@ class TestDeliverThenApply:
         moved = git(setup.origin, "show", f"{branch}:.github/workflows/x.yaml")
         assert moved == LONG.replace("line", "step").strip()
 
+    def test_should_keep_bytes_that_are_not_utf8(
+        self,
+        setup: Setup,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_home: tuple[Path, Path],
+    ) -> None:
+        script = "printf '# \\302\\t\\211\\n' > .github/workflows/ci.yaml"
+        self.deliver(setup, tmp_path, monkeypatch, gpg_home[1], script)
+        assert main(["77", "5", "--yes"]) == 0
+        path = "agent/held-77:.github/workflows/ci.yaml"
+        blob = subprocess.check_output(["git", "show", path], cwd=setup.origin)
+        assert blob == b"# \xc2\t\x89\n"
+
     def test_should_push_the_held_files_to_the_branch_of_the_pr(
         self,
         setup: Setup,

@@ -125,17 +125,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var devices []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "ethercat"), nil
-					})),
-				&devices,
-			).Exec(ctx, tx); err != nil {
+			devices, err := cfg.Legacy.RetrieveMake(ctx, tx, "ethercat")
+			if err != nil {
 				return err
 			}
 			var renames device.Renames

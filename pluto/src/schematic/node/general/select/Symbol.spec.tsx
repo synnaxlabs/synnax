@@ -8,8 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newVirtualChannel,
+  SyntheticCore,
+} from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
+import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -123,6 +128,31 @@ describe("Select.Symbol with a live state", () => {
     const { getByText } = await renderSample(sample);
     getByText(String(faded));
   });
+
+  it.each(["commandChannel", "stateChannel"] as const)(
+    "should show the option that a float32 names on the %s",
+    async (field) => {
+      const now = TimeStamp.now();
+      const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+      const [{ key }] = core.data;
+      core.advance(TimeSpan.SECOND);
+      const [sample] = core.readLatest([key], 1).get(key).series;
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Primed", Number(sample.asString(-1))),
+      ]);
+      const FeedWrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
+        telemFactories: [telemTest.createRemoteFactory(core)],
+        controlled: true,
+        renderContext: canvasTest.record(),
+      });
+      const channels = { commandChannel: 0, stateChannel: 0, [field]: key };
+      const node = createNode(undefined, { ...channels, enumeration });
+      const { findByText } = renderNode(FeedWrapper, node);
+      expect(await findByText("Primed")).toBeTruthy();
+    },
+  );
 
   it.each([
     ["show", 3, 1],
