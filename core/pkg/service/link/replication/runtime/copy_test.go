@@ -11,6 +11,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -1807,7 +1808,9 @@ var _ = Describe("Copy", func() {
 			Eventually(here.writerOf).WithArguments(ctx, other, keys[0]).
 				WithTimeout(10 * time.Second).
 				Should(BeEmpty())
+			fmt.Println("TRACE replace")
 			replaceAll(ctx, keys[:1])
+			fmt.Println("TRACE policy back")
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys[:1], 1, 2, 5, 8, 9)
 		})

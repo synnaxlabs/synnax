@@ -13,6 +13,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -486,6 +487,7 @@ func (e *Engine) crossing(ctx context.Context, d Delete) (channel.Keys, error) {
 // owe adds fills to the late spans.
 func (e *Engine) owe(fills []late.Fill) {
 	for _, f := range fills {
+		fmt.Println("TRACE", time.Now().Format("05.000"), "owe", f)
 		e.cfg.Fills.Add(f)
 	}
 }

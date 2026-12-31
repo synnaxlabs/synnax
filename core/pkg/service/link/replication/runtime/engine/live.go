@@ -11,6 +11,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -235,6 +236,7 @@ func (s *liveSender) makeDeletes(
 		for _, key := range d.Channels {
 			positions[key] = s.back(key, positions[key])
 		}
+		fmt.Println("TRACE", time.Now().Format("05.000"), "make delete", d, positions)
 		var (
 			there = make(channel.Keys, 0, len(crossing))
 			since []late.Fill

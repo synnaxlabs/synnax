@@ -194,6 +194,16 @@ func (r *registry) all() []*progress {
 // channel that has fewer samples now. The other Core keeps what this one lost, and what
 // a retention rule deleted.
 func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
+	fmt.Println(
+		"TRACE",
+		time.Now().Format("05.000"),
+		"history",
+		c.Kind,
+		c.Key,
+		c.TimeRange,
+		"end",
+		r.cfg.Channel.End(c.Key),
+	)
 	switch c.Kind {
 	case framer.HistoryAdded:
 		for _, p := range r.all() {
@@ -710,8 +720,18 @@ func (p *progress) start() map[channel.Key]telem.TimeStamp {
 		lo.Keys(p.positions),
 		func(key channel.Key, _ int) bool { return !p.left.Contains(key) },
 	)...)
+	fmt.Println(
+		"TRACE",
+		time.Now().Format("05.000"),
+		"start",
+		copying,
+		p.positions,
+		p.deletes.All(),
+		p.deletes.Ends(),
+	)
 	p.goBackLocked(p.coverage.StartCopy(copying))
 	p.goBackLocked(p.deletes.Ends())
+	fmt.Println("TRACE", time.Now().Format("05.000"), "started", p.positions)
 	return lo.PickBy(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
 		return copying.Contains(key)
 	})
@@ -725,6 +745,7 @@ func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	return func(ctx context.Context) {
 		p.save(ctx)
 		p.mu.Lock()
+		fmt.Println("TRACE", time.Now().Format("05.000"), "stopped", p.positions)
 		defer p.mu.Unlock()
 		p.engine = nil
 		p.coverage.StopCopy()

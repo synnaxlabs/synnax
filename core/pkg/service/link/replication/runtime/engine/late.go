@@ -12,6 +12,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -105,6 +106,15 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	defer s.parts.Unlock()
 	start := time.Now()
 	whole, err := s.write(ctx, part, reads)
+	fmt.Println(
+		"TRACE",
+		time.Now().Format("05.000"),
+		"wrote late",
+		part,
+		reads,
+		whole,
+		err,
+	)
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		err = s.ask(ctx, part)
 		if errors.Is(err, errDeleting) {
@@ -226,6 +236,14 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 	changed := false
 	for i, sp := range spans {
 		held := answers[i]
+		fmt.Println(
+			"TRACE",
+			time.Now().Format("05.000"),
+			"held there",
+			sp.Channel,
+			sp.TimeRange,
+			held,
+		)
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
 		sp.ranges, sp.asked, sp.held = without(sp.ranges, held), true, held
 	}
