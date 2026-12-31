@@ -116,10 +116,18 @@ type ServiceConfig struct {
 	) error
 	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
 	// given key into another unit, so each record with such a number and no unit of its
-	// own gets the one that the channel had.
+	// own gets the one that the channel had. A heal also runs it, before it moves the
+	// links of a deleted channel that had a unit. A holder that keep accepts does not
+	// change. Nil keep accepts none.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
-	UnitMoved func(ctx context.Context, tx gorp.Tx, key Key, move UnitMove) error
+	UnitMoved func(
+		ctx context.Context,
+		tx gorp.Tx,
+		key Key,
+		move UnitMove,
+		keep func(holder gorp.Target) bool,
+	) error
 	// CheckUnit runs in tx after Apply gives the new samples of c another unit. An
 	// error refuses the change. moved is false when no unit was left, as for the first
 	// unit of c.

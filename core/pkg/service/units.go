@@ -40,12 +40,14 @@ type unitAdopter interface {
 		keep func(holder gorp.Target) bool,
 	) error
 	// KeepUnits gives each record that uses the channel with key, and that names no
-	// unit for it, the one that move leaves, so its numbers mean what they did.
+	// unit for it, the one that move leaves, so its numbers mean what they did. It
+	// leaves the holders that keep accepts, and nil keep accepts none.
 	KeepUnits(
 		ctx context.Context,
 		tx gorp.Tx,
 		key channel.Key,
 		move channel.UnitMove,
+		keep func(holder gorp.Target) bool,
 	) error
 }
 
@@ -55,10 +57,11 @@ func keepUnits(
 	tx gorp.Tx,
 	key channel.Key,
 	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
 	adopters ...unitAdopter,
 ) error {
 	for _, a := range adopters {
-		if err := a.KeepUnits(ctx, tx, key, move); err != nil {
+		if err := a.KeepUnits(ctx, tx, key, move, keep); err != nil {
 			return err
 		}
 	}

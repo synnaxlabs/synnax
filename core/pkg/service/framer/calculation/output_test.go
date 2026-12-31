@@ -369,7 +369,7 @@ var _ = Describe("Output", func() {
 					return err
 				}
 				return svcs.Calculation.KeepUnits(ctx, tx, ch.Key(),
-					channel.UnitMove{Old: old, New: unit})
+					channel.UnitMove{Old: old, New: unit}, nil)
 			})
 		}
 

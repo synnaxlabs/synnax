@@ -394,8 +394,8 @@ var _ = Describe("Units", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.KeepUnits(ctx, tx, ch.Key(), channel.UnitMove{
-					Key: key, Old: ch.Units[key], New: ch.Units[key],
-				})
+					Key: key, Old: ch.Units[key], New: "kPa",
+				}, nil)
 			})).To(Succeed())
 		}
 		move := func(ctx context.Context, ch channel.Channel, unit string) {
@@ -435,6 +435,21 @@ var _ = Describe("Units", func() {
 			Expect(units(ctx, key)).To(ConsistOf(
 				channel.UnitUse{Channel: kelvin.Key(), Unit: 0},
 			))
+		})
+
+		It("Should leave an automation that keep accepts", func(ctx SpecContext) {
+			key := create(
+				ctx, arc.TypeAutomation, "au_left", "au_bar > 50psi -> au_out",
+			)
+			used(ctx, key, bar.Key())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitMove{
+					Old: "bar", New: "kPa",
+				}, func(holder gorp.Target) bool {
+					return holder == gorp.NewTarget(string(resource.TypeArc), key)
+				})
+			})).To(Succeed())
+			Expect(units(ctx, key)).To(BeEmpty())
 		})
 
 		It("Should keep the unit that an automation already names", func(

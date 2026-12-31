@@ -55,7 +55,7 @@ type PendingDrop = v2.PendingDrop
 type RetiredClock = v2.RetiredClock
 
 // UnitKey is the number of a unit in the units of its channel.
-type UnitKey uint16
+type UnitKey = v2.UnitKey
 
 // UnitUse is the unit that a program reads and writes a channel in.
 type UnitUse struct {

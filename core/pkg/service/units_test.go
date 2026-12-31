@@ -436,6 +436,8 @@ var _ = Describe("Units on screens", func() {
 		func(ctx SpecContext, before, expected string) {
 			if before != "" {
 				Expect(dispatch(ctx, label(before))).To(Succeed())
+			}
+			if expected == "bar" {
 				pickBar(ctx)
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -454,7 +456,95 @@ var _ = Describe("Units on screens", func() {
 		},
 		Entry("that never had a unit", "", "psi"),
 		Entry("whose number a typed unit converted", "kPa", "bar"),
+		Entry("whose number showed in its own unit", "kPa", "kPa"),
 	)
+
+	It("Should keep the unit of each program when a channel in another unit takes the "+
+		"path of its deleted one",
+		func(ctx SpecContext) {
+			StartRun(l.Arc.Run)
+			retrieve := func(key arc.Key) arc.Base {
+				GinkgoHelper()
+				var stored arc.Arc
+				Expect(l.Arc.NewRetrieve().
+					Where(arc.MatchKeys(key)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				return stored.Base()
+			}
+			create := func(automation, raw string) arc.Key {
+				GinkgoHelper()
+				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name: automation,
+					Source: arc.Source{
+						Variant: arc.TextSource{Text: text.Text{Raw: raw}},
+					},
+				}}}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return l.Arc.NewWriter(tx).Create(ctx, &a)
+				})
+				Eventually(
+					func() []channel.Key { return retrieve(a.Base().Key).Reads },
+				).
+					WithTimeout(10 * time.Second).
+					Should(ConsistOf(key))
+				return a.Base().Key
+			}
+			calculate := func(output string) calculation.Key {
+				GinkgoHelper()
+				c := calculation.Calculation{Expression: "return " + name}
+				inTx(ctx, func(tx gorp.Tx) error {
+					_, err := l.Calculation.NewWriter(tx).
+						CreateOutput(ctx, &c, channel.Channel{Name: output})
+					return err
+				})
+				return c.Key
+			}
+			Create(ctx, node.DB, l.Channel, &channel.Channel{
+				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+			})
+			Expect(dispatch(ctx, label("psi"))).To(Succeed())
+			inPSI := create("in_psi", name+" > 50psi -> over_out")
+			calculatedInPSI := calculate("calculated_in_psi")
+			Expect(dispatch(ctx, set("bar"))).To(Succeed())
+			inBar := create("in_bar", name+" > 3bar -> over_out")
+			calculatedInBar := calculate("calculated_in_bar")
+			Expect(retrieve(inBar).Units).To(BeEmpty())
+
+			By("Deleting the channel and making one in kPa at its path")
+			inTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+			}
+			Create(ctx, node.DB, l.Channel, &ch)
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(ch.UnitText()).To(Equal("kPa"))
+			expect := func(uses []channel.UnitUse, unit string) {
+				GinkgoHelper()
+				Expect(uses).To(HaveLen(1))
+				Expect(uses[0].Channel).To(Equal(ch.Key()))
+				Expect(ch.Units).To(HaveKeyWithValue(uses[0].Unit, unit))
+			}
+			expect(retrieve(inPSI).Units, "psi")
+			expect(retrieve(inBar).Units, "bar")
+			for key, unit := range map[calculation.Key]string{
+				calculatedInPSI: "psi", calculatedInBar: "bar",
+			} {
+				var c calculation.Calculation
+				Expect(l.Calculation.NewRetrieve().
+					Where(calculation.MatchKeys(key)).
+					Entry(&c).
+					Exec(ctx, node.DB)).To(Succeed())
+				expect(c.Units, unit)
+			}
+		})
 
 	It("Should keep each number once at the first start with units on screens", func(
 		ctx SpecContext,

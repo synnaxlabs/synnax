@@ -127,8 +127,8 @@ var _ = Describe("Units", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-					Old: "psi", New: "psi",
-				})
+					Old: "psi", New: "bar",
+				}, nil)
 			})).To(Succeed())
 		}
 

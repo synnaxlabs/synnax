@@ -79,11 +79,13 @@ func (s *Service) AdoptUnits(
 // gives the same results, and one that writes it gives the same numbers in the old
 // unit, which each reader converts. It returns an error wrapping validate.ErrValidation
 // when a calculation writes the channel in a unit that does not convert to the new one.
+// A calculation that keep accepts does not change, and nil keep accepts none.
 func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	key channel.Key,
 	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
 ) error {
 	var calcs []Calculation
 	if err := s.NewRetrieve().
@@ -94,7 +96,11 @@ func (s *Service) KeepUnits(
 	}
 	w := s.NewWriter(tx)
 	for _, c := range calcs {
-		units := channel.PinUnit(c.Units, key, move.Key)
+		if keep != nil &&
+			keep(gorp.NewTarget(string(resource.TypeCalculation), c.Key)) {
+			continue
+		}
+		units := move.Uses(c.Units, key)
 		if c.Output == key {
 			output, err := s.output(ctx, tx, c)
 			if err != nil {
@@ -104,7 +110,7 @@ func (s *Service) KeepUnits(
 				return err
 			}
 		}
-		if len(units) == len(c.Units) {
+		if slices.Equal(units, c.Units) {
 			continue
 		}
 		if err := w.setUnits(ctx, c.Key, units); err != nil {

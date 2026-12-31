@@ -785,7 +785,7 @@ var _ = Describe("Writer", func() {
 					}
 					return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
 						Old: old, New: text,
-					})
+					}, nil)
 				})
 			}
 
@@ -812,6 +812,20 @@ var _ = Describe("Writer", func() {
 				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
 					channel.UnitUse{Channel: in.Key(), Unit: 0},
 				))
+			})
+
+			It("Should leave a calculation that keep accepts", func(ctx SpecContext) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "left", "return in"))
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
+						Old: "psi", New: "bar",
+					}, func(holder gorp.Target) bool {
+						return holder ==
+							gorp.NewTarget(string(resource.TypeCalculation), c.Key)
+					})
+				})).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			})
 
 			It("Should keep the unit that a calculation gives its results in", func(

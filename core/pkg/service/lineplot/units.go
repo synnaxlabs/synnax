@@ -56,8 +56,12 @@ func (s *Service) KeepUnits(
 	tx gorp.Tx,
 	key channel.Key,
 	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
 ) error {
-	return s.editUnits(ctx, tx, []channel.Key{key}, nil, func(
+	if move.Old == move.New {
+		return nil
+	}
+	return s.editUnits(ctx, tx, []channel.Key{key}, keep, func(
 		p LinePlot,
 	) ([]Action, error) {
 		return s.keptUnits(ctx, tx, p, key, move)

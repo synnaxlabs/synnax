@@ -566,6 +566,7 @@ var _ = Describe("Unit", func() {
 					tx gorp.Tx,
 					key channel.Key,
 					move channel.UnitMove,
+					_ func(gorp.Target) bool,
 				) error {
 					stored, err := svc.UnitTexts(ctx, tx, key)
 					if err != nil {
@@ -799,5 +800,46 @@ var _ = Describe("Unit", func() {
 			Expect(add(ctx, texts{key: "kPa"})).To(Succeed())
 			Expect(svc.UnitTexts(ctx, db, key)).To(Equal(texts{key: "bar"}))
 		})
+	})
+
+	Describe("UnitMove", func() {
+		const (
+			a, b    = channel.Key(1), channel.Key(2)
+			ignored = channel.UnitKey(telem.UnknownUnit)
+		)
+		type uses = []channel.UnitUse
+		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}
+
+		DescribeTable("Uses", func(move channel.UnitMove, before, after uses) {
+			given := slices.Clone(before)
+			Expect(move.Uses(before, a)).To(Equal(after))
+			Expect(before).To(Equal(given))
+		},
+			Entry("should name the unit that the move leaves",
+				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				uses{{Channel: b, Unit: 1}},
+				uses{{Channel: b, Unit: 1}, {Channel: a, Unit: 3}}),
+			Entry("should keep a unit that the program names",
+				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				uses{{Channel: a, Unit: 1}}, uses{{Channel: a, Unit: 1}}),
+			Entry("should name the same unit of the other channel after a heal",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: b}, {Channel: a}},
+				uses{{Channel: b}, {Channel: a, Unit: 9}}),
+			Entry("should ignore units when nobody knows the one of the other channel",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: 7}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should ignore units for a unit that the deleted channel never had",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: 5}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should keep ignoring units after a heal",
+				channel.UnitMove{Healed: heal},
+				uses{{Channel: a, Unit: ignored}}, uses{{Channel: a, Unit: ignored}}),
+			Entry("should follow the other channel when no number moves",
+				channel.UnitMove{Healed: heal}, uses{}, uses{}),
+			Entry("should name the unit of the deleted channel when numbers move",
+				channel.UnitMove{Key: 9, Old: "psi", New: "bar", Healed: heal},
+				nil, uses{{Channel: a, Unit: 9}}),
+		)
 	})
 })

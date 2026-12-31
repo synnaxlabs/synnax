@@ -55,10 +55,40 @@ type UnitMove struct {
 	// Key is the entry of Channel.Units that numbers beside the channel were in: the
 	// unit of its new samples, or the first unit when those had none.
 	Key UnitKey
-	// Old is the text of the entry, which is never empty.
+	// Old is the text of the entry. It equals New when no number moves to another unit,
+	// which only a heal does.
 	Old string
 	// New is the text of the same entry of the channel after the change.
 	New string
+	// Healed is nil, unless the numbers move to another channel in a heal. It then maps
+	// each entry of Channel.Units of the deleted channel to the one that names the same
+	// unit in the other channel, or to telem.UnknownUnit for none, and Key is an entry
+	// of the other channel.
+	Healed map[UnitKey]UnitKey
+}
+
+// Uses returns uses as a program that has them needs them after m, a move of the
+// numbers beside the channel with key. A program that names no unit for the channel
+// keeps the one that m leaves. After a heal, one that names a unit names the same one
+// of the other channel, or ignores units when nobody knows the unit of that channel.
+func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
+	at := slices.IndexFunc(uses, func(u UnitUse) bool { return u.Channel == key })
+	if at < 0 {
+		if m.Old == m.New {
+			return uses
+		}
+		return pinUnit(uses, key, m.Key)
+	}
+	if m.Healed == nil || uses[at].Unit == UnitKey(telem.UnknownUnit) {
+		return uses
+	}
+	to, ok := m.Healed[uses[at].Unit]
+	if !ok {
+		to = UnitKey(telem.UnknownUnit)
+	}
+	uses = slices.Clone(uses)
+	uses[at].Unit = to
+	return uses
 }
 
 // setUnit returns c with the unit that text names for its new samples, or with no unit
@@ -122,23 +152,37 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		if _, ok := c.Distribution().FindUnit(text); ok || text == "" {
 			continue
 		}
-		next, key, err := addUnit(c, text)
+		next, err := w.storeUnit(ctx, c, text)
 		if err != nil {
 			return validate.PathedError(err, c.Key().String())
 		}
-		if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-			return err
-		}
-		w.dispatcher.Attach(
-			w.tx,
-			c.Key(),
-			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
-		)
 		if label, ok := labelChange(c, next); ok {
 			labels[c.Key()] = label
 		}
 	}
 	return w.unitsLabeled(ctx, labels, nil)
+}
+
+// storeUnit gives c, a stored channel, a new entry of Channel.Units for text, and
+// returns it.
+func (w Writer) storeUnit(
+	ctx context.Context,
+	c Channel,
+	text string,
+) (Channel, error) {
+	c, key, err := addUnit(c, text)
+	if err != nil {
+		return Channel{}, err
+	}
+	if err = w.svc.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+		return Channel{}, err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		c.Key(),
+		NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
+	)
+	return c, nil
 }
 
 // labelChange returns the label that the unit of prev got in next, and false when it
@@ -174,7 +218,73 @@ func (w Writer) unitsChanged(ctx context.Context, prev, next Channel) error {
 	if !ok || w.svc.cfg.UnitMoved == nil {
 		return nil
 	}
-	return w.svc.cfg.UnitMoved(ctx, w.tx, next.Key(), move)
+	return w.svc.cfg.UnitMoved(ctx, w.tx, next.Key(), move, nil)
+}
+
+// healUnits keeps the numbers beside each deleted channel of moves as they are when its
+// holders move to the channel that moves maps it to, one of channels. A holder of a
+// channel that had no unit ignores the one of the other channel, and a holder of one
+// that had a unit keeps it. The holders that keep accepts stay as they are.
+func (w Writer) healUnits(
+	ctx context.Context,
+	channels []Channel,
+	moves map[Key]Key,
+	keep func(holder gorp.Target) bool,
+) error {
+	taken, err := w.svc.TombstonesOf(ctx, w.tx, slices.Collect(maps.Keys(moves))...)
+	if err != nil {
+		return err
+	}
+	live := lo.KeyBy(channels, Channel.Key)
+	labels := make(map[Key]UnitLabel, len(taken))
+	for _, t := range taken {
+		dead, next := Channel{Unit: t.Unit, Units: t.Units}, live[moves[t.Key]]
+		if unitText(dead) == "" {
+			if text := unitText(next); text != "" {
+				labels[t.Key] = UnitLabel{New: text}
+			}
+			continue
+		}
+		move, err := w.healedUnits(ctx, dead, next)
+		if err != nil {
+			return err
+		}
+		if f := w.svc.cfg.UnitMoved; f != nil {
+			if err = f(ctx, w.tx, t.Key, move, keep); err != nil {
+				return err
+			}
+		}
+	}
+	return w.unitsLabeled(ctx, labels, keep)
+}
+
+// healedUnits returns the move of the numbers beside dead to next. It gives next an
+// entry for each unit of dead that it never had, but
+// none when next has no unit at all: nobody knows that its samples are in one.
+func (w Writer) healedUnits(ctx context.Context, dead, next Channel) (UnitMove, error) {
+	healed := make(map[UnitKey]UnitKey, len(dead.Units))
+	known := unitText(next) != ""
+	for _, key := range slices.Sorted(maps.Keys(dead.Units)) {
+		text := dead.Units[key]
+		if !known || text == "" {
+			healed[key] = UnitKey(telem.UnknownUnit)
+			continue
+		}
+		if _, ok := next.Distribution().FindUnit(text); !ok {
+			var err error
+			if next, err = w.storeUnit(ctx, next, text); err != nil {
+				return UnitMove{}, err
+			}
+		}
+		found, _ := next.Distribution().FindUnit(text)
+		healed[key] = UnitKey(found)
+	}
+	move := UnitMove{Healed: healed}
+	if known {
+		move.Key = healed[unitEntry(dead)]
+		move.Old, move.New = unitText(dead), unitText(next)
+	}
+	return move, nil
 }
 
 // unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,

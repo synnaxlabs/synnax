@@ -847,10 +847,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			tx gorp.Tx,
 			key channel.Key,
 			move channel.UnitMove,
+			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
 				return keepUnits(
-					ctx, tx, key, move, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					ctx, tx, key, move, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
 					l.Calculation,
 				)
 			})

@@ -76,12 +76,13 @@ func (s *Service) AdoptUnits(
 
 // KeepUnits makes each Arc that uses the channel with key, and that names no unit for
 // it, keep the unit that move leaves. So each number in the Arc still means what it
-// did.
+// did. An Arc that keep accepts does not change, and nil keep accepts none.
 func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	key channel.Key,
 	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
 ) error {
 	arcs, err := s.users(ctx, tx, key)
 	if err != nil {
@@ -90,7 +91,10 @@ func (s *Service) KeepUnits(
 	w := s.NewWriter(tx)
 	for _, a := range arcs {
 		b := a.Base()
-		units := channel.PinUnit(b.Units, key, move.Key)
+		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
+			continue
+		}
+		units := move.Uses(b.Units, key)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
@@ -98,10 +102,9 @@ func (s *Service) KeepUnits(
 	return nil
 }
 
-// storeUnits stores units as the units of the Arc with base b, which can only have more
-// entries than b.
+// storeUnits stores units as the units of the Arc with base b, unless b has them.
 func (w Writer) storeUnits(ctx context.Context, b Base, units []channel.UnitUse) error {
-	if len(units) == len(b.Units) {
+	if slices.Equal(units, b.Units) {
 		return nil
 	}
 	return w.storeBase(ctx, b.Key, func(b *Base) { b.Units = units })

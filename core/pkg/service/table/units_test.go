@@ -122,8 +122,8 @@ var _ = Describe("Units", func() {
 			t := create(ctx, showing(key, 0, unit))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-					Old: "psi", New: "psi",
-				})
+					Old: "psi", New: "bar",
+				}, nil)
 			})).To(Succeed())
 			Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, expected).Rows))
 		},
