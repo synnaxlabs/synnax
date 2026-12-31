@@ -570,29 +570,40 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	r.workersMu.Lock()
 	defer r.workersMu.Unlock()
 	defer r.look()
-	var there uuid.UUID
-	if p, ok := r.progress.of(key); ok {
-		there = p.core()
-	} else {
-		var err error
-		if there, err = r.identify(ctx, key); err != nil {
-			return err
-		}
-		if there == r.cfg.ClusterKey {
-			return refusal(errSelf)
-		}
-		if other, held := r.progress.find(there); held {
-			// The link of the progress can be gone since the last save.
-			other.save(ctx)
-			if !other.isOf(key) && !other.isFree() {
-				return errors.Wrap(
-					validate.ErrValidation, "another link copies to the same Core",
-				)
-			}
-		}
+	there, err := r.copiesTo(ctx, key)
+	if err != nil {
+		return err
 	}
 	r.closeWorker(key)
 	return r.progress.forget(ctx, there)
+}
+
+// copiesTo returns the cluster key of the Core that the link with key copies to. It
+// asks
+// that Core when no progress of the link names it, and refuses a link that cannot copy.
+func (r *Runtime) copiesTo(ctx context.Context, key link.Key) (uuid.UUID, error) {
+	if p, ok := r.progress.of(key); ok {
+		return p.core(), nil
+	}
+	there, err := r.identify(ctx, key)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	if there == r.cfg.ClusterKey {
+		return uuid.Nil(), refusal(errSelf)
+	}
+	other, held := r.progress.find(there)
+	if !held {
+		return there, nil
+	}
+	// The link of the progress can be gone since the last save.
+	other.save(ctx)
+	if !other.isOf(key) && !other.isFree() {
+		return uuid.Nil(), errors.Wrap(
+			validate.ErrValidation, "another link copies to the same Core",
+		)
+	}
+	return there, nil
 }
 
 // Owed is samples of a channel that another Core does not have yet.

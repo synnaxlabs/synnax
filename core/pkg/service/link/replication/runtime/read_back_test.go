@@ -488,8 +488,8 @@ var _ = Describe("Read back", func() {
 		rebuilt.regain(ctx, keys[:1], 1, 2, 5)
 		Eventually(rebuilt.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes("This leaves out 1 channel whose copy holds, or once " +
-				"held, averages, minimums, or maximums."))
+			Should(describes("The read-back leaves out 1 channel whose copy holds, or " +
+				"once held, averages, minimums, or maximums."))
 		Expect(rebuilt.Stored(ctx, keys[1])).To(HaveExactElements(int64(5)))
 	})
 
