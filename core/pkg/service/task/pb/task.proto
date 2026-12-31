@@ -72,7 +72,7 @@ message ChannelSlot {
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 11, 12, 13;
+  reserved 11, 12;
   // key is the unique identifier for this task.
   string key = 1;
   // handle names the task in files, links, and scripts. It is unique in its project.

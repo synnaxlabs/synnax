@@ -971,7 +971,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
 	"\aaccepts\x18\x04 \x03(\tR\aacceptsB\f\n" +
 	"\n" +
-	"_data_type\"\xea\x02\n" +
+	"_data_type\"\xe4\x02\n" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x17\n" +
@@ -986,7 +986,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x06status\x18\n" +
 	" \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
 	"\x05_rackB\t\n" +
-	"\a_statusJ\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\r\x10\x0e\";\n" +
+	"\a_statusJ\x04\b\v\x10\fJ\x04\b\f\x10\r\";\n" +
 	"\tWhereList\x12.\n" +
 	"\x06values\x18\x01 \x03(\v2\x16.service.task.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
