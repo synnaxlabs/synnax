@@ -253,7 +253,7 @@ func (s *groupSender) makeAgain(
 // deleteThere makes d, a delete here, on the other Core. The groups that d cut then get
 // the values of what is left of them, and of what came in the time of d since.
 func (s *groupSender) deleteThere(ctx context.Context, d Delete) error {
-	if !s.cfg.KeepsDeleted {
+	if !s.cfg.KeepsDeleted && !d.Kept {
 		if err := s.closeBefore(d.Channels, d.TimeRange.End); err != nil {
 			return err
 		}

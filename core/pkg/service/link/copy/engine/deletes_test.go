@@ -52,6 +52,21 @@ var _ = Describe("Deletes", func() {
 		}))
 	})
 
+	It("Should keep a delete apart from kept samples of the same time", func() {
+		d := engine.NewDeletes()
+		d.Track(channel.Keys{1, 2})
+		Expect(d.AddKept(1, early, 4)).To(BeTrue())
+		Expect(d.AddKept(2, early, 4)).To(BeTrue())
+		Expect(d.Add(1, early, 5)).To(BeTrue())
+		Expect(d.AddKept(3, early, 1)).To(BeFalse())
+		Expect(d.Count()).To(Equal(uint64(1)))
+		Expect(d.All()).To(Equal([]engine.Delete{
+			{Channels: channel.Keys{1, 2}, TimeRange: early, Kept: true},
+			{Channels: channel.Keys{1}, TimeRange: early},
+		}))
+		Expect(d.Ends()).To(Equal(map[channel.Key]telem.TimeStamp{1: 4, 2: 4}))
+	})
+
 	It("Should count each delete that it took", func() {
 		d := engine.NewDeletes()
 		d.Track(channel.Keys{1, 2})
