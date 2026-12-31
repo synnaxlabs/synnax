@@ -236,6 +236,12 @@ func (b *heldBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
+// serverRecorder is a recorder that a handler can use as the writer of a server.
+type serverRecorder struct{ *httptest.ResponseRecorder }
+
+// EnableFullDuplex does what the writer of a server does for HTTP/2.
+func (serverRecorder) EnableFullDuplex() error { return nil }
+
 // copyAnswer copies the body of the answer to req to dst.
 func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
 	res, err := t.RoundTrip(req)
@@ -415,6 +421,7 @@ var _ = Describe("Pass", func() {
 			close(release)
 			Expect(io.ReadAll(res.Body)).To(BeEquivalentTo("last"))
 		})
+
 	Describe("To a Core of another minor release", func() {
 		reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
 		// give makes Core A come back with release.
@@ -499,7 +506,8 @@ var _ = Describe("Pass", func() {
 				ctx context.Context, path string,
 			) (*httptest.ResponseRecorder, error) {
 				w := httptest.NewRecorder()
-				if err := c.link.Pass(w, newRequest(ctx, http.MethodPost, "", "{}"),
+				if err := c.link.Pass(serverRecorder{w},
+					newRequest(ctx, http.MethodPost, "", "{}"),
 					link.PassedCall{
 						Link:    toB,
 						Path:    "link/" + key.String() + "/" + path,
