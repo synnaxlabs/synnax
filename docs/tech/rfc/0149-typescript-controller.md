@@ -42,7 +42,7 @@ The design relies on principles 4, 8, 9, and 12 of `docs/agents`, and adds two:
 
 ### 3.0 A full sequence
 
-This is the sequence of `control/python/write-sequences`, in both languages.
+The sequence of the docs page `control/python/write-sequences`, in both languages:
 
 ```python
 with client.control.acquire(
@@ -116,9 +116,9 @@ assignment, and `schedule`, which is only `sleep` and `set`.
 
 - **`timeout`**: With none, a wait has no limit. Zero checks the held values once and
   then rejects. It never means "no limit", unlike `streamOpenTimeout` of the client.
-- **`percentage`**: The fraction of samples, not of time, on which the condition must
-  hold, from 0 to 1. The default, 1, ends the hold at the first false sample. Any other
-  value, such as `90`, is an error.
+- **`percentage`**: The fraction of frames, not of time, on which the condition must
+  hold. It is from 0 to 1, and any other value is an error. The default, 1, ends the
+  hold at the first failure.
 
 ### 3.2 Conditions and values
 
@@ -168,9 +168,9 @@ for await (const c of ctrl.updates()) {
 ```
 
 It skips to the newest values when the body is slow, because a queue would make the loop
-act on old pressure. It starts at the next frame, whichever channels that holds, so a
-channel that sends only on an event does not block it. For a channel with no value,
-`get` throws `NoValueError` to the body, and `get(channel, fallback)` does not.
+act on old pressure. It starts at the next frame, whichever channels that holds. For a
+channel with no value yet, `get` throws `NoValueError`, and `get(channel, fallback)`
+returns the fallback.
 
 ## 4 Behavior and failure cases
 
@@ -200,16 +200,15 @@ accepted. While a record stands, a pending wait rejects, and so does each new wa
   the valve.
 - **Handoff**: A `setAuthority` call that lowers the authority of a channel gives it up
   on purpose, so its loss does not count until the next `set`. Raising it is no handoff.
-- **The abort pattern needs no setting**: The abort sequence of `examples/control/abort`
-  waits at a low authority and commands nothing, so another writer does not end it.
+- **The abort pattern needs no setting**: The sequence of `examples/control/abort` waits
+  at a low authority and commands nothing, so another writer does not end it.
 
 A sequence that shares valves with an operator passes `lostControl: "continue"`. Then a
 refused `set` resolves and a wait goes on, as in Python.
 
 ### 4.2 A sequence that stops halfway
 
-Releasing control does not move hardware. The last command stays until another writer
-sends one.
+Releasing control does not move hardware. The last command stays until a new one.
 
 | Cause                                          | `finally` runs   | The Core frees the channels | Outputs             |
 | ---------------------------------------------- | ---------------- | --------------------------- | ------------------- |
@@ -231,8 +230,8 @@ sends one.
   §3.0 logs the first error.
 - **Cleanup runs after the abort**: `signal` ends waits, not commands, so `set` still
   works in `finally`. A wait there passes `signal: null`, as `fetch` allows.
-- **A missing `await` skips a wait**: The next command then runs at once. The docs tell
-  the user to turn on the lint rule `no-floating-promises`.
+- **A missing `await` skips a wait**: The docs tell the user to turn on the lint rule
+  `no-floating-promises`.
 - **A quiet sensor looks like a steady one**: It keeps its last value, so a wait on it
   goes on. A hold with no frame returns `false`, but frames of another channel count.
 
@@ -271,11 +270,9 @@ the channels of a dead process. The first follows from `writer/session.go` in th
   refused command. §5 gives the cost.
 - **Only watch `sy_control`, with no commit in `set`**: The transfer can arrive after
   the command, so a refused command can look accepted.
-- **A condition as data**, such as `{ press_pt: { gt: 300 } }`: A function covers every
-  case with syntax that the user knows. The data form can be added later.
-- **RxJS, or a run engine that takes steps, as in Bluesky**: Plain steps in order read
-  best. RxJS adds a dependency to a public type, and an engine owns the control flow,
-  which principle 3 advises against.
+- **A condition as data**, such as `{ press_pt: { gt: 300 } }`: It can be added later.
+- **RxJS, or a run engine as in Bluesky**: Plain steps in order read best. An engine
+  owns the control flow, which principle 3 advises against.
 
 ## 7 Open questions
 
@@ -283,8 +280,8 @@ the channels of a dead process. The first follows from `writer/session.go` in th
    `lostControl: "continue"` to opt out. A stopped sequence is visible, and one that
    goes on without its valves is not. The default then differs from Python.
 2. **Does a time limit throw?** Recommended: yes. This also differs from Python.
-3. **Does Python get the same two behaviors?** Recommended: yes, as an opt-in argument
-   of `acquire`, in a separate issue. A new default breaks existing sequences.
+3. **Does Python get the same two behaviors?** Recommended: yes, as an opt-in, in a
+   separate issue. A new default breaks existing sequences.
 4. **Does a wait fail on a stale sensor?** Recommended: not at first. A later `maxAge`
    on `read` channels adds it with no break.
 5. **Does `acquire` take a safe state that `release` writes?** Recommended: no. Cleanup
