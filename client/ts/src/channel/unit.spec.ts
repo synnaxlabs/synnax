@@ -27,9 +27,8 @@ const create = async (unit?: string) =>
 // The keys of psi as the first unit of a channel, and of bar as a later one.
 const PSI = 7483;
 const LATER_BAR = 55294;
-// Units that take the last key of the first units, and of the later ones.
-const LAST_FIRST = "unit 2883";
-const LAST_LATER = "unit 4798";
+// A later unit that takes the last key.
+const LAST = "unit 4798";
 
 // Leaves a channel with no unit whose old samples are in V, so its next unit is not its
 // first.
@@ -153,7 +152,7 @@ describe("unit", () => {
     ],
     ["text that no list holds", undefined, [channel.setUnit({ unit: "widgets" })]],
     [
-      "a first unit whose key an emptied label has",
+      "a unit after a first one that lost its text",
       undefined,
       [
         channel.setUnit({ unit: "psi" }),
@@ -162,12 +161,16 @@ describe("unit", () => {
       ],
     ],
     [
-      "a first unit after the last key of the first units",
+      "a unit above the lowest one with text",
       undefined,
       [
-        channel.setUnit({ unit: LAST_FIRST }),
-        channel.labelUnit({ key: 32767, unit: "" }),
-        channel.setUnit({ unit: LAST_FIRST }),
+        ...labeledOld,
+        channel.setUnit({ unit: "bar" }),
+        channel.labelUnit({ key: LATER_BAR, unit: "" }),
+        channel.setUnit({ unit: "V" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "" }),
+        channel.labelUnit({ key: LATER_BAR, unit: "bar" }),
+        channel.setUnit({ unit: "kPa" }),
       ],
     ],
     [
@@ -185,9 +188,9 @@ describe("unit", () => {
       undefined,
       [
         ...labeledOld,
-        channel.setUnit({ unit: LAST_LATER }),
+        channel.setUnit({ unit: LAST }),
         channel.labelUnit({ key: 65533, unit: "" }),
-        channel.setUnit({ unit: LAST_LATER }),
+        channel.setUnit({ unit: LAST }),
       ],
     ],
   ])("should reduce %s as the Core does", async (_, unit, actions) => {

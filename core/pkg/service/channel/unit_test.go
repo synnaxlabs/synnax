@@ -46,8 +46,8 @@ func fullUnits() map[channel.UnitKey]string {
 var _ = Describe("Unit", func() {
 	type units = map[channel.UnitKey]string
 	const (
-		// firstPSI and firstBar are the keys of a first unit.
-		firstPSI, firstBar channel.UnitKey = 7483, 27275
+		// firstPSI is the key of a first unit.
+		firstPSI channel.UnitKey = 7483
 		// laterBar is the key of a unit after the first one.
 		laterBar channel.UnitKey = 55294
 	)
@@ -85,8 +85,8 @@ var _ = Describe("Unit", func() {
 				channel.UnitKey(1),
 				units{1: ""},
 				"bar",
-				firstBar,
-				units{1: "", firstBar: "bar"},
+				laterBar,
+				units{1: "", laterBar: "bar"},
 			),
 			Entry("the unit of labeled old data", channel.UnitKey(1),
 				units{0: "V", 1: ""}, "V",
@@ -129,12 +129,12 @@ var _ = Describe("Unit", func() {
 				units{0: "V", 1: ""}, "°C", channel.UnitKey(36218)),
 			Entry("that no list holds",
 				units{0: "V", 1: ""}, "widgets", channel.UnitKey(43230)),
-			Entry("when an emptied label has the key",
-				units{firstPSI: ""}, "psi", firstPSI+1),
-			Entry("when a later unit has the key",
+			Entry("when another unit has the key",
 				units{0: "V", 1: "", laterBar: "kPa"}, "bar", laterBar+1),
-			Entry("when the last key of the first units is taken",
-				units{math.MaxInt16: ""}, "unit 2883", channel.UnitKey(1)),
+			Entry("of a unit after a first one that lost its text",
+				units{firstPSI: ""}, "bar", laterBar),
+			Entry("above the lowest unit with text",
+				units{0: "", laterBar: "bar"}, "kPa", channel.UnitKey(60093)),
 			Entry("when the last key is taken",
 				units{0: "V", 1: "", math.MaxUint16 - 2: "K"}, "unit 4798",
 				channel.UnitKey(1<<15)),
@@ -712,5 +712,14 @@ var _ = Describe("Unit", func() {
 				Expect(all).ToNot(HaveKey(cleared))
 			},
 		)
+
+		It("Should return the same unit after a writer adds another one", func(
+			ctx SpecContext,
+		) {
+			// A person emptied the label of the first unit.
+			key := create(ctx, units{0: "", laterBar: "bar"})
+			Expect(add(ctx, texts{key: "kPa"})).To(Succeed())
+			Expect(svc.UnitTexts(ctx, db, key)).To(Equal(texts{key: "bar"}))
+		})
 	})
 })

@@ -76,11 +76,12 @@ Channel struct {
   the write lock, so no two get one key.
 - **A new key comes from the text**: It is the 32-bit FNV-1a hash of the text, within 1
   to 32767 for the first unit of a channel, and within 32768 to 65533 for each later
-  one. When an entry has the key, the new unit takes the next free one. So an older copy
-  of a channel, from a backup, does not give the key of stored data to another unit, and
-  the lowest key with text is the first unit. The Core refuses a unit when no key is
-  left. Key 65534 stands for a unit that a reader names by text and the channel never
-  had (§3.3).
+  one, above the lowest key with text. When an entry has the key, the new unit takes the
+  next free one. So an older copy of a channel, from a backup, does not give the key of
+  stored data to another unit, and a new unit never becomes the lowest one with text.
+  The first unit keeps its place when it loses its text, but the keys of the later ones
+  show no order. The Core refuses a unit when no key is left. Key 65534 stands for a
+  unit that a reader names by text and the channel never had (§3.3).
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
   (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit. The Core takes one
   line of at most 128 characters, because each read of the channel sends the text.

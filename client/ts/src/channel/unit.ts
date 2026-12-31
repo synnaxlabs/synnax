@@ -38,10 +38,11 @@ export const findUnit = (
   return keys.length === 0 ? null : Math.max(...keys);
 };
 
-// The first unit of a channel gets a key in the first range, and each later one a key
-// in the second. The keys above that name no unit of the channel.
-const FIRST_UNITS = { start: 1, size: 32767 };
-const LATER_UNITS = { start: 32768, size: 32766 };
+// The first unit of a channel gets a key up to this one, and each later one a key above
+// it.
+const LAST_FIRST_UNIT: UnitKey = 32767;
+// The keys above this one name no unit of the channel.
+const LAST_UNIT: UnitKey = 65533;
 
 const ENCODER = new TextEncoder();
 
@@ -54,7 +55,8 @@ const hash = (text: string): number => {
 
 /**
  * The Core follows the same rule. The key comes from the text, so an older copy of a
- * channel does not give the key of stored samples to another unit.
+ * channel does not give the key of stored samples to another unit. The key is above the
+ * lowest one with text, so a new unit never takes the place of the first one.
  *
  * @param units - The units that a channel has had.
  * @param text - The new unit, in the form that the Core stores.
@@ -62,10 +64,16 @@ const hash = (text: string): number => {
  * left.
  */
 export const nextUnit = (units: Record<UnitKey, string>, text: string): UnitKey => {
-  const isFirst = Object.values(units).every((other) => other === "");
-  const { start, size } = isFirst ? FIRST_UNITS : LATER_UNITS;
+  const keys = keysOf(units);
+  const named = keys.filter((key) => (units[key] ?? "") !== "");
+  let [low, high] = [UNLABELED_UNIT + 1, LAST_FIRST_UNIT];
+  // A first unit that lost its text keeps its place.
+  if (keys.length > 1 || named.length > 0) {
+    const first = named.length === 0 ? UNLABELED_UNIT : Math.min(...named);
+    [low, high] = [Math.min(Math.max(first, high) + 1, LAST_UNIT), LAST_UNIT];
+  }
+  const size = high - low + 1;
   let offset = hash(text) % size;
-  for (let i = 0; i < size && start + offset in units; i++)
-    offset = (offset + 1) % size;
-  return start + offset;
+  for (let i = 0; i < size && low + offset in units; i++) offset = (offset + 1) % size;
+  return low + offset;
 };

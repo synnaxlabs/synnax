@@ -211,12 +211,18 @@ func unitEntry(c Channel) (UnitKey, bool) {
 	if c.UnitText() != "" {
 		return c.Unit, true
 	}
-	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
-		if c.Units[key] != "" {
-			return key, true
+	key := firstUnit(c.Units)
+	return key, c.Units[key] != ""
+}
+
+// firstUnit returns the lowest key with text in units, or UnlabeledUnit for none.
+func firstUnit(units map[UnitKey]string) UnitKey {
+	for _, key := range slices.Sorted(maps.Keys(units)) {
+		if units[key] != "" {
+			return key
 		}
 	}
-	return 0, false
+	return UnlabeledUnit
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
@@ -261,22 +267,23 @@ func parseUnit(text string) (string, error) {
 // nextUnit returns the key of a new entry of units for text, and false when none is
 // left. The key comes from the text. So when an older copy of a channel takes the place
 // of the record, its next unit does not get the key of samples in another unit. The
-// lowest key with text is always the first unit of the channel. The TypeScript client
-// follows the same rule.
+// first unit of a channel has a lower key than each later one, and a new unit is never
+// the firstUnit while another has text. The TypeScript client follows the same rule.
 func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
-	first, last := UnlabeledUnit+1, minLaterUnit-1
-	for _, other := range units {
-		if other != "" {
-			first, last = minLaterUnit, maxUnit
+	low, high := UnlabeledUnit+1, minLaterUnit-1
+	for key, other := range units {
+		// A first unit that lost its text keeps its place.
+		if key != UnlabeledUnit || other != "" {
+			low, high = min(max(firstUnit(units)+1, minLaterUnit), maxUnit), maxUnit
 			break
 		}
 	}
 	h := fnv.New32a()
 	h.Write([]byte(text))
-	size := uint32(last-first) + 1
+	size := uint32(high-low) + 1
 	start := h.Sum32() % size
 	for i := range size {
-		key := first + UnitKey((start+i)%size)
+		key := low + UnitKey((start+i)%size)
 		if _, ok := units[key]; !ok {
 			return key, true
 		}
