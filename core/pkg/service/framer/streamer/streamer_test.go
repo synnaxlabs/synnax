@@ -295,7 +295,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(outlet.Outlet()).To(BeClosed())
 			},
 			Entry("no throttle", streamer.Config{}),
-			Entry("a throttle", streamer.Config{ThrottleRate: 100 * telem.Hertz}),
+			Entry("a throttle", streamer.Config{ThrottleRate: 100}),
 		)
 	})
 
