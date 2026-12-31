@@ -1089,11 +1089,12 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   # The Driver suites whose code runs on more than one thread also run under TSan. Bazel
-  # caches no suite that needs the Core, so the list holds only those that test threads
-  # of their own. It leaves out the Arc and OPC UA suites: TSan cannot follow the
-  # prebuilt wasmtime, and reports the event loop of open62541. The GCC TSan runtime on
-  # the build bots aborts on the kernel's address randomization, so the tests run with it
-  # off. They run one at a time, as in the Driver job.
+  # caches no suite that needs the Core, so the list leaves out those that add only a
+  # protocol to the shared read and write tasks and showed no race. It also leaves out
+  # the Arc and OPC UA suites: TSan cannot follow the prebuilt wasmtime, and reports the
+  # event loop of open62541. The GCC TSan runtime on the build bots aborts on the
+  # kernel's address randomization, so the tests run with it off. They run one at a
+  # time, as in the Driver job.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1112,12 +1113,12 @@ jobs:
         //driver/http:read_task_fixture_test //driver/http/processor/...
         //driver/journal/... //driver/labjack/device/... //driver/logix/browse/...
         //driver/logix/connection/... //driver/logix/tags/... //driver/modbus:io_test
-        //driver/modbus:rtu_test //driver/modbus/device/... //driver/outbox/...
-        //driver/pipeline/... //driver/rack:outbox_test //driver/serial:port_test
-        //driver/serial:read_task_test //driver/serial:write_task_test
-        //driver/spool/... //driver/task/... //driver/tcp:tasks_test
-        //driver/transport/... //driver/udp:tasks_test //driver/websocket:tasks_test
-        //driver/websocket:websocket_test
+        //driver/modbus:rtu_test //driver/modbus/device/... //driver/ni:ni_test
+        //driver/outbox/... //driver/pipeline/... //driver/rack:outbox_test
+        //driver/serial:port_test //driver/serial:read_task_test
+        //driver/serial:write_task_test //driver/spool/... //driver/task/...
+        //driver/tcp:tasks_test //driver/transport/... //driver/udp:tasks_test
+        //driver/websocket:tasks_test //driver/websocket:websocket_test
       test_flags: --config=tsan-no-aslr --local_test_jobs=1
       test_tags: -hardware
       vcan: true
