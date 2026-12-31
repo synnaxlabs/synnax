@@ -1039,38 +1039,17 @@ func (s *Service) buildArc(
 	if err != nil {
 		return Build{}, err
 	}
-	root, guard := scope.root, scope.guard
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		var program arc.Program
-		program, b.err = s.compileWith(ctx, root, v)
-		b.loaded = arctext.LoadedPaths(root)
-		b.failed = arctext.FailedPaths(root)
-		_, graph := v.Source.Variant.(GraphSource)
-		held := programChannels(program.IR, graph)
-		if b.err == nil && graph {
-			b.err = guard.CheckChannels(ctx, held)
-		} else if b.err == nil {
-			b.err = guard.Check(ctx, nil)
-		}
-		if b.err == nil {
-			b.reads, b.writes = channelKeys(held)
-			b.named = named(scope.named, held)
-			if err = s.buildModules(ctx, snap, &b); err != nil {
-				return Build{}, err
-			}
-		}
-		if b.err == nil {
-			b.program = program
-		} else {
-			b.reads, b.writes, b.named = nil, nil, nil
+		if err = s.buildAutomation(ctx, snap, scope, v, &b); err != nil {
+			return Build{}, err
 		}
 	case ModuleArc:
 		var analysis ir.IR
-		analysis, b.err = s.analyzeModule(ctx, root, v)
-		b.failed = arctext.FailedPaths(root)
+		analysis, b.err = s.analyzeModule(ctx, scope.root, v)
+		b.failed = arctext.FailedPaths(scope.root)
 		if b.err == nil {
-			if b.err = guard.Check(ctx, nil); b.err == nil {
+			if b.err = scope.guard.Check(ctx, nil); b.err == nil {
 				held := programChannels(analysis, false)
 				b.reads, b.writes = channelKeys(held)
 				// Only the programs that import the module use the names that it gives.
@@ -1079,6 +1058,51 @@ func (s *Service) buildArc(
 		}
 	}
 	return b, nil
+}
+
+// buildAutomation compiles v, the automation of b, with scope into b, and builds its
+// modules. b.err becomes the failure of the compile or of a module. It is also set when
+// v and its modules take one channel in two units.
+func (s *Service) buildAutomation(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	scope checkedScope,
+	v AutomationArc,
+	b *Build,
+) error {
+	var program arc.Program
+	program, b.err = s.compileWith(ctx, scope.root, v)
+	b.loaded = arctext.LoadedPaths(scope.root)
+	b.failed = arctext.FailedPaths(scope.root)
+	_, graph := v.Source.Variant.(GraphSource)
+	held := programChannels(program.IR, graph)
+	if b.err == nil && graph {
+		b.err = scope.guard.CheckChannels(ctx, held)
+	} else if b.err == nil {
+		b.err = scope.guard.Check(ctx, nil)
+	}
+	reads, writes := channelKeys(held)
+	b.named = named(scope.named, held)
+	if b.err == nil {
+		texts, err := s.buildModules(ctx, snap, b)
+		if err != nil {
+			return err
+		}
+		if b.err == nil {
+			if b.units, err = s.checkedUnits(
+				ctx, snap, b.lookups, slices.Concat(reads, writes), texts,
+			); err != nil {
+				return err
+			}
+			b.err = b.units.conflict
+		}
+	}
+	if b.err == nil {
+		b.program, b.reads, b.writes = program, reads, writes
+	} else {
+		b.named = nil
+	}
+	return nil
 }
 
 // recordArc records in lookups the lookup of the Arc with key, which gave hash and
@@ -1109,38 +1133,31 @@ func (s *Service) recordArc(
 // the compile reads a module through the loader with no guard of the lists of the
 // module, and with the modules that b sees: a Core-wide module that imports a module of
 // a project fails here. b.err becomes the failure of the first module that does not
-// build, named by its path, or that takes a channel in another unit than b does.
-// buildModules reads through snap and records each lookup in b.
+// build, named by its path. buildModules returns the text of b and of each module, and
+// reads through snap and records each lookup in b.
 func (s *Service) buildModules(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	b *Build,
-) error {
+) ([]programText, error) {
 	moduleKey := s.checkedModuleKey(snap, b.lookups, b.entry.Base().Project)
 	texts := append(make([]programText, 0, len(b.loaded)+1), b.text(""))
 	for _, path := range b.loaded {
 		key, err := moduleKey(ctx, path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		m, err := s.buildIn(ctx, snap, b.lookups, key)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if m.err != nil {
 			b.err = errors.Wrapf(m.err, "module %q", path)
-			return nil
+			break
 		}
 		texts = append(texts, m.text(path))
 	}
-	var err error
-	if b.units, err = s.checkedUnits(
-		ctx, snap, b.lookups, slices.Concat(b.reads, b.writes), texts,
-	); err != nil {
-		return err
-	}
-	b.err = b.units.conflict
-	return nil
+	return texts, nil
 }
 
 // text returns the text of b in a program that imports it at the path module, or that b
