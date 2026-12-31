@@ -394,8 +394,6 @@ export const Login = (): ReactElement => {
     // the form scrolls in a short window, which would hide the message
     if (message != null) noteRef.current?.scrollIntoView({ block: "nearest" });
   }, [message, passwordAccepted, providers.length]);
-  // the username is there after a refused password, so only the password is left to type
-  const passwordFirst = !left && passwordRefused(status);
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
@@ -419,6 +417,9 @@ export const Login = (): ReactElement => {
     unfinished.current = null;
   };
   const [inviteRevealed, setInviteRevealed] = useState(linked != null);
+  // The username is there after a refused password, so only the password is left to
+  // type. An invite asks for a new username.
+  const passwordFirst = !left && !inviteRevealed && passwordRefused(status);
   // a failed provider read can withdraw the offer of a revealed field
   const inviteShown = inviteOffered && inviteRevealed;
   const [inviteCode, setInviteCode] = useState(linked?.code ?? "");

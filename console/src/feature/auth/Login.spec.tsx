@@ -1166,7 +1166,10 @@ describe("Auth login", () => {
     expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
   });
 
-  const renderRejected = async (error: Error): Promise<HTMLElement> => {
+  const renderRejected = async (
+    error: Error,
+    invite: Session.Link.SliceState["invite"] = null,
+  ): Promise<HTMLElement> => {
     const { wrapper } = await createStatusConsoleWrapper({
       client,
       status: rejected(error),
@@ -1177,6 +1180,7 @@ describe("Auth login", () => {
           order: [ALPHA.key],
           selected: ALPHA.key,
         },
+        [Session.Link.SLICE_NAME]: { ...Session.Link.ZERO_SLICE_STATE, invite },
       },
     });
     const { container } = render(GUARDED, { wrapper });
@@ -1245,6 +1249,15 @@ describe("Auth login", () => {
     const password = getBySelector(document.body, "input[type='password']");
     expect(password).toHaveProperty("value", "");
     expect(document.activeElement).toBe(password);
+  });
+
+  it("should focus the username of an invite after a wrong password", async () => {
+    await renderRejected(new InvalidCredentialsError("invalid credentials"), {
+      core: ALPHA.key,
+      code: "syi_code",
+    });
+    expect(await screen.findByText("Choose a username and password")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(USERNAME_LABEL));
   });
 
   it("should focus the username after an ended session", async () => {
