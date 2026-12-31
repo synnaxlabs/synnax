@@ -40,6 +40,8 @@
 - "Move to folder" on the selected inputs moves the channels that exist and changes the
   names of the new ones. In a tree of fields, it also shows on a message, topic, or
   endpoint, and moves each of its fields, with the switched-off ones and the time field.
+  A new topic, record, or endpoint starts with no folder, and so does a field that is
+  switched on for the first time.
 - In a tree of fields, the details hold the name of a channel that exists too, because
   the tree lists fields and not channels.
 - A list line that shows a command and a state has a caret beside each name that opens
