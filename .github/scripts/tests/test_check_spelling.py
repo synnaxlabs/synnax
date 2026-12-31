@@ -175,8 +175,10 @@ def test_cspell_lints_the_files_of_its_input(pnpm: FakePnpm) -> None:
 
 @pytest.fixture
 def changed(base: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Adds two lines to a.md, and sets the arguments of main to check them."""
+    """Adds lines to a.md and a new b.md, and sets the arguments of main to check
+    them."""
     Path("a.md").write_text("one\nbad old\nthree\nbad new\nbad newer\n")
+    Path("b.md").write_text("bad newest\n")
     commit()
     monkeypatch.setattr(sys, "argv", ["check_spelling.py", base])
 
@@ -189,10 +191,11 @@ def test_main_fails_and_prints_each_issue(
     issues = [
         "a.md:4:1 - Unknown word (bad new)",
         "a.md:5:1 - Unknown word (bad newer)",
+        "b.md:1:1 - Unknown word (bad newest)",
     ]
     pnpm.answer("\n".join(["a.md:2:1 - Unknown word (bad old)", *issues]), 1)
     assert main() == 1
-    assert pnpm.input == ["a.md"]
+    assert pnpm.input == ["a.md", "b.md"]
     *printed, error = capfd.readouterr().out.splitlines()
     assert printed == issues
     assert error.startswith("::error::")
