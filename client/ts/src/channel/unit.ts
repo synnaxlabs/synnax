@@ -38,6 +38,34 @@ export const findUnit = (
   return keys.length === 0 ? null : Math.max(...keys);
 };
 
-/** @returns the entry that a new unit of a channel takes. */
-export const nextUnit = (units: Record<UnitKey, string>): UnitKey =>
-  Math.max(...keysOf(units)) + 1;
+// The first unit of a channel gets a key in the first range, and each later one a key
+// in the second. The keys above that name no unit of the channel.
+const FIRST_UNITS = { start: 1, size: 32767 };
+const LATER_UNITS = { start: 32768, size: 32766 };
+
+const ENCODER = new TextEncoder();
+
+// The 32-bit FNV-1a hash.
+const hash = (text: string): number => {
+  let sum = 0x811c9dc5;
+  for (const byte of ENCODER.encode(text)) sum = Math.imul(sum ^ byte, 0x01000193);
+  return sum >>> 0;
+};
+
+/**
+ * The Core follows the same rule. The key comes from the text, so an older copy of a
+ * channel does not give the key of stored samples to another unit.
+ *
+ * @param units - The units that a channel has had.
+ * @param text - The new unit, in the form that the Core stores.
+ * @returns the entry that the new unit takes. The Core refuses a unit when no entry is
+ * left.
+ */
+export const nextUnit = (units: Record<UnitKey, string>, text: string): UnitKey => {
+  const isFirst = Object.values(units).every((other) => other === "");
+  const { start, size } = isFirst ? FIRST_UNITS : LATER_UNITS;
+  let offset = hash(text) % size;
+  for (let i = 0; i < size && start + offset in units; i++)
+    offset = (offset + 1) % size;
+  return start + offset;
+};

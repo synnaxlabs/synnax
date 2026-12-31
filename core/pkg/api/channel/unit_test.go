@@ -72,6 +72,9 @@ var _ = Describe("Unit", func() {
 		return res.Channels[0]
 	}
 
+	// firstPSI is the key of psi as the first unit of a channel.
+	const firstPSI channel.UnitKey = 7483
+
 	It("Should create a channel in its unit, with no samples to label", func(
 		ctx SpecContext,
 	) {
@@ -135,8 +138,8 @@ var _ = Describe("Unit", func() {
 		}))
 		Expect(retrieve(ctx, key)).To(SatisfyAll(
 			HaveField("Unit", "psi"),
-			HaveField("Units", units{channel.UnlabeledUnit: "V", 1: "psi"}),
-			HaveField("UnitKey", channel.UnitKey(1)),
+			HaveField("Units", units{channel.UnlabeledUnit: "V", firstPSI: "psi"}),
+			HaveField("UnitKey", firstPSI),
 		))
 	})
 

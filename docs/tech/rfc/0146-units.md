@@ -69,13 +69,18 @@ Channel struct {
   is not the same as no unit: it never converts (§3.3). The one exception is a channel
   whose entries, key 0 included, all have one text, since the lost data can have had no
   other.
-- **Entries stay**: A new key is the highest one, plus one, and the Core refuses a unit
-  when that is 65534, which stands for a unit that a reader names by text and the
-  channel never had (§3.3). Key 0 counts even when `units` is empty, so the first unit
-  of a channel from v0.62 gets key 1, and its old data stays unlabeled. It never deletes
-  an entry and never uses a key again, since stored data points at it. Each path that
-  adds an entry reads and writes the channel in one Gorp transaction, which holds the
-  write lock, so no two get one key.
+- **Entries stay**: The Core never deletes an entry and never uses a key again, since
+  stored data points at it. Key 0 counts even when `units` is empty, so the old data of
+  a channel from v0.62 stays unlabeled when the channel gets its first unit. Each path
+  that adds an entry reads and writes the channel in one Gorp transaction, which holds
+  the write lock, so no two get one key.
+- **A new key comes from the text**: It is the 32-bit FNV-1a hash of the text, within 1
+  to 32767 for the first unit of a channel, and within 32768 to 65533 for each later
+  one. When an entry has the key, the new unit takes the next free one. So an older copy
+  of a channel, from a backup, does not give the key of stored data to another unit, and
+  the lowest key with text is the first unit. The Core refuses a unit when no key is
+  left. Key 65534 stands for a unit that a reader names by text and the channel never
+  had (§3.3).
 - **Text**: The Core trims it and stores the symbol of a unit that the list knows
   (§3.2), so `PSI ` and `psi` are one unit. Empty text is no unit. The Core takes one
   line of at most 128 characters, because each read of the channel sends the text.

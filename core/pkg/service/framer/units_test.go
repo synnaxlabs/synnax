@@ -403,6 +403,42 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("An older copy of a channel", func() {
+		// putBack creates the channel with no unit, stores a sample in bar, and then
+		// puts back the record from before bar, as a restore of only the metadata does.
+		putBack := func(ctx context.Context) {
+			GinkgoHelper()
+			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			before := retrieve(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			write(ctx, 1, 1, "bar")
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](n.DB).
+				Set(ctx, &before)).To(Succeed())
+		}
+
+		It("Should not read the stored samples in another unit", func(ctx SpecContext) {
+			putBack(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+			stored := MustSucceed(read(ctx, ch.Key(), framer.UnitSelection{}))
+			Expect(stored).To(HaveExactElements(
+				HaveField("Unit", Not(BeEquivalentTo(retrieve(ctx).Unit))),
+			))
+			Expect(values(stored)).To(HaveExactElements(1.0))
+		})
+
+		It("Should read the stored samples again once it has their unit", func(
+			ctx SpecContext,
+		) {
+			putBack(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			stored := MustSucceed(read(ctx, ch.Key(), in("kPa")))
+			Expect(values(stored)).To(HaveExactElements(about(100)))
+		})
+	})
+
 	Describe("FixUnits", func() {
 		It(
 			"Should give the same numbers after the label of the unit is corrected",
