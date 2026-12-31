@@ -107,10 +107,9 @@ func (u takenUnit) String() string {
 }
 
 // readUnits returns the unit that the program of texts takes each channel of keys in,
-// as
-// snap holds them. The first of texts is the one of the program itself, and gives the
-// unit of a channel that no text uses. One stream feeds the whole program, so two texts
-// that take a channel in different units are a conflict.
+// as snap holds them. The first of texts is the one of the program itself, and gives
+// the unit of a channel that no text uses. One stream feeds the whole program, so two
+// texts that take a channel in different units are a conflict.
 func (s *Service) readUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
