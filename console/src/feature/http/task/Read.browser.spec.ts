@@ -829,7 +829,9 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
+      expect(await bindings()).toEqual([
+        { field: temperature.key, channel: ch.key, name: "" },
+      ]),
     );
   });
 

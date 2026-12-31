@@ -34,6 +34,7 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
   type: "channel",
   field,
   channel: 0,
+  name: "",
 });
 
 const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>

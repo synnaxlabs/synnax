@@ -900,7 +900,7 @@ describe("Kafka Write form", () => {
       ...target,
       message: {
         ...target.message,
-        bindings: [{ type: "channel", field, channel: cmd.key }],
+        bindings: [{ type: "channel", field, channel: cmd.key, name: "" }],
       },
     };
     const { draft } = await renderWrite([bound]);
@@ -985,8 +985,8 @@ describe("Kafka Write form", () => {
       ]);
       expect(added.message.message).toBe(message.key);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: fields[1].key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: fields[1].key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
     });
@@ -1015,7 +1015,7 @@ describe("Kafka Write form", () => {
       expect(dialog.getByText("Sends the write time")).toBeTruthy();
       const [first, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
       await waitFor(async () => {
@@ -1053,8 +1053,8 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText("Sends the write time")).toBeNull();
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: time.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: time.key, channel: 0, name: "" },
       ]);
       const [saved] = await client.icds.retrieve([ic.key]);
       expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();

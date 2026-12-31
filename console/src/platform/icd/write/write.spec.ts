@@ -53,6 +53,7 @@ const onChannel = (
   type: "channel",
   field: field.key,
   channel,
+  name: "",
 });
 
 describe("ICD.Write.create bindings", () => {

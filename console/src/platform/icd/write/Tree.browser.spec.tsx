@@ -326,7 +326,7 @@ describe("ICD.Write.useTree", () => {
       ["a"],
       [setpoint, ramp],
       () => [
-        { type: "channel", field: setpoint.key, channel: ch.key },
+        { type: "channel", field: setpoint.key, channel: ch.key, name: "" },
         { type: "value", field: ramp.key, value: { type: "float", value: 5 } },
       ],
     );

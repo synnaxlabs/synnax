@@ -98,7 +98,12 @@ const createEndpoint = (
   icd: ic.key,
   message: {
     message: message.key,
-    bindings: fields.map((f) => ({ type: "channel", field: f.key, channel: 0 })),
+    bindings: fields.map((f) => ({
+      type: "channel",
+      field: f.key,
+      channel: 0,
+      name: "",
+    })),
     disabledBindings: [],
   },
 });
@@ -569,7 +574,7 @@ describe("Write", () => {
     fireEvent.blur(input);
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].message?.bindings).toEqual([
-        { type: "channel", field: value.key, channel: 0 },
+        { type: "channel", field: value.key, channel: 0, name: "" },
         { type: "value", field: mode.key, value: { type: "string", value: "auto" } },
       ]),
     );
@@ -613,7 +618,7 @@ describe("Write", () => {
     });
     ep.message = {
       message: message.key,
-      bindings: [{ type: "channel", field: value.key, channel: cmd.key }],
+      bindings: [{ type: "channel", field: value.key, channel: cmd.key, name: "" }],
       disabledBindings: [],
     };
     const { draft } = await renderWrite([ep]);
@@ -777,8 +782,8 @@ describe("Write", () => {
     ]);
     expect(channels.map((ch) => ch.dataType.toString())).toEqual(["float64", "uint8"]);
     expect(off.message?.bindings).toEqual([
-      { type: "channel", field: value.key, channel: 0 },
-      { type: "channel", field: open.key, channel: 0 },
+      { type: "channel", field: value.key, channel: 0, name: "" },
+      { type: "channel", field: open.key, channel: 0, name: "" },
     ]);
   });
 });
