@@ -47,19 +47,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   );
   const stored = usage.value == null ? undefined : SavedData.storedIn(usage.value);
   const { ranges: all, version, error } = SavedData.useRangesIn(stored);
-  const held = SavedData.useLoaded(
-    selection == null || stored == null || all == null
-      ? null
-      : `${selection} ${SavedData.hashRanges(all)}`,
-    async () => {
-      if (all!.length === 0) return new Set<ranger.Key>();
-      const { timeRanges } = await client!.diskUsage(
-        channels,
-        all!.map(({ timeRange }) => timeRange),
-      );
-      return new Set(all!.flatMap(({ key }, i) => (timeRanges[i].isZero ? [] : [key])));
-    },
-  );
+  const held = SavedData.useRangeSizes(channels, stored == null ? undefined : all);
   if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
   if (usage.error != null) return { error: usage.error, retry: usage.retry };
   if (error != null) return { error };
@@ -68,7 +56,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   if (usage.value == null) return { retry };
   if (stored == null) return { source: NO_CHANNELS, retry };
   if (all == null || held.value == null) return { retry };
-  const ranges = all.filter(({ key }) => held.value!.has(key));
+  const ranges = all.filter(({ key }) => held.value!.get(key)?.isZero === false);
   return { source: { stored, ranges }, version, retry };
 };
 

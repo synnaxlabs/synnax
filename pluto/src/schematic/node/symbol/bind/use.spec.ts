@@ -72,7 +72,10 @@ describe("Bind.use", () => {
   });
 
   it("should write a command to its channel", async () => {
-    const { result, sinks } = await renderBind({ states: [], commands: [2] });
+    const { result, sinks } = await renderBind({
+      states: [],
+      commands: [{ type: "channel", channel: 2 }],
+    });
     await waitFor(() => expect(sinks.has(2)).toBe(true));
     act(() => result.current.set("2", 5));
     await waitFor(() => expect(sinks.get(2)?.values).toEqual([5]));
@@ -88,7 +91,7 @@ describe("Bind.use", () => {
     const { result } = await renderBind(
       kind === "state"
         ? { states: [{ key: "active", source: { type: "channel", key } }] }
-        : { states: [], commands: [key] },
+        : { states: [], commands: [{ type: "channel", channel: key }] },
     );
     await waitFor(() => expect(result.current.deleted).toEqual([key]));
   });

@@ -10,6 +10,7 @@
 import "@/platform/retention/Rule.css";
 
 import {
+  type channel,
   DisconnectedError,
   type ranger,
   retention,
@@ -162,6 +163,35 @@ const describeSaved = (
   return `Deletes data older than ${nameKeep(keep)}.`;
 };
 
+// Each of these is a hook of its own. In the dialog below, the compiler would keep none
+// of their results, so each hover of a range would work them out for every range again.
+const useAround = (
+  channels: channel.Key[] | undefined,
+  ranges: SavedData.LabeledRange[],
+): string => `${channels?.join()} ${SavedData.hashRanges(ranges)}`;
+
+interface Pieces {
+  /** The time to show. Absent with no data. */
+  all?: TimeRange;
+  pieces: SavedData.Piece[];
+}
+
+/** Splits the saved data by what the rule does to it when it deletes. */
+const usePieces = (
+  draft: Draft,
+  deletesAt: TimeStamp,
+  stored: TimeRange | undefined,
+  ranges: SavedData.LabeledRange[],
+): Pieces => {
+  if (stored == null) return { pieces: [] };
+  // The data gets older until the rule deletes, so the time to show goes on to then.
+  const all = new TimeRange(stored.start, TimeStamp.max(stored.end, deletesAt));
+  const at = Number(deletesAt.valueOf());
+  return { all, pieces: split(draft, at, SavedData.viewOf(all), ranges) };
+};
+
+const NO_RANGES: SavedData.LabeledRange[] = [];
+
 const RetentionRule = ({
   close,
   ...target
@@ -186,9 +216,9 @@ const RetentionRule = ({
   const { colors, nameOf } = useLook(applied);
 
   const { source, version, error, retry } = useSource(scope?.channels);
-  const { stored, ranges = [] } = source ?? {};
+  const { stored, ranges = NO_RANGES } = source ?? {};
   // What a rule deletes changes with the channels and with the ranges around it.
-  const around = `${scope?.channels.join()} ${SavedData.hashRanges(ranges)}`;
+  const around = useAround(scope?.channels, ranges);
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null
@@ -204,12 +234,7 @@ const RetentionRule = ({
     starts == null ? opened : TimeStamp.min(starts, opened.add(TimeSpan.DAY));
   const at = Number(deletesAt.valueOf());
 
-  // The data gets older until the rule deletes, so the time to show goes on to then.
-  const all =
-    stored == null
-      ? undefined
-      : new TimeRange(stored.start, TimeStamp.max(stored.end, deletesAt));
-  const pieces = all == null ? [] : split(applied, at, SavedData.viewOf(all), ranges);
+  const { all, pieces } = usePieces(applied, deletesAt, stored, ranges);
   const result = SavedData.useLoaded(
     client == null || pieces.length === 0
       ? null

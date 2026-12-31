@@ -275,6 +275,67 @@ sequence main() {
 		Eventually(lists(ctx, key)).Should(Equal(want))
 	})
 
+	Describe("StoreLists", func() {
+		// store stores lists for each Arc as a Core start after an upgrade does, and
+		// returns those of the Arc with key at the end of the transaction.
+		store := func(ctx SpecContext, key arc.Key) (stored [2][]channel.Key) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.StoreLists(ctx, tx); err != nil {
+					return err
+				}
+				var a arc.Arc
+				err := svc.NewRetrieve().
+					Where(arc.MatchKeys(key)).
+					Entry(&a).
+					Exec(ctx, tx)
+				stored = [2][]channel.Key{a.Base().Reads, a.Base().Writes}
+				return err
+			})).To(Succeed())
+			return stored
+		}
+		// createWith creates an Arc that holds lists of want, and then replaces them
+		// with held.
+		createWith := func(ctx SpecContext, want, held [2][]channel.Key) arc.Key {
+			GinkgoHelper()
+			key := createArc(
+				ctx, arc.TypeAutomation, textBase("ck_store", "ck_in * 2.0 -> ck_out"),
+			).Base().Key
+			Eventually(lists(ctx, key)).Should(Equal(want))
+			a := retrieveArc(ctx, key)
+			b := a.Base()
+			b.Reads, b.Writes = held[0], held[1]
+			a.SetBase(b)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
+			})).To(Succeed())
+			return key
+		}
+
+		It("Should store the lists of an Arc with none", func(ctx SpecContext) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, [2][]channel.Key{})
+			Expect(store(ctx, key)).To(Equal(want))
+		})
+
+		It("Should complete the lists of an Arc with a part of them", func(
+			ctx SpecContext,
+		) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, [2][]channel.Key{keys(in), nil})
+			Expect(store(ctx, key)).To(Equal(want))
+		})
+
+		It("Should keep the lists of an Arc that does not compile", func(
+			ctx SpecContext,
+		) {
+			want := [2][]channel.Key{keys(in), keys(out)}
+			key := createWith(ctx, want, want)
+			overwrite(ctx, key, "ck_in * -> ck_out")
+			Expect(store(ctx, key)).To(Equal(want))
+		})
+	})
+
 	It("Should keep the lists when an edit does not compile", func(ctx SpecContext) {
 		a := createArc(
 			ctx,
