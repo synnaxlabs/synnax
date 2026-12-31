@@ -68,8 +68,7 @@ func (c Calls) Warning() (message, description string) {
 }
 
 // description returns what the Arc does in another way since the conversion. It is
-// empty
-// when the Arc does the same as before.
+// empty when the Arc does the same as before.
 func (c Calls) description() string {
 	if len(c.Newest) == 0 && len(c.Counts) == 0 {
 		return ""
@@ -82,7 +81,8 @@ func (c Calls) description() string {
 		names := codeList(c.Newest)
 		parts = append(parts, fmt.Sprintf(
 			"Where another node starts a read of %s, the next node now gets only the "+
-				"newest value of %s, not the whole last batch.", names, names,
+				"newest value of %s, with the time of the read, not the whole last batch "+
+				"with its times.", names, names,
 		))
 	}
 	if len(c.Counts) > 0 {

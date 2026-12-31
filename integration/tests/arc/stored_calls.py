@@ -118,9 +118,13 @@ func newest_f64(c chan f64) (v f64) {{
         super().setup()
 
     def _expect(
-        self, channel: str, times: list[sy.Timestamp], values: list[float]
+        self,
+        channel: str,
+        times: list[sy.Timestamp],
+        values: list[float],
+        timed: bool = True,
     ) -> None:
-        """Fail unless channel holds exactly values at times."""
+        """Fail unless channel holds exactly values, at times when timed."""
         want = [(int(t), v) for t, v in zip(times, values, strict=True)]
         got: list[tuple[int, float]] = []
 
@@ -139,6 +143,8 @@ func newest_f64(c chan f64) (v f64) {{
 
         # A sample can stream before the Core stores it.
         sy.poll(stored, timeout=15, interval=0.05)
+        if not timed:
+            got, want = [(0, v) for _, v in got], [(0, v) for _, v in want]
         if got != want:
             self.fail(f"{channel} holds {got}, expected {want}")
 
@@ -182,4 +188,5 @@ func newest_f64(c chan f64) (v f64) {{
         self.log("=== A read that another node starts ===")
         started = times[-1] + SECOND
         self._write(self.start, [([started], [START_VALUE])])
-        self._expect(self.newest, [started], [values[-1]])
+        # The runtime gives this value the time of its cycle.
+        self._expect(self.newest, [started], [values[-1]], timed=False)

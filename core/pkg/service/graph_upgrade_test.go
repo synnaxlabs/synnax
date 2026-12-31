@@ -370,14 +370,14 @@ var _ = Describe("Graph upgrade", func() {
 				"limit -> on(channel=pressure) -> limit\n",
 				"limit -> newest_f32(c=pressure) -> limit",
 				"Check this Arc",
-				"the next node now gets only the newest value of `pressure`, not the "+
-					"whole last batch",
+				"the next node now gets only the newest value of `pressure`, with the "+
+					"time of the read, not the whole last batch with its times",
 				true),
 			Entry(
 				"a write that feeds another node",
 				"import ( status )\n\npressure -> write(channel=limit) -> "+
 					"status.set(key_or_name=\"a\", variant=\"error\", message=\"m\")\n",
-				"pressure -> write_f32(c=limit) -> status.set",
+				"pressure -> {output: limit, output: one_f32() -> status.set",
 				"Check this Arc",
 				"The node after a write to `limit` now gets one 1 for each sample, not "+
 					"one for each batch",

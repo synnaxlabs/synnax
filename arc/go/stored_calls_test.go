@@ -225,12 +225,22 @@ var _ = Describe("Stored calls", func() {
 			got = runCalls(ctx, compileNew(ctx, upgraded(ctx, stored)), arrivals...)
 		)
 		Expect(old[:2]).To(HaveEach(BeEmpty()))
-		Expect(old[2]).To(HaveExactElements(
+		at := func(seconds ...telem.TimeSpan) []byte {
+			stamps := make([]telem.TimeStamp, len(seconds))
+			for i, n := range seconds {
+				stamps[i] = telem.TimeStamp(n * telem.Second)
+			}
+			return telem.NewSeries(stamps).Data
+		}
+		Expect(old[2]).To(HaveExactElements(SatisfyAll(
 			HaveField("Data", telem.NewSeriesV(5.0, 1.0, 4.0).Data),
-		))
+			HaveField("Times", at(2, 3, 4)),
+		)))
 		Expect(got[:2]).To(HaveEach(BeEmpty()))
-		Expect(got[2]).To(HaveExactElements(
+		// The value gets the time of the cycle, not that of its sample.
+		Expect(got[2]).To(HaveExactElements(SatisfyAll(
 			HaveField("Data", telem.NewSeriesV(4.0).Data),
-		))
+			HaveField("Times", Not(Equal(at(4)))),
+		)))
 	})
 })
