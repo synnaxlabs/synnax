@@ -27,7 +27,7 @@ by itself each time both are on.
   is needed, so link from the Core that is behind a firewall. The line needs 2 Mbit/s,
   or 3 Mbit/s with **Remote viewing**. To log in as yourself, the computer of your
   Console must reach the other Core too. If it cannot, use an API key.
-- **TLS** -> use TLS on both Cores. Plain text sends the login of the link and all data
+- **TLS** -> use TLS on both Cores. Without it, the login of the link and all data are
   readable over the network. See [Set up TLS](/reference/enterprise/tls).
 
 A link closes when it gets nothing from the other Core for 1 second, and opens again. On
@@ -41,9 +41,8 @@ a line with a long delay, such as a satellite line, it can close often.
 2. Under **Cores**, click **Link a Core**.
 3. Enter the **Host** and **Port** of the other Core. Without a port, the link
    uses 9090.
-4. Under **Transport**, choose **TLS** or **Plain text**. For a Core with a self-signed
-   certificate, set **Server trust** to **Certificate authority** and select its
-   certificate.
+4. Under **Encryption**, choose **TLS** or **None**. For a Core with a self-signed
+   certificate, set **Trust** to **Certificate authority** and select its certificate.
 5. Under **Log in with**, choose how to log in:
    - **This login** -> the login that this Console already has for the other Core. It
      shows only when there is one.
@@ -202,8 +201,8 @@ authority.
 </Problem.Cause>
 <Problem.Fix>
 
-Set **Server trust** to **Certificate authority**, and select the CA certificate of the
-other Core. For a link that you already have, right-click the Core and select **Edit
+Set **Trust** to **Certificate authority**, and select the CA certificate of the other
+Core. For a link that you already have, right-click the Core and select **Edit
 connection** to find this setting.
 
 </Problem.Fix>

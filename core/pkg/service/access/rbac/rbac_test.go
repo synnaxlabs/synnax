@@ -802,7 +802,7 @@ var _ = Describe("Service", func() {
 			) {
 				held := retrieveOf(channel1)
 				rights := rightsOf(ctx, held)
-				Expect(rights.Subject()).To(Equal(subject))
+				Expect(rights.Subject()).To(Equal(rbactestutil.Subject(subject)))
 				policies := rights.Policies()
 				Expect(policies).To(HaveLen(1))
 				Expect(policies[0].Key).To(Equal(held.Key))
@@ -816,7 +816,7 @@ var _ = Describe("Service", func() {
 				objects ...resource.ID,
 			) access.Request {
 				return access.Request{
-					Subject: subject,
+					Subject: rbactestutil.Subject(subject),
 					Action:  action,
 					Objects: objects,
 				}

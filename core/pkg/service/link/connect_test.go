@@ -1520,8 +1520,8 @@ var _ = Describe("Connections", func() {
 					return b.overTLS(ctx, a.server, c.Leaf)
 				},
 				needRepair(
-					"The port of Core A does not use TLS. Check the port, or set this "+
-						"link to plain text.",
+					"The port of Core A does not use TLS. Check the port, or set the "+
+						"encryption of this link to None.",
 				),
 			),
 			Entry("when the other Core refuses the version of TLS",
