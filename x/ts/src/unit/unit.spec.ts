@@ -156,6 +156,34 @@ describe("unit", () => {
       expect(passed).toEqual(settings);
     });
 
+    it.each([
+      [4.2, "bar", "psi"],
+      [1000.5, "psi", "bar"],
+      [25.3, "°C", "K"],
+      [70.1, "°F", "°C"],
+      [0, "°C", "K"],
+    ])("should give %d %s back from a float32 in %s", (value, shown, stored) => {
+      const conversion = unit.Conversion.between(shown, stored);
+      const sample = Math.fround(conversion?.value(value) ?? NaN);
+      const back = conversion?.invert();
+      expect(back?.float32Setting(sample)).toBe(value);
+      expect(back?.setting(sample)).not.toBe(value);
+    });
+
+    it.each([
+      ["psi", "bar"],
+      ["K", "°C"],
+    ])("should give a float32 in %s a number in %s that stores as it", (from, to) => {
+      const conversion = unit.Conversion.between(from, to);
+      const back = conversion?.invert();
+      const samples = Array.from({ length: 1000 }, (_, i) => Math.fround(i * 1.37));
+      const stored = samples.map((sample) => {
+        const shown = conversion?.float32Setting(sample) ?? NaN;
+        return Math.fround(back?.value(shown) ?? NaN);
+      });
+      expect(stored).toEqual(samples);
+    });
+
     it("should give a line with its slope and its offset", () => {
       const conversion = unit.Conversion.between("°C", "°F");
       expect(conversion?.slope).toBeCloseTo(1.8, 12);

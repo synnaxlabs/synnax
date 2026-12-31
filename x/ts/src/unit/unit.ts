@@ -110,6 +110,16 @@ export const differ = (a: string, b: string): boolean => {
 const TYPED_DIGITS = 10;
 const TOLERANCE = 1e-12;
 
+// Returns value with the fewest digits that isSame accepts, or value when none does.
+const shorten = (value: number, isSame: (short: number) => boolean): number => {
+  if (isSame(0)) return 0;
+  for (let digits = 1; digits <= TYPED_DIGITS; digits++) {
+    const short = Number(value.toPrecision(digits));
+    if (isSame(short)) return short;
+  }
+  return value;
+};
+
 /** Turns a number in one unit into the same quantity in another. */
 export class Conversion {
   // up and down are the ratio of the two sizes. One number for both would add stray
@@ -158,12 +168,20 @@ export class Conversion {
     const next = this.value(value);
     const stray = TOLERANCE * Math.max(Math.abs(next), Math.abs(this.offset));
     if (!Number.isFinite(stray)) return next;
-    if (Math.abs(next) <= stray) return 0;
-    for (let digits = 1; digits <= TYPED_DIGITS; digits++) {
-      const round = Number(next.toPrecision(digits));
-      if (Math.abs(round - next) <= stray) return round;
-    }
-    return next;
+    return shorten(next, (short) => Math.abs(short - next) <= stray);
+  }
+
+  /**
+   * @returns the setting for a value that a float32 stored: the shortest number in the
+   * new unit that converts back to the same float32.
+   */
+  float32Setting(value: number): number {
+    const sample = Math.fround(value);
+    const back = this.invert();
+    return shorten(
+      this.value(sample),
+      (short) => Math.fround(back.value(short)) === sample,
+    );
   }
 
   /** What a step of one in the old unit is in the new unit. */

@@ -393,7 +393,7 @@ const channelNumberPropsZ = streamChannelValuePropsZ.extend({
   units: z.string().default(""),
   /**
    * True to read the number that a person sent, 4.2 and not 4.199999809265137. It drops
-   * the digits that a float32 adds.
+   * the digits that a float32 and a conversion add.
    */
   shortest: z.boolean().default(false),
 });
@@ -440,11 +440,22 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
     )
       result.data = math.mean(window);
     const { unit, conversion, mismatched } = this.show(unitOf(newest, this.labels));
-    if (conversion != null) result.data = conversion.value(result.data);
+    if (conversion != null) result.data = this.toShown(conversion, result.data, newest);
     result.unit = unit;
     result.converted = conversion != null;
     result.mismatched = mismatched;
     return result;
+  }
+
+  private toShown(
+    conversion: unit.Conversion,
+    value: number,
+    { dataType }: Series,
+  ): number {
+    if (!this.props.shortest) return conversion.value(value);
+    return dataType.equals(DataType.FLOAT32)
+      ? conversion.float32Setting(value)
+      : conversion.setting(value);
   }
 
   private show(recorded: string): unit.Shown {

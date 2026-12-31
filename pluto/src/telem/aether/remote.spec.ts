@@ -35,6 +35,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  unit,
 } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
@@ -757,6 +758,20 @@ describe("remote", () => {
         converted: true,
         mismatched: false,
       });
+    });
+
+    it("should drop the digits that a float32 and a conversion add on request", async () => {
+      const { source, recordedValue } = await setup("psi", {
+        units: "bar",
+        shortest: true,
+      });
+      const { data } = source.value();
+      const toBar = unit.Conversion.between("psi", "bar");
+      expect(data).toBe(toBar?.float32Setting(recordedValue()));
+      expect(String(data).length).toBeLessThan(
+        String(toBar?.value(recordedValue())).length,
+      );
+      expect(Math.fround(toBar?.invert().value(data) ?? NaN)).toBe(recordedValue());
     });
 
     it.each([
