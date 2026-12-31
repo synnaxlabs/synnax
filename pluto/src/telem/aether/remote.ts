@@ -391,6 +391,11 @@ const channelNumberPropsZ = streamChannelValuePropsZ.extend({
    * of the sample.
    */
   units: z.string().default(""),
+  /**
+   * True to read the number that a person sent, 4.2 and not 4.199999809265137. It drops
+   * the digits that a float32, a whole number, and a conversion add.
+   */
+  shortest: z.boolean().default(false),
 });
 
 /**
@@ -416,7 +421,8 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   /** Takes a new average or unit in place. */
   update(props: unknown): boolean {
     const next = this.parseProps(props);
-    if (next.channel !== this.props.channel) return false;
+    const { channel, shortest } = this.props;
+    if (next.channel !== channel || next.shortest !== shortest) return false;
     this.setProps(next);
     this.trim();
     return true;
@@ -434,11 +440,21 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
     )
       result.data = math.mean(window);
     const { unit, conversion, mismatched } = this.show(unitOf(newest, this.labels));
-    if (conversion != null) result.data = conversion.value(result.data);
+    if (conversion != null) result.data = this.toShown(conversion, result.data, newest);
     result.unit = unit;
     result.converted = conversion != null;
     result.mismatched = mismatched;
     return result;
+  }
+
+  private toShown(
+    conversion: unit.Conversion,
+    value: number,
+    { dataType }: Series,
+  ): number {
+    return this.props.shortest
+      ? conversion.storedSetting(value, dataType)
+      : conversion.value(value);
   }
 
   private show(recorded: string): unit.Shown {
@@ -449,11 +465,11 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   }
 
   protected convert(series: Series): number {
-    return Number(
-      series.dataType.equals(DataType.BYTES)
-        ? series.asString(-1, true)
-        : series.at(-1, true),
-    );
+    const { dataType } = series;
+    const isText =
+      dataType.equals(DataType.BYTES) ||
+      (this.props.shortest && dataType.equals(DataType.FLOAT32));
+    return Number(isText ? series.asString(-1, true) : series.at(-1, true));
   }
 
   // A rewrite of the newest sample keeps the appended count, and adds no sample.
