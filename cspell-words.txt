@@ -479,6 +479,7 @@ nohup
 nolint
 nolintnextline
 nologo
+nonoptional
 nonroot
 noownercopy
 norecursedirs
