@@ -37,6 +37,11 @@ interface Choice {
 const hadUnit = ({ units = {} }: channel.Channel): boolean =>
   Object.values(units).some((text) => text !== "");
 
+const queryOf = (
+  ch: channel.Channel,
+  edit: Choice["edit"],
+): Arc.AffectedProgramsQuery => ({ channel: { key: ch.key, ...edit } });
+
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
   const samples = virtual ? "" : `Stored samples stay in ${now}. `;
@@ -145,7 +150,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           </>
         }
         title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
-        query={{ channel: { key: ch.key, ...edit } }}
+        query={queryOf(ch, edit)}
         label={confirm}
         saving={saving}
         onConfirm={() => onSave(edit)}
@@ -172,10 +177,7 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     const typed = unit.normalize(text);
     if (typed === ch.unit) return setDraft(null);
     // The programs can be others than when the user last typed this unit.
-    for (const { edit } of propose(ch, typed)) {
-      const query = queryOf(ch, edit);
-      if (query != null) invalidateChanges(query);
-    }
+    for (const { edit } of propose(ch, typed)) invalidateChanges(queryOf(ch, edit));
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.

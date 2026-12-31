@@ -48,7 +48,7 @@ const FIRST_UNITS = {
 const wordingOf = (
   programs: arc.AffectedPrograms["programs"],
   failure?: string,
-): Pick<Modals.ConfirmLayoutProps, "message" | "description"> => {
+): Pick<Modals.ConfirmParams, "message" | "description"> => {
   if (failure != null) return FAILED;
   const stops = programs.every(({ changes }) => changes.some(({ refused }) => refused));
   return stops ? STOPS : FIRST_UNITS;

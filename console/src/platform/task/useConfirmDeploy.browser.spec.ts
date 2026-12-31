@@ -10,12 +10,12 @@
 import { channel, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
-import { uniqueName } from "@/testutil";
 
 describe("useConfirmDeploy", () => {
   const client = createTestClient();
