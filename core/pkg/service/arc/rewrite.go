@@ -11,8 +11,10 @@ package arc
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/synnaxlabs/arc/text"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
@@ -85,6 +87,35 @@ func RewriteSource(
 		return changed, nil
 	}
 	return false, nil
+}
+
+// NameStructs writes the new name of w for each name struct in a that reads no channel:
+// in its texts, as RewriteSource does with done, in its graph, and as its own name when
+// a is a module, since an import path names it. It reports whether it changed a.
+func NameStructs(
+	ctx context.Context,
+	w channelv1.Structs,
+	a *Arc,
+	done func(channelv1.Source, channelv1.Result) error,
+) (bool, error) {
+	b := a.Base()
+	changed, err := RewriteSource(ctx, w, a.Type(), &b.Source, done)
+	if err != nil {
+		return false, err
+	}
+	if src, ok := b.Source.Variant.(GraphSource); ok {
+		if g := v5.RenameInGraph(
+			src.Graph, channelv1.HeldStruct, w.Name(),
+		); !reflect.DeepEqual(g, src.Graph) {
+			src.Graph, changed = g, true
+			b.Source.Variant = src
+		}
+	}
+	if a.Type() == TypeModule && b.Name == channelv1.StructWord {
+		b.Name, changed = w.ModuleName(), true
+	}
+	a.SetBase(b)
+	return changed, nil
 }
 
 // rewriteTexts returns the text that w makes of each of sources, the texts of one Arc,

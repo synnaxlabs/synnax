@@ -506,20 +506,18 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err = b.openService(runCtx); err != nil {
 		return err
 	}
-	serviceLife := b.service.Start(distributionLife, b.lifetimes)
+	serviceLife := b.startService(distributionLife)
 	if runCtx.Err() != nil {
 		return nil
 	}
-	b.startReporters(serviceLife)
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
 	b.warnRefusals(runCtx)
-	router, err := b.openAPI()
+	routerLife, err := b.openAPI(serviceLife)
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
 	if !b.service.AwaitReady(runCtx, b.lifetimes) {
@@ -886,6 +884,14 @@ func (b *boot) reportAuthority() {
 	}
 }
 
+// startService starts the service layer and the reporters with lifetimes in ctx, and
+// returns the ctx of the service layer.
+func (b *boot) startService(ctx context.Context) context.Context {
+	ctx = b.service.Start(ctx, b.lifetimes)
+	b.startReporters(ctx)
+	return ctx
+}
+
 // startReporters starts the tasks that report on the Core and keep its clock lease,
 // each with a lifetime in ctx. They write through the service and storage layers, so
 // they stop before those layers close.
@@ -954,9 +960,9 @@ func (b *boot) commitUpdate() error {
 	return nil
 }
 
-// openAPI opens the API and its transports, sets the branches of the server, and
-// returns the router of the HTTP branch.
-func (b *boot) openAPI() (*http.Router, error) {
+// openAPI opens the API and its transports, and sets the branches of the server. It
+// runs the router of the HTTP branch on a child of ctx, which it returns.
+func (b *boot) openAPI(ctx context.Context) (context.Context, error) {
 	errs := api.NewErrorCodec()
 	apiLayer, err := api.NewLayer(api.LayerConfig{
 		Instrumentation: b.cfg.Child("api"),
@@ -1001,7 +1007,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		},
 		server.NewHTTPRedirectBranch(),
 	}
-	return r, nil
+	return b.lifetimes.Go(ctx, "router", r.Run, nil), nil
 }
 
 // listen opens the server and runs it on a child of ctx. The server is newer than the
