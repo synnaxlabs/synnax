@@ -88,7 +88,7 @@ export const useTimeline = <S extends Step>(examples: Example<S>[]): Timeline<S>
   const onBlur = useCallback(
     ({ currentTarget, relatedTarget }: FocusEvent) => {
       // The focus only moves on to another tab.
-      if (currentTarget.contains(relatedTarget as Node | null)) return;
+      if (currentTarget.contains(relatedTarget)) return;
       setFocused(false);
       if (focused && !hovered) setTick((t) => t + 1);
     },
