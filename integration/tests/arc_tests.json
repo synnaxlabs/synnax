@@ -75,6 +75,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/chan_series",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/runtime_errors",
           "parameters": { "rack_key": [65537, 65538] }
         },
