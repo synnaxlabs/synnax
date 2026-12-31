@@ -51,6 +51,10 @@ type Config struct {
 	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
 	// text of such a Core sets it.
 	AllowDashedNames bool
+	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
+	// the next line where it can, and items can share a line. Only the upgrade of the
+	// text of such a Core sets it. Without it, the parse is the same for now.
+	FreeLines bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
@@ -269,7 +273,7 @@ func parseWithContext[T any](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
-	result, f, diag := parseOnce(source, cfg, position, bodyStart, parseFn)
+	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
 	if diag == nil || f.token == nil {
 		return result, diag
 	}
@@ -280,7 +284,7 @@ func parseWithContext[T any](
 		at = func(index int) (int, int) { return position(min(index, end)) }
 	}
 	names := reservedNames(source, f, func(source string) (bool, failure) {
-		_, f, diag := parseOnce(source, cfg, at, bodyStart, parseFn)
+		_, f, diag := parseSource(source, cfg, at, bodyStart, parseFn)
 		return diag == nil, f
 	})
 	if len(names) > 0 {
@@ -289,11 +293,11 @@ func parseWithContext[T any](
 	return result, diag
 }
 
-// parseOnce executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node. It also returns the place
-// of the first syntax error.
-func parseOnce[T any](
+// parseSource sets up the lexer, the parser, and the error listener, and then invokes
+// parseFn to generate the parse tree node. It also returns the place of the first
+// syntax error. The failure has the tokens of source with no error too, and none when
+// source does not reach the parse.
+func parseSource[T any](
 	source string,
 	cfg Config,
 	position Position,
@@ -347,7 +351,7 @@ func parseOnce[T any](
 	if !diag.Ok() {
 		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
-	return result, failure{}, nil
+	return result, failure{tokens: stream.GetAllTokens()}, nil
 }
 
 // checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.

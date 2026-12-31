@@ -17,10 +17,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -39,11 +37,7 @@ var _ = Describe("Security headers", func() {
 	) http.Header {
 		GinkgoHelper()
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
+		prov := secureProvider(fs)
 		src := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),

@@ -1253,7 +1253,7 @@ describe("Auth login", () => {
     const password = getBySelector(document.body, "input[type='password']");
     fireEvent.change(password, { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /Log in/ }));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(BETA.key);
+    expect(Session.Core.selectSelected(store.getState())?.key).toBe(BETA.key);
     setStatus(rejected(new AuthError("Beta refused the login")));
     expect((await screen.findByText("Beta refused the login")).closest(ERROR)).toBe(
       note(),

@@ -99,6 +99,15 @@ describe("CdnPicture", () => {
       expect(new Set(hrefs(img.srcset))).toEqual(new Set([SRC]));
     });
 
+    it("should ship only the dark version on a dark site", async () => {
+      vi.stubEnv("COLOR_SCHEME", "dark");
+      stubImageSize(1600, 900);
+      const { sources, img } = await render({ dark: DARK });
+      vi.unstubAllEnvs();
+      expect(sources.map((s) => [s.media, s.type])).toEqual([["", "image/avif"]]);
+      expect(new Set(hrefs(img.srcset))).toEqual(new Set([DARK]));
+    });
+
     it("should offer no dark sources without a dark version", async () => {
       stubImageSize(1600, 900);
       const { sources } = await render();

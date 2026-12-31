@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -62,31 +61,34 @@ var _ = Describe("ServiceConfig", func() {
 	var cfg rbac.ServiceConfig
 	BeforeEach(func() {
 		cfg = rbac.ServiceConfig{
-			DB:    db,
-			Roles: roles,
-			User:  userSvc,
-			Rack:  rackSvc,
+			DB:      db,
+			Roles:   roles,
+			User:    userSvc,
+			Rack:    rackSvc,
+			Shipped: []resource.ID{shipped},
 		}
 	})
 	Describe("Override", func() {
 		It(
-			"Should take each required field from the override when the base is zero",
+			"Should take each field from the override when the base is zero",
 			func() {
 				result := rbac.ServiceConfig{}.Override(cfg)
 				Expect(result.DB).To(Equal(db))
 				Expect(result.Roles).To(Equal(roles))
 				Expect(result.User).To(Equal(userSvc))
 				Expect(result.Rack).To(Equal(rackSvc))
+				Expect(result.Shipped).To(Equal([]resource.ID{shipped}))
 			},
 		)
 		It(
-			"Should keep each required field from the base when the override is zero",
+			"Should keep each field from the base when the override is zero",
 			func() {
 				result := cfg.Override(rbac.ServiceConfig{})
 				Expect(result.DB).To(Equal(db))
 				Expect(result.Roles).To(Equal(roles))
 				Expect(result.User).To(Equal(userSvc))
 				Expect(result.Rack).To(Equal(rackSvc))
+				Expect(result.Shipped).To(Equal([]resource.ID{shipped}))
 			},
 		)
 	})
@@ -300,7 +302,9 @@ var _ = Describe("Service", func() {
 					rbactestutil.Subject(resource.ID{Type: "user", Key: uuid.New().String()}),
 				),
 				)
+				Expect(rights.Policies()).To(BeEmpty())
 				Expect(rights.Allows(access.ActionRetrieve, obj1)).To(BeFalse())
+				Expect(rights.Allows(access.ActionRetrieve, shipped)).To(BeFalse())
 			})
 
 			Describe("Many objects", func() {
@@ -513,36 +517,26 @@ var _ = Describe("Service", func() {
 			)
 		})
 
-		Describe("Policies", func() {
-			It("Should return the policies of the subject's role", func(
-				ctx SpecContext,
-			) {
-				r := &role.Role{Name: "held"}
-				Expect(roleWriter.Create(ctx, r)).To(Succeed())
-				p := &policy.Policy{
-					Role:    r.Key,
-					Name:    "held",
-					Objects: []resource.ID{obj1},
-					Actions: []access.Action{access.ActionRetrieve},
+		Describe("Rights", func() {
+			// rightsOf gives the subject a role that holds policies, and returns its
+			// rights. It sets the role and the name of each policy.
+			rightsOf := func(
+				ctx context.Context,
+				policies ...policy.Policy,
+			) rbac.Rights {
+				GinkgoHelper()
+				r := role.Role{Name: uuid.New().String()}
+				Expect(roleWriter.Create(ctx, &r)).To(Succeed())
+				for _, p := range policies {
+					p.Role, p.Name = r.Key, p.Key.String()
+					Expect(policyWriter.Create(ctx, &p)).To(Succeed())
 				}
-				Expect(policyWriter.Create(ctx, p)).To(Succeed())
 				setRole(ctx, tx, subject, r.Key)
-				policies := MustSucceed(
-					rbacSvc.NewEnforcer(tx).
-						Policies(ctx, rbactestutil.Subject(subject)),
+				return MustSucceed(
+					rbacSvc.NewEnforcer(tx).Rights(ctx, rbactestutil.Subject(subject)),
 				)
-				Expect(policies).To(HaveLen(1))
-				Expect(policies[0].Key).To(Equal(p.Key))
-			})
-			It("Should return no policies for a subject that does not exist", func(
-				ctx SpecContext,
-			) {
-				Expect(
-					rbacSvc.NewEnforcer(tx).
-						Policies(ctx, rbactestutil.Subject(user.ResourceID(uuid.New()))),
-				).
-					To(BeEmpty())
-			})
+			}
+
 			Describe("A narrowed subject", func() {
 				channels := resource.ID{Type: resource.TypeChannel}
 				channel1 := resource.ID{Type: resource.TypeChannel, Key: "1"}
@@ -578,7 +572,7 @@ var _ = Describe("Service", func() {
 							Actions: holds.actions,
 						})).To(Succeed())
 						setRole(ctx, tx, subject, r.Key)
-						held := MustSucceed(rbacSvc.NewEnforcer(tx).Policies(
+						held := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(
 							ctx,
 							access.SubjectOf(auth.Session{
 								Subject: subject,
@@ -587,7 +581,7 @@ var _ = Describe("Service", func() {
 									Permissions: permissions,
 								},
 							}),
-						))
+						)).Policies()
 						got := make([]grant, len(held))
 						for i, p := range held {
 							got[i] = grant{objects: p.Objects, actions: p.Actions}
@@ -666,45 +660,24 @@ var _ = Describe("Service", func() {
 						)},
 					),
 				)
-			})
-		})
-
-		Describe("Allows", func() {
-			p := policy.Policy{
-				Key:     uuid.New(),
-				Objects: []resource.ID{{Type: "channel"}},
-				Actions: []access.Action{access.ActionRetrieve},
-			}
-			allows := func(action access.Action, obj resource.ID) bool {
-				return rbac.Allows(
-					rbactestutil.Subject(subject),
-					[]policy.Policy{p},
-					action,
-				)(
-					obj,
-				)
-			}
-			It("Should allow every object of a type that a policy names", func() {
-				Expect(allows(access.ActionRetrieve, obj1)).To(BeTrue())
-			})
-			It("Should let the subject retrieve its own record", func() {
-				Expect(allows(access.ActionRetrieve, subject)).To(BeTrue())
-				Expect(allows(access.ActionUpdate, subject)).To(BeFalse())
-			})
-			It("Should let the subject retrieve a policy it holds", func() {
-				Expect(allows(access.ActionRetrieve, p.ResourceID())).To(BeTrue())
-				Expect(allows(access.ActionDelete, p.ResourceID())).To(BeFalse())
-			})
-			It("Should deny an object that no policy covers", func() {
-				Expect(
-					allows(access.ActionRetrieve, resource.ID{Type: "task", Key: "1"}),
-				).
-					To(BeFalse())
-				Expect(allows(access.ActionUpdate, obj1)).To(BeFalse())
+				It("Should retrieve the shipped records, but not its own record", func(
+					ctx SpecContext,
+				) {
+					rights := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(
+						ctx,
+						access.SubjectOf(auth.Session{
+							Subject: subject,
+							Scope:   &auth.Scope{Name: "narrowed"},
+						}),
+					))
+					Expect(rights.Allows(access.ActionRetrieve, shipped)).To(BeTrue())
+					Expect(rights.Allows(access.ActionUpdate, shipped)).To(BeFalse())
+					Expect(rights.Allows(access.ActionRetrieve, subject)).To(BeFalse())
+				})
 			})
 
-			// pad grants retrieve and update on enough schematics that Allows checks
-			// sets instead of scanning the policies.
+			// pad grants each action on enough schematics that Allowed checks sets
+			// instead of scanning the policies.
 			pad := policy.Policy{Key: uuid.New(), Actions: access.AllActions}
 			for i := range 16 {
 				pad.Objects = append(pad.Objects, resource.ID{
@@ -732,19 +705,14 @@ var _ = Describe("Service", func() {
 				DescribeTable(
 					fmt.Sprintf("Should cover an object (padded: %t)", padded),
 					func(
+						ctx SpecContext,
 						policies []policy.Policy,
 						action access.Action,
 						obj resource.ID,
 						covered bool,
 					) {
 						Expect(
-							rbac.Allows(
-								rbactestutil.Subject(subject),
-								with(policies...),
-								action,
-							)(
-								obj,
-							),
+							rightsOf(ctx, with(policies...)...).Allowed(action)(obj),
 						).
 							To(Equal(covered))
 					},
@@ -795,24 +763,30 @@ var _ = Describe("Service", func() {
 					}, access.ActionRetrieve, channel1, false),
 					Entry("not as an empty ID", []policy.Policy{retrieveOf(channels)},
 						access.ActionRetrieve, resource.ID{}, false),
+					Entry("shipped, by no policy", nil,
+						access.ActionRetrieve, shipped, true),
+					Entry("shipped, beside a policy on another type",
+						[]policy.Policy{retrieveOf(channels)},
+						access.ActionRetrieve, shipped, true),
+					Entry("not shipped, for update",
+						[]policy.Policy{retrieveOf(channels)},
+						access.ActionUpdate, shipped, false),
+					Entry("not shipped, for delete", nil,
+						access.ActionDelete, shipped, false),
+					Entry("not by the type of a shipped record", nil,
+						access.ActionRetrieve,
+						resource.ID{Type: shipped.Type, Key: uuid.New().String()},
+						false),
 				)
 				It(fmt.Sprintf(
 					"Should cover the subject and its policies for retrieve alone "+
 						"(padded: %t)",
 					padded,
-				), func() {
+				), func(ctx SpecContext) {
 					held := retrieveOf(channel1)
-					policies := with(held)
-					retrieve := rbac.Allows(
-						rbactestutil.Subject(subject),
-						policies,
-						access.ActionRetrieve,
-					)
-					update := rbac.Allows(
-						rbactestutil.Subject(subject),
-						policies,
-						access.ActionUpdate,
-					)
+					rights := rightsOf(ctx, with(held)...)
+					retrieve := rights.Allowed(access.ActionRetrieve)
+					update := rights.Allowed(access.ActionUpdate)
 					Expect(retrieve(subject)).To(BeTrue())
 					Expect(retrieve(held.ResourceID())).To(BeTrue())
 					Expect(update(subject)).To(BeFalse())
@@ -821,41 +795,87 @@ var _ = Describe("Service", func() {
 						To(BeFalse())
 				})
 			}
-		})
 
-		Describe("Allows for a narrowed subject", func() {
-			// held is what narrow leaves of a policy: the scope takes no part in
-			// Allows.
-			held := policy.Policy{
-				Key:     uuid.New(),
-				Objects: []resource.ID{{Type: resource.TypeChannel}},
-				Actions: []access.Action{access.ActionRetrieve},
-			}
-			// pad holds enough objects that Allows checks sets in place of a scan.
-			pad := policy.Policy{Key: uuid.New(), Actions: access.AllActions}
-			for i := range 16 {
-				pad.Objects = append(pad.Objects, resource.ID{
-					Type: resource.TypeSchematic,
-					Key:  strconv.Itoa(i),
-				})
-			}
-			DescribeTable("Should cover neither its user nor the policies it holds",
-				func(policies ...policy.Policy) {
-					allowed := rbac.Allows(
+			It("Should hold the subject and the policies of its role", func(
+				ctx SpecContext,
+			) {
+				held := retrieveOf(channel1)
+				rights := rightsOf(ctx, held)
+				Expect(rights.Subject()).To(Equal(rbactestutil.Subject(subject)))
+				policies := rights.Policies()
+				Expect(policies).To(HaveLen(1))
+				Expect(policies[0].Key).To(Equal(held.Key))
+			})
+
+			DescribeTable(
+				"Should give a narrowed subject neither its user nor the policies it holds",
+				func(ctx SpecContext, more ...policy.Policy) {
+					held := retrieveOf(channels)
+					rightsOf(ctx, append(more, held)...)
+					rights := MustSucceed(rbacSvc.NewEnforcer(tx).Rights(
+						ctx,
 						access.SubjectOf(auth.Session{
 							Subject: subject,
-							Scope:   &auth.Scope{Name: "narrowed"},
+							Scope: &auth.Scope{
+								Name: "narrowed",
+								Permissions: []auth.Permission{{
+									Types: []resource.Type{
+										resource.TypeChannel, resource.TypeSchematic,
+									},
+									Actions: access.AllActions,
+								}},
+							},
 						}),
-						policies,
-						access.ActionRetrieve,
-					)
+					))
+					allowed := rights.Allowed(access.ActionRetrieve)
 					Expect(allowed(subject)).To(BeFalse())
 					Expect(allowed(held.ResourceID())).To(BeFalse())
-					Expect(allowed(obj1)).To(BeTrue())
+					Expect(allowed(channel1)).To(BeTrue())
 				},
-				Entry("few policies", held),
-				Entry("many policies", held, pad),
+				Entry("few policies"),
+				Entry("many policies", pad),
 			)
+		})
+
+		Describe("Shipped records", func() {
+			request := func(
+				subject resource.ID,
+				action access.Action,
+				objects ...resource.ID,
+			) access.Request {
+				return access.Request{
+					Subject: rbactestutil.Subject(subject),
+					Action:  action,
+					Objects: objects,
+				}
+			}
+			It("Should let a subject with no policy retrieve one", func(
+				ctx SpecContext,
+			) {
+				Expect(rbacSvc.NewEnforcer(tx).Enforce(
+					ctx, request(subject, access.ActionRetrieve, shipped),
+				)).To(Succeed())
+			})
+			It("Should deny a change to one without a policy", func(ctx SpecContext) {
+				Expect(rbacSvc.NewEnforcer(tx).Enforce(
+					ctx, request(subject, access.ActionUpdate, shipped),
+				)).To(MatchError(access.ErrDenied))
+			})
+			It("Should deny another record of the same type", func(ctx SpecContext) {
+				other := resource.ID{Type: shipped.Type, Key: uuid.New().String()}
+				Expect(rbacSvc.NewEnforcer(tx).Enforce(
+					ctx, request(subject, access.ActionRetrieve, shipped, other),
+				)).To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(other.String())),
+				))
+			})
+			It("Should deny a subject that does not exist", func(ctx SpecContext) {
+				gone := user.ResourceID(uuid.New())
+				Expect(rbacSvc.NewEnforcer(tx).Enforce(
+					ctx, request(gone, access.ActionRetrieve, shipped),
+				)).To(MatchError(access.ErrDenied))
+			})
 		})
 
 		Describe("SameAccess", func() {

@@ -3098,17 +3098,11 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 	// the alignments of the clock series, and records them.
 	write := func(ctx context.Context, w *cesium.Writer, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		fr, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{index, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeriesV(values...),
-			},
-		), nil))
+		fr, _ := MustSucceed2(w.Write(
+			ctx,
+			secondsFrame([]cesium.ChannelKey{index, data}, seconds...),
+			nil,
+		))
 		clock := fr.Get(index).Series[0]
 		Expect(fr.Get(data).Series[0].Alignment).To(Equal(clock.Alignment))
 		streamed = append(streamed, clock.AlignmentBounds())

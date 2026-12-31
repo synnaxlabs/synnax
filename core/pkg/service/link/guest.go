@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -234,10 +234,10 @@ func (s *Service) guestScope(
 	session auth.Session,
 ) (scope auth.Scope, err error) {
 	subject := access.SubjectOf(session)
-	var policies []policy.Policy
+	var rights rbac.Rights
 	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if policies, err = s.cfg.Access.NewEnforcer(snap).
-			Policies(ctx, subject); err != nil {
+		if rights, err = s.cfg.Access.NewEnforcer(snap).
+			Rights(ctx, subject); err != nil {
 			return err
 		}
 		scope.Name, err = s.guestName(ctx, snap, subject)
@@ -246,7 +246,7 @@ func (s *Service) guestScope(
 		return auth.Scope{}, err
 	}
 	allowed := make(map[resource.Type][]access.Action)
-	for _, p := range policies {
+	for _, p := range rights.Policies() {
 		for _, id := range p.Objects {
 			if id.IsType() {
 				allowed[id.Type] = append(allowed[id.Type], p.Actions...)
@@ -326,6 +326,9 @@ func (s *Service) openSessionOn(
 		return session, nil
 	case errors.Is(err, ErrDown):
 		return openedSession{}, err
+	case errors.Is(err, auth.ErrUserDisabled):
+		return openedSession{}, unsentError("the user of this link is disabled on " +
+			p.link.Load().Name + ", so the call was not sent")
 	case errors.Is(err, auth.ErrAuth):
 		return openedSession{}, unsentError(p.link.Load().Name +
 			" refused the key of this Core, so the call was not sent")

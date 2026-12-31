@@ -203,6 +203,8 @@ export const useRoot = Scope.bindHook(createSelector(({ root }) => root));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useIcon = Scope.bindHook(createSelector(({ icon }) => icon));
 
 /** Reports whether the panel is a draft, which has an owner. */
@@ -353,7 +355,7 @@ export const landedTabKey = (
 ): panel.TabKey | undefined => {
   if (panel.findTab(root, tab.key) != null) return tab.key;
   if (tab.variant !== "resource") return undefined;
-  return panel.findTabByResource(root, tab.resource)?.key;
+  return panel.findTabByResource(root, tab.resource, tab.core)?.key;
 };
 
 /**
