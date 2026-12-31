@@ -232,7 +232,7 @@ export const connectServerScript =
     { palette = false }: { palette?: boolean } = {},
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
+    // The test of a UDP socket or a CAN bus passes with no device.
     const sim = "server" in server ? await fixtures.simulator(server.server) : null;
     try {
       const { page } = session;
