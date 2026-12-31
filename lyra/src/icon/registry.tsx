@@ -298,6 +298,8 @@ import {
   TbDatabaseOff,
   TbDecimal,
   TbEraser,
+  TbFileDigit,
+  TbFingerprint,
   TbFlipHorizontal,
   TbFlipVertical,
   TbFreezeColumn,
@@ -771,6 +773,8 @@ export const Decimal = wrapSVGIcon(TbDecimal, "decimal");
 export const Scientific = wrapSVGIcon(MdOutlineScience, "scientific");
 export const Engineering = wrapSVGIcon(TbLetterE, "engineering");
 export const String = wrapSVGIcon(VscSymbolString, "string");
+export const UUID = wrapSVGIcon(TbFingerprint, "uuid");
+export const Bytes = wrapSVGIcon(TbFileDigit, "bytes");
 export const Control = wrapSVGIcon(MdOutlineControlCamera, "control");
 export const Sound = wrapSVGIcon(FaMicrophone, "sound");
 export const Function = wrapSVGIcon(TbMathFunction, "function");
@@ -982,6 +986,8 @@ const icons = {
   Scientific,
   Engineering,
   String,
+  UUID,
+  Bytes,
   Control,
   Rack,
   Units,

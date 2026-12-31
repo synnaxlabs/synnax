@@ -17,7 +17,7 @@ describe("resolveDataTypeIcon", () => {
   it.each([
     [DataType.BOOLEAN, Icon.Boolean],
     [DataType.JSON, Icon.JSON],
-    [DataType.BYTES, Icon.Binary],
+    [DataType.BYTES, Icon.Bytes],
     [DataType.VIDEO, Icon.Video],
     [DataType.INT8, Icon.Binary],
     [DataType.INT16, Icon.Binary],
@@ -30,7 +30,7 @@ describe("resolveDataTypeIcon", () => {
     [DataType.FLOAT32, Icon.Decimal],
     [DataType.FLOAT64, Icon.Decimal],
     [DataType.STRING, Icon.String],
-    [DataType.UUID, Icon.String],
+    [DataType.UUID, Icon.UUID],
     [DataType.TIMESTAMP, Icon.Time],
     // A data type as a string.
     ["float64", Icon.Decimal],
