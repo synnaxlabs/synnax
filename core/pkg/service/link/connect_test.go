@@ -68,14 +68,35 @@ import (
 // maxWait is the longest wait before a Core dials again.
 const maxWait = 10 * time.Second
 
-// unreadableKV is a kv.DB whose reads outside a transaction fail while failing is true.
-type unreadableKV struct {
+// faultyKV is a kv.DB whose reads outside a transaction fail while failing is true, and
+// whose commits fail while isFull is true.
+type faultyKV struct {
 	kv.DB
 	failing atomic.Bool
+	isFull  atomic.Bool
+	// refused counts the commits that failed.
+	refused atomic.Int32
+}
+
+// OpenTx implements kv.DB.
+func (d *faultyKV) OpenTx() kv.Tx { return faultyTx{Tx: d.DB.OpenTx(), db: d} }
+
+type faultyTx struct {
+	kv.Tx
+	db *faultyKV
+}
+
+// Commit implements kv.Tx.
+func (t faultyTx) Commit(ctx context.Context, opts ...any) error {
+	if t.db.isFull.Load() {
+		t.db.refused.Add(1)
+		return errors.New("the disk is full")
+	}
+	return t.Tx.Commit(ctx, opts...)
 }
 
 // OpenIterator implements kv.DB.
-func (d *unreadableKV) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+func (d *faultyKV) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	if d.failing.Load() {
 		return nil, errors.New("the disk is gone")
 	}
@@ -130,7 +151,7 @@ func (c *gatedClock) Now() time.Time {
 type runningCore struct {
 	services
 	db     *gorp.DB
-	disk   *unreadableKV
+	disk   *faultyKV
 	status *status.Service
 	access *rbac.Service
 	server *httptest.Server
@@ -186,7 +207,7 @@ func openCore(
 	cfgs ...link.ServiceConfig,
 ) *runningCore {
 	GinkgoHelper()
-	disk := &unreadableKV{DB: memkv.New()}
+	disk := &faultyKV{DB: memkv.New()}
 	db := DeferClose(gorp.Wrap(disk))
 	StartRun(db.Run)
 	channeltestutil.OpenGroups(ctx, db)
@@ -1889,6 +1910,40 @@ var _ = Describe("Connections", func() {
 			}
 			waitOf()
 			Expect(b.statusOf(ctx, key)).To(Equal(before))
+		})
+
+		// connectUnstored connects b to a while a can store nothing, then lets a store
+		// again. It returns the link of a, and since when it is connected.
+		connectUnstored := func(ctx context.Context) (link.Key, telem.TimeStamp) {
+			GinkgoHelper()
+			key := a.answer(ctx)
+			a.keep()
+			Eventually(a.statusOf).WithArguments(ctx, key).
+				Should(beDown("the other Core has not connected yet"))
+			a.disk.isFull.Store(true)
+			b.dial(ctx, a, "Core A", true)
+			b.keep()
+			// The link stays connected, so nothing else reports on it.
+			Eventually(a.disk.refused.Load).Should(BeEquivalentTo(2))
+			Eventually(a.clock.Deadlines).Should(HaveLen(1))
+			a.disk.isFull.Store(false)
+			return key, telem.NewTimeStamp(a.clock.Now())
+		}
+
+		It("Should store a status later when its write fails", func(ctx SpecContext) {
+			key, since := connectUnstored(ctx)
+			a.clock.Advance(maxWait)
+			Eventually(a.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+				beConnected(), HaveField("Time", since),
+			))
+		})
+
+		It("Should open a new link while a status waits for its next write", func(
+			ctx SpecContext,
+		) {
+			connectUnstored(ctx)
+			key := a.dial(ctx, b, "Core C", false)
+			Eventually(a.statusOf).WithArguments(ctx, key).Should(beConnected())
 		})
 
 		It("Should correct the text of a stored status and keep since when it holds",
