@@ -425,7 +425,7 @@ export class Client {
    * not start one.
    *
    * @param tr - the time range to look in.
-   * @param channel - the channel, by key or by name.
+   * @param channel - the channel, its key, or its name.
    * @param opts - see {@link channel.ProjectOptions}.
    * @returns the time ranges in time order, cut to tr, with none that overlap or touch.
    * It is empty when the channel stores nothing in tr.
@@ -435,7 +435,7 @@ export class Client {
    */
   async timesWithData(
     tr: CrudeTimeRange,
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     { project }: channel.ProjectOptions = {},
   ): Promise<TimeRange[]> {
     const { unary, retrieveChannels } = this.cfg;

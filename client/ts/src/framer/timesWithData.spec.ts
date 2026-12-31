@@ -10,7 +10,7 @@
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { createTestClient, newStoredChannel, secondsLinspace } from "@/testutil";
 
 const client = createTestClient();
@@ -36,6 +36,21 @@ describe("timesWithData", () => {
     ]);
     const after = { start: TimeStamp.seconds(6), end: TimeStamp.seconds(40) };
     expect(await client.timesWithData(after, ch.name)).toEqual([held(6, 7)]);
+  });
+
+  it("should take a channel object", async () => {
+    const ch = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(5), ch, [1, 2, 3], {
+      time: secondsLinspace(5, 3),
+    });
+    expect(await client.timesWithData(TimeRange.MAX, ch)).toEqual([held(5, 7)]);
+  });
+
+  it("should refuse a channel object with no key", async () => {
+    const ch = { ...(await newStoredChannel(client)).payload, key: 0 };
+    await expect(client.timesWithData(TimeRange.MAX, ch)).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it("should give no time ranges for a channel with no stored samples", async () => {
