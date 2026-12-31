@@ -40,9 +40,12 @@ import {
 import {
   captureBrowserDownloads,
   findDialogTriggerByText,
+  getBySelector,
   getIconButton,
+  getInputBounds,
   getInputItem,
   isPlutoDisabled,
+  pickOption,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -301,7 +304,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.click(await screen.findByText("User name"));
+    fireEvent.click(await screen.findByText("Username"));
     fireEvent.click(await findDialogTriggerByText("No secret"));
     fireEvent.click(await screen.findByText("Create secret"));
     const input = await screen.findByLabelText("Secret name");
@@ -321,10 +324,10 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(input).toHaveProperty("value", "OPC UA server client certificate");
   });
 
-  it("should log in with a user name", async () => {
+  it("should log in with a username", async () => {
     const { scan, result } = await openOnRunningRack();
-    fireEvent.click(screen.getByText("User name"));
-    fireEvent.change(await screen.findByLabelText(/^User name/), {
+    fireEvent.click(screen.getByText("Username"));
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -334,6 +337,64 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.auth).toEqual({ type: "username", username: "operator" });
+  });
+
+  it("should lay out the login under the buttons, equally wide on one line", async () => {
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Username"));
+    const passwordSelect = await findDialogTriggerByText("No secret");
+    // The modal moves as it grows, so every box is read at one time.
+    const password = passwordSelect.getBoundingClientRect();
+    const username = getInputBounds(screen.getByLabelText(/^Username/));
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
+    const label = screen.getByText("Password").getBoundingClientRect();
+    const login = screen
+      .getByRole("button", { name: "Anonymous" })
+      .getBoundingClientRect();
+    const rack = getBySelector(
+      getInputItem("Connect from"),
+      "button",
+    ).getBoundingClientRect();
+    expect(password.top).toBeCloseTo(username.top, 0);
+    expect(password.width).toBeCloseTo(username.width, 0);
+    expect(username.left).toBeCloseTo(endpoint.left, 0);
+    expect(password.right).toBeCloseTo(endpoint.right, 0);
+    expect(label.left).toBeGreaterThan(username.right);
+    expect(label.right).toBeLessThan(password.left);
+    expect(username.top - login.bottom).toBeCloseTo(rack.top - endpoint.bottom, 0);
+  });
+
+  it("should lay out the user certificate as its own field under the login", async () => {
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Certificate"));
+    const select = await findDialogTriggerByText("Select a certificate");
+    const certificate = select.getBoundingClientRect();
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
+    const label = screen.getByText("User certificate").getBoundingClientRect();
+    expect(certificate.left).toBeCloseTo(endpoint.left, 0);
+    expect(certificate.right).toBeCloseTo(endpoint.right, 0);
+    expect(label.right).toBeLessThan(certificate.left);
+  });
+
+  it("should store no password once the user clears it", async () => {
+    const password = await client.secrets.create({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const { scan, result } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "username", username: "op", password: password.key },
+    }));
+    fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
+    await findDialogTriggerByText("No secret");
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSubmit();
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.auth).toEqual({ type: "username", username: "op" });
   });
 
   it("should not create the server when the Driver fails to connect", async () => {
@@ -1057,13 +1118,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await listed.answered;
     await findEndpointTrigger();
     fireEvent.click(await findDialogTriggerByText(first.name));
-    const search = await waitFor(() => {
-      const dialog = screen.getAllByRole("dialog").at(-1);
-      if (dialog == null) throw new Error("the rack list did not open");
-      return within(dialog).getByRole("textbox");
-    });
-    fireEvent.change(search, { target: { value: second.name } });
-    fireEvent.click(await screen.findByText(second.name));
+    await pickOption(second.name, "Search Drivers...");
     await findDialogTriggerByText(second.name);
     expect(getInputItem("Mode").querySelector('[aria-haspopup="dialog"]')).toBeNull();
   });

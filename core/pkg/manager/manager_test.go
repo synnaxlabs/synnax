@@ -193,7 +193,7 @@ var _ = Describe("Tool", func() {
 				return testutil.Pack(nil, tar.Header{
 					Name: "link", Linkname: "/etc", Typeflag: tar.TypeSymlink,
 				})
-			}, "link is not a folder or a file"),
+			}, "\"link\" is not a folder or a file"),
 			Entry("a path outside of the folder", func() fstest.MapFS {
 				_, _, version := testutil.Paths()
 				folders := filepath.ToSlash(filepath.Dir(version))

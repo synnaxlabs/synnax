@@ -49,6 +49,7 @@ webkit2gtk-sys = { version = "3.1.0", features = ["v2_42"] }
 [dependencies]
 base64 = "0.23.1"
 bytes = "1.12.2"
+getrandom = "0.4.4"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
@@ -76,7 +77,6 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-prevent-default = "6.0.2"
 tokio-rustls = { version = "0.26.6", default-features = false }
-getrandom = { version = "0.4.4", optional = true }
 zip = { version = "9.9.0", optional = true, default-features = false, features = [
     "deflate",
 ] }
@@ -118,7 +118,6 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # Synnax Desktop: the app bundles a Core and supervises it.
 desktop = [
-    "dep:getrandom",
     "dep:tauri-plugin-deep-link",
     "dep:zip",
     "tauri-plugin-single-instance/deep-link",

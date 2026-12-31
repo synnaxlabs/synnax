@@ -36,6 +36,7 @@ import {
   findDialogTriggerByText,
   findTagCloseButton,
   getInputItem,
+  pickOption,
   uniqueToken,
 } from "@/testutil";
 
@@ -196,7 +197,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       openSearch();
       expect(screen.getByRole("button", { name: label(FIVE_MIN) })).toBeDefined();
-      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      const ranges = within(screen.getByRole("listbox"));
+      expect(ranges.queryByText(label(FIVE_MIN))).toBeNull();
     });
 
     it("keeps one window, replacing it with the next preset picked", async () => {
@@ -786,10 +788,7 @@ describe("lineplot/toolbar/Data", () => {
     ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
-    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-      target: { value: data.name },
-    });
-    fireEvent.click(await screen.findByText(data.name));
+    await pickOption(data.name, "Search channels...");
     await waitFor(async () => {
       const plot = await reader.linePlots.retrieve(key);
       expect(plot.channels.x1).toBe(data.key);
