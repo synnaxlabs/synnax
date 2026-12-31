@@ -34,11 +34,15 @@ class TestChannelDispatch:
                 sy.channel.set(
                     sy.channel.SetPayload(path=["handle"], value=f"{ch.handle}_2")
                 ),
+                sy.channel.set(
+                    sy.channel.SetPayload(path=["description"], value="Inlet")
+                ),
             ],
         )
         got = client.channels.retrieve(ch.key)
         assert got.name == name
         assert got.handle == f"{ch.handle}_2"
+        assert got.description == "Inlet"
 
     def test_dispatch_one_action(self, client: sy.Synnax) -> None:
         """Should take a single action that is not in a list."""

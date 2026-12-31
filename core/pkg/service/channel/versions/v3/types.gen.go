@@ -84,6 +84,8 @@ type Channel struct {
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
@@ -106,6 +108,7 @@ func (c Channel) Validate() error {
 	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^[A-Za-z_][A-Za-z0-9_-]*$")
 	v.MaxLength("name", c.Name, 1024)
 	v.NotEmptyString("data_type", c.DataType)
+	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
 }
 

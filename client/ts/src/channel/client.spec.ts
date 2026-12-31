@@ -45,6 +45,7 @@ const RENAMED: channel.Payload = {
   builtin: false,
   calculated: false,
   concurrency: control.Concurrency.exclusive,
+  description: "",
   unit: "",
   unitKey: channel.UNLABELED_UNIT,
 };
@@ -65,6 +66,7 @@ const CREATED: channel.Stored = {
   name: "created",
   dataType: "float32",
   virtual: false,
+  description: "",
   group: undefined,
   unit: 0,
   units: {},

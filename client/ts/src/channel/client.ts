@@ -151,6 +151,8 @@ export class Channel {
    * or not cached. The payload does not carry it.
    */
   readonly path?: string;
+  /** Free text that says what the channel holds. */
+  readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
   /** The unit of new samples and of reads, such as psi. Empty when it has none. */
@@ -179,6 +181,7 @@ export class Channel {
     group: groupKey,
     uses,
     path,
+    description = "",
     project: projectKey,
     unit = "",
     units,
@@ -201,6 +204,7 @@ export class Channel {
     this.group = groupKey;
     this.uses = uses;
     this.path = path;
+    this.description = description;
     this.project = projectKey;
     this.unit = unit;
     this.units = units ?? undefined;
@@ -236,6 +240,7 @@ export class Channel {
         concurrency: this.concurrency,
         group: this.group,
         uses: this.uses,
+        description: this.description,
         project: this.project,
         unit: this.unit,
         units: this.units,

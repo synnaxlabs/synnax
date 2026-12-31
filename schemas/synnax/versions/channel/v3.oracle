@@ -52,43 +52,47 @@ UnitUse struct {
 }
 
 Channel struct {
-    key       Key                  {
+    key         Key                  {
         @doc value "is the key of the channel."
         @go name   "RawKey"
         @key
     }
-    handle    Handle               {
+    handle      Handle               {
         @doc value "names the channel in paths, Arc programs, files, and scripts."
     }
-    name      string = "" {
+    name        string = "" {
         @doc value           """
             is free text that people read in place of the handle. It can repeat, and
             nothing names the channel by it. Empty shows the handle.
         """
         @validate max_length 1024
     }
-    data_type telem.DataType       {
+    data_type   telem.DataType       {
         @doc value         "is the data type of samples stored in this channel."
         @validate required
     }
-    virtual   bool                 {
+    virtual     bool                 {
         @doc value """
             is true if this channel does not persist data and is used only for
             streaming.
         """
     }
-    group     group.Key?           {
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
+    group       group.Key?           {
         @doc value "is the group the channel sits in, if any."
     }
-    project   project.Key?         {
+    project     project.Key?         {
         @doc value "is the project that holds the channel. Absent when global."
     }
-    unit      UnitKey = 0 {
+    unit        UnitKey = 0 {
         @doc value """
             is the entry of units that new samples are in and that reads return.
         """
     }
-    units     map<UnitKey, string> = {} {
+    units       map<UnitKey, string> = {} {
         @doc value """
             is the text of each unit that the channel has had, such as psi. The Core
             never deletes an entry, because stored samples point at it. Key 0 is for the

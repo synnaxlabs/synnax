@@ -37,10 +37,10 @@ var _ = Describe("Check: description search", func() {
 		channels := []channel.Channel{
 			{Handle: first, DataType: telem.Float32T, Virtual: true},
 			{
-				Handle:   UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Name:     second + " " + first,
+				Handle:      UniqueChannelName(),
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Description: second + " " + first,
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

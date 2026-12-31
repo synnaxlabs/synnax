@@ -47,11 +47,12 @@ const ITEMS: Tree.Items = {
   task: Tree.createItem({ typeName: "Task", useOnSelect: () => () => {} }),
 };
 
-const createChannel = async (): Promise<channel.Channel> =>
+const createChannel = async (description = ""): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
     virtual: true,
+    description,
   });
 
 const createLabJack = async (rackKey: rack.Key) =>
@@ -133,8 +134,14 @@ const findEntry = async (section: string, name: string): Promise<HTMLElement> =>
 const findName = async (): Promise<HTMLInputElement> =>
   await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
 
+const findDescription = async (): Promise<HTMLTextAreaElement> =>
+  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+
 /** Types the text over the text of the field, then leaves the field. */
-const fill = async (input: HTMLInputElement, text: string): Promise<void> => {
+const fill = async (
+  input: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+): Promise<void> => {
   await userEvent.fill(input, text);
   await userEvent.keyboard("{Tab}");
 };
@@ -321,14 +328,17 @@ describe("Channel.Overview", () => {
 
   describe("name", () => {
     it("should rename the channel and keep its handle when the name loses focus", async () => {
-      const ch = await createChannel();
+      const ch = await createChannel("Kept");
       await renderOverview(ch.key);
       const input = await findName();
       expect(input.value).toBe(ch.name);
       const name = uniqueName("renamed");
       await fill(input, name);
       await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
-      expect((await read(ch.key)).handle).toBe(ch.handle);
+      expect(await read(ch.key)).toMatchObject({
+        handle: ch.handle,
+        description: "Kept",
+      });
       expect(input.value).toBe(name);
     });
 
@@ -397,6 +407,112 @@ describe("Channel.Overview", () => {
     });
   });
 
+  describe("description", () => {
+    it("should show the stored description and save an edit without its outer white space", async () => {
+      const ch = await createChannel("Old text");
+      await renderOverview(ch.key);
+      const input = await findDescription();
+      expect(input.value).toBe("Old text");
+      await fill(input, "  Pressure at the inlet\n");
+      await waitFor(async () =>
+        expect((await read(ch.key)).description).toBe("Pressure at the inlet"),
+      );
+      await waitFor(() => expect(input.value).toBe("Pressure at the inlet"));
+    });
+
+    it("should add a line on Enter and save on Mod+Enter", async () => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      const input = await findDescription();
+      await userEvent.click(input);
+      await userEvent.keyboard("one{Enter}two");
+      expect(input.value).toBe("one\ntwo");
+      expect((await read(ch.key)).description).toBe("");
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+      await waitFor(async () =>
+        expect((await read(ch.key)).description).toBe("one\ntwo"),
+      );
+    });
+
+    it("should remove the description when the field is cleared", async () => {
+      const ch = await createChannel("Old text");
+      await renderOverview(ch.key);
+      await fill(await findDescription(), "   ");
+      await waitFor(async () => expect((await read(ch.key)).description).toBe(""));
+    });
+
+    it("should discard the typed text on Escape", async () => {
+      const ch = await createChannel("Kept");
+      await renderOverview(ch.key);
+      const input = await findDescription();
+      await userEvent.fill(input, "Discarded");
+      await userEvent.keyboard("{Escape}");
+      expect(input.value).toBe("Kept");
+      expect(input).not.toHaveFocus();
+      expect((await read(ch.key)).description).toBe("Kept");
+    });
+
+    it("should refuse a description past the cap at its field", async () => {
+      const ch = await createChannel("Kept");
+      await renderOverview(ch.key);
+      const input = await findDescription();
+      const long = "a".repeat(1025);
+      await fill(input, long);
+      await screen.findByText("Description must be at most 1024 characters long");
+      expect(input.value).toBe(long);
+      expect((await read(ch.key)).description).toBe("Kept");
+    });
+
+    it("should keep the typed description when the save fails", async () => {
+      const ch = await createChannel("Kept");
+      const as = createTestClient();
+      vi.spyOn(as.channels, "dispatch").mockRejectedValueOnce(new Error("no answer"));
+      await renderOverview(ch.key, { as });
+      const input = await findDescription();
+      await fill(input, "Tank outlet");
+      const note = "Not saved. Edit the description to try again.";
+      await screen.findByText(note);
+      expect(input.value).toBe("Tank outlet");
+      expect((await read(ch.key)).description).toBe("Kept");
+      await fill(input, "Tank outlet, 200 bar");
+      await waitFor(async () =>
+        expect((await read(ch.key)).description).toBe("Tank outlet, 200 bar"),
+      );
+      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+      expect(input.value).toBe("Tank outlet, 200 bar");
+    });
+
+    it("should save a description at the cap with white space around it", async () => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      await fill(await findDescription(), ` ${"a".repeat(1024)}\n`);
+      await waitFor(async () =>
+        expect((await read(ch.key)).description).toBe("a".repeat(1024)),
+      );
+    });
+
+    it("should wrap and grow with its text, then scroll past the cap", async () => {
+      await renderOverview((await createChannel()).key);
+      const input = await findDescription();
+      const box = () => input.getBoundingClientRect();
+      const lines = (count: number): string =>
+        Array.from({ length: count }, (_, i) => `Line ${i}`).join("\n");
+      const { height, width } = box();
+      await userEvent.fill(input, "a".repeat(1000));
+      expect(box().width).toBe(width);
+      expect(input.scrollWidth).toBe(input.clientWidth);
+      await userEvent.fill(input, lines(12));
+      await waitFor(() => expect(box().height).toBeGreaterThan(height));
+      await userEvent.fill(input, lines(100));
+      await waitFor(() =>
+        expect(input.scrollHeight).toBeGreaterThan(input.clientHeight),
+      );
+      const capped = box().height;
+      await userEvent.fill(input, lines(200));
+      expect(box().height).toBe(capped);
+    });
+  });
+
   describe("data type", () => {
     it.each([
       [
@@ -414,6 +530,7 @@ describe("Channel.Overview", () => {
           name: uniqueName("ch"),
           dataType: DataType.FLOAT32,
           virtual,
+          description: "Kept",
         });
         await renderOverview(ch.key);
         await findSection("Details");
@@ -425,6 +542,7 @@ describe("Channel.Overview", () => {
           const stored = await read(ch.key);
           expect(stored.dataType.equals(type)).toBe(true);
           expect(stored.name).toBe(ch.name);
+          expect(stored.description).toBe("Kept");
         });
         await waitFor(() => expect(typeTrigger(label)).toBeVisible());
         expect(screen.queryByText(note)).toBeNull();
@@ -852,6 +970,7 @@ describe("Channel.Overview", () => {
         "aria-disabled",
         "true",
       );
+      expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
       expect(screen.queryByRole("button", { name: /^Folder/ })).toBeNull();
       fireEvent.doubleClick(
         within(screen.getByRole("tab")).getByText(channel.displayName(ch)),
@@ -865,10 +984,11 @@ describe("Channel.Overview", () => {
     });
 
     it("should be read only for a user who may not update channels", async () => {
-      const ch = await createChannel();
+      const ch = await createChannel("Inlet pressure");
       const as = await createChannelUser("retrieve");
       await renderOverview(ch.key, { as });
       await expectReadOnly(ch);
+      expect(screen.getByText("Inlet pressure")).toBeVisible();
     });
   });
 

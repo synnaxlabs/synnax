@@ -424,7 +424,7 @@ describe("Palette", () => {
     await waitFor(() => expect(heightOf()).toBeLessThan(results / 2));
   });
 
-  describe("channel handle", () => {
+  describe("channel handle and description", () => {
     const createChannels = async (
       client: ReturnType<typeof createTestClient>,
       tok: string,
@@ -495,6 +495,54 @@ describe("Palette", () => {
         assert(mark != null);
         expect(showsAtCenter(mark)).toBe(true);
       });
+    });
+
+    it("should keep the facts in view under a long description in a short pane", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const lines = Array.from(
+        { length: 8 },
+        (_, i) => `Line ${i} of the ${tok} notes`,
+      );
+      const name = uniqueName("calc");
+      await client.calculations.create({
+        name,
+        expression: "return 1",
+        description: lines.join("\n"),
+      });
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      await findResult(name);
+      await waitFor(() => {
+        const fact = document.querySelector(".console-code-preview");
+        assert(fact != null);
+        expect(showsAtCenter(fact)).toBe(true);
+      });
+    });
+
+    it("should show the description only when the search does not match the handle", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const [byDescription, byBoth] = await client.channels.create([
+        {
+          name: uniqueName("pt"),
+          dataType: DataType.FLOAT32,
+          description: `Read for the ${tok} check`,
+        },
+        {
+          name: uniqueName("pt"),
+          handle: `${tok}_outlet`,
+          dataType: DataType.FLOAT32,
+          description: `Read for the ${tok} check`,
+        },
+      ]);
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const described = await findResult(byDescription.name);
+      const both = await findResult(byBoth.name);
+      await waitFor(() => {
+        expect(described.textContent).toContain(`\u2026for the ${tok} check`);
+        expect(both.textContent).toContain(`${tok}_outlet`);
+      });
+      expect(both.textContent).not.toContain("check");
     });
 
     it("should count back the words of the match when no space comes before it", async () => {

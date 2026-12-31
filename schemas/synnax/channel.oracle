@@ -154,17 +154,17 @@ Tombstone struct {
 }
 
 Channel struct {
-    key       Key                  {
+    key         Key                  {
         @doc value "is the key of the channel."
         @go name   "RawKey"
         @key
     }
-    handle    Handle               {
+    handle      Handle               {
         @doc value    "names the channel in paths, Arc programs, files, and scripts."
         @index sorted
         @search
     }
-    name      string = "" {
+    name        string = "" {
         @doc value        """
             is free text that people read in place of the handle. It can repeat, and
             nothing names the channel by it. Empty shows the handle.
@@ -173,16 +173,20 @@ Channel struct {
         @index sorted
         @search secondary
     }
-    data_type telem.DataType       {
+    data_type   telem.DataType       {
         @doc value "is the data type of samples stored in this channel."
     }
-    virtual   bool                 {
+    virtual     bool                 {
         @doc value """
             is true if this channel does not persist data and is used only for
             streaming.
         """
     }
-    group     group.Key?           {
+    description string = "" {
+        @doc value        "is free text that says what the channel holds."
+        @search secondary
+    }
+    group       group.Key?           {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
@@ -190,18 +194,18 @@ Channel struct {
         @ref kind         place
         @ref on_delete    detach
     }
-    project   project.Key?         {
+    project     project.Key?         {
         @doc value     "is the project that holds the channel. Absent when global."
         @ref kind      place
         @ref on_delete cascade
         @ref owner
     }
-    unit      UnitKey = 0 {
+    unit        UnitKey = 0 {
         @doc value """
             is the entry of units that new samples are in and that reads return.
         """
     }
-    units     map<UnitKey, string> = {} {
+    units       map<UnitKey, string> = {} {
         @doc value """
             is the text of each unit that the channel has had, such as psi. The Core
             never deletes an entry, because stored samples point at it. Key 0 is for the
@@ -298,7 +302,7 @@ APIChannel struct {
             is free text that people read in place of the handle. It can repeat, and
             nothing names the channel by it. Empty shows the handle.
         """
-        @pb number           13
+        @pb number           20
         @validate max_length 1024
     }
     leaseholder node.Key = 0 {
@@ -358,6 +362,11 @@ APIChannel struct {
         """
         @include
         @pb number 12
+    }
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @pb number           13
+        @validate max_length 1024
     }
     calculated  bool = false {
         @cpp omit

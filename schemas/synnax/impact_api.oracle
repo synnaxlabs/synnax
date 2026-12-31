@@ -59,19 +59,25 @@ Change union on type {
         """
     }
     edit_channel {
-        channel   channel.Key     {
+        channel     channel.Key     {
             @doc value "is the channel to edit."
         }
-        handle    string          {
+        handle      string          {
             @doc value "is the new handle of the channel."
         }
-        name      string?         {
+        name        string?         {
             @doc value """
                 is the new name of the channel. An empty one removes it. Absent leaves
                 it as it is.
             """
         }
-        data_type telem.DataType? {
+        description string?         {
+            @doc value """
+                is the new description of the channel. An empty one removes it. Absent
+                leaves it as it is.
+            """
+        }
+        data_type   telem.DataType? {
             @doc value """
                 is the new data type of the channel. Absent leaves it as it is.
             """
@@ -79,8 +85,8 @@ Change union on type {
 
         @doc value """
             changes the handle of a channel, and heals the tombstone at its new path. In
-            the same write, it can set the name and the data type of the channel. When
-            the Core refuses one of the three, none changes.
+            the same write, it can set the name, the description, and the data type of
+            the channel. When the Core refuses one of the four, none changes.
         """
     }
     edit_group {

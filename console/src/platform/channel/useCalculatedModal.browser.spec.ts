@@ -468,18 +468,22 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       return ch.group;
     };
 
-    it("should create the channel in the folder that opens the modal", async () => {
+    it("should create the channel in the folder that opens the modal, with its description", async () => {
       const folder = await createFolder();
       await openModal({ group: folder.key });
       expect(await screen.findByText(folder.name)).toBeTruthy();
       const name = uniqueName("calc_folder");
       await fill(name);
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "  Twice the source\n" },
+      });
       await pressCreate();
       await waitFor(async () => {
         const [ch] = await client.channels.retrieve({
           where: { handle: { eq: name } },
         });
         expect(ch.group).toEqual(folder.key);
+        expect(ch.description).toBe("Twice the source");
       });
     });
 

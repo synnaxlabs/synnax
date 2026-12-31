@@ -11,6 +11,7 @@ import {
   channel,
   DataType,
   group,
+  NotFoundError,
   type project,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -33,7 +34,12 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createActiveState } from "@/platform/project/testutil";
-import { CaptureStatuses, createTestClientWithGrants, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -73,6 +79,12 @@ const openModal = async ({
 const setName = (name: string): void => {
   fireEvent.change(screen.getByPlaceholderText("Channel name"), {
     target: { value: name },
+  });
+};
+
+const setDescription = (description: string): void => {
+  fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+    target: { value: description },
   });
 };
 
@@ -157,6 +169,30 @@ describe("useCreateModal", () => {
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
+    });
+
+    it("should store the description without its outer white space", async () => {
+      await openModal();
+      const name = uniqueName("virt");
+      setName(name);
+      selectKind("Virtual");
+      setDescription("  Pressure at the inlet\n");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.description).toBe("Pressure at the inlet");
+      });
+    });
+
+    it("should wrap a long description and keep the width of the dialog", async () => {
+      await resizePage(1440, 900);
+      await openModal();
+      const input = screen.getByRole("textbox", { name: "Description" });
+      const width = input.getBoundingClientRect().width;
+      setDescription("a".repeat(1000));
+      await waitFor(() => expect(input).toHaveValue("a".repeat(1000)));
+      expect(input.getBoundingClientRect().width).toBe(width);
+      expect(input.scrollWidth).toBe(input.clientWidth);
     });
 
     it("should make the handle from a name with a space", async () => {
@@ -510,6 +546,25 @@ describe("useCreateModal", () => {
       await clickCreate();
       await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+    });
+
+    it("should refuse a description past the cap at its field and create nothing", async () => {
+      await openModal();
+      const name = uniqueName("long");
+      setName(name);
+      selectKind("Virtual");
+      setDescription("a".repeat(1025));
+      await clickCreate();
+      await waitFor(() =>
+        expect(
+          screen.getByText("Description must be at most 1024 characters long"),
+        ).toBeTruthy(),
+      );
+      const err = await client.channels.retrieve(name).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(NotFoundError.matches(err)).toBe(true);
     });
 
     it("should show at the name that its handle is taken and create nothing", async () => {

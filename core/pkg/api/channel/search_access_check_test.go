@@ -70,10 +70,10 @@ var _ = Describe("Check: a search that a channel the subject cannot read matches
 			}),
 			Entry("by its description", func(first, second string) channel.Channel {
 				return channel.Channel{
-					Handle:   channeltestutil.UniqueChannelName(),
-					DataType: telem.Float32T,
-					Virtual:  true,
-					Name:     second + " " + first,
+					Handle:      channeltestutil.UniqueChannelName(),
+					DataType:    telem.Float32T,
+					Virtual:     true,
+					Description: second + " " + first,
 				}
 			}),
 		)

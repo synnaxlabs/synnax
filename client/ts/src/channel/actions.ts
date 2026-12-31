@@ -22,6 +22,7 @@ export const storedZ = z.object({
   name: z.string().default(""),
   dataType: z.string(),
   virtual: z.boolean(),
+  description: z.string().default(""),
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   unit: unitKeyZ.default(0),

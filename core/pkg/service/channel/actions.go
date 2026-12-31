@@ -26,24 +26,26 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 	return Channel{}, actions.CoreOnlyError("a channel create")
 }
 
-// Handle applies the set to the channel's group, project, handle, name, or data type.
+// Handle applies the set to the channel's group, project, handle, name, description,
+// or data type.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group, project, handle, name, or data
-// type.
+// Handle applies the remove to the channel's group, project, handle, name,
+// description, or data type.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group, project, handle, name, or data
-// type.
+// Handle applies the insert to the channel's group, project, handle, name,
+// description, or data type.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
-// Handle applies the move to the channel's group, project, handle, name, or data type.
+// Handle applies the move to the channel's group, project, handle, name, description,
+// or data type.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -67,11 +69,12 @@ func (p LabelUnitPayload) Handle(c Channel) (Channel, error) {
 
 // document is the part of a channel that path actions edit.
 type document struct {
-	Group    *group.Key     `json:"group,omitzero"`
-	Project  *project.Key   `json:"project,omitzero"`
-	Handle   Handle         `json:"handle"`
-	Name     string         `json:"name"`
-	DataType telem.DataType `json:"data_type"`
+	Group       *group.Key     `json:"group,omitzero"`
+	Project     *project.Key   `json:"project,omitzero"`
+	Handle      Handle         `json:"handle"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	DataType    telem.DataType `json:"data_type"`
 }
 
 // edit applies a path action to a copy of the channel's document. An action outside the
@@ -79,11 +82,12 @@ type document struct {
 func edit(c Channel, a patch.Action) (Channel, error) {
 	d, err := patch.Edit(
 		document{
-			Group:    c.Group,
-			Project:  c.Project,
-			Handle:   c.Handle,
-			Name:     c.Name,
-			DataType: c.DataType,
+			Group:       c.Group,
+			Project:     c.Project,
+			Handle:      c.Handle,
+			Name:        c.Name,
+			Description: c.Description,
+			DataType:    c.DataType,
 		},
 		a,
 	)
@@ -91,7 +95,8 @@ func edit(c Channel, a patch.Action) (Channel, error) {
 		return Channel{}, err
 	}
 	c.Group, c.Project = d.Group, d.Project
-	c.Handle, c.Name, c.DataType = d.Handle, d.Name, d.DataType
+	c.Handle, c.Name = d.Handle, d.Name
+	c.Description, c.DataType = d.Description, d.DataType
 	return c, nil
 }
 

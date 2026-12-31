@@ -265,6 +265,8 @@ export const moveChannels = (
 export interface ChannelEdits {
   /** name is the new name of the channel. An empty one removes it. */
   name?: EditChannelChange["name"];
+  /** description is the new description of the channel. An empty one removes it. */
+  description?: EditChannelChange["description"];
   /** dataType is the new data type of the channel. */
   dataType?: EditChannelChange["dataType"];
 }

@@ -37,25 +37,31 @@ def _client(creator: _Creator) -> Client:
 
 @pytest.mark.channel
 class TestChannelNamePayload:
-    def test_to_payload_keeps_the_name_and_the_handle(self) -> None:
+    def test_to_payload_keeps_the_handle_and_the_texts(self) -> None:
         ch = Channel(
-            handle="pt_01", name="Inlet pressure", data_type=sy.DataType.FLOAT32
+            handle="pt_01",
+            name="Inlet pressure",
+            description="Upstream of the filter",
+            data_type=sy.DataType.FLOAT32,
         )
         assert ch.to_payload().handle == "pt_01"
         assert ch.to_payload().name == "Inlet pressure"
+        assert ch.to_payload().description == "Upstream of the filter"
 
-    def test_create_of_a_channel_sends_both(self) -> None:
+    def test_create_of_a_channel_sends_them(self) -> None:
         creator = _Creator()
         created = _client(creator).create(
             Channel(
                 handle="pt_02",
                 name="Inlet pressure",
+                description="Upstream of the filter",
                 data_type=sy.DataType.FLOAT32,
                 virtual=True,
             )
         )
         assert creator.sent[0].handle == "pt_02"
         assert creator.sent[0].name == "Inlet pressure"
+        assert creator.sent[0].description == "Upstream of the filter"
         assert created.name == "Inlet pressure"
 
     def test_create_by_name_leaves_the_handle_to_the_core(self) -> None:
@@ -69,7 +75,9 @@ class TestChannelNamePayload:
         with pytest.raises(ValueError, match="should match pattern"):
             Channel(handle="PT 04", data_type=sy.DataType.FLOAT32)
 
-    def test_cap_counts_code_points_as_the_core_does(self) -> None:
-        Channel(name="\U0001f600" * 1024, data_type=sy.DataType.FLOAT32)
+    @pytest.mark.parametrize("field", ["name", "description"])
+    def test_cap_counts_code_points_as_the_core_does(self, field: str) -> None:
+        make: Any = Channel
+        make(**{field: "\U0001f600" * 1024}, data_type=sy.DataType.FLOAT32)
         with pytest.raises(ValueError, match="at most 1024 characters"):
-            Channel(name="\U0001f600" * 1025, data_type=sy.DataType.FLOAT32)
+            make(**{field: "\U0001f600" * 1025}, data_type=sy.DataType.FLOAT32)

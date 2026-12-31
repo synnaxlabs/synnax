@@ -330,6 +330,7 @@ class Payload(BaseModel):
         path: Is the handles of the channel's folders from the top, then its handle,
             joined by '.'. It is filled only when a retrieve request asks for it, and
             only when the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
         project: Is the project that holds the channel. Absent when global.
@@ -354,6 +355,7 @@ class Payload(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
+    description: str = Field(max_length=1024, default="")
     calculated: bool = False
     project: project_.Key | None = None
     unit: str = ""

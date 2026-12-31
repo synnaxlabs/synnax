@@ -182,6 +182,7 @@ export const LIST_FIELDS: readonly string[] = [
   "handle",
   "name",
   "data_type",
+  "description",
   "group",
   "project",
 ];

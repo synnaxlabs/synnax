@@ -172,6 +172,8 @@ struct Channel {
     /// handle, joined by '.'. It is filled only when a retrieve request asks for it,
     /// and only when the caller can retrieve every folder on it.
     std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
     /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
     /// unit.
     std::string unit = "";

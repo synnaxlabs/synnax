@@ -41,17 +41,19 @@ message Channel {
   // virtual is true if this channel does not persist data and is used only for
   // streaming.
   bool virtual = 5;
+  // description is free text that says what the channel holds.
+  string description = 6;
   // group is the group the channel sits in, if any.
-  optional string group = 6;
+  optional string group = 7;
   // project is the project that holds the channel. Absent when global.
-  optional string project = 7;
+  optional string project = 8;
   // unit is the entry of units that new samples are in and that reads return.
-  uint32 unit = 8;
+  uint32 unit = 9;
   // units is the text of each unit that the channel has had, such as psi. The Core
   // never deletes an entry, because stored samples point at it. Key 0 is for the
   // samples from before the channel had a unit, and has no entry until a person labels
   // them. Samples whose unit a repair lost have key 65535, which never has an entry.
-  map<uint32, string> units = 9;
+  map<uint32, string> units = 10;
 }
 message WhereList {
   repeated Where values = 1;

@@ -307,6 +307,11 @@ const payloadZSchema = z.object({
    * caller can retrieve every folder on it.
    */
   path: z.string().optional(),
+  /** description is free text that says what the channel holds. */
+  description: z
+    .string()
+    .check(zod.maxLength(1024, { label: "Description" }))
+    .default(""),
   /**
    * calculated is true if a calculation writes the channel, whether or not the caller
    * can retrieve the calculation.

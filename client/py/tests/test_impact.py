@@ -189,10 +189,11 @@ class TestImpact:
         assert client.channels.retrieve(ch.key).handle == handle
 
     def test_edit_channel_fields(self, client: sy.Synnax) -> None:
-        """Should set the name and the data type in the write of a handle"""
+        """Should set the text and the data type in the write of a handle"""
         ch = client.channels.create(
             handle=f"test_{random_name()}",
             name="Inlet",
+            description="Upstream of the filter",
             data_type=sy.DataType.FLOAT32,
             virtual=True,
         )
@@ -205,10 +206,12 @@ class TestImpact:
             "Inlet",
             sy.DataType.FLOAT64,
         )
-        change = sy.impact.edit_channel(ch.key, f"{handle}_2", name="")
+        assert edited.description == "Upstream of the filter"
+        change = sy.impact.edit_channel(ch.key, f"{handle}_2", name="", description="")
         plan_and_apply(client, change, [ch.resource_id])
         cleared = client.channels.retrieve(ch.key)
         assert (cleared.name, cleared.data_type) == ("", sy.DataType.FLOAT64)
+        assert cleared.description == ""
 
     def test_edit_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
         """Should edit the expression of a calculation that reads the channel"""

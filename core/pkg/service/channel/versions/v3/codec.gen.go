@@ -29,6 +29,7 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	w.String(c.Name)
 	w.String(string(c.DataType))
 	w.Bool(c.Virtual)
+	w.String(c.Description)
 	if c.Group != nil {
 		w.Bool(true)
 		w.Write((*c.Group)[:])
@@ -77,6 +78,9 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 		c.DataType = telem.DataType(rawV)
 	}
 	if c.Virtual, err = r.Bool(); err != nil {
+		return err
+	}
+	if c.Description, err = r.String(); err != nil {
 		return err
 	}
 	{

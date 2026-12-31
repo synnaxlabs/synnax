@@ -42,12 +42,14 @@ class _Input(BaseModel):
     handle: str = ""
     name: str = ""
     group: group_.Key | None = None
+    description: str = ""
     project: project_.Key | None = None
 
 
 class CreateInput(BaseModel):
     """A calculation to create. Set output for an existing virtual channel, or handle
-    or name for a new one. Only a new output takes a group and a project.
+    or name for a new one. Only a new output takes a group, a description, and a
+    project.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -56,6 +58,7 @@ class CreateInput(BaseModel):
     handle: str = ""
     name: str = ""
     group: group_.Key | None = None
+    description: str = ""
     operations: list[Operation] = Field(default_factory=list)
     primary: channel.Key | None = None
     project: project_.Key | None = None
@@ -72,6 +75,7 @@ class CreateInput(BaseModel):
             handle=self.handle,
             name=self.name,
             group=self.group,
+            description=self.description,
             project=self.project,
         )
 
@@ -111,6 +115,7 @@ class Client:
         name: str = ...,
         handle: str = ...,
         group: group_.Key | None = None,
+        description: str = "",
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
         project: project_.Key | None = None,
@@ -135,6 +140,7 @@ class Client:
         name: str = "",
         handle: str = "",
         group: group_.Key | None = None,
+        description: str = "",
         expression: str | None = None,
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
@@ -154,6 +160,8 @@ class Client:
             empty, the Core makes one from ``name``.
         :param group: The group to create the new output in, if any. Pass it only for
             a new output.
+        :param description: What the new output holds, if anything. Pass it only for a
+            new output.
         :param expression: The Arc expression that computes each output sample.
         :param operations: The operations applied to the computed samples, in order.
         :param primary: The channel that the expression reads whose samples time the
@@ -163,8 +171,9 @@ class Client:
             is global. Pass it only for a new output.
         :returns: The created calculation, or a list in input order for a sequence.
         :raises ValidationError: If an input names no output, if ``name``, ``handle``,
-            ``group``, or ``project`` is given with ``output``, if a calculation is not
-            valid, or if its output stores its samples or has another writer.
+            ``group``, ``description``, or ``project`` is given with ``output``, if a
+            calculation is not valid, or if its output stores its samples or has another
+            writer.
         :raises NotFoundError: If an output does not exist.
         :raises AccessDenied: If the caller cannot read the data of a channel that a
             calculation reads, directly or through another calculation.
@@ -178,6 +187,7 @@ class Client:
                 handle=handle,
                 name=name,
                 group=group,
+                description=description,
                 project=project,
             )
         if isinstance(calculations, Sequence):

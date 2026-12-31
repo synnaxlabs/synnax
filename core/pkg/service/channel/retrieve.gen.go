@@ -116,10 +116,10 @@ func newIndexes() indexes {
 				return []string{string(e.Handle)}
 			},
 			func(e *Channel) []string {
-				if e.Name == "" {
+				if e.Name == "" && e.Description == "" {
 					return nil
 				}
-				return []string{e.Name}
+				return []string{e.Name, e.Description}
 			},
 		),
 		sibling: group.NewMemberIndex[Key, *Channel](

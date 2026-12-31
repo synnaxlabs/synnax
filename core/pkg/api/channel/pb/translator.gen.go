@@ -38,6 +38,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Builtin:     r.Builtin,
+		Description: r.Description,
 		Calculated:  r.Calculated,
 		Unit:        r.Unit,
 		Leaseholder: uint32(r.Leaseholder),
@@ -97,6 +98,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Builtin = pb.Builtin
+	r.Description = pb.Description
 	r.Calculated = pb.Calculated
 	r.Unit = pb.Unit
 	if pb.Group != nil {

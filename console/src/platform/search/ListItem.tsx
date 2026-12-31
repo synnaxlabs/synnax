@@ -54,10 +54,12 @@ export interface RowProps extends ListItemProps {
    * differ. They give way with the name, before the facts do.
    */
   folder?: ReactNode;
+  /** The handle of the result. */
+  handle?: string;
   /**
-   * The description of the result. When the search matches it and not the name, the
-   * line shows it from shortly before the first matched word, so the line tells why
-   * the result matched.
+   * The description of the result. When the search does not match the name, the line
+   * shows the handle or else the description, whichever it matches, from shortly before
+   * the first matched word. So the line tells why the result matched.
    */
   description?: string;
   /** The facts that tell results of the type apart, after the name. */
@@ -67,35 +69,43 @@ export interface RowProps extends ListItemProps {
 const CONTEXT_WORDS = 2;
 
 // Starts a few words before the first match, so the match shows with its context.
+const excerptOf = (text: string, term: string): string | null => {
+  const words = search.words(text, term);
+  const at = words.findIndex(({ matched }) => matched > 0);
+  if (at === -1) return null;
+  if (at <= CONTEXT_WORDS) return text;
+  return `\u2026${text.slice(words[at - CONTEXT_WORDS].index)}`;
+};
+
 const describeMatch = (
-  name: string,
-  description: string,
+  {
+    name,
+    handle = "",
+    description = "",
+  }: Pick<RowProps, "name" | "handle" | "description">,
   term: string,
 ): string | null => {
   if (Text.firstMatch(name, term) !== -1) return null;
-  const words = search.words(description, term);
-  const at = words.findIndex(({ matched }) => matched > 0);
-  if (at === -1) return null;
-  if (at <= CONTEXT_WORDS) return description;
-  return `\u2026${description.slice(words[at - CONTEXT_WORDS].index)}`;
+  return excerptOf(handle, term) ?? excerptOf(description, term);
 };
 
 /**
  * A result: its icon, its name with matched words marked, its folders, the matched part
- * of its description, and its facts.
+ * of its handle or description, and its facts.
  */
 export const Row = ({
   name,
   icon,
   onSelect,
   folder,
+  handle,
   description,
   children,
   ...rest
 }: RowProps): ReactElement => {
   const term = Palette.useTerm();
   const matched =
-    term == null || description == null ? null : describeMatch(name, description, term);
+    term == null ? null : describeMatch({ name, handle, description }, term);
   return (
     <Palette.ListItem {...rest} gap="medium" justify="start" onSelect={onSelect}>
       <Text.Text weight={450} gap="medium" className={CSS.BE("palette", "name")}>

@@ -9,6 +9,7 @@
 
 // cspell:ignore presure pressuure
 
+import type { channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
@@ -26,9 +27,8 @@ const client = createTestClient();
 
 // The text of the description line that the result shows for the term, or null when
 // the result shows none.
-const shownDescription = async (
-  name: string,
-  description: string,
+const shownText = async (
+  { name, handle, description }: channel.Channel,
   term: string,
 ): Promise<string | null> => {
   const { wrapper } = await createConsoleWrapper({ client: null });
@@ -38,6 +38,7 @@ const shownDescription = async (
       onSelect={() => {}}
       name={name}
       icon={<Icon.Channel />}
+      handle={handle}
       description={description}
     />
   );
@@ -75,7 +76,48 @@ describe("Check: a search result that matches the handle", () => {
     });
     const found = await client.channels.retrieve({ searchTerm: term });
     expect(found.map((c) => c.key)).toContain(ch.key);
-    const shown = await shownDescription(ch.name, ch.handle, term);
+    const shown = await shownText(ch, term);
+    expect(shown).toContain(word);
+  });
+});
+
+describe("Check: a search result that matches its description", () => {
+  it.each([
+    [
+      "a word of the description",
+      "Measures the inlet pressure upstream of the valve",
+      "inlet",
+      "inlet",
+    ],
+    [
+      "a word after a slash",
+      "Reads the valve open/close state from the limit switch",
+      "close",
+      "close",
+    ],
+    [
+      "a word with one typo",
+      "Measures the inlet pressure upstream of the valve",
+      "presure",
+      "pressure",
+    ],
+    ["a word after a dash", "Reads the ox-press line pressure", "press", "press"],
+    [
+      "a word with one letter added",
+      "Measures the inlet pressure upstream of the valve",
+      "pressuure",
+      "pressure",
+    ],
+  ])("should show why it matched for %s", async (_, description, term, word) => {
+    const ch = await client.channels.create({
+      name: `check_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      description,
+    });
+    const found = await client.channels.retrieve({ searchTerm: term });
+    expect(found.map((c) => c.key)).toContain(ch.key);
+    const shown = await shownText(ch, term);
     expect(shown).toContain(word);
   });
 });

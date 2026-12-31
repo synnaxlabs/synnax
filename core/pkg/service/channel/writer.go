@@ -140,7 +140,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	if err = validateName(next); err != nil {
+	if err = validateText(next); err != nil {
 		return nil, err
 	}
 	if next.Handle != prev.Handle {
@@ -576,13 +576,19 @@ func (w Writer) create(
 	return w.attachCreates(ctx, written)
 }
 
-// validateName returns a validation error when the name of ch is not valid UTF-8, which
-// has no length in characters.
-func validateName(ch Channel) error {
-	if utf8.ValidString(ch.Name) {
-		return nil
+// validateText returns a validation error when the name or the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateText(ch Channel) error {
+	if !utf8.ValidString(ch.Name) {
+		return validate.PathedError(validate.Errorf("must be valid UTF-8"), "name")
 	}
-	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "name")
+	if !utf8.ValidString(ch.Description) {
+		return validate.PathedError(
+			validate.Errorf("must be valid UTF-8"),
+			"description",
+		)
+	}
+	return nil
 }
 
 // takeHandle gives ch, a new channel with a name and no handle, the handle that its
@@ -618,7 +624,7 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := channels[i].Validate(); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
-		if err := validateName(channels[i]); err != nil {
+		if err := validateText(channels[i]); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := w.takeProject(ctx, &channels[i], projects); err != nil {

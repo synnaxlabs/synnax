@@ -90,6 +90,11 @@ describe("useList with the built-in keys", () => {
   }, 60000);
 });
 
+const AT_CAP = "a".repeat(1024);
+
+// One character to the Core, two UTF-16 units to JavaScript.
+const EMOJI = "\u{1F600}";
+
 describe("queries", () => {
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
@@ -189,6 +194,21 @@ describe("queries", () => {
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       const { key } = result.current.form.value();
       expect((await client.channels.retrieve(key)).name).toEqual(typed.trim());
+    });
+
+    it.each([
+      ["with white space after it", "short\n", "short"],
+      ["that fits once trimmed", `${AT_CAP}\n`, AT_CAP],
+    ])("should create a channel with a description %s", async (_, typed, stored) => {
+      const { result } = renderForm();
+      act(() => {
+        result.current.form.set(path.name, id.create());
+        result.current.form.set(path.virtual, true);
+        result.current.form.set(path.description, typed);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { key } = result.current.form.value();
+      expect((await client.channels.retrieve(key)).description).toEqual(stored);
     });
 
     it("should show at the name that the handle it gives is taken", async () => {
@@ -333,6 +353,7 @@ describe("queries", () => {
         name: id.create(),
         dataType: DataType.FLOAT32,
         virtual: true,
+        description: "Old text",
       });
 
     /** Edits the channel. Returns the variant of the edit and the stored channel. */
@@ -350,6 +371,25 @@ describe("queries", () => {
       };
     };
 
+    it.each([
+      ["text without its outer white space", " Inlet \n", "Inlet"],
+      ["no text when only white space is left", "  \n ", ""],
+      ["text at the cap with white space after it", `${AT_CAP}\n`, AT_CAP],
+      ["1,024 multi-byte characters", EMOJI.repeat(1024), EMOJI.repeat(1024)],
+    ])("should store %s", async (_, description, expected) => {
+      const { variant, stored } = await edit(await createVirtual(), { description });
+      expect(variant).toEqual("success");
+      expect(stored.description).toEqual(expected);
+    });
+
+    it("should refuse a description past the cap and keep the stored one", async () => {
+      const { variant, stored } = await edit(await createVirtual(), {
+        description: "a".repeat(1025),
+      });
+      expect(variant).toEqual("error");
+      expect(stored.description).toEqual("Old text");
+    });
+
     it("should set a unit and correct it", async () => {
       const ch = await createVirtual();
       const set = await edit(ch, { unit: "psi" });
@@ -362,7 +402,7 @@ describe("queries", () => {
       expect(stored.name).toEqual(ch.name);
     });
 
-    it("should change the data type and leave the name", async () => {
+    it("should change the data type and leave the texts", async () => {
       const ch = await createVirtual();
       const { variant, stored } = await edit(ch, {
         dataType: DataType.STRING.toString(),
@@ -370,6 +410,7 @@ describe("queries", () => {
       expect(variant).toEqual("success");
       expect(stored.dataType.equals(DataType.STRING)).toBe(true);
       expect(stored.name).toEqual(ch.name);
+      expect(stored.description).toEqual("Old text");
     });
 
     it("should change nothing when the Core refuses the data type", async () => {
@@ -570,11 +611,12 @@ describe("queries", () => {
     interface NewValues {
       name?: string;
       expression: string;
+      description?: string;
     }
 
     /** Opens the form of a new calculated channel, and types the values into it. */
     const openNew = (
-      { name = id.create(), expression }: NewValues,
+      { name = id.create(), expression, description }: NewValues,
       formWrapper = wrapper,
     ) => {
       const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
@@ -583,6 +625,8 @@ describe("queries", () => {
       act(() => {
         result.current.form.set(cpath.name, name);
         result.current.form.set(cpath.expression, expression);
+        if (description != null)
+          result.current.form.set(cpath.description, description);
       });
       return result;
     };
@@ -622,6 +666,7 @@ describe("queries", () => {
       const result = openNew({
         name,
         expression,
+        description: "  Twice the source \n",
       });
       expect(await save(result)).toBe(true);
       const { key, calculation: calcKey } = result.current.form.value();
@@ -631,6 +676,7 @@ describe("queries", () => {
       expect(stored.expression).toEqual(expression);
       const output = await createTestClient().channels.retrieve(key);
       expect(output.name).toEqual(name);
+      expect(output.description).toEqual("Twice the source");
       expect(output.calculated).toBe(true);
     });
 
@@ -837,7 +883,7 @@ describe("queries", () => {
       const send = spyOnSend(creator);
       const name = id.create();
       const result = openNew(
-        { name, expression: "return 2" },
+        { name, expression: "return 2", description: "Two" },
         await createAsyncSynnaxWrapper({ client: creator }),
       );
       const saved = await save(result);
@@ -845,6 +891,7 @@ describe("queries", () => {
         where: { handle: { eq: name } },
       });
       expect(output.name).toEqual(name);
+      expect(output.description).toEqual("Two");
       expect(saved).toBe(true);
       expect(result.current.variant).toEqual("success");
       expect(requestsTo(send, "/calculation/create")).toHaveLength(1);
@@ -910,6 +957,16 @@ describe("queries", () => {
       );
     });
 
+    it("should save an edited description of a calculated channel", async () => {
+      const { calc, result } = await openCalculation();
+      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
+      expect(await save(result)).toBe(true);
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(calc.output)).description).toEqual(
+        "Twice the source",
+      );
+    });
+
     it("should save a name and an expression edited together, and keep the handle", async () => {
       const { source, calc, result } = await openCalculation();
       const { handle } = await client.channels.retrieve(calc.output);
@@ -923,6 +980,20 @@ describe("queries", () => {
       expect(stored.handle).toEqual(handle);
       expect(stored.name).toEqual("Three times the source");
       expect((await storedOf(calc.key)).expression).toEqual(edited);
+    });
+
+    it.each([
+      ["ASCII", "a"],
+      ["multi-byte", EMOJI],
+    ])("should refuse 1,025 %s characters at the description", (_, character) => {
+      const result = openNew({
+        expression: "return 1",
+        description: character.repeat(1025),
+      });
+      expect(result.current.form.validate()).toBe(false);
+      expect(result.current.form.get(cpath.description).status.message).toEqual(
+        "Description must be at most 1024 characters long",
+      );
     });
 
     it.each(["", "sourceChannel * 2"])(

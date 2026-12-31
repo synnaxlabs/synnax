@@ -217,15 +217,20 @@ var _ = Describe("Calculation", func() {
 			Expect(output.Group).To(Equal(&g.Key))
 		})
 
-		It("Should give a made output its name", func(ctx SpecContext) {
-			res := MustSucceed(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{Expression: "return 2"},
-				Handle:      "made_" + uuid.New().String()[:8],
-				Name:        "Twice one",
-			}))
-			output := retrieveChannel(ctx, res.Calculations[0].Output)
-			Expect(output.Name).To(Equal("Twice one"))
-		})
+		It(
+			"Should give a made output its name and its description",
+			func(ctx SpecContext) {
+				res := MustSucceed(createInput(ctx, apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Handle:      "made_" + uuid.New().String()[:8],
+					Name:        "Twice",
+					Description: "Twice one",
+				}))
+				output := retrieveChannel(ctx, res.Calculations[0].Output)
+				Expect(output.Name).To(Equal("Twice"))
+				Expect(output.Description).To(Equal("Twice one"))
+			},
+		)
 
 		Describe("In a project", func() {
 			var stand project.Project
@@ -283,6 +288,11 @@ var _ = Describe("Calculation", func() {
 			Entry("name", "name", apicalculation.Input{Name: "made"}),
 			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
 			Entry("handle", "handle", apicalculation.Input{Handle: "twice_one"}),
+			Entry(
+				"description",
+				"description",
+				apicalculation.Input{Description: "Twice one"},
+			),
 			Entry("project", "project", apicalculation.Input{Project: new(uuid.New())}),
 		)
 

@@ -66,6 +66,8 @@ type Channel struct {
 	// joined by '.'. It is filled only when a retrieve request asks for it, and only
 	// when the caller can retrieve every folder on it.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 	// Calculated is true if a calculation writes the channel, whether or not the caller
 	// can retrieve the calculation.
 	Calculated bool `json:"calculated" msgpack:"calculated"`
@@ -93,6 +95,7 @@ func (c Channel) Validate() error {
 	v.MaxLength("handle", c.Handle, 128)
 	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "must match ^([A-Za-z_][A-Za-z0-9_-]*)?$")
 	v.MaxLength("name", c.Name, 1024)
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
 	}

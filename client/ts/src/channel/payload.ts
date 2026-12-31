@@ -27,6 +27,7 @@ export const newZ = z.strictObject(
     virtual: true,
     concurrency: true,
     group: true,
+    description: true,
     project: true,
     unit: true,
   }).shape,

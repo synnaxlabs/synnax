@@ -92,14 +92,15 @@ var _ = Describe("Channel", func() {
 	It("Should give signals no index and no local key", func() {
 		g := uuid.New()
 		ch := stored
-		ch.Group, ch.Name = &g, "of the tank"
+		ch.Group, ch.Name, ch.Description = &g, "Tank", "of the tank"
 		ch.Unit, ch.Units = 1, map[v3.UnitKey]string{0: "V", 1: "psi"}
 		Expect(ch.ToPayload()).To(Equal(map[string]any{
 			"key":         ch.RawKey,
 			"handle":      ch.Handle,
-			"name":        "of the tank",
+			"name":        "Tank",
 			"data_type":   telem.Float32T,
 			"virtual":     false,
+			"description": "of the tank",
 			"concurrency": control.ConcurrencyExclusive,
 			"group":       g,
 			"unit":        "psi",

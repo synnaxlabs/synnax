@@ -17,20 +17,25 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-var _ = Describe("Name", func() {
-	It("Should send the name of a created channel on the set channel", func(
-		ctx SpecContext,
-	) {
-		responses := openStreamer(ctx, "sy_channel_set")
-		ch := channel.Channel{
-			Handle:   UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Name:     "Pressure at the inlet",
-		}
-		createChannel(ctx, &ch)
-		Expect(receivePayloads(responses, ch.Handle)).To(ConsistOf(
-			HaveKeyWithValue("name", "Pressure at the inlet"),
-		))
-	})
+var _ = Describe("Text", func() {
+	It(
+		"Should send the name and the description of a created channel on the set channel",
+		func(
+			ctx SpecContext,
+		) {
+			responses := openStreamer(ctx, "sy_channel_set")
+			ch := channel.Channel{
+				Handle:      UniqueChannelName(),
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Name:        "Inlet",
+				Description: "Pressure at the inlet",
+			}
+			createChannel(ctx, &ch)
+			Expect(receivePayloads(responses, ch.Handle)).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("name", "Inlet"),
+				HaveKeyWithValue("description", "Pressure at the inlet"),
+			)))
+		},
+	)
 })

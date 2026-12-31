@@ -65,6 +65,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
             ::x::control::Concurrency::Exclusive
         ),
         .path = parser.field<std::optional<std::string>>("path"),
+        .description = parser.field<std::string>("description", ""),
         .unit = parser.field<std::string>("unit", ""),
         .units = parser.field<std::optional<std::unordered_map<UnitKey, std::string>>>(
             "units"
@@ -79,6 +80,9 @@ inline Channel Channel::parse(x::json::Parser parser) {
         parser.field_err("handle", "must be at most 128 characters long");
     if (!parser.field_has_err("name") && x::json::code_points(result.name) > 1024)
         parser.field_err("name", "must be at most 1024 characters long");
+    if (!parser.field_has_err("description") &&
+        x::json::code_points(result.description) > 1024)
+        parser.field_err("description", "must be at most 1024 characters long");
     return result;
 }
 
@@ -93,6 +97,7 @@ inline x::json::json Channel::to_json() const {
     j["builtin"] = this->builtin;
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
+    j["description"] = this->description;
     j["unit"] = this->unit;
     if (this->units.has_value()) {
         auto obj = x::json::json::object();

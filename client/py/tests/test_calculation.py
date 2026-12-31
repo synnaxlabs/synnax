@@ -79,6 +79,7 @@ class TestCalculationClient:
             name=f"calc_{uuid4().hex[:8]}",
             group=group.key,
             handle=f"calc_{uuid4().hex[:8]}",
+            description="Mean pressure",
             expression=f"return {stored_channel.handle}",
             operations=[calculation.AvgOperation(duration=sy.TimeSpan.SECOND)],
             primary=stored_channel.key,
@@ -96,7 +97,7 @@ class TestCalculationClient:
         output = client.channels.retrieve(created[1].output)
         assert output.handle == named.handle
         assert output.group == group.key
-        assert output.handle == named.handle
+        assert output.description == named.description
         assert client.channels.retrieve(existing.key).handle == existing.handle
 
     def test_create_input(self, client: sy.Synnax) -> None:
@@ -189,6 +190,23 @@ class TestCalculationClient:
         )
         output = client.channels.retrieve(created.output)
         assert (output.name, output.handle) == ("Twice one", handle)
+
+    def test_create_with_name_and_description(self, client: sy.Synnax) -> None:
+        """Should give the output it makes the given description."""
+        created = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}",
+            expression="return 2",
+            description="Twice one",
+        )
+        assert client.channels.retrieve(created.output).description == "Twice one"
+
+    def test_create_rejects_output_and_description(self, client: sy.Synnax) -> None:
+        """Should reject a keyword create that names an output and a description."""
+        out = _virtual(client)
+        with pytest.raises(sy.ValidationError, match="description"):
+            untyped(client.calculations.create)(
+                output=out.key, expression="return 2", description="Twice one"
+            )
 
     def test_create_rejects_output_and_handle(self, client: sy.Synnax) -> None:
         """Should reject a keyword create that names an output and a handle."""

@@ -129,6 +129,7 @@ def edit_channel(
     handle: str,
     *,
     name: str | None = None,
+    description: str | None = None,
     data_type: CrudeDataType | None = None,
 ) -> EditChannelChange:
     """Returns the change that gives the channel with key the handle handle, and heals
@@ -136,12 +137,15 @@ def edit_channel(
 
     :param name: The new name. An empty one shows the handle, and None leaves it as it
         is.
+    :param description: The new description. An empty one removes it, and None leaves it
+        as it is.
     :param data_type: The new data type. None leaves it as it is.
     """
     return EditChannelChange(
         channel=key,
         handle=handle,
         name=name,
+        description=description,
         data_type=None if data_type is None else DataType(data_type),
     )
 

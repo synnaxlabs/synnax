@@ -71,6 +71,7 @@ class Channel(Payload):
         uses: list[Use] | None = None,
         calculated: bool = False,
         path: str | None = None,
+        description: str = "",
         project: project_.Key | None = None,
         unit: str = "",
         units: dict[UnitKey, str] | None = None,
@@ -98,6 +99,8 @@ class Channel(Payload):
         :param calculated: Whether a calculation writes the channel. The Core sets it.
         :param path: The handles of the channel's folders from the top, then its
             handle, joined by '.', set only when a retrieve asks for it.
+        :param description: Free text that says what the channel holds, at most 1,024
+            characters.
         :param project: The project that holds the channel, or None when global.
         :param unit: The unit of new samples and of reads, such as `"psi"`. Empty means
             no unit.
@@ -121,6 +124,7 @@ class Channel(Payload):
             uses=uses,
             calculated=calculated,
             path=path,
+            description=description,
             project=project,
             unit=unit,
             units=units,
@@ -279,6 +283,7 @@ class Client:
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
+        description: str = "",
         project: project_.Key | None = None,
         unit: str = "",
         retrieve_if_exists: bool = False,
@@ -304,6 +309,7 @@ class Client:
         leaseholder: node.Key = 0,
         virtual: bool = False,
         group: group_.Key | None = None,
+        description: str = "",
         project: project_.Key | None = None,
         unit: str = "",
         retrieve_if_exists: bool = False,
@@ -323,6 +329,7 @@ class Client:
         channels do not store any data, and are used for streaming purposes only. To
         compute a channel from others, use ``client.calculations.create``.
         :param group: The group to create the channel in, if any.
+        :param description: Free text that says what the channel holds.
         :param project: The project to create the channel at the top of. With neither a
             project nor a group, the channel is global. A channel in a group is in the
             project of the group.
@@ -361,6 +368,7 @@ class Client:
                     data_type=DataType(data_type),
                     virtual=virtual,
                     group=group,
+                    description=description,
                     project=project,
                     unit=unit,
                 )
@@ -739,7 +747,7 @@ class Client:
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to a channel, in order, in one transaction. Path actions
-        edit only the channel's handle, group, project, and data type.
+        edit only the channel's handle, group, project, description, and data type.
 
         :param key: The key of the channel.
         :param actions: The actions to apply, such as ``channel.rename``.

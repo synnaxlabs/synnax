@@ -158,6 +158,11 @@ const editChannelChangeZSchema = z.object({
    * it is.
    */
   name: z.string().optional(),
+  /**
+   * description is the new description of the channel. An empty one removes it. Absent
+   * leaves it as it is.
+   */
+  description: z.string().optional(),
   /** dataType is the new data type of the channel. Absent leaves it as it is. */
   dataType: telem.dataTypeZ.optional(),
 });
@@ -165,8 +170,8 @@ type EditChannelChangeZSchema = typeof editChannelChangeZSchema;
 export interface EditChannelChangeZ extends EditChannelChangeZSchema {}
 /**
  * EditChannelChange changes the handle of a channel, and heals the tombstone at its new
- * path. In the same write, it can set the name and the data type of the channel. When
- * the Core refuses one of the three, none changes.
+ * path. In the same write, it can set the name, the description, and the data type of
+ * the channel. When the Core refuses one of the four, none changes.
  */
 export const editChannelChangeZ: EditChannelChangeZ = editChannelChangeZSchema;
 export interface EditChannelChange extends z.infer<typeof editChannelChangeZ> {}

@@ -223,6 +223,7 @@ Channel::to_proto() const {
         pb.set_concurrency(v);
     }
     if (this->path.has_value()) pb.set_path(*this->path);
+    pb.set_description(this->description);
     pb.set_unit(this->unit);
     if (this->units.has_value()) {
         for (const auto &[k, v]: *this->units)
@@ -252,6 +253,7 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.concurrency = v;
     }
     if (pb.has_path()) cpp.path = pb.path();
+    cpp.description = pb.description();
     cpp.unit = pb.unit();
     if (!pb.units().empty()) {
         cpp.units = std::decay_t<decltype(*cpp.units)>{};

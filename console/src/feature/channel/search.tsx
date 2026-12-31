@@ -95,7 +95,8 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
     <Search.Row
       {...rest}
       name={item.name}
-      description={ch?.handle}
+      handle={ch?.handle}
+      description={ch?.description}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
     >
@@ -138,6 +139,9 @@ const Facts = ({ channel: ch }: FactsProps): ReactElement => {
   const settled = useSettled();
   return (
     <div className={CSS.BE("channel-pane", "facts")}>
+      {ch.description !== "" && (
+        <Search.Description>{ch.description}</Search.Description>
+      )}
       {calculation != null && (
         <Code.Preview code={calculation.expression} language={Arc.NAME} />
       )}

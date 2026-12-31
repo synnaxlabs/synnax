@@ -140,16 +140,18 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.handle}.${name}`);
     });
 
-    it("should give the output it makes a handle and a name", async () => {
+    it("should give the output it makes a handle, a name, and a description", async () => {
       const handle = id.create();
       const c = await client.calculations.create({
         handle,
-        name: "Twice one",
+        name: "Two",
+        description: "Twice one",
         expression: "return 2",
       });
       expect(await client.channels.retrieve(c.output)).toMatchObject({
         handle,
-        name: "Twice one",
+        name: "Two",
+        description: "Twice one",
       });
     });
 
@@ -189,6 +191,26 @@ describe("calculation", () => {
       await expect(
         client.calculations.create({ expression: "return 2" }),
       ).rejects.toThrow(PathError);
+    });
+
+    it("should refuse an input that names an output and a description", async () => {
+      const output = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.INT32,
+      });
+      await expect(
+        client.calculations.create({
+          output: output.key,
+          expression: "return i32(1)",
+          description: "Two",
+        }),
+      ).rejects.toThrow(
+        "description: only a calculation that names no output makes one",
+      );
+      expect((await createTestClient().channels.retrieve(output.key)).description).toBe(
+        "",
+      );
     });
 
     it("should refuse an input that names an output and a name", async () => {

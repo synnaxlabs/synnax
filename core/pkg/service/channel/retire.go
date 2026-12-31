@@ -261,12 +261,13 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 		return Channel{}, err
 	}
 	created := []Channel{{
-		Handle:   extra,
-		Name:     index.Name,
-		Group:    index.Group,
-		Project:  index.Project,
-		DataType: telem.TimestampT,
-		Virtual:  index.Virtual,
+		Handle:      extra,
+		Name:        index.Name,
+		Group:       index.Group,
+		Project:     index.Project,
+		Description: index.Description,
+		DataType:    telem.TimestampT,
+		Virtual:     index.Virtual,
 	}}
 	if err = w.create(ctx, created, createOptions{replacesCounted: true}); err != nil {
 		return Channel{}, err

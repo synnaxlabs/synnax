@@ -140,14 +140,15 @@ class MoveChannelsChange(BaseModel):
 
 class EditChannelChange(BaseModel):
     """Changes the handle of a channel, and heals the tombstone at its new path. In the
-    same write, it can set the name and the data type of the channel. When the Core
-    refuses one of the three, none changes.
+    same write, it can set the name, the description, and the data type of the channel.
+    When the Core refuses one of the four, none changes.
     """
 
     type: Literal["edit_channel"] = "edit_channel"
     channel: channel_.Key = Field(ge=0, le=4294967295)
     handle: str
     name: str | None = None
+    description: str | None = None
     data_type: telem.DataType | None = None
 
 

@@ -42,37 +42,40 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v3.Channel{
-				RawKey:   v3.Key(2),
-				Handle:   "test_2",
-				Name:     "test_3",
-				DataType: telem.DataType("test_4"),
-				Virtual:  true,
-				Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-				Unit:     v3.UnitKey(9),
-				Units:    map[v3.UnitKey]string{v3.UnitKey(10): "test_9"},
+				RawKey:      v3.Key(2),
+				Handle:      "test_2",
+				Name:        "test_3",
+				DataType:    telem.DataType("test_4"),
+				Virtual:     true,
+				Description: "test_6",
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Unit:        v3.UnitKey(10),
+				Units:       map[v3.UnitKey]string{v3.UnitKey(11): "test_10"},
 			}),
 			Entry("zero values", v3.Channel{
-				RawKey:   v3.Key(0),
-				Handle:   "",
-				Name:     "",
-				DataType: telem.DataType(""),
-				Virtual:  false,
-				Group:    nil,
-				Project:  nil,
-				Unit:     v3.UnitKey(0),
-				Units:    map[v3.UnitKey]string{},
+				RawKey:      v3.Key(0),
+				Handle:      "",
+				Name:        "",
+				DataType:    telem.DataType(""),
+				Virtual:     false,
+				Description: "",
+				Group:       nil,
+				Project:     nil,
+				Unit:        v3.UnitKey(0),
+				Units:       map[v3.UnitKey]string{},
 			}),
 			Entry("empty collections", v3.Channel{
-				RawKey:   v3.Key(2),
-				Handle:   "test_2",
-				Name:     "test_3",
-				DataType: telem.DataType("test_4"),
-				Virtual:  true,
-				Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-				Unit:     v3.UnitKey(9),
-				Units:    map[v3.UnitKey]string{},
+				RawKey:      v3.Key(2),
+				Handle:      "test_2",
+				Name:        "test_3",
+				DataType:    telem.DataType("test_4"),
+				Virtual:     true,
+				Description: "test_6",
+				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Unit:        v3.UnitKey(10),
+				Units:       map[v3.UnitKey]string{},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -312,15 +315,16 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeChannel(b *testing.B) {
 	seed := v3.Channel{
-		RawKey:   v3.Key(2),
-		Handle:   "test_2",
-		Name:     "test_3",
-		DataType: telem.DataType("test_4"),
-		Virtual:  true,
-		Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-		Unit:     v3.UnitKey(9),
-		Units:    map[v3.UnitKey]string{v3.UnitKey(10): "test_9"},
+		RawKey:      v3.Key(2),
+		Handle:      "test_2",
+		Name:        "test_3",
+		DataType:    telem.DataType("test_4"),
+		Virtual:     true,
+		Description: "test_6",
+		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Unit:        v3.UnitKey(10),
+		Units:       map[v3.UnitKey]string{v3.UnitKey(11): "test_10"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -494,15 +498,16 @@ func BenchmarkEncodeDecodeWhere(b *testing.B) {
 func FuzzDecodeChannel(f *testing.F) {
 	{
 		seed := v3.Channel{
-			RawKey:   v3.Key(2),
-			Handle:   "test_2",
-			Name:     "test_3",
-			DataType: telem.DataType("test_4"),
-			Virtual:  true,
-			Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-			Unit:     v3.UnitKey(9),
-			Units:    map[v3.UnitKey]string{v3.UnitKey(10): "test_9"},
+			RawKey:      v3.Key(2),
+			Handle:      "test_2",
+			Name:        "test_3",
+			DataType:    telem.DataType("test_4"),
+			Virtual:     true,
+			Description: "test_6",
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Unit:        v3.UnitKey(10),
+			Units:       map[v3.UnitKey]string{v3.UnitKey(11): "test_10"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -512,15 +517,16 @@ func FuzzDecodeChannel(f *testing.F) {
 	}
 	{
 		seed := v3.Channel{
-			RawKey:   v3.Key(0),
-			Handle:   "",
-			Name:     "",
-			DataType: telem.DataType(""),
-			Virtual:  false,
-			Group:    nil,
-			Project:  nil,
-			Unit:     v3.UnitKey(0),
-			Units:    map[v3.UnitKey]string{},
+			RawKey:      v3.Key(0),
+			Handle:      "",
+			Name:        "",
+			DataType:    telem.DataType(""),
+			Virtual:     false,
+			Description: "",
+			Group:       nil,
+			Project:     nil,
+			Unit:        v3.UnitKey(0),
+			Units:       map[v3.UnitKey]string{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -530,15 +536,16 @@ func FuzzDecodeChannel(f *testing.F) {
 	}
 	{
 		seed := v3.Channel{
-			RawKey:   v3.Key(2),
-			Handle:   "test_2",
-			Name:     "test_3",
-			DataType: telem.DataType("test_4"),
-			Virtual:  true,
-			Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-			Unit:     v3.UnitKey(9),
-			Units:    map[v3.UnitKey]string{},
+			RawKey:      v3.Key(2),
+			Handle:      "test_2",
+			Name:        "test_3",
+			DataType:    telem.DataType("test_4"),
+			Virtual:     true,
+			Description: "test_6",
+			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			Project:     new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Unit:        v3.UnitKey(10),
+			Units:       map[v3.UnitKey]string{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

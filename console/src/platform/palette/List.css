@@ -130,6 +130,12 @@
     overflow: hidden;
 }
 
+/* A description in the pane keeps the line breaks its author typed. */
+.console-palette__pane-description {
+    flex-shrink: 0;
+    white-space: pre-line;
+}
+
 /* The actions stay on one line, so their labels are short and never name the result. */
 .console-palette__action-bar {
     flex-shrink: 0;

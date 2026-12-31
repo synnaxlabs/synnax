@@ -229,17 +229,22 @@ describe("impact cache", () => {
     await client.impact.apply(
       impact.editChannel(ch.key, handle, {
         name: "Inlet pressure",
+        description: "Upstream of the filter",
         dataType: DataType.FLOAT32,
       }),
     );
     const edited = await client.channels.retrieve(ch.key);
     expect(edited.handle).toEqual(handle);
     expect(edited.name).toEqual("Inlet pressure");
+    expect(edited.description).toEqual("Upstream of the filter");
     expect(edited.dataType.equals(DataType.FLOAT32)).toBe(true);
-    // An empty name removes it, and an absent edit leaves its field.
-    await client.impact.apply(impact.editChannel(ch.key, id.create(), { name: "" }));
+    // An empty text removes it, and an absent edit leaves its field.
+    await client.impact.apply(
+      impact.editChannel(ch.key, id.create(), { name: "", description: "" }),
+    );
     const cleared = await client.channels.retrieve(ch.key);
     expect(cleared.name).toEqual("");
+    expect(cleared.description).toEqual("");
     expect(cleared.dataType.equals(DataType.FLOAT32)).toBe(true);
   });
 

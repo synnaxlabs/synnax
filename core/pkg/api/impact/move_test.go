@@ -244,39 +244,45 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(shown(ctx, s)).To(Equal(live.Key()))
 		})
 
-		It("Should plan and apply a rename with a description and a data type", func(
-			ctx SpecContext,
-		) {
-			live := createChannel(ctx, UniqueChannelName(), nil)
-			u := createUser(ctx, all, channel.ResourceID(live.Key()))
-			name, description := UniqueChannelName(), "Inlet pressure"
-			dt := telem.Float64T
-			Expect(live.DataType).ToNot(Equal(dt))
-			change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
-				Channel:  live.Key(),
-				Handle:   name,
-				Name:     &description,
-				DataType: &dt,
-			}}
-			res := MustSucceed(answer(
-				AuthedCtx(ctx, u),
-				apiimpact.PlanRequest{Change: change},
-			))
-			planned, ok := res.Variant.(apiimpact.EditChannelResponse)
-			Expect(ok).To(BeTrue())
-			MustSucceed(applyAnswer(
-				AuthedCtx(ctx, u),
-				apiimpact.ApplyRequest{Change: change, Token: planned.Plan.Token},
-			))
-			var ch channel.Channel
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(live.Key())).
-				Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
-			Expect(ch.Handle).To(Equal(name))
-			Expect(ch.Name).To(Equal(description))
-			Expect(ch.DataType).To(Equal(dt))
-		})
+		It(
+			"Should plan and apply a rename with a name, a description, and a data type",
+			func(
+				ctx SpecContext,
+			) {
+				live := createChannel(ctx, UniqueChannelName(), nil)
+				u := createUser(ctx, all, channel.ResourceID(live.Key()))
+				name, shown := UniqueChannelName(), "Inlet"
+				description := "Pressure at the inlet"
+				dt := telem.Float64T
+				Expect(live.DataType).ToNot(Equal(dt))
+				change := apiimpact.Change{Variant: apiimpact.EditChannelChange{
+					Channel:     live.Key(),
+					Handle:      name,
+					Name:        &shown,
+					Description: &description,
+					DataType:    &dt,
+				}}
+				res := MustSucceed(answer(
+					AuthedCtx(ctx, u),
+					apiimpact.PlanRequest{Change: change},
+				))
+				planned, ok := res.Variant.(apiimpact.EditChannelResponse)
+				Expect(ok).To(BeTrue())
+				MustSucceed(applyAnswer(
+					AuthedCtx(ctx, u),
+					apiimpact.ApplyRequest{Change: change, Token: planned.Plan.Token},
+				))
+				var ch channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				Expect(ch.Handle).To(Equal(name))
+				Expect(ch.Name).To(Equal(shown))
+				Expect(ch.Description).To(Equal(description))
+				Expect(ch.DataType).To(Equal(dt))
+			},
+		)
 
 		It("Should refuse to plan the rename of a channel the subject cannot retrieve",
 			func(ctx SpecContext) {

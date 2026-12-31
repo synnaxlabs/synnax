@@ -41,8 +41,8 @@ const (
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
 	// EditChannelChangeType changes the handle of a channel, and heals the tombstone at
-	// its new path. In the same write, it can set the name and the data type of the
-	// channel. When the Core refuses one of the three, none changes.
+	// its new path. In the same write, it can set the name, the description, and the
+	// data type of the channel. When the Core refuses one of the four, none changes.
 	EditChannelChangeType ChangeType = "edit_channel"
 	// EditGroupChangeType changes the handle of a channel folder, and so each path
 	// below it.
@@ -109,8 +109,8 @@ type MoveChannelsChange struct {
 func (MoveChannelsChange) isChangeVariant() {}
 
 // EditChannelChange changes the handle of a channel, and heals the tombstone at its new
-// path. In the same write, it can set the name and the data type of the channel. When
-// the Core refuses one of the three, none changes.
+// path. In the same write, it can set the name, the description, and the data type of
+// the channel. When the Core refuses one of the four, none changes.
 type EditChannelChange struct {
 	// Channel is the channel to edit.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
@@ -119,6 +119,9 @@ type EditChannelChange struct {
 	// Name is the new name of the channel. An empty one removes it. Absent leaves it as
 	// it is.
 	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Description is the new description of the channel. An empty one removes it.
+	// Absent leaves it as it is.
+	Description *string `json:"description,omitzero" msgpack:"description,omitempty"`
 	// DataType is the new data type of the channel. Absent leaves it as it is.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }

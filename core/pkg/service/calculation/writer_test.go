@@ -613,9 +613,10 @@ var _ = Describe("Writer", func() {
 			c := calculation.Calculation{Expression: "return wide * 2"}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).CreateOutput(ctx, &c, channel.Channel{
-					Handle:   "doubled",
-					Name:     "twice the width",
-					DataType: telem.StringT,
+					Handle:      "doubled",
+					Name:        "Doubled",
+					Description: "twice the width",
+					DataType:    telem.StringT,
 				})
 				return err
 			})).To(Succeed())
@@ -625,7 +626,8 @@ var _ = Describe("Writer", func() {
 				Entry(&output).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(output.Handle).To(Equal("doubled"))
-			Expect(output.Name).To(Equal("twice the width"))
+			Expect(output.Name).To(Equal("Doubled"))
+			Expect(output.Description).To(Equal("twice the width"))
 			Expect(output.DataType).To(Equal(telem.Float32T))
 			Expect(output.Virtual).To(BeTrue())
 		})

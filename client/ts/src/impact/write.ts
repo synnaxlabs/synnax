@@ -129,6 +129,7 @@ const createChangeWrite = async (
             patchChannel(ch, {
               handle: change.handle,
               name: change.name ?? ch.name,
+              description: change.description ?? ch.description,
               dataType: change.dataType ?? ch.dataType,
             }),
         );

@@ -146,6 +146,16 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     expect(screen.queryByText("Add to plot")).toBeNull();
   });
 
+  it("should show the description of the channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      description: "Pressure at the inlet",
+    });
+    await renderChannelPane(ch);
+    await screen.findByText("Pressure at the inlet");
+  });
+
   it("should add a plottable channel to the focused log", async () => {
     const ch = await newStoredChannel(client);
     const doc = await client.logs.create({

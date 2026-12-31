@@ -626,6 +626,12 @@ func editsOf(c EditChannelChange) []channel.Action {
 			Value: *c.Name,
 		}))
 	}
+	if c.Description != nil {
+		edits = append(edits, channel.NewSetAction(channel.SetPayload{
+			Path:  []string{"description"},
+			Value: *c.Description,
+		}))
+	}
 	if c.DataType != nil {
 		edits = append(edits, channel.NewSetAction(channel.SetPayload{
 			Path:  []string{"data_type"},

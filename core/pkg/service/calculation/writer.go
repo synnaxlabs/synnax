@@ -137,12 +137,13 @@ func (w Writer) CreateOutput(
 		return nil, err
 	}
 	output = channel.Channel{
-		RawKey:  channel.FreeKey,
-		Handle:  output.Handle,
-		Group:   output.Group,
-		Name:    output.Name,
-		Virtual: true,
-		Project: output.Project,
+		RawKey:      channel.FreeKey,
+		Handle:      output.Handle,
+		Group:       output.Group,
+		Name:        output.Name,
+		Description: output.Description,
+		Virtual:     true,
+		Project:     output.Project,
 	}
 	placed := output
 	if output.Group != nil {

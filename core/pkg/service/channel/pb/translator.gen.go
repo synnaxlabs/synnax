@@ -80,12 +80,13 @@ func UnitUsesFromPB(pbs []*UnitUse) ([]channel.UnitUse, error) {
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
-		Key:      uint32(r.RawKey),
-		Handle:   r.Handle,
-		Name:     r.Name,
-		DataType: string(r.DataType),
-		Virtual:  r.Virtual,
-		Unit:     uint32(r.Unit),
+		Key:         uint32(r.RawKey),
+		Handle:      r.Handle,
+		Name:        r.Name,
+		DataType:    string(r.DataType),
+		Virtual:     r.Virtual,
+		Description: r.Description,
+		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
 		v := r.Group.String()
@@ -124,6 +125,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Name = pb.Name
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
+	r.Description = pb.Description
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {
