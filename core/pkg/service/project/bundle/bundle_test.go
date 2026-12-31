@@ -1069,12 +1069,13 @@ var _ = Describe("Import", func() {
 			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
-		_, err := importFiles(ctx, files, "Fallback.zip")
-		Expect(err).To(MatchError(validate.ErrValidation))
-		// A client reads the encoded error, which drops the path of the file.
 		codec := errors.NewCodec(validate.ErrorProvider())
-		Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
-			`name: an Arc named "Startup" already exists`,
+		// A client reads the encoded error, which drops the path of the file.
+		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			WithTransform(func(err error) error {
+				return codec.Decode(codec.Encode(err, false))
+			}, MatchError(`name: an Arc named "Startup" already exists`)),
 		))
 	})
 
