@@ -78,9 +78,6 @@ func (c *Coverage) Doubt(seq uint64) {
 func (c *Coverage) Set(seq uint64, covered set.Set[channel.Key]) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.isRead && seq < c.read {
-		return
-	}
 	c.covered, c.read, c.isRead = covered, seq, true
 }
 
@@ -114,14 +111,11 @@ func (c *Coverage) Lose(
 ) (noted bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.tracked.Contains(key) {
-		return false
-	}
 	covers := c.covered.Contains(key)
 	switch {
 	case covers && crosses && c.isRead && c.doubted <= c.read:
 		return c.deletes.Add(key, tr, end)
-	case covers || c.copying.Contains(key):
+	case covers:
 		return c.deletes.AddKept(key, tr, end)
 	default:
 		if held, ok := c.ends[key]; !ok || end < held {
