@@ -33,7 +33,12 @@ import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext } from "@/select/Context";
 import { onFirstInput } from "@/select/firstInput";
 import { useRegistryContext } from "@/select/registry";
-import { ClosedContext, InlineContext, useViewingContext } from "@/select/scope";
+import {
+  ClosedContext,
+  DialogLabelContext,
+  InlineContext,
+  useViewingContext,
+} from "@/select/scope";
 import { useGetElement, useOrder } from "@/select/use";
 
 /** Props for {@link Dialog}. */
@@ -62,6 +67,11 @@ export interface DialogProps extends BaseDialog.DialogProps {
    * every option. A pinned option, such as one in the footer, never opens `menu`.
    */
   hasMenu?: (key: string) => boolean;
+  /**
+   * Whether the dialog closes after an item of `menu` acts. Leave it off for a menu
+   * with an item that opens a view in the dialog.
+   */
+  closeOnMenuItem?: boolean;
 }
 
 const subscribe = (): destructor.Destructor => destructor.NOOP;
@@ -106,7 +116,8 @@ const useRevealChoice = (placed: boolean): void => {
   }, [placed, registry, readRef]);
 };
 
-interface ViewsProps extends PropsWithChildren, Pick<DialogProps, "menu" | "hasMenu"> {
+interface ViewsProps
+  extends PropsWithChildren, Pick<DialogProps, "menu" | "hasMenu" | "closeOnMenuItem"> {
   /** Whether the dialog is open. Only an open dialog has an option menu. */
   open: boolean;
   /** Packs the views as the dialog packs, so the options join as they would in it. */
@@ -121,7 +132,14 @@ const optionKey = (option: HTMLElement): string => option.dataset.menuKey ?? opt
 
 // Like the hover's Enter, the menu keys act anywhere in the window while the dialog is
 // open.
-const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode => {
+const MenuViews = ({
+  menu,
+  hasMenu,
+  closeOnMenuItem = false,
+  pack,
+  children,
+}: MenuViewsProps): ReactNode => {
+  const { close } = BaseDialog.useContext();
   const setViewing = useViewingContext("Select.Dialog");
   const [viewing, setLocalViewing] = useState(false);
   const contextMenu = Menu.useContextMenu();
@@ -154,11 +172,18 @@ const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode
       window.removeEventListener("keyup", handleKeyUp);
     };
   }, [viewing]);
-  const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
-    if (viewing || !(e.target instanceof Element)) return;
+  const onMenuOption = (e: MouseEvent<HTMLDivElement>): boolean => {
+    if (viewing || !(e.target instanceof Element)) return false;
     const option = e.target.closest<HTMLElement>(`.${CONTEXT_TARGET}`);
-    if (option != null && e.currentTarget.contains(option) && opens(option))
-      contextMenu.open(e);
+    return option != null && e.currentTarget.contains(option) && opens(option);
+  };
+  const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
+    if (onMenuOption(e)) contextMenu.open(e);
+  };
+  // The press would move the focus from the search to the views, and the closed menu
+  // gives the focus back to where it was.
+  const handleMouseDown = (e: MouseEvent<HTMLDivElement>): void => {
+    if ((e.button === 2 || e.ctrlKey) && onMenuOption(e)) e.preventDefault();
   };
   // Inside the views, so that a menu item can open a view in place of the options.
   return (
@@ -168,10 +193,16 @@ const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode
         setLocalViewing(next);
         setViewing(next);
       }}
+      onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}
     >
       <Menu.ContextMenu
         {...contextMenu}
+        onClick={(e) => {
+          // React bubbles the click out of the portal, to an item around the select.
+          e.stopPropagation();
+          if (closeOnMenuItem) close();
+        }}
         menu={(props) =>
           menu({
             ...props,
@@ -185,11 +216,23 @@ const MenuViews = ({ menu, hasMenu, pack, children }: MenuViewsProps): ReactNode
   );
 };
 
-const Views = ({ menu, hasMenu, open, pack, children }: ViewsProps): ReactNode => {
+const Views = ({
+  menu,
+  hasMenu,
+  closeOnMenuItem,
+  open,
+  pack,
+  children,
+}: ViewsProps): ReactNode => {
   const setViewing = useViewingContext("Select.Dialog");
   if (menu != null && open)
     return (
-      <MenuViews menu={menu} hasMenu={hasMenu} pack={pack}>
+      <MenuViews
+        menu={menu}
+        hasMenu={hasMenu}
+        closeOnMenuItem={closeOnMenuItem}
+        pack={pack}
+      >
         {children}
       </MenuViews>
     );
@@ -204,7 +247,8 @@ const Views = ({ menu, hasMenu, open, pack, children }: ViewsProps): ReactNode =
  * The floating surface of a selection. While closed it renders its children into an
  * element outside the page, so a selected fixed {@link Item} can still show its label
  * in the trigger. Its children can show a view in their place with `Dialog.useViews`,
- * except in a menu that shows the options inline.
+ * except in a menu that shows the options inline. Its `aria-label` also names a
+ * `Select.List` in it that has no name of its own.
  */
 export const Dialog = ({
   ref,
@@ -214,6 +258,7 @@ export const Dialog = ({
   filtered = false,
   menu,
   hasMenu,
+  closeOnMenuItem,
   ...rest
 }: DialogProps): ReactNode => {
   const { visible, placed } = BaseDialog.useContext();
@@ -225,12 +270,17 @@ export const Dialog = ({
   const menuSurface = Menu.useSurface(ref, cls);
   // False on the server and during hydration, since the server renders no portal.
   const hydrated = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const options = <Input.ItemBoundary>{children}</Input.ItemBoundary>;
+  const options = (
+    <DialogLabelContext value={rest["aria-label"] ?? null}>
+      <Input.ItemBoundary>{children}</Input.ItemBoundary>
+    </DialogLabelContext>
+  );
   if (nested && filtered) return <InlineContext value>{options}</InlineContext>;
   const content = (
     <Views
       menu={menu}
       hasMenu={hasMenu}
+      closeOnMenuItem={closeOnMenuItem}
       open={visible && !nested}
       pack={rest.pack ?? (surface === "menu" ? menuSurface.pack : true)}
     >

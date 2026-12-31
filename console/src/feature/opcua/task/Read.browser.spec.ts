@@ -41,6 +41,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   pickChannel,
   preloadForms,
@@ -54,6 +55,7 @@ import {
   awaitTextEditing,
   captureBrowserDownloads,
   commitTextEdit,
+  expectFieldStatus,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -285,6 +287,19 @@ describe("Read", () => {
     await screen.findByRole("region", { name: "Scaling" });
     await screen.findByRole("button", { name: "Remove point 1" });
     expect(browser.getBoundingClientRect().width).toBe(width);
+  });
+
+  it("should show the error of the array size under it", async () => {
+    const { device } = await createScannedDevice(client);
+    const config = createReadConfig(device.key, [createReadChannel()]);
+    const draft = await createDraft(client, {
+      ...config,
+      sampling: { type: "array", size: 5 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+    commitFieldInput(getLabeledInput("Array size"), "0");
+    await expectFieldStatus("Array size", "error", "Must be at least 1");
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
@@ -616,6 +631,28 @@ describe("Read", () => {
     fireEvent.click(screen.getByText("Scalar"));
     await screen.findByText("Stream rate");
     expect(screen.queryByText("Array size")).toBeNull();
+  });
+
+  it("should fit the stream rate to a low sample rate in scalar mode", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, {
+      ...createReadConfig(dev.key, [ch]),
+      sampleRate: 2,
+      streamRate: 25,
+      sampling: { type: "array", size: 1 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+
+    fireEvent.click(screen.getByText("Scalar"));
+    await waitFor(async () =>
+      expect(await retrieveConfig(draft.key)).toMatchObject({
+        sampleRate: 2,
+        streamRate: 2,
+        sampling: { type: "unary" },
+      }),
+    );
   });
 
   it("should save NaN fill when its switch is turned on", async () => {
@@ -985,7 +1022,7 @@ describe("Read", () => {
       data: {
         channels: [{ ...createVariableNode("float64"), path: ["Pressure"] }],
         truncated: false,
-        skipped: ["ns=1;s=A: Access denied.", "ns=1;s=B: Access denied."],
+        skipped: ["ns=1;s=A: Access denied", "ns=1;s=B: Access denied"],
       },
     });
     await dragNode(folder.name, held);

@@ -30,7 +30,6 @@ import {
   getListItem,
   getListOf,
   getOverlayHandles,
-  getPaintDialog,
   getPaintHex,
   getPreviewHitBoxes,
   getPreviewShape,
@@ -67,6 +66,7 @@ import {
   interceptFilePicker,
   openContextMenu,
   openSubmenu,
+  pickOption,
   queryIcon,
 } from "@/testutil";
 
@@ -271,7 +271,7 @@ const getPaint = (label: string): HTMLElement =>
 // openPaint opens the paint of label, and returns its dialog.
 const openPaint = async (label: string) => {
   fireEvent.click(getPaint(label));
-  return within(await waitFor(getPaintDialog));
+  return within(await screen.findByRole("dialog", { name: `Options for ${label}` }));
 };
 
 const getCheckbox = (label: string): HTMLInputElement =>
@@ -281,7 +281,8 @@ const getCheckbox = (label: string): HTMLInputElement =>
 // the item of name.
 const findPartAction = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(within(getInspector()).getByRole("button", { name: "More" }));
-  return await screen.findByRole("menuitem", { name });
+  const menu = await screen.findByRole("dialog", { name: "Part actions" });
+  return await within(menu).findByRole("menuitem", { name });
 };
 
 describe("Schematic.Symbol.Edit.useModal", () => {
@@ -2020,11 +2021,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         states: [{ ...createState(), key: "fault", name: "Fault" }],
       });
       await selectData("Fault");
-      const options = await openSelect("Enumeration", getInspector());
-      fireEvent.change(screen.getByPlaceholderText("Search enumerations..."), {
-        target: { value: enumeration.name },
-      });
-      fireEvent.click(await options.findByRole("option", { name: enumeration.name }));
+      await openSelect("Enumeration", getInspector());
+      await pickOption(enumeration.name, "Search enumerations...");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect((await retrieveStored(symbol.key)).data.states).toEqual([

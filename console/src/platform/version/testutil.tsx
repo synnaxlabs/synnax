@@ -85,7 +85,7 @@ export const mockUpdater = ({
         if (!secure && semver.newer(version, served)) return null;
         return createMetadata(served);
       }
-      case "plugin:updater|check":
+      case "updater_check_latest":
         return latest == null ? null : createMetadata(latest);
       case "updater_download": {
         const { onEvent } = args as { onEvent: Channel<DownloadEvent> };

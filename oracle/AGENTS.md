@@ -351,6 +351,17 @@ check it. The analyzer requires two required number fields, a required `T[]` fie
 when a flag is named, a required bool field of that name in each struct item or in each
 variant of a union item.
 
+`@validate lte <field>` on a float field bounds it by another required float field of
+the same type in its struct, such as a stream rate by its sample rate. Both fields need
+a default. A decode never fails on the rule, so a stored value that breaks it still
+opens. When only one of the two fields is present and the default of the other breaks
+the rule, the default takes the value that is present. A number that is present never
+changes. Every struct that extends the struct takes the rule, with its own defaults. A
+separate generated check refuses the pair on a save: `ValidateSave` in Go,
+`validate_save` in Python and C++, and `validate<Struct><Field>` in TypeScript, a check
+to add to the schema. Zod cannot omit fields from a schema with a check, so a child that
+overrides a field of such a parent uses `.safeExtend`.
+
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
 optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
 `u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust
@@ -484,8 +495,9 @@ fields that a document reaches outside a list fails generation.
 every language shares, such as the units and their factors. Use it for a table that more
 than one language reads, instead of a copy in each language or a generator of its own.
 Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
-caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
-Both go in `constants.gen.*` next to the types.
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array. C++
+gets a function, `const std::vector<Unit> &units()`, that builds the list on the first
+call. Each goes in `constants.gen.*` next to the types.
 
 - The value is a list of any length. It holds text, numbers, booleans, members of a
   string enum, or structs of these and lists of these. The types are in the same file as
@@ -493,8 +505,8 @@ Both go in `constants.gen.*` next to the types.
   optional field.
 - The analyzer checks each value against its type. A struct value names every required
   field, and Oracle writes the default of each field it leaves out.
-- Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put
-  `@py omit` or `@cpp omit` on the constant.
+- Python has no generator. In a file with a `@py` output, put `@py omit` on the
+  constant.
 - A constant is not stored, so it goes in a live schema, never in a version file.
 - A float is written so that it reads back exactly. A spec SHOULD check the values
   against a source other than the constant.
