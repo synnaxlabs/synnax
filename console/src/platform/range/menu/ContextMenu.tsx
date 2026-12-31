@@ -43,7 +43,7 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the range in place, in a surface with its own edit. */
   onRename?: (range: ranger.Range) => void;
-  /** Edits the name that the menu opened over. Without either, Rename opens a dialog. */
+  /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
   editName?: Menu.EditName;
   /** Starts a child of the range in place. Without it, the create form opens. */
   onStartChild?: (range: ranger.Range) => void;

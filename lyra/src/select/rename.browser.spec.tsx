@@ -117,6 +117,9 @@ const rename = async (target: Element): Promise<HTMLElement> => {
 
 const selected = (): string => window.getSelection()?.toString() ?? "";
 
+const countEditors = (): number =>
+  document.querySelectorAll(".lyra-text--editable").length;
+
 describe("Select rename", () => {
   beforeEach(() => {
     onChange.mockClear();
@@ -182,6 +185,25 @@ describe("Select rename", () => {
       await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
       expect(document.activeElement).toBe(trigger());
     });
+  });
+
+  it("should mount an editor only for the name under edit", async () => {
+    render(
+      <>
+        <Single />
+        <Single />
+        <Multiple />
+      </>,
+      { wrapper: Shortcut.Provider },
+    );
+    expect(countEditors()).toBe(0);
+    await rename(screen.getByText("Second Item"));
+    expect(countEditors()).toBe(1);
+    await userEvent.keyboard("Other{Enter}");
+    await waitFor(() => expect(countEditors()).toBe(0));
+    await userEvent.click(screen.getAllByText("First Item")[0]);
+    await screen.findByRole("dialog");
+    expect(countEditors()).toBe(0);
   });
 
   describe("a chosen item of a multiple select", () => {

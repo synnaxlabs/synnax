@@ -38,7 +38,7 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel in place, in a surface with its own edit. */
   onRename?: (record: channel.Channel) => void;
-  /** Edits the name that the menu opened over. Without either, Rename opens a dialog. */
+  /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
   editName?: Menu.EditName;
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;

@@ -31,8 +31,8 @@ const editInPlace = async (id: resource.ID, save: Menu.SaveName): Promise<void> 
 
 /**
  * Returns a hook that renames a resource. By default, the name of the tree item turns
- * editable, and the committed name goes to the Core. A surface outside a tree passes the
- * hook its own edit.
+ * editable, and the committed name goes to the Core. A surface outside a tree passes
+ * the hook its own edit.
  */
 export const createUseRename = <K extends record.Key>({
   useUpdate,
