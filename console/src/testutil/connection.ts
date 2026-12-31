@@ -27,7 +27,7 @@ export const TLS_PROXY_DESCRIPTION =
   "you fix it.";
 
 /** The text of {@link TLS_PROXY_DESCRIPTION} on the screen. */
-export const TLS_PROXY_REASON = TLS_PROXY_DESCRIPTION.replaceAll("`", "");
+const TLS_PROXY_REASON = TLS_PROXY_DESCRIPTION.replaceAll("`", "");
 
 /**
  * Asserts that element holds the reason for {@link TLS_PROXY_ERROR} and shows its path
