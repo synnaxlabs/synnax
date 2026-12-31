@@ -549,7 +549,7 @@ class TestReader:
         assert tdms_index.name == "time"
         assert tdms_index.data_type is types.TimeStamp
         assert _tdms_timestamps(tdms_index) == timestamps
-        by_name = {c.handle: c for c in tdms_channels}
+        by_name = {c.name: c for c in tdms_channels}
         assert by_name.keys() == {
             ch.handle for ch in channels if ch.data_type in floats
         }
@@ -636,7 +636,7 @@ class TestReader:
 
         tdms_index, *tdms_floats = _tdms_time_group(tdms).channels()
         assert _tdms_timestamps(tdms_index) == [int(t) for t in times]
-        by_name = {c.handle: c for c in tdms_floats}
+        by_name = {c.name: c for c in tdms_floats}
         np.testing.assert_array_equal(
             by_name[full.handle][:], np.arange(6, dtype=np.float64)
         )
@@ -714,7 +714,7 @@ class TestReader:
         assert _tdms_segment_count(dest.read_bytes()) == 1
         assert [g.name for g in tdms.groups()] == ["time"]
         channels = tdms.groups()[0].channels()
-        assert [c.handle for c in channels] == ["time", data.handle]
+        assert [c.name for c in channels] == ["time", data.handle]
         assert [len(c) for c in channels] == [0, 0]
 
     def test_read_empty(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:

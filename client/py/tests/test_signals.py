@@ -199,7 +199,7 @@ class TestRegistry:
     async def test_one_path_in_two_projects(self, fresh_client: sy.Synnax) -> None:
         """Should read one path in the project of each handler, in the filter and in
         the function, whether or not the handler registered the path."""
-        folder = random_name()
+        folder = random_name().lower()
         path = f"{folder}.pt_01"
         values: dict[int, list[SampleValue]] = {1: [], 2: []}
 

@@ -222,7 +222,7 @@ class TestChannelsOfTwoProjects:
         """Should find a different channel at one path in each project, and at a
         global path.
         """
-        pressure, facility = random_name(), random_name()
+        pressure, facility = random_name().lower(), random_name().lower()
         stands = [
             client.projects.create(name=f"stand_{n}_{random_name()}") for n in (3, 4)
         ]
@@ -333,7 +333,7 @@ class TestChannelsOfTwoProjects:
 
     def test_calculation(self, client: sy.Synnax, project: sy.project.Project) -> None:
         """Should make an output in the project, from a path in the project."""
-        folder, name = random_name(), random_name()
+        folder, name = random_name().lower(), random_name()
         create_at(client, folder, project)
         create_at(client, folder, client.projects.create(name=random_name()))
         calc = client.calculations.create(

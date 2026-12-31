@@ -729,11 +729,11 @@ class TestChannelRetrieveFilters:
         """Should keep the channels that match every field"""
         stamp, data, _ = create_channels
         res = client.channels.retrieve(
-            name={"starts_with": prefix}, data_type=[sy.DataType.FLOAT32]
+            handle={"starts_with": prefix}, data_type=[sy.DataType.FLOAT32]
         )
         assert self.keys(res) == {data.key}
         res = client.channels.retrieve(
-            name={"starts_with": prefix},
+            handle={"starts_with": prefix},
             leaseholder=stamp.leaseholder,
             virtual=False,
         )
@@ -744,10 +744,12 @@ class TestChannelRetrieveFilters:
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
-        """Should return one channel for a plain key or name beside other fields"""
+        """Should return one channel for a plain key or handle beside other fields"""
         _, data, virt = create_channels
         assert client.channels.retrieve(key=virt.key, virtual=True).key == virt.key
-        assert client.channels.retrieve(name=data.handle, virtual=False).key == data.key
+        assert (
+            client.channels.retrieve(handle=data.handle, virtual=False).key == data.key
+        )
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(key=virt.key, virtual=False)
 
@@ -772,7 +774,7 @@ class TestChannelRetrieveFilters:
         """Should return one channel for any filter when one is set"""
         virt = create_channels[2]
         found = client.channels.retrieve(
-            name={"starts_with": prefix}, virtual=True, one=True
+            handle={"starts_with": prefix}, virtual=True, one=True
         )
         assert found.key == virt.key
 

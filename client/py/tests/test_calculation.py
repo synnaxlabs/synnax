@@ -220,7 +220,7 @@ class TestCalculationClient:
                 output=out.key, name=name, expression="return 2"
             )
         assert not _calculated(client, out.key)
-        assert client.channels.retrieve(name=[name]) == []
+        assert client.channels.retrieve(handle=[name]) == []
 
     def test_create_on_stored_output(self, client: sy.Synnax) -> None:
         """Should refuse an output that stores its samples."""
