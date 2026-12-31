@@ -187,6 +187,8 @@ the same with infinity. The Core and the Driver give the same values.
 - `band_pass` -> passes changes between `low` and `high`. It is a high-pass filter at
   `low`, then a low-pass filter at `high`.
 
+Each filter works the same way:
+
 - Trigger -> a numeric value, but not a time in `i64 ns`: `f64` cannot hold it exactly.
 - Output -> one `f64` value for each trigger value, in the same unit and with the same
   timestamp.
