@@ -126,6 +126,9 @@ tank_pt -> window() -> peak() -> tank_pt_peak
   run for each item of a series, and fails with
   `type mismatch: upstream value type series f64 does not match func 'scale' trigger parameter 'v' type f64`.
 - A function also runs for an empty series.
+- A function that also reads a
+  [`chan series`](/reference/control/arc/reference/types#channel-series) runs once for
+  each batch, and gets only the last series of the batch.
 - An expression such as `tank_pt * [1.0, 2.0] -> peak()` uses only the newest value when
   many samples arrive together, as an expression with one value does.
 - Each function gets its own series. Writing to an item does not change the series of a

@@ -47,8 +47,17 @@ func batch(from chan series f64) {v f64} f64 {
     return v * 100.0 + f64(len(from))
 }
 
+func pair() {v f64} series f64 {
+    return [v, v + 0.5]
+}
+
+func pair_batch(from chan series f64) {s series f64} f64 {
+    return (s[0] + s[1]) * 100.0 + f64(len(from))
+}
+
 // ──── one run for each batch ────
 cs_in -> batch(cs_in) -> cs_batch
+cs_in -> pair() -> pair_batch(cs_in) -> cs_pair_batch
 
 // ──── readers at three rates ────
 time.interval(200ms) -> copy(cs_in, cs_slow, cs_slow_n)
@@ -93,6 +102,7 @@ INPUTS = [
 ]
 OUTPUTS = [
     ("cs_batch", F64),
+    ("cs_pair_batch", F64),
     ("cs_slow", F64),
     ("cs_slow_n", I64),
     ("cs_tick_n", I64),
@@ -113,7 +123,8 @@ class ChanSeries(ArcCase):
     The case sends each batch only after the program ran for the batch before it, so
     no two batches of ``cs_in`` wait at once.
 
-    1. Each batch gives one run of ``batch``, with the last sample and the length.
+    1. Each batch gives one run of ``batch``, with the last sample and the length. It
+       also gives one run of ``pair_batch``, with the series of the last sample.
     2. Readers at an interval, at each tick, and at a rare trigger all get every sample,
        and so do a struct field and a variable. A read with no new sample is empty, and
        a write of it writes nothing.
@@ -137,6 +148,7 @@ class ChanSeries(ArcCase):
         self._stamps: list[int] = []
         self._sent: list[float] = []
         self._batches: list[float] = []
+        self._pair_batches: list[float] = []
         super().setup()
 
     def verify_sequence_execution(self) -> None:
@@ -210,12 +222,15 @@ class ChanSeries(ArcCase):
                 self.fail(f"step {i} of the stamps is {step} ns, in {steps}")
 
     def _send(self, *values: float) -> None:
-        """Write a batch to cs_in, and check that it gave one run."""
+        """Write a batch to cs_in, and check that it gave one run of each reader."""
         self._input.write({"cs_in": [float(v) for v in values]})
         self._sent.extend(values)
         self._batches.append(values[-1] * 100 + len(values))
         self._read_until("cs_batch", len(self._batches))
         self._expect("cs_batch", self._batches)
+        self._pair_batches.append((2 * values[-1] + 0.5) * 100 + len(values))
+        self._read_until("cs_pair_batch", len(self._pair_batches))
+        self._expect("cs_pair_batch", self._pair_batches)
 
     def _run(self, trigger: str, count: str, expected: Sequence[int]) -> None:
         """Run the reader of trigger, and check how many samples each run got."""

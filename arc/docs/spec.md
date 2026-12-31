@@ -624,9 +624,10 @@ is none.
 - A function that reads a `chan series T`, by itself or through a function that it
   calls, runs once for each batch of its triggers, not once for each sample. A batch is
   the samples that came in one cycle. Each trigger gives its last sample, also a trigger
-  with no new sample, so batches of two triggers in one cycle give one run. An output
-  gets one value, with the latest timestamp of those last samples. An expression that
-  starts a flow, such as `both(a, b) -> out`, has the time of its run.
+  with no new sample, so batches of two triggers in one cycle give one run. The last
+  sample of a trigger that takes a series is one whole series. An output gets one value,
+  with the latest timestamp of those last samples. An expression that starts a flow,
+  such as `both(a, b) -> out`, has the time of its run.
 - When the stage or the sequence of the function stops, the function forgets its
   position. The next time it starts, its first run is a first run again.
 - A run reads the samples that came in, as a read of a `chan T` does. A write in the
@@ -820,6 +821,8 @@ func peak() {s series f64} f64 {
 sensor -> window() -> peak() -> highest
 ```
 
+- A func that also reads a `chan series T` runs once for each batch, and gets the last
+  series of the batch. See [channel series](#channel-series).
 - The element type and its unit must match the input. A func that takes one value does
   not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
 - An empty series is a value. The func runs and gets `[]`.
