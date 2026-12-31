@@ -605,6 +605,19 @@ describe("Cell.Select", () => {
     await expect.poll(state).toBe("Fast");
   });
 
+  it("should show the option that a float32 is nearest to", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 4.2)]);
+    const sample = Math.fround(4.2);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: sample, [commandChannel]: sample } },
+    );
+    const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
+    await expect.poll(() => textOf("control-state")).toBe("Slow");
+    await expect.poll(() => textOf("field")).toBe("Slow");
+  });
+
   it("should send the last commanded option again", async () => {
     const [commandChannel] = await createChannels(1);
     const { key } = await createEnumeration(client, [

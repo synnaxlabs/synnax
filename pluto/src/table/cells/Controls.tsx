@@ -43,6 +43,7 @@ import { Problem } from "@/vis/problem";
 import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { Value } from "@/vis/value";
 
 // stateKey returns the key of the element that follows the state channel of a control.
@@ -164,7 +165,11 @@ const useSettable = (variant: Variant, props: UseCommandProps): UseSettableRetur
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
     sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel, shortest: true }),
+    source: telem.streamChannelValue({
+      channel: commandChannel,
+      // A person reads this number only in a setpoint.
+      shortest: variant === "setpoint",
+    }),
   });
   return { ...command, value, send: command.guard(set) };
 };
@@ -502,7 +507,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
   const [fillColor] = Color.useValues([props.fillColor]);
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, value, send } = useSettable("select", props);
-  const sent = options.find((o) => o.value === value);
+  const sent = stateIndicator.optionOf(options, value);
   const hasState = showsState(props, MIN_WIDTHS.select);
   return (
     <Frame

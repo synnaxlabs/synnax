@@ -129,30 +129,30 @@ describe("Select.Symbol with a live state", () => {
     getByText(String(faded));
   });
 
-  it("should show the option that a float32 command names", async () => {
-    const now = TimeStamp.now();
-    const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
-    const [{ key: commandChannel }] = core.data;
-    core.advance(TimeSpan.SECOND);
-    const [command] = core.readLatest([commandChannel], 1).get(commandChannel).series;
-    const { key: enumeration } = await createEnumeration(client, [
-      createEntry("Primed", Number(command.asString(-1))),
-    ]);
-    const FeedWrapper = await createAsyncSynnaxWrapper({
-      client,
-      additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
-      telemFactories: [telemTest.createRemoteFactory(core)],
-      controlled: true,
-      renderContext: canvasTest.record(),
-    });
-    const node = createNode(undefined, {
-      commandChannel,
-      stateChannel: 0,
-      enumeration,
-    });
-    const { findByText } = renderNode(FeedWrapper, node);
-    expect(await findByText("Primed")).toBeTruthy();
-  });
+  it.each(["commandChannel", "stateChannel"] as const)(
+    "should show the option that a float32 names on the %s",
+    async (field) => {
+      const now = TimeStamp.now();
+      const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
+      const [{ key }] = core.data;
+      core.advance(TimeSpan.SECOND);
+      const [sample] = core.readLatest([key], 1).get(key).series;
+      const { key: enumeration } = await createEnumeration(client, [
+        createEntry("Primed", Number(sample.asString(-1))),
+      ]);
+      const FeedWrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
+        telemFactories: [telemTest.createRemoteFactory(core)],
+        controlled: true,
+        renderContext: canvasTest.record(),
+      });
+      const channels = { commandChannel: 0, stateChannel: 0, [field]: key };
+      const node = createNode(undefined, { ...channels, enumeration });
+      const { findByText } = renderNode(FeedWrapper, node);
+      expect(await findByText("Primed")).toBeTruthy();
+    },
+  );
 
   it.each([
     ["show", 3, 1],

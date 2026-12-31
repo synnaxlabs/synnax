@@ -400,6 +400,14 @@ describe("a fill of a table", () => {
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
     });
 
+    it("should grow with the text size of a setpoint", () => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h2" });
+      const t = tableOf([[{ config }, text()]]);
+      const { state: width } = Table.Cell.SETPOINT_WIDTHS.h2;
+      t.columns[0].size = width + 50;
+      expect(widths(t, "x")).toEqual([width + 50, width]);
+    });
+
     it("should be enough for a cell that takes a part of a merged one", () => {
       const merge = "m";
       const t = tableOf([[button(), text("", { merge }), text("", { merge })]]);
