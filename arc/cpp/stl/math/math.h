@@ -1470,7 +1470,8 @@ public:
                     nullptr,
                     x::errors::Error(
                         x::errors::VALIDATION,
-                        cfg.node.type + " does not support data type timestamp"
+                        "the function " + cfg.node.type +
+                            " does not support data type timestamp"
                     )
                 };
             bool var_bound = false;

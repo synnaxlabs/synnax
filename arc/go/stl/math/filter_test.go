@@ -301,7 +301,9 @@ var _ = Describe("Filters", func() {
 				Node:    prog.Nodes[0],
 				State:   s.Node("math"),
 				Program: program.Program{IR: prog},
-			})).Error().To(MatchError(ContainSubstring("does not support data type")))
+			})).Error().To(MatchError(
+				"the function " + nodeType + " does not support data type timestamp",
+			))
 		},
 		Entry("low_pass", "low_pass", hz("cutoff", 1)),
 		Entry("high_pass", "high_pass", hz("cutoff", 1)),
