@@ -38,7 +38,7 @@ const isPolicyRead = (target: string): boolean =>
 const valuesOf = async (key: channel.Key): Promise<unknown[]> =>
   Array.from(await client.read(TimeRange.MAX, key));
 
-/** Creates a user that may write only the given channels, and read everything it needs. */
+/** Creates a user that may write only the given channels and may read them all. */
 const createOperator = async (writable: channel.Key[]): Promise<TestUser> => {
   const role = await createEmptyRole(client);
   await client.access.policies.create({

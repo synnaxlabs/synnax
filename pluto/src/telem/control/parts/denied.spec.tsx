@@ -19,13 +19,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PartItems } from "@/telem/control/menu/PartItems";
 import { Icon } from "@/telem/control/parts/Icon";
+import { useActions, usePart } from "@/telem/control/parts/Provider";
 import {
   click,
   createControl,
   type TestControl,
   TestProvider,
 } from "@/telem/control/parts/testutil";
-import { useActions, usePart } from "@/telem/control/parts/Provider";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();

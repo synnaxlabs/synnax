@@ -103,7 +103,7 @@ export const Provider = ({
 export interface UseActionsReturn {
   /** disabled is true while a person cannot take control, such as in edit mode. */
   disabled: boolean;
-  /** isDenied returns whether the user may write none of the channels of these parts. */
+  /** isDenied returns whether the user may write no channel of these parts. */
   isDenied: (parts: string[]) => boolean;
   /**
    * takeParts gets control of only these parts, one step above who has them. It leaves
