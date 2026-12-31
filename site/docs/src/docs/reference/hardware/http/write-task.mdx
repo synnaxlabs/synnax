@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An HTTP write task sends a request to a web API each time you write a value to a command
@@ -90,18 +90,19 @@ message to it. The message holds the method, the path, and the names of the head
 query parameters, and the endpoint holds their values. To send a message of another ICD,
 select it in **Message format**.
 
-When you start the task, the Console creates a command channel for each field that sends
+When you start the task, the Core creates a command channel for each field that sends
 commands. For a server named "Pump controller", the path `/api/control`, and the field
-`setpoint`, it creates `Pump_controller_api_control_setpoint_cmd`. Two endpoints share a
-command channel when they send the same field of the same ICD message to the same method
-and path, in one task or several. To rename a channel, edit **Channel** after you start.
+`setpoint`, it creates `Pump_controller_api_control_setpoint_cmd`. To send one command
+from two endpoints, select the same **Channel** in both. To rename a channel, edit its
+**Name** after you start.
 
 <Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -144,7 +145,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";

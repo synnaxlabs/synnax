@@ -48,10 +48,9 @@ func Analyze(
 		authBlock := item.AuthorityBlock()
 		if authBlock == nil {
 			// Imports may freely precede the authority block.
-			if item.ImportStatement() != nil {
-				continue
+			if item.ImportStatement() == nil {
+				seenDeclaration = true
 			}
-			seenDeclaration = true
 			continue
 		}
 		if seenDeclaration {
@@ -205,8 +204,8 @@ func parseAuthorityValue(
 	node antlr.ParserRuleContext,
 	text string,
 ) (uint8, bool) {
-	v, err := strconv.ParseUint(text, 10, 64)
-	if err != nil || v > 255 {
+	v, err := strconv.ParseUint(text, 10, 8)
+	if err != nil {
 		diag.Add(codes.AuthorityValue.Atf(
 			node,
 			"authority value must be an integer in range 0-255, got '%s'",

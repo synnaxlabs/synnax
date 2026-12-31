@@ -18,18 +18,20 @@ import {
 import {
   createTestClient,
   createTestClientWithPolicy,
+  failRequests,
 } from "@synnaxlabs/client/testutil";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { Channel as PChannel } from "@synnaxlabs/pluto";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Channel } from "@/platform/channel";
+import { cacheFolders } from "@/platform/channel/testutil";
 import { createConsoleWrapper, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -76,7 +78,9 @@ const createStand = async (): Promise<Stand> => {
 };
 
 interface HarnessProps {
-  of: channel.Channel[];
+  of?: channel.Channel[];
+  /** What to choose from in place of a set list of channels. */
+  query?: PChannel.ListQuery;
   initial?: channel.Channel[];
   sized?: boolean;
   preview?: boolean;
@@ -87,14 +91,15 @@ const keysOf = (channels: channel.Channel[]): channel.Key[] =>
 
 /** Shows the chooser with the keys of its choice, in order, below it. */
 const Harness = ({
-  of,
+  of = [],
+  query: given,
   initial = [],
   sized = false,
   preview,
 }: HarnessProps): ReactElement => {
-  const [query] = useState<PChannel.ListQuery>(() => ({
-    where: { key: { in: keysOf(of) } },
-  }));
+  const [query] = useState<PChannel.ListQuery>(
+    () => given ?? { where: { key: { in: keysOf(of) } } },
+  );
   const [value, setValue] = useState(() => keysOf(initial));
   const choices = Channel.useChoices(query);
   const sizes = Channel.useSizes();
@@ -126,15 +131,10 @@ const path = deep.path<z.infer<typeof fieldZ>>();
 interface FieldHarnessProps {
   of: channel.Channel[];
   initial?: channel.Channel[];
-  folders?: group.Key[];
 }
 
 /** Shows the chooser as a form field in a box with a set height. */
-const FieldHarness = ({
-  of,
-  initial = of,
-  folders,
-}: FieldHarnessProps): ReactElement => {
+const FieldHarness = ({ of, initial = of }: FieldHarnessProps): ReactElement => {
   const [query] = useState<PChannel.ListQuery>(() => ({
     where: { key: { in: keysOf(of) } },
   }));
@@ -142,7 +142,7 @@ const FieldHarness = ({
   return (
     <Flex.Box y role="group" style={{ width: 500, height: 600 }}>
       <Form.Form<typeof fieldZ> {...form}>
-        <Channel.ChooserField path={path.channels} query={query} folders={folders} />
+        <Channel.ChooserField path={path.channels} query={query} />
       </Form.Form>
     </Flex.Box>
   );
@@ -337,23 +337,6 @@ describe("Channel.Chooser", () => {
     expect(list.getBoundingClientRect().height).toBeGreaterThan(box.height / 2);
   });
 
-  it("should fill its form field with the channels in the folders, and open at them", async () => {
-    const outer = await createFolder("outer", 1);
-    const inner = await createFolder("inner", 2, group.resourceID(outer.key));
-    const { wrapper } = await createConsoleWrapper({ client });
-    await renderSuspended(
-      <FieldHarness
-        of={[...outer.channels, ...inner.channels]}
-        initial={[]}
-        folders={[inner.key]}
-      />,
-      { wrapper },
-    );
-    expect((await findCheck(`Select ${inner.name}`)).checked).toBe(true);
-    expect((await findCheck(`Select ${outer.channels[0].name}`)).checked).toBe(false);
-    expect(screen.getByText("2 selected")).toBeTruthy();
-  });
-
   it("should clear the search on Escape", async () => {
     const { all } = await createStand();
     await renderChooser({ of: all });
@@ -361,6 +344,45 @@ describe("Channel.Chooser", () => {
     await findCheck("Select 3 matches");
     fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
     expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  describe("with a cached list that nobody watched for a while", () => {
+    it("should list a channel that is newer than the cached list", async () => {
+      const { key, name, channels } = await createFolder("valve", 2);
+      const viewer = createTestClient();
+      const query = { where: { groups: [key] } };
+      await Promise.all([PChannel.retrieveList(viewer, query), cacheFolders(viewer)]);
+      const late = await client.channels.create({
+        name: uniqueName("late"),
+        dataType: DataType.FLOAT64,
+        group: key,
+      });
+      await renderChooser({ query }, viewer);
+      // The first tree holds it, since a dialog takes its first choice from that tree.
+      fireEvent.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+      await expectChosen([...channels, late]);
+    });
+
+    it("should say why it cannot list the channels until the Core answers", async () => {
+      const { key } = await createFolder("valve", 2);
+      // The client also reports the failure of its own background reads.
+      const viewer = createTestClient({ onInternalError: () => {} });
+      const query = { where: { groups: [key] } };
+      await PChannel.retrieveList(viewer, query);
+      let failing = true;
+      failRequests(
+        viewer,
+        (target) => failing && target === "/channel/retrieve",
+        new Error("the disk is gone"),
+      );
+      const { wrapper } = await createConsoleWrapper({ client: viewer });
+      await renderSuspended(<Harness query={query} />, { wrapper });
+      expect(await screen.findByText("Failed to retrieve channels")).toBeTruthy();
+      expect(screen.queryByRole("tree", { name: "Channels" })).toBeNull();
+      failing = false;
+      expect(await screen.findByRole("tree", { name: "Channels" })).toBeTruthy();
+      expect(screen.queryByText("Failed to retrieve channels")).toBeNull();
+    });
   });
 
   it("should not say that a channel has no data when the user cannot read it", async () => {
@@ -398,5 +420,31 @@ describe("Channel.Chooser", () => {
     await waitFor(() =>
       expect(namesOfLines()).toEqual(["All channels", valve.name, pressure.name]),
     );
+  });
+
+  it("should say why it has no sizes, and read them again on a click", async () => {
+    const { all } = await createStand();
+    let fails = true;
+    failRequests(
+      client,
+      (target) => fails && target === "/frame/disk-usage",
+      new Error("the records are gone"),
+    );
+    await renderChooser({ of: all, sized: true });
+    const failed = await screen.findByRole("button", { name: /Name/ });
+    await waitFor(() => expect(failed.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.pointerOver(failed, { pointerType: "mouse" });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(
+      within(tooltip).getByText(
+        "Failed to read the sizes. Click to try again. The records are gone",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No data")).toBeNull();
+    fails = false;
+    fireEvent.click(failed);
+    expect(await screen.findAllByText("No data")).not.toHaveLength(0);
+    fireEvent.click(screen.getByText("Name"));
+    expect(await screen.findByText("Largest first")).toBeTruthy();
   });
 });

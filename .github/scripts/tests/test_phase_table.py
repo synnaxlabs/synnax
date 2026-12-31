@@ -63,6 +63,16 @@ class TestParse:
         rfc = table("| 1 | Add the codec | `core` | - |") + "| a | b |\n"
         assert len(parse(rfc)) == 1
 
+    @pytest.mark.parametrize("touches", ["-", "`core`"])
+    def test_should_leave_out_a_withdrawn_phase(self, touches: str) -> None:
+        """Should keep the numbers of the other phases, with or without a path."""
+        rfc = table(
+            "| 1 | Add the codec | `core` | - |",
+            f"| 2 | Withdrawn (§2.7) | {touches} | - |",
+            "| 3 | Add the reader | `client/ts` | 1 |",
+        )
+        assert [(p.number, p.depends_on) for p in parse(rfc)] == [(1, []), (3, [1])]
+
     @pytest.mark.parametrize(
         ("markdown", "error"),
         [
@@ -81,6 +91,16 @@ class TestParse:
             (table(f"| 1 | {'a' * 61} | `core` | - |"), "over 60 characters"),
             (table("| 1 | Add the codec. | `core` | - |"), "ends in a period"),
             (table("| 1 | Add the codec | core | - |"), "backticked paths"),
+            (table("| 1 | Add the codec | - | - |"), "backticked paths"),
+            (table("| 1 | Withdrawn | core | - |"), "backticked paths"),
+            (table("| 2 | Withdrawn | - | - |"), "phase is '2'"),
+            (
+                table(
+                    "| 1 | Withdrawn | - | - |",
+                    "| 2 | Add the codec | `core` | 1 |",
+                ),
+                "phase 2: depends on withdrawn phase 1",
+            ),
             (table("| 1 | Add the codec | `core` | 1 |"), "not an earlier phase"),
             (table("| 1 | Add the codec | `core` |  |"), "not an earlier phase"),
         ],

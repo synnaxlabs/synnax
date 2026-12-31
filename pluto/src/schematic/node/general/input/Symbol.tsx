@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
@@ -30,7 +31,7 @@ const useReadback = ({
   size,
   stalenessTimeout,
 }: BasePrimitive.UseReadoutProps): BasePrimitive.UseReadoutReturn => {
-  const theme = Theming.use();
+  const t = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = StringValue.use({
@@ -38,8 +39,11 @@ const useReadback = ({
     faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
-    level: BasePrimitive.READOUT_LEVELS[size],
-    color: theme.colors.gray.l10,
+    look: {
+      size: theme.fontSize(t, BasePrimitive.READOUT_LEVELS[size]),
+      weight: 400,
+      color: t.colors.gray.l10,
+    },
     stalenessTimeout,
   });
   return { stale, received, valueRef: cell.ref };

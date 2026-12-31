@@ -114,6 +114,8 @@ func (r *ckRanges) Seekable() bool { return false }
 // DataType returns the empty type, so the iterator takes the type of its channel.
 func (r *ckRanges) DataType() telem.DataType { return "" }
 
+func (r *ckRanges) Unit() uint16 { return 0 }
+
 func (r *ckRanges) Clock() uint32 {
 	if !r.valid {
 		return 0

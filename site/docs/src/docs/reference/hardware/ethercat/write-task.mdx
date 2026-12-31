@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An EtherCAT write task writes the values of command channels to the output PDOs of one
@@ -38,6 +38,10 @@ addresses. For example, an EL2004 names all four outputs `Output`, at `0x7000:01
 The data type of a channel must be a number type of the same size as its entry, in whole
 bytes. Each EL2004 output is 1 bit, so it takes `uint8` or `int8`. An entry under 8 bits
 holds an unsigned value with either type, so its stop value on an EL2004 is 0 or 1.
+
+One task at a time controls an output, from its start to its stop. A second task that
+uses the same output does not start. Two tasks can control different outputs of one
+module.
 
 All modules in a task must be on the same port. The network cycles at least as fast as
 the **Execution rate**, so a higher rate sends new commands to the modules sooner.
@@ -74,17 +78,16 @@ The **Device** list ends with **Connect EtherCAT network**, which opens the list
 modules that the Driver found and selects the module that you pick. When you select a
 module that is not configured, its Configure dialog opens.
 
-The Console creates a command channel and a state channel for each output. It names them
+The Core creates a command channel and a state channel for each output. It names them
 after the identifier of the module and the name of the entry. If the module has more
-than one entry with that name, the Console adds the PDO name, or the address when the
+than one entry with that name, the Core adds the PDO name, or the address when the
 module gives no PDO name. For a module with the identifier `do1` and no PDO names, the
 `Output` entry at `0x7000:01` gives `do1_Output_7000_01_cmd` and
 `do1_Output_7000_01_state`.
 
-When you start the task, the Console uses channels that already exist where it can. It
-uses a channel with the default name that a deleted device left, when no other module
-writes to it. It never reuses a command channel with a name that you chose. Otherwise, a
-channel name that is in use stops the deploy with an [error](#troubleshooting).
+When you start the task, each output with no channel gets a new one. If another channel
+has the name, the Core adds a number to the new name. To use a channel that exists,
+select it.
 
 Under the channels, the task shows how many channels **Start** creates and how many are
 in use, such as "Start creates 6 channels, 12 of 100 channels in use." When the new
@@ -106,7 +109,9 @@ seconds fails.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmd_channel_name` and `state_channel_name` on the entry, or
+create the channels first.
 
 ```python
 import synnax as sy
@@ -142,7 +147,9 @@ select one of them, also pass `pdo_name`, the name of the PDO that holds the ent
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the names, set `cmdChannelName` and `stateChannelName` on the entry, or create
+the channels first.
 
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
@@ -153,7 +160,7 @@ const cmd = await client.channels.create({
   dataType: "uint8",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Valves",
   rack: module.rack,
   type: "ethercat_write",
@@ -385,32 +392,17 @@ Select a different entry for one of them.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Channel ... holds ... data, not ..."]}>
+<Problem.Item message={"The task 'Valves' controls entry 0x7000:01 on 'EL2004'. Stop that task first."}>
 <Problem.Cause>
 
-The name of a new channel is in use by a channel that the Console cannot use for this
-entry or by a channel with another data type.
+Another task that runs controls the same output.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set another name for the channel, or delete the old channel so that the task can create
-it again.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"... has an identifier that gives the same channel names as ..."}>
-<Problem.Cause>
-
-Two modules have the same identifier, such as `do4`. The message names the slot of each
-module.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Right-click one of the modules, select **Configure**, and change its
-[identifier](/reference/hardware/devices#identifiers).
+Stop the other task, or select a different output in one of the two tasks. To control
+the output from both places, send the commands of both to the command channel of one
+task.
 
 </Problem.Fix>
 </Problem.Item>

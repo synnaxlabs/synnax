@@ -18,7 +18,7 @@ const (
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
 	PathStatusDispatch          = "/status/dispatch"
-	PathArcDirectoryCreate      = "/arc/directory/create"
+	PathArcFolderCreate         = "/arc/folder/create"
 	PathUserDispatch            = "/user/dispatch"
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
@@ -43,10 +43,13 @@ const (
 	PathScaleCreate             = "/scale/create"
 	PathScaleDelete             = "/scale/delete"
 	PathScaleDispatch           = "/scale/dispatch"
+	PathTextStyleCreate         = "/text/style/create"
+	PathTextStyleDelete         = "/text/style/delete"
+	PathTextStyleDispatch       = "/text/style/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
-	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
+	PathArcFolderDispatch       = "/arc/folder/dispatch"
 	PathViewDispatch            = "/view/dispatch"
 	PathSecretDispatch          = "/secret/dispatch"
 	PathCertificateDispatch     = "/certificate/dispatch"
@@ -82,7 +85,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
-		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
+		PathArcFolderCreate:         batch.Route(l.Arc.CreateFolder),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
@@ -107,10 +110,13 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathScaleCreate:             batch.Route(l.Scale.Create),
 		PathScaleDelete:             batch.Route(l.Scale.Delete),
 		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
+		PathTextStyleCreate:         batch.Route(l.Text.Create),
+		PathTextStyleDelete:         batch.Route(l.Text.Delete),
+		PathTextStyleDispatch:       batch.Route(l.Text.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
-		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
+		PathArcFolderDispatch:       batch.Route(l.Arc.DispatchFolder),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
 		PathSecretDispatch:          batch.Route(l.Secret.Dispatch),
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),

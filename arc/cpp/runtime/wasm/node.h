@@ -10,13 +10,16 @@
 #pragma once
 
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/mem/local_shared.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
@@ -26,6 +29,7 @@
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/wasm/module.h"
 #include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/strings/state.h"
 
 namespace arc::runtime::wasm {
@@ -125,13 +129,21 @@ class Node : public node::Node {
     /// swap gives the old buffers back for the next run.
     std::vector<x::telem::Series> scratch;
     std::vector<x::telem::Series> scratch_time;
-    std::vector<bool> string_inputs;
+    /// @brief marks the inputs that the guest takes as a handle to a str or a series.
+    std::vector<bool> handle_inputs;
+    /// @brief the data type of the elements of each input that is a series.
+    std::vector<std::optional<x::telem::DataType>> elements;
+    /// @brief views each sample of each streamed handle input in this cycle.
+    std::vector<std::vector<std::string_view>> samples;
     std::vector<bool> chan_inputs;
     std::vector<bool> var_inputs;
-    std::vector<bool> string_outputs;
+    /// @brief marks the outputs that the guest gives as a handle to a str or a series.
+    std::vector<bool> handle_outputs;
+    std::vector<bool> series_outputs;
     std::vector<SampleReader> readers;
     std::vector<SampleWriter> writers;
     std::shared_ptr<stl::strings::State> str_state;
+    std::shared_ptr<stl::series::State> series_state;
     std::shared_ptr<stl::channels::State> channels;
     /// @brief gives the outputs the bounds of the input that stamps them. See
     /// ModuleConfig::inputs_joined.
@@ -163,6 +175,7 @@ public:
         state(std::move(state)),
         func(std::move(func)),
         str_state(mod.strings()),
+        series_state(mod.series()),
         channels(mod.channels()),
         inputs_joined(mod.inputs_joined()) {
         const auto &func_ir = prog.function(node.type);
@@ -177,16 +190,24 @@ public:
         this->var_inputs.resize(node.inputs.size());
         for (size_t i = 0; i < node.inputs.size(); i++)
             this->var_inputs[i] = node.inputs[i].type.kind == types::Kind::VarRef;
-        this->string_inputs.resize(func_ir.inputs.size());
+        this->handle_inputs.resize(func_ir.inputs.size());
+        this->elements.resize(func_ir.inputs.size());
+        this->samples.resize(func_ir.inputs.size());
         this->chan_inputs.resize(func_ir.inputs.size());
         for (size_t i = 0; i < func_ir.inputs.size(); i++) {
-            this->string_inputs[i] = func_ir.inputs[i].type.kind == types::Kind::String;
-            this->chan_inputs[i] = func_ir.inputs[i].type.kind == types::Kind::Chan;
+            const auto &type = func_ir.inputs[i].type;
+            this->handle_inputs[i] = types::is_handle(type);
+            if (type.kind == types::Kind::Series && type.elem.has_value())
+                this->elements[i] = type.elem->telem();
+            this->chan_inputs[i] = type.kind == types::Kind::Chan;
         }
-        this->string_outputs.resize(func_ir.outputs.size());
-        for (size_t i = 0; i < func_ir.outputs.size(); i++)
-            this->string_outputs[i] = func_ir.outputs[i].type.kind ==
-                                      types::Kind::String;
+        this->handle_outputs.resize(func_ir.outputs.size());
+        this->series_outputs.resize(func_ir.outputs.size());
+        for (size_t i = 0; i < func_ir.outputs.size(); i++) {
+            const auto &type = func_ir.outputs[i].type;
+            this->handle_outputs[i] = types::is_handle(type);
+            this->series_outputs[i] = type.kind == types::Kind::Series;
+        }
         if (const auto [idx, err] = this->state.resolve_input("$sel"); !err)
             this->sel_idx = idx;
     }
@@ -210,6 +231,39 @@ public:
     }
 
 private:
+    /// @brief returns a new handle to the value of handle input i that sample holds. A
+    /// series is a copy, so a write to it does not reach another reader of the edge.
+    int32_t input_handle(const size_t i, const std::string_view sample) {
+        if (const auto &element = this->elements[i]; element.has_value())
+            return static_cast<int32_t>(
+                this->series_state->store(stl::series::unpack(*element, sample))
+            );
+        return static_cast<int32_t>(this->str_state->create(std::string(sample)));
+    }
+
+    /// @brief returns the series that the handle of a result names, or nullptr.
+    [[nodiscard]] const x::telem::Series *
+    result_series(const x::telem::SampleValue &value) const {
+        return std::as_const(*this->series_state)
+            .get(static_cast<uint32_t>(std::get<int32_t>(value)));
+    }
+
+    /// @brief reports the error of the call that computes sample i of count.
+    void report(
+        node::Context &ctx,
+        const x::errors::Error &err,
+        const int i,
+        const int64_t count
+    ) const {
+        ctx.report_error(
+            x::errors::Error(
+                err,
+                "WASM execution failed in node " + this->ir.key + " at sample " +
+                    std::to_string(i) + "/" + std::to_string(count) + ": " + err.data()
+            )
+        );
+    }
+
     x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the
         // next input.
@@ -234,10 +288,13 @@ private:
             if (!this->var_inputs[i]) continue;
             const auto t = this->state.ref_input(i);
             if (t == nullptr || t->empty()) return x::errors::NIL;
-            if (this->string_inputs[i])
-                this->inputs[i] = static_cast<int32_t>(
-                    this->str_state->create(t->at<std::string>(-1))
-                );
+            if (this->elements[i].has_value()) {
+                // Each sample gets its own handle, so a write to the series does not
+                // reach the next sample.
+                t->view_samples(this->samples[i]);
+                this->samples[i] = {this->samples[i].back()};
+            } else if (this->handle_inputs[i])
+                this->inputs[i] = this->input_handle(i, t->at<std::string>(-1));
             else
                 this->inputs[i] = t->at(-1);
         }
@@ -265,16 +322,15 @@ private:
         for (auto &offset: this->offsets)
             offset = 0;
 
-        // String outputs are variable-density and cannot be resize'd. Their
-        // data buffer is built once at the end of the loop from accumulated
-        // strings. Numeric outputs are pre-sized here so set() can do
-        // fixed-stride writes per sample.
-        std::vector<std::vector<std::string>> string_results;
+        // A handle output has a variable length, so its samples go to an empty buffer.
+        // Numeric outputs are pre-sized here so set() can do fixed-stride writes per
+        // sample.
         for (size_t i = 0; i < this->ir.outputs.size(); i++) {
-            if (this->string_outputs[i]) {
-                if (string_results.empty())
-                    string_results.resize(this->ir.outputs.size());
-                string_results[i].reserve(max_length);
+            if (this->handle_outputs[i]) {
+                const auto &data_type = this->state.output(i)->data_type();
+                if (this->scratch[i].data_type() != data_type)
+                    this->scratch[i] = x::telem::Series(data_type, 0);
+                this->scratch[i].clear();
             } else {
                 size_scratch(this->scratch[i], *this->state.output(i), max_length);
             }
@@ -326,7 +382,7 @@ private:
         bool trapped = false;
         bool batched = false;
         if (auto *batch = this->func.batch();
-            batch != nullptr && max_length > 1 && !this->string_outputs[0]) {
+            batch != nullptr && max_length > 1 && !this->handle_outputs[0]) {
             std::vector<const x::telem::Series *> series(this->ir.inputs.size());
             for (size_t j = 0; j < this->ir.inputs.size(); j++)
                 if (this->ir.inputs[j].value.is_null())
@@ -360,45 +416,54 @@ private:
         }
         if (!batched) {
             this->readers.resize(this->ir.inputs.size());
-            for (size_t j = 0; j < this->ir.inputs.size(); j++)
-                if (this->ir.inputs[j].value.is_null() && !this->chan_inputs[j] &&
-                    !this->var_inputs[j])
-                    this->readers[j] = reader_for(this->state.input(j)->data_type());
+            for (size_t j = 0; j < this->ir.inputs.size(); j++) {
+                if (!this->ir.inputs[j].value.is_null() || this->chan_inputs[j] ||
+                    this->var_inputs[j])
+                    continue;
+                const auto &input = *this->state.input(j);
+                // A variable-length series finds a sample by a scan from its start, so
+                // the loop must not index it per sample.
+                if (this->handle_inputs[j])
+                    input.view_samples(this->samples[j]);
+                else
+                    this->readers[j] = reader_for(input.data_type());
+            }
             this->writers.resize(this->ir.outputs.size());
             for (size_t j = 0; j < this->ir.outputs.size(); j++)
                 this->writers[j] = writer_for(this->state.output(j)->data_type());
         }
+        size_t series_taken = 0;
+        size_t series_given = 0;
         for (int i = 0; !batched && i < max_length; i++) {
+            const auto mark = this->series_state->mark();
             for (size_t j = 0; j < this->ir.inputs.size(); j++) {
+                if (this->var_inputs[j] && this->elements[j].has_value()) {
+                    const auto sample = this->samples[j].front();
+                    series_taken += sample.size();
+                    this->inputs[j] = this->input_handle(j, sample);
+                    continue;
+                }
                 if (!this->ir.inputs[j].value.is_null() || this->chan_inputs[j] ||
                     this->var_inputs[j])
                     continue;
                 const auto &input_series = this->state.input(j);
                 const auto input_len = static_cast<int>(input_series->size());
                 const auto idx = i % input_len;
-                if (!this->string_inputs[j]) {
+                if (this->handle_inputs[j]) {
+                    const auto sample = this->samples[j][idx];
+                    if (this->elements[j].has_value()) series_taken += sample.size();
+                    this->inputs[j] = this->input_handle(j, sample);
+                } else {
                     this->inputs[j] = this->readers[j] != nullptr
                                         ? this->readers[j](*input_series, idx)
                                         : input_series->at(idx);
-                } else {
-                    // String channels are variable-length but WASM expects
-                    // i32 handles. Convert inline.
-                    const auto s = input_series->at<std::string>(idx);
-                    this->inputs[j] = static_cast<int32_t>(this->str_state->create(s));
                 }
             }
 
             const auto err = this->func.call(this->inputs, this->results);
             if (err.matches(errors::INTERRUPTED)) return x::errors::NIL;
             if (err) {
-                ctx.report_error(
-                    x::errors::Error(
-                        err,
-                        "WASM execution failed in node " + this->ir.key +
-                            " at sample " + std::to_string(i) + "/" +
-                            std::to_string(max_length) + ": " + err.data()
-                    )
-                );
+                this->report(ctx, err, i, max_length);
                 trapped = true;
                 break;
             }
@@ -412,12 +477,20 @@ private:
             for (size_t j = 0; j < results.size(); j++) {
                 const auto &[value, changed] = results[j];
                 if (!changed) continue;
-                if (this->string_outputs[j]) {
+                if (this->series_outputs[j]) {
+                    const auto *series = this->result_series(value);
+                    if (series == nullptr) continue;
+                    series_given += series->byte_size();
+                    this->scratch[j].write_bytes(
+                        {reinterpret_cast<const char *>(series->data()),
+                         series->byte_size()}
+                    );
+                } else if (this->handle_outputs[j]) {
                     // WASM returned an i32 string handle; materialize it
                     // to its actual string value, mirroring the input-side
                     // conversion above.
                     const auto handle = static_cast<uint32_t>(std::get<int32_t>(value));
-                    string_results[j].push_back(this->str_state->get(handle));
+                    this->scratch[j].write_bytes(this->str_state->get(handle));
                 } else if (this->writers[j] != nullptr) {
                     this->writers[j](this->scratch[j], this->offsets[j], value);
                 } else {
@@ -432,21 +505,30 @@ private:
                 );
                 this->offsets[j]++;
             }
+            this->series_state->release(mark);
+            if (series_given > series_taken + stl::series::MAX_BYTES) {
+                const x::errors::Error limit(
+                    errors::WASM_TRAP,
+                    "program made too many series in one cycle"
+                );
+                this->report(ctx, limit, i, max_length);
+                trapped = true;
+                break;
+            }
         }
 
         // A trap drops the cycle, so output never depends on where it landed.
-        if (trapped) return x::errors::NIL;
+        if (trapped) {
+            this->clear_outputs();
+            return x::errors::NIL;
+        }
         for (size_t j = 0; j < this->ir.outputs.size(); j++) {
             const auto off = this->offsets[j];
             if (off == 0) continue;
             auto &out = this->state.output(j);
             auto &out_time = this->state.output_time(j);
-            if (this->string_outputs[j]) {
-                *out = x::telem::Series(string_results[j], x::telem::STRING_T);
-            } else {
-                this->scratch[j].resize(off);
-                std::swap(*out, this->scratch[j]);
-            }
+            if (!this->handle_outputs[j]) this->scratch[j].resize(off);
+            std::swap(*out, this->scratch[j]);
             this->scratch_time[j].resize(off);
             std::swap(*out_time, this->scratch_time[j]);
             out->alignment = alignment_sum;
@@ -458,6 +540,21 @@ private:
         ctx.mark_done();
 
         return x::errors::NIL;
+    }
+
+    /// @brief gives each output a new empty series, so a call that takes one as an
+    /// argument does not run on an old value. A reader that holds the old series keeps
+    /// it.
+    void clear_outputs() const {
+        for (size_t i = 0; i < this->ir.outputs.size(); i++) {
+            auto &out = this->state.output(i);
+            out = x::mem::make_local_shared<x::telem::Series>(out->data_type(), 0);
+            auto &time = this->state.output_time(i);
+            time = x::mem::make_local_shared<x::telem::Series>(
+                x::telem::TIMESTAMP_T,
+                0
+            );
+        }
     }
 
     /// @brief sizes scratch to n samples of the data type of out.

@@ -9,7 +9,7 @@
 
 import "@/feature/mqtt/task/discover/Discover.css";
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, mqtt } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -19,7 +19,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
 import { type json, math, payload, search } from "@synnaxlabs/x";
 import pluralize from "pluralize";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   type Choices,
@@ -40,7 +40,6 @@ import {
   type TopicPicks,
   useTopicListen,
 } from "@/feature/mqtt/task/discover/Topics";
-import type { StoredBroker } from "@/feature/mqtt/task/stored";
 import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
@@ -109,15 +108,14 @@ export interface Kind<E> {
 }
 
 export interface Params<E> {
-  device: StoredBroker;
+  device: mqtt.broker.Broker;
   /** What the task holds now. */
   entries: HeldEntry[];
   /**
    * @returns why an add of additions cannot go ahead, or undefined when it can. A topic
    * added by name that the user has not named yet is "".
-   * @param holders - The ICDs that no form opens, whose messages new topics can read.
    */
-  addDisabledReason?: (additions: E[], holders: icd.ICD[]) => string | undefined;
+  addDisabledReason?: (additions: E[]) => string | undefined;
   /** The forms of the ICDs whose messages a topic picked whole can send. */
   formats?: ICD.Formats;
   /** The ICD that the most entries of the task use. */
@@ -195,46 +193,22 @@ export const Discover = <E,>({
   const listed = topicListen.result.data?.topics ?? [];
   const entryOf = (topic: string) =>
     entries.find((e) => e.type === "plain" && e.topic === topic);
-  const storedIn = (topic: string): icd.MessageKey[] =>
-    ICD.Stored.messagesAt(device.properties.read, topic);
-  const opened = new Set(
-    icds.flatMap(({ messages }) => messages.map(({ key }) => key)),
-  );
-  // A whole pick sends, and a held topic reads the ICD of its entry.
-  const searched =
-    kind.whole === true
-      ? []
-      : listed.flatMap(({ topic }) => (entryOf(topic) == null ? storedIn(topic) : []));
-  const holders = ICD.Stored.useHolders(searched.filter((m) => !opened.has(m)));
-  const holds = (message: icd.MessageKey): boolean =>
-    holders.icds.some(({ messages }) => messages.some(({ key }) => key === message));
-  const searchingIn = (topic: string): boolean =>
-    holders.searching &&
-    entryOf(topic) == null &&
-    storedIn(topic).some((m) => !opened.has(m) && !holds(m));
   const [readChoices, setReadChoices] = useState<Map<string, Choices>>(() => new Map());
-  // The new documents of a read can read a held message: of an ICD that a form opens,
-  // or that holds a message stored at their topic. A held topic keeps its ICD.
+  // The new documents of a read can read a held message of an ICD that a form opens. A
+  // held topic keeps its ICD.
   const readingOf = ({ topic, shapes }: ListedTopic): Reading | undefined => {
-    if (kind.whole === true || searchingIn(topic)) return undefined;
+    if (kind.whole === true) return undefined;
     const sources = shapes.map(({ source }) => source);
     if (!sources.every((s) => s != null)) return undefined;
-    const stored = new Set(storedIn(topic));
     const chosen = readChoices.get(topic) ?? NO_CHOICES;
     const entry = entryOf(topic);
-    if (entry?.type !== "plain") {
-      const own = holders.icds.filter(({ messages }) =>
-        messages.some(({ key }) => stored.has(key)),
-      );
-      return findReading(sources, stored, { icds: [...icds, ...own], home }, chosen);
-    }
+    if (entry?.type !== "plain") return findReading(sources, { icds, home }, chosen);
     const held = icds.find(({ key }) => key === entry.icd);
     if (held == null) return undefined;
-    return findKinds(sources, stored, { icd: held, messages: entry.messages }, chosen);
+    return findKinds(sources, { icd: held, messages: entry.messages }, chosen);
   };
   const reads: Reads = {
     readingOf,
-    searching: searchingIn,
     choices: readChoices,
     onChoiceChange: (topic, shape, choice) =>
       setReadChoices((prev) => {
@@ -264,18 +238,9 @@ export const Discover = <E,>({
   const planned = kind.create(picks, entries);
   const inputs = kind.inputsOf?.(planned) ?? NO_INPUTS;
 
-  const disabledReasonOf = (extra: E[]) =>
-    addDisabledReason?.([...planned, ...extra], holders.icds);
-  const [queued, setQueued] = useState<{ extra: () => E[] } | null>(null);
-  const waits = [...topicPicks.keys()].some(searchingIn);
+  const disabledReasonOf = (extra: E[]) => addDisabledReason?.([...planned, ...extra]);
   const add = (extra: () => E[]) => {
-    if (waits) {
-      setQueued({ extra });
-      return;
-    }
     const additions = [...planned, ...extra()];
-    // A finished search can find an ICD that the user cannot edit.
-    if (addDisabledReason?.(additions, holders.icds) != null) return;
     // An add refuses while a Default input spells no default, and focuses that input.
     const problem = ICD.Reuse.findProblem(kind.inputsOf?.(additions) ?? NO_INPUTS);
     if (problem != null) {
@@ -292,13 +257,6 @@ export const Discover = <E,>({
     }
     close(additions);
   };
-  // An add that a search holds runs with the reading of the finished search.
-  const waiting = queued != null && waits;
-  useEffect(() => {
-    if (queued == null || waiting) return;
-    setQueued(null);
-    add(queued.extra);
-  }, [queued, waiting]);
   const promptTopic = Modals.useRename();
   const handleError = Status.useErrorHandler();
   // A topic added by name is named first, so a cancel creates no message.
@@ -409,7 +367,6 @@ export const Discover = <E,>({
         ]}
         idle={mode === "sparkplug" ? tagNoun : noun}
         disabledReason={disabledReasonOf([])}
-        loading={queued != null}
         onAdd={() => add(() => [])}
         onCancel={() => close()}
       >

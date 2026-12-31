@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -183,19 +184,23 @@ string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::channel::pb::CommandStatePair pb;
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
+inline std::pair<::service::channel::pb::UnitUse, x::errors::Error>
+UnitUse::to_proto() const {
+    ::service::channel::pb::UnitUse pb;
+    pb.set_channel(this->channel);
+    pb.set_unit(this->unit);
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
+inline std::pair<UnitUse, x::errors::Error>
+UnitUse::from_proto(const ::service::channel::pb::UnitUse &pb) {
+    UnitUse cpp;
+    cpp.channel = pb.channel();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit());
+        if (err) return {{}, err};
+        cpp.unit = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -215,6 +220,12 @@ Channel::to_proto() const {
     }
     if (this->path.has_value()) pb.set_path(*this->path);
     pb.set_description(this->description);
+    pb.set_unit(this->unit);
+    if (this->units.has_value()) {
+        for (const auto &[k, v]: *this->units)
+            (*pb.mutable_units())[k] = v;
+    }
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -238,6 +249,20 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     }
     if (pb.has_path()) cpp.path = pb.path();
     cpp.description = pb.description();
+    cpp.unit = pb.unit();
+    if (!pb.units().empty()) {
+        cpp.units = std::decay_t<decltype(*cpp.units)>{};
+        for (const auto &[k, v]: pb.units()) {
+            auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
+            if (key_err) return {{}, key_err};
+            (*cpp.units)[key] = v;
+        }
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

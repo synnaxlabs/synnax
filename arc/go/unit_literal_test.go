@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/telem"
@@ -64,11 +66,31 @@ var _ = Describe("Unit literals in arithmetic", func() {
 		Entry("the same as math", "a i8 := 3\ns := a * 60\nreturn i64(s)", -76),
 		Entry("a value in range", "a i8 min := 2\ns i8 s := a\nreturn i64(s)", 120),
 		Entry("a wider type", "a i8 min := 3\ns := i64 s(a)\nreturn i64(s)", 180),
-		Entry(
-			"not for a factor above the i32 range",
-			"a i8 min := 3\ns i8 ns := a\nreturn i64(s)",
-			127,
-		),
+		Entry("a factor above the i32 range",
+			"a i8 min := 3\ns i8 ns := a\nreturn i64(s)", 0),
+		Entry("i16 to ns", "a i16 min := 3\ns i16 ns := a\nreturn i64(s)", 2048),
+		Entry("u16 to ns", "a u16 min := 3\ns u16 ns := a\nreturn i64(s)", 2048),
+		Entry("i32 to ns", "a i32 min := 3\ns i32 ns := a\nreturn i64(s)", -388626432),
+		Entry("u32 to ns", "a u32 min := 3\ns u32 ns := a\nreturn i64(s)", 3906340864),
+		Entry("i32 to ms",
+			"a i32 min := 100000\ns i32 ms := a\nreturn i64(s)", 1705032704),
+		Entry("a factor above the i64 range",
+			"a i8 GPa := 1\nb i32 pPa := i32 pPa(a)\nreturn i64(b)", -559939584),
+		Entry("a factor that is not whole",
+			"a i8 psi := 100\nb i8 kPa := a\nreturn i64(b)", -79),
+		Entry("a negative value and a factor that is not whole",
+			"a i8 psi := -100\nb i8 kPa := a\nreturn i64(b)", 79),
+		Entry("a large i32 to a larger unit",
+			"a i32 ns := 2147483647\ns i32 s := a\nreturn i64(s)", 2),
+		Entry("an i64 with a factor above the i64 range",
+			"a i64 GPa := 1\nb i64 pPa := a\nreturn i64(b)", 3875820019684212736),
+		Entry("an i64 with a divisor above the i64 range",
+			"a i64 pPa := 9000000000000000000\nb i64 GPa := a\nreturn i64(b)", 0),
+		Entry("a u32 time to a larger unit",
+			"a u32 us := 3600000000\nb u32 h := a\nreturn i64(b)", 1),
+		Entry("u16 psi to Pa", "a u16 psi := 10\nb u16 Pa := a\nreturn i64(b)", 3411),
+		Entry("a u32 to a larger unit",
+			"a u32 um := 4000000000\nb u32 km := a\nreturn i64(b)", 4),
 		Entry(
 			"not for an operand of a quotient",
 			"a i8 min := 3\ns i8 s := 2\nreturn i64(a / s)",
@@ -79,6 +101,62 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a i8 min := 3\ns i8 s := 100\nif a > s {\nreturn 1\n}\nreturn 0",
 			1,
 		),
+	)
+
+	DescribeTable(
+		"Should use the values of two units before they wrap",
+		func(ctx SpecContext, declarations, expression string, expected int) {
+			body := declarations + "\nreturn i64(" + expression + ")"
+			if strings.ContainsAny(expression, "<>=!") {
+				body = declarations + "\nif " + expression + " {\nreturn 1\n}\nreturn 0"
+			}
+			expectI64(ctx, body, expected)
+		},
+		Entry("i8 with ns", "a i8 min := 3\nb i8 ns := 100", "a > b", 1),
+		Entry("i8 with ns on the left", "a i8 min := 3\nb i8 ns := 100", "b < a", 1),
+		Entry("a negative i8", "a i8 min := -3\nb i8 ns := 100", "a < b", 1),
+		Entry("i8 equality", "a i8 min := 3\nb i8 ns := 0", "a == b", 0),
+		Entry("i8 inequality", "a i8 min := 3\nb i8 ns := 0", "a != b", 1),
+		Entry("u16 with ms", "a u16 min := 3\nb u16 ms := 50000", "a > b", 1),
+		Entry("i32 with ms", "a i32 min := 100000\nb i32 ms := 1", "a > b", 1),
+		Entry("u32 with ns", "a u32 d := 4000000000\nb u32 ns := 1", "a >= b", 1),
+		Entry("i32 with a factor above the i64 range",
+			"a i32 GPa := 2000000000\nb i32 pPa := 1", "a > b", 1),
+		Entry("a factor that is not whole",
+			"a i8 psi := 100\nb i8 kPa := 100", "a > b", 1),
+		Entry("a quotient that fits", "a i32 min := 100000\nb i32 ms := 6000",
+			"a / b", 1000000),
+		Entry("a small divisor of a large unit", "a i8 min := 3\nb i8 ns := 100",
+			"b / a", 0),
+		Entry("a remainder of a large unit", "a i32 min := 100001\nb i32 ms := 7000",
+			"a % b", 3000),
+		Entry("a remainder by a large unit", "a i32 d := 2000000000\nb i32 ns := 7",
+			"b % a", 7),
+		Entry("a compound quotient", "a i8 min := 3\nb i8 s := 100\nb /= a", "b", 0),
+		Entry("a compound remainder", "a i8 min := 3\nb i8 s := 100\nb %= a",
+			"b", 100),
+		Entry("a compound quotient of an element",
+			"a i8 min := 3\nb series i8 s := [100]\nb[0] /= a", "b[0]", 0),
+		Entry("a compound remainder of an element",
+			"a i8 min := 3\nb series i8 s := [100]\nb[0] %= a", "b[0]", 100),
+		Entry("a sum that wraps", "a i8 min := 3\nb i8 s := 1", "a + b", -75),
+	)
+
+	DescribeTable(
+		"Should convert a scalar in a larger unit to the unit of a series",
+		func(ctx SpecContext, elem, expression string, expected int) {
+			expectI64(ctx, "xs series "+elem+" ms := [500, 3000]\na "+elem+
+				" s := 2\nn "+elem+" s := -2\nr := "+expression+
+				"\nif r[1] {\nreturn 1\n}\nreturn 0", expected)
+		},
+		Entry("i64 series on the left", "i64", "xs > a", 1),
+		Entry("i64 scalar on the left", "i64", "a > xs", 0),
+		Entry("f64 series on the left", "f64", "xs > a", 1),
+		Entry("f64 scalar on the left", "f64", "a > xs", 0),
+		Entry("i32 series and a negative scalar", "i32", "xs < n", 0),
+		Entry("a sum in i64", "i64", "(xs + a) > 4000", 1),
+		Entry("a sum in f64", "f64", "(xs + a) > 4000", 1),
+		Entry("a sum in i32 and a negative scalar", "i32", "(xs + n) == 1000", 1),
 	)
 
 	DescribeTable(

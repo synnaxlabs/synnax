@@ -29,6 +29,7 @@ import { User as PlatformUser } from "@/platform/user";
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Role", width: "30rem", field: true },
+  Collection.MENU_COLUMN,
 ];
 
 const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
@@ -44,7 +45,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
   const self = item.key === selfKey;
   // Until the current user is known, any line could be theirs, so every line locks.
   const locked = self || selfKey == null;
-  const renamable = canUpdate && !locked;
+  const renameable = canUpdate && !locked;
   return (
     <Select.Item<user.Key>
       {...props}
@@ -60,7 +61,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             <Text.MaybeEditable
               id={List.itemNameID(item.key)}
               value={item.name}
-              onChange={renamable && ((name) => rename({ key: item.key, name }))}
+              onChange={renameable && ((name) => rename({ key: item.key, name }))}
               allowDoubleClick={false}
               overflow="fade"
             />
@@ -76,6 +77,9 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             disabled={!canUpdate || !canSetRole || locked || item.rootUser}
           />
         </List.Cell>
+        <List.Cell>
+          <Collection.MenuButton name={item.name} />
+        </List.Cell>
       </List.Cells>
     </Select.Item>
   );
@@ -89,7 +93,11 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const openCredentials = Credential.useModal();
-  const confirm = Modals.useConfirmDelete({ type: "User" });
+  const confirm = Modals.useConfirmDelete({
+    type: "User",
+    description:
+      "This logs them out, and deletes their password, API keys, provider accounts, and invite. This action cannot be undone.",
+  });
   const { update: remove } = User.useDelete({
     beforeUpdate: async () => await confirm(users),
   });

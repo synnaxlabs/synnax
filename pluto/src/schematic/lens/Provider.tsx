@@ -105,8 +105,10 @@ export const useFocus = (
   { fadesLost = false }: Pick<Focus, "fadesLost"> = {},
 ): void => {
   const store = use(Context);
-  useLayoutEffect(() => {
-    store?.setFocus(parts == null ? null : { parts, fadesLost });
-    return () => store?.setFocus(null);
-  }, [store, parts, fadesLost]);
+  useLayoutEffect(
+    () => store?.setFocus(parts == null ? null : { parts, fadesLost }),
+    [store, parts, fadesLost],
+  );
+  // Apart, so a move from one line to the next never brings every part back between.
+  useLayoutEffect(() => () => store?.setFocus(null), [store]);
 };

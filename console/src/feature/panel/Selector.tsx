@@ -14,6 +14,7 @@ import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -54,6 +55,7 @@ import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Errors as PlatformErrors } from "@/platform/errors";
 import { Modals } from "@/platform/modals";
+import { View } from "@/platform/view";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
@@ -174,6 +176,31 @@ const useTabDrop = (
   return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };
 
+const NAME_CLASS = CSS.BE("panel-selector", "name");
+const DRAFT_CLASS = CSS.BE("panel-selector", "draft");
+const draftShown = View.textShown(DRAFT_CLASS);
+
+interface DraftTipProps {
+  pill: HTMLElement | null;
+  name: string;
+}
+
+// Mounts when the tooltip opens, so it measures the name at its width of that moment.
+const DraftTip = ({ pill, name }: DraftTipProps): ReactElement => {
+  const [cut] = useState(() => {
+    const label = pill?.querySelector<HTMLElement>(`.${NAME_CLASS}`);
+    return label != null && Tooltip.isCut(label);
+  });
+  return (
+    <Flex.Box y gap="tiny">
+      {cut && <Text.Text level="small">{name}</Text.Text>}
+      <Text.Text level="small" color={cut ? 9 : 11}>
+        Draft
+      </Text.Text>
+    </Flex.Box>
+  );
+};
+
 interface RefusalProps {
   /** The pill whose new name the Core refused. */
   anchor: HTMLElement;
@@ -272,7 +299,12 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
     <>
       <Tabs.Tab
         ref={handleRef}
+        className={CSS.cls(CSS.BE("panel-selector", "tab"), draft && CSS.M("draft"))}
         itemKey={tabKey}
+        // A full strip hides the badge, also from a screen reader.
+        aria-label={draft ? `${name}, Draft` : undefined}
+        tooltip={draft ? <DraftTip pill={pill} name={name} /> : undefined}
+        hideTooltip={draftShown}
         draggable
         onDragStart={handleDragStart}
         onDragEnd={onDragEnd}
@@ -282,15 +314,13 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
         {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
         <Text.MaybeEditable
           id={PCSS.B(`tab-${tabKey}`)}
-          className={CSS.BE("panel-selector", "name")}
+          className={NAME_CLASS}
           value={name}
           overflow="fade"
           onChange={handleChange}
           disabled={!canEdit}
         />
-        {draft && (
-          <Badge.Badge className={CSS.BE("panel-selector", "draft")}>Draft</Badge.Badge>
-        )}
+        {draft && <Badge.Badge className={DRAFT_CLASS}>Draft</Badge.Badge>}
       </Tabs.Tab>
       {pill != null && refusal != null && (
         <Refusal anchor={pill} message={refusal} onClose={() => setRefusal(null)} />
@@ -300,7 +330,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
 };
 
 // The create button doubles as a drop target: releasing a tab on it mints a panel to
-// hold the tab, the drag twin of the picker's "New panel" entry.
+// hold the tab, the drag twin of the picker's "Create panel" entry.
 const CreateButton = (): ReactElement | null => {
   const selected = Session.Panel.useSelectSelected();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);

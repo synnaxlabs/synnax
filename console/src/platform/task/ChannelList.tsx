@@ -23,7 +23,6 @@ import { type ReactElement, type ReactNode, type UIEvent, useRef } from "react";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
-import { BindChannels, type BindChannelsProps } from "@/platform/task/BindChannels";
 import { TareItem } from "@/platform/task/TareItem";
 import type { Channel } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
@@ -132,12 +131,6 @@ export interface ChannelListProps<C extends Channel>
       "onDragOver" | "onDrop" | "onDragEnter" | "onDragLeave" | "grow" | "style"
     >,
     Pick<Haul.UseDropTargetReturn, "data-droppable" | "data-drag-over"> {
-  /**
-   * Null for a list whose entries an outer BindChannels binds, or whose channels no
-   * device maps.
-   */
-  resolve: BindChannelsProps<C>["resolve"] | null;
-  bindingsOptional?: boolean;
   emptyContent: ReactElement;
   header: ReactNode;
   /** Pinned below the list; a create action in the list's own idiom. */
@@ -173,8 +166,6 @@ export const ChannelList = <C extends Channel>({
   selected,
   grow,
   style,
-  resolve,
-  bindingsOptional,
   checkable = false,
   columns,
   ports,
@@ -201,13 +192,6 @@ export const ChannelList = <C extends Channel>({
       data-droppable={droppable}
       data-drag-over={dragOver}
     >
-      {resolve != null && (
-        <BindChannels<C>
-          path={path}
-          resolve={resolve}
-          bindingsOptional={bindingsOptional}
-        />
-      )}
       <Menu.ContextMenu
         {...menuProps}
         menu={(p) => <ContextMenu {...p} {...rest} />}

@@ -22,17 +22,32 @@
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - An input has one **Channel** select in its details (`Task.ChannelField`). It holds the
-  channel that the input writes, or "New channel", which is pinned under the list and
-  stays there during a search. The list offers only a channel that fits: its data type
-  suits the input, and no calculation, other task, or other entry of the task writes it.
-  With New channel, a **Name** field shows below, with the default name as its
-  placeholder. For a taken name it says "Saves as tank_2". A rename of an existing
-  channel stays in the task's list.
-- An output has two channels, so its line has a caret beside each name, Command and
-  State, that opens the same select. The cell shows the name alone, and the list shows
-  the folder. A pick of one never changes the other.
+  channel that the input writes, or "New channel". "Create channel" picks a new one: it
+  is pinned under the list and stays there during a search. The list offers only a
+  channel that fits: its data type suits the input, and no calculation, other task, or
+  other entry of the task writes it. With a new channel, a **Name** field shows below,
+  with the name that the Core plans as its placeholder, or "Channel name" until the Core
+  knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
+  stays in the task's list.
+- A list line that shows a command and a state has a caret beside each name that opens
+  the same select. The cell shows the name alone, and the list shows the folder. A pick
+  of one never changes the other.
+- A task whose entry details hold no channel field puts the same select behind a caret
+  in each line (`Task.ChannelSelectButton`), for inputs too: Modbus, Logix, OPC UA, and
+  NI digital.
 - A port or device change keeps the channel of an entry. A pick of another channel gives
   its raw readings a new channel too.
+- The command that moves a channel to another place says **Change source**, or **Change
+  output** for the command channel of an output, after the sections of the channel page.
+  The field for the place has the word of the task form: Port (LabJack, NI), Entry
+  (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
+  rejected: a register is not a port.
+- **Replace device** lists the same model first, then the other models of the kind, each
+  with its model in gray. When channels do not fit the new model, the dialog lists only
+  those, each with its reason and a port select on "No port". Synnax never picks a port
+  by itself, and a channel left on "No port" stays in its task, switched off. When no
+  port helps, the line says "No port fits". What else changes is one gray line per
+  change, and the only button is Replace.
 - **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
   channels that a deploy creates. It moves nothing that exists. A folder of another
   project names that project and is disabled. A global folder says "Global".
@@ -45,7 +60,7 @@
   Otherwise it says "No device selected" and offers "Select device", which opens the
   device select.
 - A task that reads fields of an ICD message, such as MQTT read, lists them in a tree
-  under their topic, like a group tree. Each field shows once, in the tree. The topic
+  under their topic, like a folder tree. Each field shows once, in the tree. The topic
   details hold the subscription and the timestamp. A field's details hold its format,
   which saves to the ICD, then its channel. A field that the task does not read is
   struck through, and its dot starts reading it. Rejected: a list of topics with a
@@ -54,12 +69,12 @@
   message's details hold its name and match, from the ICD, then its timestamp.
 - A topic that reads one message picks it in **Message format**, from the messages of
   every ICD, each shown with its format, as the tree shows it, then its ICD's name.
-  Under them, "New JSON message", "New text message", and "New binary message" make an
-  empty message of that format in the topic's ICD and pick it, with no modal: the item
-  names the format, and the name is the one that Add message gives. The user renames it
-  in the ICD. The create items ignore the search, which matches ICD names and the names
-  of their messages. A new topic's message goes into the ICD that most of the task's
-  topics read. A pick deletes the message that the topic read before when it is a
+  Under them, "Create JSON message", "Create text message", and "Create binary message"
+  make an empty message of that format in the topic's ICD and pick it, with no modal:
+  the item names the format, and the name is the one that Add message gives. The user
+  renames it in the ICD. The create items ignore the search, which matches ICD names and
+  the names of their messages. A new topic's message goes into the ICD that most of the
+  task's topics read. A pick deletes the message that the topic read before when it is a
   message the task made, has no fields, and no other topic reads it, so new topics leave
   no empty messages behind. A message that the user made in the ICD editor stays. The
   form knows the messages that the task made only while it stays open, so after a reload
@@ -125,11 +140,11 @@
   drag of the channel tree. The port and the value are gray l9, so in a long list only
   the names stand out. Bright values and bold device names were rejected. The ports of a
   device share one column, 7.5 rem wide, or 12 rem once a port such as `port0/line31`
-  needs it, so the names line up. A channel on several ports shows a count ("2 ports"),
-  and a disabled port is dim. An address longer than a port, such as a node ID, sits
-  after the name and shows only when 12 rem of it fits. A narrow line gives up the
-  address, then the value, then the end of the name. A tooltip gives only what the line
-  leaves out: each port of a count, a long address, or that the port is disabled.
+  needs it, so the names line up. A channel at several addresses shows a count ("2
+  addresses"), and a disabled port is dim. An address longer than a port, such as a node
+  ID, sits after the name and shows only when 12 rem of it fits. A narrow line gives up
+  the address, then the value, then the end of the name. A tooltip gives only what the
+  line leaves out: each port of a count, a long address, or that the port is disabled.
 - An open device whose ports are known shows how many its tasks use, such as "4/16",
   before its location, which stays in place when the device opens. A port counts once,
   and a disabled entry still holds its port. A port that a channel needs beside its own

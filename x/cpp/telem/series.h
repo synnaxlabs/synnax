@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -150,6 +151,9 @@ public:
     std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
+    /// @brief the key of the unit of the samples, among the units of their channel.
+    /// Zero means no unit.
+    std::uint16_t unit_key = 0;
 
 private:
     /// @brief validates that the count samples from index are within the series. A
@@ -187,7 +191,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit_key(other.unit_key) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
 
@@ -204,7 +209,8 @@ private:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {}
+        clock(other.clock),
+        unit_key(other.unit_key) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
     /// otherwise raise SIGFPE on x86-64. The caller handles a zero divisor.
@@ -595,7 +601,8 @@ public:
         time_range(other.time_range),
         alignment(other.alignment),
         alignment_multiple(other.alignment_multiple),
-        clock(other.clock) {
+        clock(other.clock),
+        unit_key(other.unit_key) {
         other.buffer = nullptr;
     }
 
@@ -612,6 +619,7 @@ public:
             alignment = other.alignment;
             alignment_multiple = other.alignment_multiple;
             clock = other.clock;
+            unit_key = other.unit_key;
             other.buffer = nullptr;
         }
         return *this;
@@ -857,6 +865,22 @@ public:
     }
 
 private:
+    /// @brief calls f with each sample of a string, JSON, or bytes series that holds
+    /// size bytes from ptr, and stops before a sample whose length passes the end.
+    /// @returns the size of the samples and their length prefixes.
+    template<typename F>
+    static size_t each_sample(const std::byte *ptr, const size_t size, const F &f) {
+        size_t pos = 0;
+        while (size - pos >= VARIABLE_LENGTH_PREFIX_SIZE) {
+            const size_t start = pos + VARIABLE_LENGTH_PREFIX_SIZE;
+            const size_t len = read_u32_le(ptr + pos);
+            if (len > size - start) break;
+            f(std::string_view(reinterpret_cast<const char *>(ptr + start), len));
+            pos = start + len;
+        }
+        return pos;
+    }
+
     /// @brief private constructor for protobuf deserialization
     explicit Series(const pb::Series &pb, const TimeRange &tr):
         type(pb.data_type()),
@@ -866,19 +890,17 @@ private:
         time_range(tr),
         alignment(pb.alignment()),
         alignment_multiple(pb.alignment_multiple()),
-        clock(pb.clock()) {
+        clock(pb.clock()),
+        unit_key(static_cast<std::uint16_t>(pb.unit_key())) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
-        } else {
-            const auto *ptr = reinterpret_cast<const std::byte *>(pb.data().data());
-            const auto *end = ptr + pb.data().size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
-        }
+        } else
+            this->cached_byte_size = each_sample(
+                reinterpret_cast<const std::byte *>(pb.data().data()),
+                pb.data().size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         this->capacity = this->sample_count;
 
         // Copy data
@@ -1054,12 +1076,6 @@ public:
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
         ) {
-            if (!this->data_type().is_variable())
-                throw std::runtime_error(
-                    "cannot write a string to a series of a fixed-length data type"
-                );
-            this->ensure_exclusive();
-
             const char *str_data = nullptr;
             size_t str_len = 0;
             if constexpr (std::is_same_v<T, std::string>) {
@@ -1070,19 +1086,7 @@ public:
                 str_len = strlen(d);
             }
 
-            const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
-                                str_len;
-            if (needed > this->byte_cap())
-                this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
-            write_u32_le(
-                this->buffer.get() + this->cached_byte_size,
-                static_cast<uint32_t>(str_len)
-            );
-            memcpy(this->buffer.get() + this->cached_byte_size + 4, str_data, str_len);
-            this->cached_byte_size += str_len + VARIABLE_LENGTH_PREFIX_SIZE;
-            this->sample_count++;
-            this->capacity = this->sample_count;
-            return 1;
+            return this->write_bytes({str_data, str_len});
         } else if constexpr (std::is_same_v<T, Timestamp>)
             return this->write(d.nanoseconds());
         else {
@@ -1098,6 +1102,29 @@ public:
             memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
+    }
+
+    /// @brief writes one sample that holds bytes to a string, JSON, or bytes series,
+    /// and grows its buffer to fit the sample.
+    /// @returns 1, the number of samples written.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    size_t write_bytes(const std::string_view bytes) {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot write a string to a series of a fixed-length data type"
+            );
+        this->ensure_exclusive();
+        const auto needed = this->cached_byte_size + VARIABLE_LENGTH_PREFIX_SIZE +
+                            bytes.size();
+        if (needed > this->byte_cap())
+            this->reserve_bytes(std::max(needed, 2 * this->byte_cap()));
+        auto *dst = this->buffer.get() + this->cached_byte_size;
+        write_u32_le(dst, static_cast<uint32_t>(bytes.size()));
+        memcpy(dst + VARIABLE_LENGTH_PREFIX_SIZE, bytes.data(), bytes.size());
+        this->cached_byte_size = needed;
+        this->sample_count++;
+        this->capacity = this->sample_count;
+        return 1;
     }
 
     /// @brief Optimized hot path for writing timestamps to the series.
@@ -1138,17 +1165,24 @@ public:
             throw std::runtime_error(
                 "cannot convert a series of a fixed-length data type to strings"
             );
-        std::vector<std::string> v;
-        v.reserve(this->size());
-        const auto *ptr = this->buffer.get();
-        const auto *end = ptr + this->byte_size();
-        while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-            const uint32_t len = read_u32_le(ptr);
-            ptr += 4;
-            v.emplace_back(reinterpret_cast<const char *>(ptr), len);
-            ptr += len;
-        }
-        return v;
+        std::vector<std::string_view> views;
+        this->view_samples(views);
+        return {views.begin(), views.end()};
+    }
+
+    /// @brief sets views to the samples of a string, JSON, or bytes series, without a
+    /// copy of their bytes. The next write to the series invalidates the views.
+    /// @throws std::runtime_error if the data type of the series has a fixed length.
+    void view_samples(std::vector<std::string_view> &views) const {
+        if (!this->data_type().is_variable())
+            throw std::runtime_error(
+                "cannot view a series of a fixed-length data type as strings"
+            );
+        views.clear();
+        views.reserve(this->size());
+        each_sample(this->buffer.get(), this->byte_size(), [&views](const auto sample) {
+            views.push_back(sample);
+        });
     }
 
     /// @brief returns the data as a vector of UUIDs. This method can only be used
@@ -1454,7 +1488,9 @@ public:
     /// @brief returns a series of data_type built from bytes, which holds
     /// byte_count(data_type, len) bytes: len samples of a fixed type, len bytes of
     /// length-prefixed samples of a variable type, or len booleans packed one to a
-    /// bit, lowest bit first.
+    /// bit, lowest bit first. When the length of a sample of a variable type passes the
+    /// end of bytes, the series holds the samples before it, so its byte_size() is less
+    /// than len.
     static Series from_bytes(
         const DataType &data_type,
         const size_t len,
@@ -1768,8 +1804,8 @@ public:
     }
 
     /// @brief returns sample i as a series of one sample, with the alignment of the
-    /// sample and the time range and clock of this series. A negative i counts from the
-    /// end.
+    /// sample and the time range, clock, and unit of this series. A negative i counts
+    /// from the end.
     /// @throws std::runtime_error when i is out of bounds.
     [[nodiscard]] Series sample(const int i) const {
         const auto offset = this->validate_bounds(i);
@@ -1792,6 +1828,7 @@ public:
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
+        out.unit_key = this->unit_key;
         return out;
     }
 
@@ -1850,6 +1887,7 @@ public:
         this->alignment = src.alignment;
         this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
+        this->unit_key = src.unit_key;
     }
 
     void resize(size_t new_size) {
@@ -2057,8 +2095,9 @@ public:
     }
 
     /// @brief fills the series with data from the given binary reader. Reads until
-    /// the series is full or the reader is exhausted, whichever comes first. Returns
-    /// the total number of samples read.
+    /// the series is full or the reader is exhausted, whichever comes first. A string,
+    /// JSON, or bytes series keeps only the samples that are whole.
+    /// @returns the number of bytes read.
     size_t fill_from(binary::Reader &reader) {
         this->ensure_exclusive();
         const auto room = this->byte_cap() - this->byte_size();
@@ -2066,13 +2105,11 @@ public:
         this->cached_byte_size += n_read;
         if (this->data_type().is_variable()) {
             this->sample_count = 0;
-            const auto *ptr = this->buffer.get();
-            const auto *end = ptr + this->byte_size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
+            this->cached_byte_size = each_sample(
+                this->buffer.get(),
+                this->byte_size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         } else
             this->sample_count += n_read / this->data_type().density();
         return n_read;

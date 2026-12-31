@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -167,6 +168,23 @@ var _ = Describe("Sparkplug B write targets", func() {
 			Expect(cmd.payload.Metrics).To(HaveLen(1))
 			Expect(cmd.payload.Metrics[0].GetName()).To(Equal("speed"))
 			Expect(cmd.payload.Metrics[0]).To(doubleValue(40))
+		})
+
+		It("Should send the commands of a channel to every tag that holds it", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(
+				dev,
+				tagTarget("plant", "line1", "pump", "setPV", "double", ch),
+				tagTarget("plant", "line1", "pump", "set_p_v", "double", ch),
+			))
+			command(ctx, ch, telem.NewSeriesV(40.0), func(g Gomega) {
+				tags := lo.Map(metrics(), func(m *pb.Payload_Metric, _ int) string {
+					return m.GetName()
+				})
+				g.Expect(tags).To(ContainElements("setPV", "set_p_v"))
+			})
 		})
 
 		DescribeTable("Should send the value of a channel as a Sparkplug B data type",
@@ -410,7 +428,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 				expectRejected(
 					ctx, writeConfig(dev, target),
 					"target speed: command channel speed_cmd does not exist. "+
-						"Create it, then set its key",
+						"Create it, then set its key.",
 				)
 			},
 		)

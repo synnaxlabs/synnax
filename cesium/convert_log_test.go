@@ -220,6 +220,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
 			for _, s := range series {
 				Expect(s.DataType).To(Equal(k.Channel.DataType))
+				Expect(s.Unit).To(BeZero())
 			}
 			if !k.Channel.IsIndex && len(series) > 0 {
 				Expect(stored).To(ContainElement(SatisfyAll(

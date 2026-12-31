@@ -12,7 +12,7 @@
 package v5
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -70,9 +70,9 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 	if err := bv.Source.EncodeOrc(w); err != nil {
 		return err
 	}
-	if bv.Directory != nil {
+	if bv.Folder != nil {
 		w.Bool(true)
-		w.Write((*bv.Directory)[:])
+		w.Write((*bv.Folder)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -88,6 +88,15 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(bv.Writes)))
 		for i := range bv.Writes {
 			w.Uint32(uint32(bv.Writes[i]))
+		}
+	}
+	w.Bool(bv.Units != nil)
+	if bv.Units != nil {
+		w.Uint32(uint32(len(bv.Units)))
+		for i := range bv.Units {
+			if err := bv.Units[i].EncodeOrc(w); err != nil {
+				return err
+			}
 		}
 	}
 	if bv.Project != nil {
@@ -121,7 +130,7 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			bv.Directory = &hv
+			bv.Folder = &hv
 		}
 	}
 	{
@@ -164,6 +173,24 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 						return err
 					}
 					bv.Writes[i] = channel.Key(rawV)
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			bv.Units = make([]channel.UnitUse, n)
+			for i := range bv.Units {
+				if err = bv.Units[i].DecodeOrc(r); err != nil {
+					return err
 				}
 			}
 		}

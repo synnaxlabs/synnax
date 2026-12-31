@@ -35,14 +35,15 @@ func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 func declare(ctx context.Context[parser.IStructDeclarationContext]) {
 	var (
 		name   = ctx.AST.GetName().GetText()
-		fields = make(types.Params, 0, len(ctx.AST.AllStructField()))
+		all    = ctx.AST.AllStructField()
+		fields = make(types.Params, 0, len(all))
 	)
-	if len(ctx.AST.AllStructField()) == 0 {
+	if len(all) == 0 {
 		ctx.Diagnostics.Add(
 			codes.StructValue.Atf(ctx.AST, "struct '%s' has no fields", name),
 		)
 	}
-	for _, field := range ctx.AST.AllStructField() {
+	for _, field := range all {
 		fieldName := field.IDENTIFIER().GetText()
 		if _, ok := fields.Get(fieldName); ok {
 			ctx.Diagnostics.Add(codes.StructValue.Atf(

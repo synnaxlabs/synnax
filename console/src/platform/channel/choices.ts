@@ -9,7 +9,7 @@
 
 import { type channel, type group, project, resource } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { compare, search, type Size } from "@synnaxlabs/x";
+import { compare, map, search, type Size } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 interface Named {
@@ -105,7 +105,7 @@ export const build = (
   // Two projects can each hold a folder or a channel with the same name.
   const items: Named[] = [...root.branches, ...root.leaves];
   const counts = new Map<string, number>();
-  items.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  items.forEach(({ name }) => map.increment(counts, name));
   items.forEach((item) => {
     const id = owners.get(item.key);
     if (id != null && counts.get(item.name)! > 1)
@@ -266,7 +266,8 @@ export const toLines = (
         picked: on ? "all" : "none",
         chosen: on ? 1 : 0,
         total: 1,
-        size: sizes?.get(channel.key),
+        // A calculated channel saves nothing, but it still has data.
+        size: channel.calculated ? undefined : sizes?.get(channel.key),
       };
       lines.set(leaf.key, leaf);
       add(leaf);

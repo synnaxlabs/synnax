@@ -27,6 +27,7 @@ import { Select } from "@/select";
 import { state } from "@/state";
 import { findNode, flatten, type Node, type Shape } from "@/tree/base";
 import { Context } from "@/tree/Context";
+import { RULED_CLASS } from "@/tree/Rules";
 
 export const HAUL_TYPE = "tree_item";
 
@@ -186,7 +187,6 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
     Pick<List.ItemsProps<K>, "emptyContent">,
     UseReturn<K> {
   children: Component.RenderProp<ItemRenderProps<K>>;
-  showRules?: boolean;
   shape: Shape<K>;
   /** Renders after the items, inside the scroll area. */
   footer?: ReactNode;
@@ -246,7 +246,6 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
   clearExpanded: _____,
   toggle,
   toggleOn,
-  showRules = false,
   virtual = true,
   itemHeight = ITEM_HEIGHT,
   overscan,
@@ -302,11 +301,7 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
         <Scroll
           full="y"
           role="tree"
-          className={CSS.cls(
-            CSS.B("tree"),
-            className,
-            showRules && CSS.M("show-rules"),
-          )}
+          className={CSS.cls(CSS.B("tree"), RULED_CLASS, className)}
           {...rest}
         >
           <List.Items<K, E> emptyContent={emptyContent}>{children}</List.Items>

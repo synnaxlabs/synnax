@@ -202,7 +202,7 @@ var _ = Describe("Service", func() {
 			"Should import a config at versions 1 to 3 and reject a later version",
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
-				Expect(s.Version()).To(BeEquivalentTo(3))
+				Expect(s.Format().Version).To(BeEquivalentTo(3))
 				MustSucceed(
 					MustSucceed(
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
@@ -218,9 +218,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 4 is newer than this Core supports (latest: 3)"
+				newer := "this Core supports %q up to version 3, and the file has version 4"
 				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
 			Entry("write", func(s *mqtt.Service) config.Store { return s.Write }),
@@ -356,7 +356,9 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should store a Sparkplug read entry", func(ctx SpecContext) {
+		It("Should store no data type for a Sparkplug read entry that names none", func(
+			ctx SpecContext,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"entries": []any{map[string]any{
 					"key":       "entry-1",
@@ -369,7 +371,7 @@ var _ = Describe("Service", func() {
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("edge_node", "line1"),
-				HaveKeyWithValue("data_type", "float64"),
+				Not(HaveKey("data_type")),
 			)))
 		})
 
@@ -854,6 +856,35 @@ var _ = Describe("Service", func() {
 				}}}
 			}
 
+			DescribeTable("Should take the float64 that v0.62 stored for a tag off an "+
+				"imported tag on another channel",
+				func(
+					ctx SpecContext,
+					version imex.Version,
+					held telem.DataType,
+					expected OmegaMatcher,
+				) {
+					ch := createChannel(ctx, held)
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx,
+						version,
+						msgpack.EncodedJSON{"entries": []any{map[string]any{
+							"key": "entry-1", "type": "sparkplug", "tag": "flow",
+							"channel": ch.Key(), "data_type": "float64",
+						}}},
+					)).Import(ctx, db, "Plant", imex.ImportOptions{}))
+					Expect(data["entries"]).To(HaveExactElements(expected))
+				},
+				Entry("an integer channel", imex.Version(2), telem.Int16T,
+					Not(HaveKey("data_type"))),
+				Entry("a text channel", imex.Version(2), telem.StringT,
+					Not(HaveKey("data_type"))),
+				Entry("but not on a float channel", imex.Version(2), telem.Float32T,
+					HaveKeyWithValue("data_type", "float64")),
+				Entry("but not out of a file of this version", imex.Version(3),
+					telem.Int16T, HaveKeyWithValue("data_type", "float64")),
+			)
+
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					at := createChannel(ctx, telem.TimestampT)
@@ -901,6 +932,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -1195,6 +1227,7 @@ var _ = Describe("Service", func() {
 							Field:   fieldKey(m, 0),
 							Channel: cmd.Key(),
 						}}},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)
@@ -1801,13 +1834,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})

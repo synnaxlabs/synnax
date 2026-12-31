@@ -15,7 +15,12 @@ import { BorderedList, EmptyContent } from "@/select/Body";
 import { Dialog as SelectDialog } from "@/select/Dialog";
 import { Frame, type MultipleFrameProps, type SingleFrameProps } from "@/select/Frame";
 import { MultipleTrigger, type MultipleTriggerProps } from "@/select/MultipleTrigger";
-import { plural, searchPlaceholder, usePlaceholder } from "@/select/placeholder";
+import {
+  dialogLabel,
+  plural,
+  searchPlaceholder,
+  usePlaceholder,
+} from "@/select/placeholder";
 import { useVisibleCount } from "@/select/registry";
 import { useClosed } from "@/select/scope";
 import { Search } from "@/select/Search";
@@ -37,10 +42,8 @@ type FrameOmitted =
   | "searchText"
   | "searchVariant";
 
-interface BaseSimpleProps
-  extends
-    Omit<Dialog.FrameProps, "onChange" | "children" | "variant">,
-    Pick<SingleTriggerProps, "disabled" | "icon" | "haulType"> {
+/** Props for {@link SimpleBody}. */
+export interface SimpleBodyProps {
   /** Singular name of the thing being selected. It builds the placeholder and the
    * empty content. */
   resourceName: string;
@@ -57,6 +60,13 @@ interface BaseSimpleProps
    * search never hides.
    */
   footer?: ReactNode;
+}
+
+interface BaseSimpleProps
+  extends
+    SimpleBodyProps,
+    Omit<Dialog.FrameProps, "onChange" | "children" | "variant">,
+    Pick<SingleTriggerProps, "disabled" | "icon" | "haulType"> {
   variant?: Dialog.FrameProps["variant"];
   /** Whether to render the trigger flat and inert, for use inside a preview. */
   preview?: boolean;
@@ -84,7 +94,7 @@ export interface MultipleSimpleProps<K extends record.Key>
 export type SimpleProps<K extends record.Key> =
   SingleSimpleProps<K> | MultipleSimpleProps<K>;
 
-type EmptyProps = Pick<BaseSimpleProps, "resourceName" | "emptyContent">;
+type EmptyProps = Pick<SimpleBodyProps, "resourceName" | "emptyContent">;
 
 const OpenEmpty = ({ resourceName, emptyContent }: EmptyProps): ReactNode => {
   const count = useVisibleCount();
@@ -94,6 +104,27 @@ const OpenEmpty = ({ resourceName, emptyContent }: EmptyProps): ReactNode => {
 
 const Empty = (props: EmptyProps): ReactNode =>
   useClosed() ? null : <OpenEmpty {...props} />;
+
+/**
+ * The search field and the list of a {@link Simple}. Use it inside `Select.Dialog` when
+ * fixed options need their own trigger, such as an item of a menu.
+ */
+export const SimpleBody = ({
+  resourceName,
+  searchName = resourceName,
+  searchHidden,
+  children,
+  emptyContent,
+  footer,
+}: SimpleBodyProps): ReactElement => (
+  <>
+    {!searchHidden && <Search placeholder={searchPlaceholder(searchName)} />}
+    <BorderedList footer={footer}>
+      {children}
+      <Empty resourceName={resourceName} emptyContent={emptyContent} />
+    </BorderedList>
+  </>
+);
 
 /**
  * A dropdown that selects one of a few fixed options, given as {@link Item} children.
@@ -108,7 +139,7 @@ const Empty = (props: EmptyProps): ReactNode =>
  */
 export const Simple = <K extends record.Key>({
   resourceName,
-  searchName = resourceName,
+  searchName,
   searchHidden,
   value,
   onChange,
@@ -135,15 +166,16 @@ export const Simple = <K extends record.Key>({
   const placeholder = usePlaceholder(
     multiple === true ? plural(resourceName) : resourceName,
   );
+  const label = strings.capitalize(
+    multiple === true ? plural(resourceName) : resourceName,
+  );
   const triggerBase = {
     haulType,
     icon,
     placeholder,
     disabled,
     preview,
-    "aria-label": strings.capitalize(
-      multiple === true ? plural(resourceName) : resourceName,
-    ),
+    "aria-label": label,
   };
   const selection = {
     allowNone,
@@ -154,12 +186,19 @@ export const Simple = <K extends record.Key>({
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (
-    <SelectDialog {...dialogProps}>
-      {!searchHidden && <Search placeholder={searchPlaceholder(searchName)} />}
-      <BorderedList footer={footer}>
+    <SelectDialog
+      aria-label={dialogLabel(triggerProps?.["aria-label"] ?? label)}
+      {...dialogProps}
+    >
+      <SimpleBody
+        resourceName={resourceName}
+        searchName={searchName}
+        searchHidden={searchHidden}
+        emptyContent={emptyContent}
+        footer={footer}
+      >
         {children}
-        <Empty resourceName={resourceName} emptyContent={emptyContent} />
-      </BorderedList>
+      </SimpleBody>
     </SelectDialog>
   );
   return (

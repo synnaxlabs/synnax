@@ -6,9 +6,9 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core started from a terminal stops when the terminal closes. As a service, the
@@ -100,7 +100,9 @@ It installs the service, starts it now and when Windows starts, and keeps its da
 `C:\ProgramData\Synnax\data`. It does not open Synnax Core Manager. With
 `/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
 a Core service, the installer updates that Core and keeps its settings. The exit code is
-not 0 when the install or the update fails, or when the Core does not start.
+not 0 when the install or the update fails, or when the Core does not start. The file
+`setup-error.txt` in the folder of the Core, by default `C:\Program Files\Synnax\Core`,
+then says why.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -260,12 +262,24 @@ setting, edit `config.yaml`, then run `synnax service restart`. Running
 `synnax service install` again does not change `config.yaml` when it exists. For each
 `service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
 
-### Keep the data of a Core that you started by hand
+### Keep the data of a Core that you started in a terminal
 
-A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
-folder where you start it, or in the folder of its `--data` flag. The service has a data
-folder of its own, so it starts with no channels and none of your users. To move the old
-data to the service:
+A Core that you start in a terminal reads its settings from
+`/usr/local/synnax/config.yaml` when that file exists. The installer then gives the
+service those settings and a copy of the data. Stop the old Core with **Ctrl+C** before
+you open the installer. When it cannot copy the data, for example because a path in the
+file is not a full path or the folder is on another disk, it installs nothing and tells
+you what to do. The old folder does not change. Keep `/usr/local/synnax`, because the
+service still uses the certificates in it and each file that the settings name. To
+install with no old data, rename `/usr/local/synnax/config.yaml` first.
+
+The installer copies the data only once. When you uninstall the service and install it
+again, it opens the settings and the data that it had. To copy the data of the old Core
+again, rename `/Library/Application Support/synnax-core` before you install.
+
+When you have no `/usr/local/synnax/config.yaml`, the service starts with no channels
+and none of your users. The old data is in the `synnax-data` folder of the folder where
+you started the Core, or in the folder of its `--data` flag. To move it to the service:
 
 1. Stop the old Core with **Ctrl+C**.
 2. Stop the service, and put its new data aside:
@@ -709,6 +723,6 @@ read the file before you give it to someone. Synnax sends it nowhere.
   these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
-  Do not start a Core in production with `--debug`. It serves profiling routes to every
-  network with no login.
+  Do not start a Core in production with `--profiler-port`. It serves profiles with no
+  login to every program on the computer.
 </Note.Note>

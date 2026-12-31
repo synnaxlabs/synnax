@@ -27,8 +27,6 @@ const (
 	ActionTypeDisableValidation = "disable_validation"
 	// ActionTypeResetTrust is the Type of an Action that carries ResetTrustPayload.
 	ActionTypeResetTrust = "reset_trust"
-	// ActionTypeResolve is the Type of an Action that carries ResolvePayload.
-	ActionTypeResolve = "resolve"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -67,19 +65,6 @@ type DisableValidationPayload struct {
 type ResetTrustPayload struct {
 }
 
-// ResolvePayload moves the unresolved binding with the key into the reads or writes,
-// with node as its node ID. It does nothing when no unresolved binding has the key,
-// when the node ID of that binding is no longer from, or when the endpoint of the
-// server is no longer endpoint, so an edit that a user made after the scan task read
-// the server survives. The dispatch fails when the moved binding duplicates a read or
-// write of the same node.
-type ResolvePayload struct {
-	Key      string `json:"key" msgpack:"key"`
-	From     string `json:"from" msgpack:"from"`
-	Node     string `json:"node" msgpack:"node"`
-	Endpoint string `json:"endpoint" msgpack:"endpoint"`
-}
-
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
 // and does nothing when the path goes through a missing list entry.
 type SetPayload patch.Set
@@ -102,7 +87,6 @@ type Action struct {
 	Pin               *PinPayload               `json:"pin,omitzero" msgpack:"pin,omitempty"`
 	DisableValidation *DisableValidationPayload `json:"disable_validation,omitzero" msgpack:"disable_validation,omitempty"`
 	ResetTrust        *ResetTrustPayload        `json:"reset_trust,omitzero" msgpack:"reset_trust,omitempty"`
-	Resolve           *ResolvePayload           `json:"resolve,omitzero" msgpack:"resolve,omitempty"`
 	Set               *SetPayload               `json:"set,omitzero" msgpack:"set,omitempty"`
 	Remove            *RemovePayload            `json:"remove,omitzero" msgpack:"remove,omitempty"`
 	Insert            *InsertPayload            `json:"insert,omitzero" msgpack:"insert,omitempty"`
@@ -137,11 +121,6 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 				return Server{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.ResetTrust.Handle(state)
-		case ActionTypeResolve:
-			if a.Resolve == nil {
-				return Server{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.Resolve.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Server{}, union.MissingPayload(a.Type)
@@ -190,11 +169,6 @@ func NewDisableValidationAction(p DisableValidationPayload) Action {
 // NewResetTrustAction wraps a ResetTrustPayload in an Action envelope.
 func NewResetTrustAction(p ResetTrustPayload) Action {
 	return Action{Type: ActionTypeResetTrust, ResetTrust: &p}
-}
-
-// NewResolveAction wraps a ResolvePayload in an Action envelope.
-func NewResolveAction(p ResolvePayload) Action {
-	return Action{Type: ActionTypeResolve, Resolve: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

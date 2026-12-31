@@ -109,6 +109,55 @@ export const openSubmenu = async (name: string): Promise<HTMLElement> => {
   return await screen.findByRole("dialog", { name });
 };
 
+/** @returns the x of the middle of the element. */
+export const centerOf = (el: Element): number => {
+  const { left, width } = el.getBoundingClientRect();
+  return left + width / 2;
+};
+
+/** @returns the x where the first text of the element starts, past any icon. */
+export const textLeftOf = (el: Element): number => {
+  const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+  assertDefined(text, "no text");
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  return range.getBoundingClientRect().left;
+};
+
+/** Expects two positions to be less than one pixel apart. */
+export const expectNear = (a: number, b: number): void =>
+  expect(Math.abs(a - b)).toBeLessThan(1);
+
+/** @returns the caret that opens the item, or the group of the heading, in place. */
+export const getCaret = (el: Element): Element => {
+  const caret = (el.closest(".lyra-header-group") ?? el).querySelector(
+    ".lyra-caret-disclosure",
+  );
+  assertDefined(caret, "no caret");
+  return caret;
+};
+
+const getRules = (item: Element): Element => {
+  const rules = item.querySelector(".lyra-tree-rules");
+  assertDefined(rules, "no guide lines");
+  return rules;
+};
+
+/** @returns whether the guide lines of the item show. */
+export const guideLinesShown = (item: Element): boolean =>
+  getComputedStyle(getRules(item)).opacity === "1";
+
+/** @returns the x of the middle of the first guide line of the item. */
+export const guideLineOf = (item: Element): number => {
+  const rules = getRules(item);
+  const start = document.createElement("span");
+  start.style.cssText = "display: block; width: var(--pluto-tree-rule-start)";
+  rules.append(start);
+  const { right } = start.getBoundingClientRect();
+  start.remove();
+  return right + 0.5;
+};
+
 /** An item of an open menu: its label, and whether it leads with an icon. */
 export interface MenuItem {
   label: string;
@@ -214,12 +263,47 @@ export const getInputItem = (labelText: string): HTMLElement => {
   return item;
 };
 
+/** Opens the closed section of a form whose title is the text. */
+export const openSection = async (title: string): Promise<void> => {
+  const name = new RegExp(`^${title}`);
+  fireEvent.click(await screen.findByRole("button", { name, expanded: false }));
+};
+
+/** The bounds of the box that the user sees around a text input. */
+export const getInputBounds = (input: HTMLElement): DOMRect => {
+  const box = input.closest(".lyra-input");
+  if (box == null) throw new Error("no box around the input");
+  return box.getBoundingClientRect();
+};
+
 /**
  * Finds the input element of the Pluto input item labeled with labelText. Pluto input
  * labels are sibling elements, so role/label queries cannot reach the input.
  */
 export const getLabeledInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input");
+
+/** @returns the status that the border of a labeled input shows, if any. */
+export const getFieldStatus = (labelText: string): "error" | "warning" | undefined => {
+  const { classList } = getBySelector(getInputItem(labelText), ".lyra-input");
+  return (["error", "warning"] as const).find((variant) =>
+    classList.contains(`lyra--status-${variant}`),
+  );
+};
+
+/**
+ * Waits for a labeled input to show variant on its border, and expects the help text
+ * under it to read message.
+ */
+export const expectFieldStatus = async (
+  labelText: string,
+  variant: "error" | "warning",
+  message: string,
+): Promise<void> => {
+  await waitFor(() => expect(getFieldStatus(labelText)).toBe(variant));
+  const help = getBySelector(getInputItem(labelText), ".lyra-input-help-text");
+  expect(help.textContent).toBe(message);
+};
 
 /**
  * Hides the name of a collapsible select trigger, as a narrow layout does. jsdom
@@ -310,14 +394,11 @@ export const getInputTable = (labelText: string): InputTable => {
 export const getSwitchInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input[type='checkbox']");
 
-/**
- * Reports whether the pluto select button showing `label` is currently selected.
- * jsdom applies no CSS, so selection must be asserted through the class flip.
- */
+/** Reports whether the select button showing `label` is currently selected. */
 export const isSelectButtonSelected = (label: string): boolean => {
   const el = screen.getByText(label).closest("button");
   if (el == null) throw new Error(`select button "${label}" not found`);
-  return el.className.includes("lyra-context--selected");
+  return el.getAttribute("aria-pressed") === "true";
 };
 
 /**

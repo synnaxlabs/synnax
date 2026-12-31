@@ -49,6 +49,26 @@ var _ = Describe("MigrateReadConfig", func() {
 		}))
 	})
 
+	DescribeTable("Should keep the data type of a tag, and drop an empty one",
+		func(ctx SpecContext, stored telem.DataType, expected *telem.DataType) {
+			old := v2.ReadConfig{Entries: []v2.ReadEntry{
+				{
+					Variant: v2.SparkplugReadEntry{
+						Tag:      "flow",
+						Channel:  7,
+						DataType: stored,
+					},
+				},
+			}}
+			cfg := MustSucceed(v3.MigrateReadConfig(ctx, old))
+			Expect(cfg.Entries[0].Variant).To(Equal(v3.SparkplugReadEntry{
+				Tag: "flow", Channel: 7, DataType: expected,
+			}))
+		},
+		Entry("a type that a person picked", telem.Int32T, new(telem.Int32T)),
+		Entry("an empty type", telem.DataType(""), nil),
+	)
+
 	It("Should make the index field of each message its time field", func(
 		ctx SpecContext,
 	) {

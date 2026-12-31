@@ -62,7 +62,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service is the main entry point for managing key-value pairs on ranges.
 type Service struct {
 	closer  xio.MultiCloser
-	cfg     ServiceConfig
 	table   *gorp.Table[string, *Pair]
 	indexes indexes
 	state   *actions.State[string, Action]
@@ -75,7 +74,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		indexes: newIndexes(),
 		state:   actions.NewState[string, Action](cfg.DB),
 	}
