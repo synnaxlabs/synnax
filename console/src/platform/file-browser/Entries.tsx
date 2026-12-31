@@ -16,6 +16,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Size } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
   type KeyboardEvent,
@@ -164,25 +165,6 @@ const DATE = new Intl.DateTimeFormat(undefined, {
 const formatModified = (modified: TimeStamp | undefined, now: TimeStamp): string =>
   modified == null ? "" : Telem.Text.formatDate(modified, now);
 
-const SIZE_UNITS = ["kB", "MB", "GB", "TB"];
-
-// One decimal below 10, whole numbers above.
-const roundSize = (value: number): number =>
-  value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-
-const formatSize = (bytes: number | undefined): string => {
-  if (bytes == null) return "";
-  if (bytes < 1000) return `${bytes} B`;
-  let value = bytes / 1000;
-  let unit = 0;
-  while (roundSize(value) >= 1000 && unit < SIZE_UNITS.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  const rounded = roundSize(value);
-  return `${rounded < 10 ? rounded.toFixed(1) : rounded} ${SIZE_UNITS[unit]}`;
-};
-
 interface ExpiryProps {
   details: certificate.Details;
   now: TimeStamp;
@@ -260,7 +242,9 @@ const Item = ({
         </List.Cell>
         <List.Cell className={NUMERIC_CLASS}>
           <Text.Text level="small" color={9} variant="numeric">
-            {entry.kind === "file" ? formatSize(entry.size) : ""}
+            {entry.kind === "file" && entry.size != null
+              ? new Size(entry.size).toString("semantic")
+              : ""}
           </Text.Text>
         </List.Cell>
         <List.Cell className={NUMERIC_CLASS}>

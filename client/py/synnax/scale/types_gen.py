@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import project as project_, resource
+from synnax import channel as channel_, project as project_, resource
 from synnax.resource import ID
 from x import curve as curve_, filter, telem
 from x.filter import shorthand
@@ -27,6 +27,18 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
+
+
+class RawReadings(BaseModel):
+    """Says where a task saves the raw readings of an input, before the scale and the
+    tare.
+
+    Attributes:
+        channel: Is the channel that the raw readings are written to. Zero until it
+            exists.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -42,16 +54,16 @@ class Order(BaseModel):
 
 
 class Scale(BaseModel):
-    """Turns the reading of a sensor into a value in its engineering unit. An input
-    holds its key, so one scale serves each input that reads the sensor. It also records
-    the calibration of the sensor.
+    """Turns the raw reading of a sensor into a scaled value in its engineering unit. An
+    input holds its key, so one scale serves each input that reads the sensor. It also
+    records the calibration of the sensor.
 
     Attributes:
         key: Is the key of the scale.
         name: Is the name of the scale.
-        input_unit: Is the unit of the readings that the scale takes, such as V.
-        output_unit: Is the unit of the values that the scale gives, such as psi.
-        curve: Turns a reading into a value.
+        raw_unit: Is the unit of the raw readings that the scale takes, such as V.
+        scaled_unit: Is the unit of the scaled values that the scale gives, such as psi.
+        curve: Turns a raw reading into a scaled value.
         serial_number: Is the serial number of the sensor. Empty when it has none.
         calibrated: Is midnight UTC of the day of the last calibration.
         due: Is midnight UTC of the day when the next calibration is due.
@@ -62,8 +74,8 @@ class Scale(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    input_unit: str = ""
-    output_unit: str = ""
+    raw_unit: str = ""
+    scaled_unit: str = ""
     curve: curve_.Curve
     serial_number: str = ""
     calibrated: telem.Timestamp | None = Field(

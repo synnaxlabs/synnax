@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A series holds the samples of one [channel](/reference/channels) as a typed array. A
@@ -201,8 +201,8 @@ series of two channels:
 
 These calls return a frame:
 
-- `client.read` with more than one channel. With one channel name or key, it returns a
-  `MultiSeries`.
+- `client.read` with a list of channels, even a list of one. With one channel, key, or
+  name that is not in a list, it returns a `MultiSeries`.
 - `read` on a streamer.
 - `value` on an iterator.
 

@@ -36,12 +36,11 @@ func readPoints(c *ReadConfig) []config.Point {
 				v.Messages...,
 			)
 		case SparkplugReadEntry:
-			return []config.Point{{
-				Channel:  v.Channel,
+			return config.InputPoints(v.Channel, v.Raw, config.Point{
 				Device:   dev,
 				Address:  tagAddress(v.Group, v.EdgeNode, v.Device, v.Tag),
 				Disabled: v.Disabled,
-			}}
+			})
 		default:
 			return nil
 		}

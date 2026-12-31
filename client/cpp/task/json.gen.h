@@ -11,16 +11,20 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::task {
@@ -48,6 +52,51 @@ inline x::json::json StatusDetails::to_json() const {
     return j;
 }
 
+inline Tare Tare::parse(x::json::Parser parser) {
+    Tare result{
+        .channel = parser.field<::synnax::channel::Key>("channel"),
+        .offset = parser.field<double>("offset"),
+        .input = parser.field<std::string>("input"),
+        .time = parser.field<::x::telem::Timestamp>("time"),
+    };
+    if (!parser.field_has_err("offset") && !std::isfinite(result.offset))
+        parser.field_err("offset", "must be finite");
+    return result;
+}
+
+inline x::json::json Tare::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
+    j["offset"] = this->offset;
+    j["input"] = this->input;
+    j["time"] = this->time.nanoseconds();
+    return j;
+}
+
+inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
+    return ChannelSlot{
+        .path = parser.field<std::vector<std::string>>(
+            "path",
+            std::vector<std::string>{}
+        ),
+        .name = parser.field<std::string>("name", ""),
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
+        .accepts = parser.field<std::vector<::x::telem::DataType>>(
+            "accepts",
+            std::vector<::x::telem::DataType>{}
+        ),
+    };
+}
+
+inline x::json::json ChannelSlot::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["path"] = this->path;
+    j["name"] = this->name;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["accepts"] = this->accepts;
+    return j;
+}
+
 inline Task Task::parse(x::json::Parser parser) {
     Task result{
         .key = parser.field<Key>("key", x::uuid::create()),
@@ -56,6 +105,7 @@ inline Task Task::parse(x::json::Parser parser) {
         .type = parser.field<std::string>("type"),
         .config = parser.field<x::json::json::object_t>("config"),
         .config_hash = parser.field<std::string>("config_hash", ""),
+        .tares = parser.field<std::vector<Tare>>("tares", std::vector<Tare>{}),
         .internal = parser.field<bool>("internal", false),
         .status = parser.field<std::optional<Status>>("status"),
     };
@@ -72,6 +122,7 @@ inline x::json::json Task::to_json() const {
     j["type"] = this->type;
     j["config"] = this->config;
     j["config_hash"] = this->config_hash;
+    j["tares"] = x::json::to_array(this->tares);
     j["internal"] = this->internal;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
@@ -191,6 +242,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         parser.field_err("stream_rate", "must be greater than or equal to 0");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
         parser.field_err("stream_rate", "must be less than or equal to 1e+09");
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
     return result;
 }
 
@@ -201,6 +258,14 @@ inline x::json::json ReadConfig::to_json() const {
     j["sample_rate"] = this->sample_rate;
     j["stream_rate"] = this->stream_rate;
     return j;
+}
+
+inline void ReadConfig::validate_save(x::json::Parser &parser) const {
+    if (this->stream_rate > this->sample_rate)
+        parser.field_err(
+            "stream_rate",
+            "must be less than or equal to the sample rate"
+        );
 }
 
 inline ScanConfig ScanConfig::parse(x::json::Parser parser) {

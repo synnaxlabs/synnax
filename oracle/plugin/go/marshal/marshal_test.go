@@ -3018,7 +3018,7 @@ var _ = Describe("Same-Named Entries Across Namespaces", func() {
 
 var _ = Describe("Versioned codec requirement", func() {
 	It(
-		"Should reject a marshalled type outside a versions/vN package",
+		"Should reject a marshaled type outside a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `
@@ -3037,7 +3037,7 @@ var _ = Describe("Versioned codec requirement", func() {
 	)
 
 	It(
-		"Should accept a marshalled type in a versions/vN package",
+		"Should accept a marshaled type in a versions/vN package",
 		func() {
 			loader := NewMockFileLoader()
 			source := `

@@ -32,7 +32,7 @@ var (
 // Rules:
 //   - Multiplication/Division (*, /): Always valid.
 //   - Addition/Subtraction/Modulo/Comparison (+, -, %, ==, !=, <, >, <=, >=):
-//     Dimensions must match (or one operand must be dimensionless).
+//     The units must convert (or one operand must have none).
 //
 // Note: Power operations (^) are handled separately by ValidatePowerOp.
 func ValidateBinaryOp[AST antlr.ParserRuleContext](
@@ -49,12 +49,10 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 	if left.Unit == nil || right.Unit == nil {
 		return true
 	}
-	if !left.Unit.Dimensions.Equal(right.Unit.Dimensions) {
+	if types.UnitsIncompatible(left.Unit, right.Unit) {
+		what, l, r := mismatch(left.Unit, right.Unit)
 		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
-			ctx.AST,
-			"incompatible dimensions: %s vs %s",
-			left.Unit.Dimensions,
-			right.Unit.Dimensions,
+			ctx.AST, "incompatible %s: %s vs %s", what, l, r,
 		))
 		return false
 	}
@@ -64,27 +62,26 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 	return true
 }
 
-// ValidatePowerOp validates dimensional compatibility for power operations (^).
-// Exponent must be dimensionless. If the base has dimensions, the exponent
-// must be a literal integer (isLiteral=true).
-func ValidatePowerOp(base, exp types.Type, isLiteral bool) error {
-	if exp.Unit != nil && !exp.Unit.Dimensions.IsZero() {
-		return codes.DimensionMismatch.Mark(errors.Wrapf(
-			ErrDimensions,
-			"exponent in power operation must be dimensionless, got %s",
-			exp.Unit.Dimensions.String(),
-		))
-	}
-	if base.Unit == nil || base.Unit.Dimensions.IsZero() {
+// ValidatePowerOp returns an error when exp, the exponent of a power, has a unit other
+// than a ratio. The base can have any unit, because a power has none.
+func ValidatePowerOp(exp types.Type) error {
+	if exp.Unit == nil || exp.Unit.Dimensions.IsZero() && exp.Unit.Scale != 0 {
 		return nil
 	}
-	if !isLiteral {
-		return codes.DimensionMismatch.Mark(errors.Wrap(
-			ErrDimensions,
-			"power operation with dimensioned base requires a literal integer exponent",
-		))
+	return codes.DimensionMismatch.Mark(errors.Wrapf(
+		ErrDimensions,
+		"exponent in power operation must be dimensionless, got %s",
+		exp.Unit.Name,
+	))
+}
+
+// mismatch returns what differs between two units that do not convert, and the text of
+// each: their dimensions, or their names when one has no scale.
+func mismatch(a, b *types.Unit) (what, aText, bText string) {
+	if a.Scale == 0 || b.Scale == 0 {
+		return "units", a.Name, b.Name
 	}
-	return nil
+	return "dimensions", a.Dimensions.String(), b.Dimensions.String()
 }
 
 // ScaleFactor returns the factor needed to convert from 'from' unit to 'to' unit.
@@ -100,11 +97,10 @@ func ScaleFactor(from, to *types.Unit) (float64, error) {
 			"cannot convert between dimensioned and dimensionless values",
 		))
 	}
-	if !from.Dimensions.Equal(to.Dimensions) {
+	if types.UnitsIncompatible(from, to) {
+		_, f, t := mismatch(from, to)
 		return 0, codes.DimensionMismatch.Mark(errors.Wrapf(
-			ErrIncompatibleDimensions,
-			"cannot convert %s to %s",
-			from.Dimensions.String(), to.Dimensions.String(),
+			ErrIncompatibleDimensions, "cannot convert %s to %s", f, t,
 		))
 	}
 	return types.UnitFactor(from, to), nil

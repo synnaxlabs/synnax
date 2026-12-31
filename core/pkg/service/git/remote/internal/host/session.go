@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package host speaks to the host of a Git repository, such as GitHub or GitLab. It
-// reads branches and downloads packs over HTTPS and SSH, and asks the host about a
-// credential. It stores nothing.
+// reads branches, fetches and pushes packs over HTTPS and SSH, and asks the host about
+// a credential. It stores nothing.
 package host
 
 import (
@@ -19,6 +19,7 @@ import (
 	"io"
 	"net"
 	nethttp "net/http"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -40,6 +41,9 @@ var (
 	// ErrBranch is returned when the repository holds other branches than the one
 	// asked for.
 	ErrBranch = errors.Wrap(query.ErrNotFound, "the repository has no such branch")
+	// ErrCommit is returned when the host does not give the commit asked for, because
+	// it does not have it or gives only commits at the head of a branch.
+	ErrCommit = errors.Wrap(query.ErrNotFound, "the host does not give the commit")
 	// ErrUnsupported is returned when the host shows its branches but refuses the way
 	// that this package asks for a pack.
 	ErrUnsupported = errors.New("the host refused the fetch")
@@ -156,6 +160,10 @@ func explain(ctx context.Context, err error) error {
 	// This type of go-git hides its cause from errors.Is.
 	if hidden, ok := errors.AsType[*plumbing.UnexpectedError](err); ok {
 		err = hidden.Err
+	}
+	// Over HTTPS, go-git keeps only the text of the answer.
+	if strings.Contains(err.Error(), "not our ref") {
+		return errors.Wrap(ErrCommit, err.Error())
 	}
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired),

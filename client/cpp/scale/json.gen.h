@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/json.gen.h"
@@ -28,8 +29,8 @@ inline Scale Scale::parse(x::json::Parser parser) {
     Scale result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
-        .input_unit = parser.field<std::string>("input_unit", ""),
-        .output_unit = parser.field<std::string>("output_unit", ""),
+        .raw_unit = parser.field<std::string>("raw_unit", ""),
+        .scaled_unit = parser.field<std::string>("scaled_unit", ""),
         .curve = ::x::curve::parse_curve(parser.child("curve")),
         .serial_number = parser.field<std::string>("serial_number", ""),
         .calibrated = parser.field<std::optional<::x::telem::Timestamp>>("calibrated"),
@@ -47,8 +48,8 @@ inline x::json::json Scale::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
     j["name"] = this->name;
-    j["input_unit"] = this->input_unit;
-    j["output_unit"] = this->output_unit;
+    j["raw_unit"] = this->raw_unit;
+    j["scaled_unit"] = this->scaled_unit;
     j["curve"] = ::x::curve::to_json(this->curve);
     j["serial_number"] = this->serial_number;
     if (this->calibrated.has_value()) j["calibrated"] = this->calibrated->nanoseconds();
@@ -74,6 +75,21 @@ inline x::json::json Where::to_json() const {
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
+    return j;
+}
+
+inline RawReadings RawReadings::parse(x::json::Parser parser) {
+    return RawReadings{
+        .channel = parser.field<::synnax::channel::Key>(
+            "channel",
+            ::synnax::channel::Key(0)
+        ),
+    };
+}
+
+inline x::json::json RawReadings::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
     return j;
 }
 

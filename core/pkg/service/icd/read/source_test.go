@@ -369,6 +369,141 @@ var _ = Describe("Source", func() {
 		})
 	})
 
+	Describe("Raw readings", func() {
+		const (
+			tempRawCh  channel.Key = 7
+			levelRawCh channel.Key = 8
+			flowRawCh  channel.Key = 9
+		)
+		BeforeEach(func() {
+			channels[tempRawCh] = icdv0.Channel{
+				Name: "temp_raw", DataType: telem.Float64T,
+			}
+			channels[levelRawCh] = icdv0.Channel{
+				Name: "level_raw", DataType: telem.Float32T,
+			}
+			channels[flowRawCh] = icdv0.Channel{
+				Name: "flow_raw", DataType: telem.Float64T, Virtual: true,
+			}
+			DeferCleanup(func() {
+				for _, key := range []channel.Key{tempRawCh, levelRawCh, flowRawCh} {
+					delete(channels, key)
+				}
+			})
+		})
+		// savingRead reads three fields that save their raw readings. A scale with a
+		// slope of 125 changes the first.
+		savingRead := func(ctx context.Context) *read.Source {
+			GinkgoHelper()
+			hot := saving(bind(tempField, tempCh), tempRawCh)
+			hot.Scale = new(MustSucceed(scaletestutil.Create(ctx, db, scales, "")))
+			return newSource(ctx, timed(atField, readOf(
+				mixed,
+				hot,
+				saving(bind(levelField, levelCh), levelRawCh),
+				saving(bind(flowField, flowCh), flowRawCh),
+			)))
+		}
+
+		It("Should group each stored channel with that of its field", func(
+			ctx SpecContext,
+		) {
+			Expect(savingRead(ctx).Groups()).To(Equal([]read.Group{
+				{
+					Message:  "Mixed",
+					Stamped:  true,
+					Channels: channel.Keys{tempCh, tempRawCh, levelCh, levelRawCh},
+					DataTypes: []telem.DataType{
+						telem.Float64T, telem.Float64T, telem.Float64T, telem.Float32T,
+					},
+				},
+				{
+					Message:   "Mixed",
+					Virtual:   true,
+					Channels:  channel.Keys{flowCh},
+					DataTypes: []telem.DataType{telem.Float64T},
+				},
+				{
+					Message:   "Mixed",
+					Virtual:   true,
+					Channels:  channel.Keys{flowRawCh},
+					DataTypes: []telem.DataType{telem.Float64T},
+				},
+			}))
+		})
+
+		It("Should give the reading before the scale", func(ctx SpecContext) {
+			s := savingRead(ctx)
+			for range 2 {
+				samples, ok := MustSucceed2(
+					s.Decode([]byte(`{"at":5,"temp":0.5,"level":2.5,"flow":3.5}`)),
+				)
+				Expect(ok).To(BeTrue())
+				Expect(samples).To(Equal([]read.Sample{
+					{
+						Group: 0,
+						Stamp: 5 * telem.SecondTS,
+						Data: [][]byte{
+							f64(62.5),
+							f64(0.5),
+							f64(2.5),
+							telem.NewSeriesV[float32](2.5).Data,
+						},
+					},
+					{Group: 1, Data: [][]byte{f64(3.5)}},
+					{Group: 2, Data: [][]byte{f64(3.5)}},
+				}))
+			}
+		})
+
+		It("Should drop the raw reading of a field that does not decode", func(
+			ctx SpecContext,
+		) {
+			samples, ok, err := savingRead(ctx).
+				Decode([]byte(`{"at":5,"temp":0.5,"level":2.5,"flow":"fast"}`))
+			Expect(ok).To(BeTrue())
+			Expect(err).To(MatchError(
+				`field flow: invalid number "fast": validation error`,
+			))
+			Expect(groupsOf(samples)).To(Equal([]int{0}))
+		})
+
+		It("Should stamp the readings with a time field that saves nothing", func(
+			ctx SpecContext,
+		) {
+			s := newSource(ctx, timed(atField, readOf(
+				mixed,
+				saving(bind(tempField, tempCh), tempRawCh),
+				bind(atField, stampCh),
+			)))
+			samples, ok := MustSucceed2(s.Decode([]byte(`{"at":5,"temp":0.5}`)))
+			Expect(ok).To(BeTrue())
+			Expect(samples).To(HaveLen(1))
+			Expect(samples[0].Stamp).To(Equal(5 * telem.SecondTS))
+		})
+
+		DescribeTable("Should fail to bind a field with no channel for its readings",
+			func(ctx SpecContext, key channel.Key, msg string) {
+				rd := readAt(0, ic.Key, readOf(
+					mixed, saving(bind(tempField, tempCh), key),
+				))
+				c := MustSucceed(resolver.NewChecker(
+					ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+				))
+				Expect(c.Bind(rd)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("reads.0.messages.0.bindings.0.raw.channel: "+msg),
+				))
+			},
+			Entry("a channel that a client has yet to create", channel.Key(0),
+				"field temp saves its raw readings, but has no channel for them",
+			),
+			Entry("a channel that does not exist", channel.Key(99),
+				"channel 99 does not exist",
+			),
+		)
+	})
+
 	Describe("The time rule", func() {
 		var (
 			timedMsg = jsonMessage("Timed", atField, tempField, levelField, dutyField)

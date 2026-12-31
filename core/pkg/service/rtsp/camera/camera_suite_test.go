@@ -21,18 +21,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var (
-	node testutil.Node
-	db   *gorp.DB
-)
+var db *gorp.DB
 
 // secretsKey encrypts the secrets of every spec, which share their database.
 var secretsKey = secret.NewEncryptionKey()
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = testutil.NewNode(ctx)
-	db = node.DB
+	db = testutil.NewNode(ctx).DB
 })
 
 func TestCamera(t *testing.T) {

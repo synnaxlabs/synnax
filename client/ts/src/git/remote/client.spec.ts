@@ -140,6 +140,17 @@ describe("git.remote.Client", () => {
     });
   });
 
+  describe("push", () => {
+    it("should fail when the host does not answer", async () => {
+      await create();
+      await expect(client.git.push()).rejects.toThrow("127.0.0.1:9");
+    });
+
+    it("should fail when the Core has no remote", async () => {
+      await expect(client.git.push()).rejects.toThrow(NotFoundError);
+    });
+  });
+
   describe("delete", () => {
     it("should delete the remote", async () => {
       const { key } = await create();

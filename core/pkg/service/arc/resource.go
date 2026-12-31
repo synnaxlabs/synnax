@@ -11,7 +11,7 @@ package arc
 
 import (
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -26,12 +26,12 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Arc] {
 	})
 }
 
-// DirectoryResources returns the resource.Provider of Arc directories.
-func (s *Service) DirectoryResources() *resource.TableProvider[
-	directory.Key,
-	*directory.Directory,
+// FolderResources returns the resource.Provider of Arc folders.
+func (s *Service) FolderResources() *resource.TableProvider[
+	folder.Key,
+	*folder.Folder,
 ] {
-	return s.directories.Resources()
+	return s.folders.Resources()
 }
 
 // ResourceID returns the resource ID of the Arc with key.

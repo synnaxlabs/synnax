@@ -21,6 +21,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (bv Base) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
+	w.String(bv.Handle)
 	w.String(bv.Name)
 	return nil
 }
@@ -29,6 +30,9 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 func (bv *Base) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(bv.Key[:]); err != nil {
+		return err
+	}
+	if bv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if bv.Name, err = r.String(); err != nil {

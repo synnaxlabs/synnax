@@ -10,11 +10,12 @@
 import "@/table/AddCountControl.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { strings } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useId, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 
@@ -24,7 +25,9 @@ export interface AddCountControlProps {
   className?: string;
 }
 
-const COUNT_BOUNDS = { lower: 1, upper: 100 };
+const MAX_COUNT = 100;
+// The field clamps to its bounds without a word, so the control checks the upper one.
+const BOUNDS = { lower: 1, upper: Infinity };
 
 export const AddCountControl = ({
   resourceName,
@@ -32,28 +35,70 @@ export const AddCountControl = ({
   className,
 }: AddCountControlProps): ReactElement => {
   const [count, setCount] = useState(1);
+  const [messageVisible, setMessageVisible] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const messageID = useId();
+  const overLimit = count > MAX_COUNT;
+
+  const handleChange = (next: number): void => {
+    setCount(next);
+    setMessageVisible(next > MAX_COUNT);
+  };
+
+  const handleAdd = (): void => {
+    if (overLimit) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+      return;
+    }
+    onAdd(count);
+    setCount(1);
+  };
+
   return (
-    <Flex.Box className={className} x pack align="center" justify="center">
-      <Input.Numeric
-        value={count}
-        onChange={setCount}
-        bounds={COUNT_BOUNDS}
-        integer
-        size="tiny"
-        showDragHandle={false}
-        className={CSS.B("table-add-count-input")}
-      />
-      <Button.Button
-        size="tiny"
-        variant="outlined"
-        onClick={() => {
-          onAdd(count);
-          setCount(1);
-        }}
-        tooltip={`Add ${strings.count(count, resourceName)}`}
+    <Dialog.Frame
+      className={className}
+      visible={messageVisible}
+      onVisibleChange={setMessageVisible}
+      openOnFocusOutside
+    >
+      <Flex.Box x pack align="center" justify="center">
+        <Input.Numeric
+          ref={inputRef}
+          value={count}
+          onChange={handleChange}
+          onFocus={() => setMessageVisible(overLimit)}
+          bounds={BOUNDS}
+          integer
+          size="tiny"
+          showDragHandle={false}
+          className={CSS.B("table-add-count-input")}
+          status={overLimit ? "error" : undefined}
+          aria-invalid={overLimit}
+          aria-describedby={messageVisible ? messageID : undefined}
+        />
+        <Button.Button
+          size="tiny"
+          variant="outlined"
+          onClick={handleAdd}
+          tooltip={`Add ${strings.count(count, resourceName)}`}
+          hideTooltip={overLimit}
+        >
+          <Icon.Add />
+        </Button.Button>
+      </Flex.Box>
+      <Dialog.Dialog
+        id={messageID}
+        role="alert"
+        className={CSS.B("table-add-count-message")}
       >
-        <Icon.Add />
-      </Button.Button>
-    </Flex.Box>
+        <Input.HelpText
+          variant="error"
+          className={CSS.BE("table-add-count-message", "text")}
+        >
+          {`Add ${strings.count(MAX_COUNT, resourceName)} or fewer at a time`}
+        </Input.HelpText>
+      </Dialog.Dialog>
+    </Dialog.Frame>
   );
 };

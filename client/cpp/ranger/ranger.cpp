@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/ranger.h"
@@ -123,11 +124,7 @@ std::pair<Range, x::errors::Error> Client::retrieve(
 x::errors::Error Client::create(std::vector<Range> &ranges) const {
     auto req = grpc::ranger::CreateRequest();
     req.mutable_ranges()->Reserve(ranges.size());
-    for (const auto &range: ranges) {
-        auto [proto_range, proto_err] = range.to_proto();
-        if (proto_err) return proto_err;
-        *req.add_ranges() = std::move(proto_range);
-    }
+    if (const auto err = common::add_protos(*req.mutable_ranges(), ranges)) return err;
     auto [res, err] = create_client->send("/range/create", req);
     if (err) return err;
     for (auto i = 0; i < res.ranges_size(); i++) {

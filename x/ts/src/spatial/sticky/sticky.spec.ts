@@ -14,6 +14,29 @@ import type { location } from "@/spatial/location";
 import { sticky } from "@/spatial/sticky";
 import type { xy } from "@/spatial/xy";
 
+interface CalculateSpec {
+  position: xy.XY;
+  element: box.Box;
+  container: box.Box;
+  lowerThreshold?: number;
+  upperThreshold?: number;
+  expected: {
+    x: number;
+    y: number;
+    root: { x: "left" | "right"; y: "top" | "bottom" };
+    units: { x: "px" | "decimal"; y: "px" | "decimal" };
+  };
+}
+
+const expectCalculated = ({ expected, ...params }: CalculateSpec): void => {
+  const result = sticky.calculate(params);
+  expect(result).not.toBeNull();
+  expect(result.x).toBeCloseTo(expected.x, 2);
+  expect(result.y).toBeCloseTo(expected.y, 2);
+  expect(result.root).toEqual(expected.root);
+  expect(result.units).toEqual(expected.units);
+};
+
 describe("sticky", () => {
   describe("toCSS", () => {
     interface Spec {
@@ -292,18 +315,7 @@ describe("sticky", () => {
     });
   });
   describe("calculate", () => {
-    interface Spec {
-      position: xy.XY;
-      element: box.Box;
-      container: box.Box;
-      expected: {
-        x: number;
-        y: number;
-        root: { x: "left" | "right"; y: "top" | "bottom" };
-        units: { x: "px" | "decimal"; y: "px" | "decimal" };
-      };
-    }
-    const SPECS: Spec[] = [
+    const SPECS: CalculateSpec[] = [
       {
         position: { x: 0.1, y: 0.1 },
         element: box.construct(0, 0, 50, 50),
@@ -415,32 +427,10 @@ describe("sticky", () => {
         },
       },
     ];
-    SPECS.forEach(({ position, element, container, expected }, i) => {
-      test(`calculate ${i}`, () => {
-        const result = sticky.calculate({ position, element, container });
-        expect(result).not.toBeNull();
-        expect(result.x).toBeCloseTo(expected.x, 2);
-        expect(result.y).toBeCloseTo(expected.y, 2);
-        expect(result.root).toEqual(expected.root);
-        expect(result.units).toEqual(expected.units);
-      });
-    });
+    SPECS.forEach((spec, i) => test(`calculate ${i}`, () => expectCalculated(spec)));
   });
   describe("calculate with custom thresholds", () => {
-    interface Spec {
-      position: xy.XY;
-      element: box.Box;
-      container: box.Box;
-      lowerThreshold: number;
-      upperThreshold: number;
-      expected: {
-        x: number;
-        y: number;
-        root: { x: "left" | "right"; y: "top" | "bottom" };
-        units: { x: "px" | "decimal"; y: "px" | "decimal" };
-      };
-    }
-    const SPECS: Spec[] = [
+    const SPECS: CalculateSpec[] = [
       {
         position: { x: 0.3, y: 0.3 },
         element: box.construct(0, 0, 50, 50),
@@ -546,26 +536,8 @@ describe("sticky", () => {
         },
       },
     ];
-    SPECS.forEach(
-      (
-        { position, element, container, lowerThreshold, upperThreshold, expected },
-        i,
-      ) => {
-        test(`calculate with custom thresholds ${i}`, () => {
-          const result = sticky.calculate({
-            position,
-            element,
-            container,
-            lowerThreshold,
-            upperThreshold,
-          });
-          expect(result).not.toBeNull();
-          expect(result.x).toBeCloseTo(expected.x, 2);
-          expect(result.y).toBeCloseTo(expected.y, 2);
-          expect(result.root).toEqual(expected.root);
-          expect(result.units).toEqual(expected.units);
-        });
-      },
+    SPECS.forEach((spec, i) =>
+      test(`calculate with custom thresholds ${i}`, () => expectCalculated(spec)),
     );
   });
 });

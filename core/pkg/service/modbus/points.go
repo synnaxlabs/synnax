@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
@@ -52,17 +53,24 @@ func writeAddress(ch WriteChannel) string {
 // readPoints returns the address that c reads each channel from.
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, server.ResourceID)
-	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (config.Point, bool) {
+	return lo.FlatMap(c.Channels, func(ch ReadChannel, _ int) []config.Point {
 		if ch.Variant == nil {
-			return config.Point{}, false
+			return nil
+		}
+		var raw *scale.RawReadings
+		switch v := ch.Variant.(type) {
+		case HoldingRegisterReadChannel:
+			raw = v.Raw
+		case InputRegisterReadChannel:
+			raw = v.Raw
 		}
 		base := ch.Base()
-		return config.Point{
-			Channel:  base.Channel,
+		return config.InputPoints(base.Channel, raw, config.Point{
+			Entry:    base.Key,
 			Device:   dev,
 			Address:  readAddress(ch),
 			Disabled: base.Disabled,
-		}, true
+		})
 	})
 }
 
@@ -75,6 +83,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		}
 		base := ch.Base()
 		return config.Point{
+			Entry:    base.Key,
 			Channel:  base.Channel,
 			Device:   dev,
 			Address:  writeAddress(ch),

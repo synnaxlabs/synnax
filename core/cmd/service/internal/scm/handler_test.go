@@ -31,7 +31,7 @@ import (
 
 // validConfig starts a Core that touches no other Core on the computer.
 const validConfig = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
-	"password: test-password\n"
+	"password: synnax-test-password\n"
 
 var _ = Describe("Handler", func() {
 	type result struct {
@@ -103,13 +103,30 @@ var _ = Describe("Handler", func() {
 			To(Equal(installation.PhaseStopped))
 	})
 
+	It("Should ask the Core for a restart for a control code", func() {
+		restarts := make(chan struct{}, 1)
+		handler.Session.Restart = func() error { restarts <- struct{}{}; return nil }
+		results := execute(validConfig)
+		Eventually(changes).WithTimeout(time.Minute).
+			Should(Receive(HaveField("State", svc.Running)))
+		// Another code means nothing.
+		requests <- svc.ChangeRequest{Cmd: 129}
+		Consistently(restarts).ShouldNot(Receive())
+		requests <- svc.ChangeRequest{Cmd: 128}
+		Eventually(restarts).Should(Receive())
+		requests <- svc.ChangeRequest{Cmd: svc.Stop}
+		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
+		Expect(states()).To(Equal([]svc.State{svc.Running, svc.StopPending}))
+	})
+
 	It(
 		"Should return the code of an error, so that Windows starts the Core again",
 		func() {
 			dir := filepath.Join(filepath.Dir(handler.Session.Path), "file")
 			Expect(os.WriteFile(dir, nil, 0o600)).To(Succeed())
 			config := "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-				"password: test-password\ndata: '" + filepath.Join(dir, "data") + "'\n"
+				"password: synnax-test-password\n" +
+				"data: '" + filepath.Join(dir, "data") + "'\n"
 			Eventually(execute(config)).WithTimeout(time.Minute).
 				Should(Receive(Equal(result{specific: true, code: exit.Failure})))
 			Expect(states()).To(Equal([]svc.State{svc.StartPending}))

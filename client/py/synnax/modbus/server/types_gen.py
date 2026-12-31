@@ -15,17 +15,16 @@ from enum import IntEnum
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
     status as status_,
 )
 from synnax.resource import ID
-from x import filter, net, telem, validate
+from x import filter, net, telem
 from x.filter import shorthand
 
 WRITE_FUNCTION_MULTIPLE: Literal["multiple"] = "multiple"
@@ -111,40 +110,6 @@ class RequestPolicy(BaseModel):
     write_function: WriteFunction = "multiple"
     mask_write_supported: bool = False
     delay: telem.TimeSpan = Field(default=telem.TimeSpan(0), ge=0, le=5000000000)
-
-
-class Number(BaseModel):
-    """Is a number that fills one or more registers.
-
-    Attributes:
-        data_type: Is the type of the value in the registers.
-        bytes_swapped: Overrides the bytes_swapped of the connection for the value.
-        words_swapped: Overrides the words_swapped of the connection for the value.
-    """
-
-    data_type: telem.NumericDataType = "uint16"
-    bytes_swapped: bool | None = None
-    words_swapped: bool | None = None
-
-
-class RegisterBit(BaseModel):
-    """Is one bit of a register.
-
-    Attributes:
-        bit: Is the bit of the register, from 0 to 15.
-    """
-
-    bit: int = Field(default=0, ge=0, le=15)
-
-
-class BaseLocation(BaseModel):
-    """Carries the address that every location has.
-
-    Attributes:
-        address: Is the address of the coil, discrete input, or first register.
-    """
-
-    address: int = Field(default=0, ge=0, le=65535)
 
 
 class Stats(BaseModel):
@@ -273,52 +238,6 @@ Connection = Annotated[
 ]
 
 
-class WholeValue(Number):
-    """Is a number that fills one or more registers."""
-
-    type: Literal["whole"] = "whole"
-
-
-class BitValue(RegisterBit):
-    """Is one bit of a register."""
-
-    type: Literal["bit"] = "bit"
-
-
-class StringValue(BaseModel):
-    """Is a fixed-length string that read tasks read."""
-
-    type: Literal["string"] = "string"
-    length: int = Field(ge=1, le=250)
-    bytes_swapped: bool | None = None
-
-
-# Is how one or more registers hold a value.
-Value = Annotated[
-    WholeValue | BitValue | StringValue,
-    Field(discriminator="type"),
-]
-
-
-class WholeWriteValue(Number):
-    """Is a number that fills one or more registers."""
-
-    type: Literal["whole"] = "whole"
-
-
-class BitWriteValue(RegisterBit):
-    """Is one bit of a register."""
-
-    type: Literal["bit"] = "bit"
-
-
-# Is how a holding register holds a value that write tasks write.
-WriteValue = Annotated[
-    WholeWriteValue | BitWriteValue,
-    Field(discriminator="type"),
-]
-
-
 class StatusDetails(BaseModel):
     """Identifies the server and rack that a status pertains to.
 
@@ -357,90 +276,7 @@ class RetrieveRequest(BaseModel):
     include_status: bool = False
 
 
-class CoilLocation(BaseLocation):
-    """Is a coil, which tasks can read and write."""
-
-    table: Literal["coil"] = "coil"
-
-
-class DiscreteInputLocation(BaseLocation):
-    """Is a discrete input, which tasks can only read."""
-
-    table: Literal["discrete_input"] = "discrete_input"
-
-
-class HoldingRegisterLocation(BaseLocation):
-    """Is a holding register value, which tasks can read and write."""
-
-    table: Literal["holding_register"] = "holding_register"
-    value: Value
-
-
-class InputRegisterLocation(BaseLocation):
-    """Is an input register value, which tasks can only read."""
-
-    table: Literal["input_register"] = "input_register"
-    value: Value
-
-
-# Identifies a value by its Modbus table and address.
-Location = Annotated[
-    CoilLocation
-    | DiscreteInputLocation
-    | HoldingRegisterLocation
-    | InputRegisterLocation,
-    Field(discriminator="table"),
-]
-
-
-class CoilWriteLocation(BaseLocation):
-    """Is a coil."""
-
-    table: Literal["coil"] = "coil"
-
-
-class HoldingRegisterWriteLocation(BaseLocation):
-    """Is a holding register value."""
-
-    table: Literal["holding_register"] = "holding_register"
-    value: WriteValue
-
-
-# Identifies a value that write tasks write, by its Modbus table and address.
-WriteLocation = Annotated[
-    CoilWriteLocation | HoldingRegisterWriteLocation,
-    Field(discriminator="table"),
-]
-
 Status: TypeAlias = status_.Status[StatusDetails]
-
-
-class Read(BaseModel):
-    """Binds a value that read tasks read to its channel.
-
-    Attributes:
-        key: Uniquely identifies the binding within the server.
-        location: Is the value that the channel holds.
-        channel: Is the channel that holds the samples of the value.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    location: Location
-    channel: channel_.Key = Field(gt=0, le=4294967295)
-
-
-class Write(BaseModel):
-    """Binds a value that write tasks write to its command channel.
-
-    Attributes:
-        key: Uniquely identifies the binding within the server.
-        location: Is the value that the channel commands.
-        channel: Is the channel whose commands write tasks send to the value.
-    """
-
-    key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
-    location: WriteLocation
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Server(BaseModel):
@@ -452,8 +288,6 @@ class Server(BaseModel):
         name: Is a human-readable name for the server.
         connection: Holds the settings that the Driver connects with.
         request_policy: Limits and paces the requests that the Driver sends.
-        reads: Bind the values that read tasks read to their channels.
-        writes: Bind the values that write tasks write to their command channels.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
         project: Is the project that holds the server. Absent when the server is global.
@@ -464,16 +298,6 @@ class Server(BaseModel):
     name: str = Field(min_length=1)
     connection: Connection
     request_policy: RequestPolicy = Field(default_factory=lambda: RequestPolicy())
-    reads: Annotated[
-        list[Read],
-        AfterValidator(validate.unique("channel")),
-        AfterValidator(validate.unique("key")),
-    ] = Field(default_factory=list)
-    writes: Annotated[
-        list[Write],
-        AfterValidator(validate.unique("channel")),
-        AfterValidator(validate.unique("key")),
-    ] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

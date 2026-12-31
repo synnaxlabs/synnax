@@ -7,10 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type labjack, rack } from "@synnaxlabs/client";
+import { type labjack, rack } from "@synnaxlabs/client";
 import { bounds, type closedBounds, type record } from "@synnaxlabs/x";
-
-import type { Device } from "@/platform/device";
 
 export const MAKE = "LabJack";
 
@@ -249,15 +247,3 @@ export const DAC_RANGES: Record<Model, closedBounds.ClosedBounds> = {
   [T7_MODEL]: { lower: 0, upper: 5 },
   [T8_MODEL]: { lower: 0, upper: 10 },
 };
-
-interface Channels<V> {
-  channels: Record<string, V>;
-}
-
-export interface Properties {
-  identifier: string;
-  [AI_PORT_TYPE]: Channels<channel.Key>;
-  [AO_PORT_TYPE]: Channels<Device.CommandStatePair>;
-  [DI_PORT_TYPE]: Channels<channel.Key>;
-  [DO_PORT_TYPE]: Channels<Device.CommandStatePair>;
-}

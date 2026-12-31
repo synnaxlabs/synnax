@@ -109,11 +109,54 @@ var _ = Describe("NaN and infinity", func() {
 		),
 		Entry("math.nan in arithmetic", "math.is_nan(v + math.nan)", 1.5, true),
 		Entry("is_finite of a float literal", "math.is_finite(1.0)", 0.0, true),
+		Entry("remainder of literals", "5.5 % 2.0 == 1.5", 0.0, true),
+		Entry("remainder of a value", "v % 2.0 == 1.5", 5.5, true),
+		Entry("remainder of a negative value", "v % 2.0 == -1.5", -5.5, true),
+		Entry("remainder by an integer literal", "v % 2 == 1.5", 5.5, true),
+		Entry("remainder of an integer literal", "7 % v == 1.5", 5.5, true),
+		Entry("remainder in a chain", "v * 3.0 % 2.0 / 2.0 == 0.25", 5.5, true),
+		Entry("remainder by zero", "math.is_nan(v % 0.0)", 5.5, true),
 		Entry("is_nan of an integer literal", "math.is_nan(3)", 0.0, false),
 		Entry("is_infinite of an integer literal", "math.is_infinite(3)", 0.0, false),
 		Entry("is_finite of an integer literal", "math.is_finite(3)", 0.0, true),
 		Entry("is_finite of a negated integer", "math.is_finite(-3)", 0.0, true),
 		Entry("is_finite of integer arithmetic", "math.is_finite(1 + 2)", 0.0, true),
+	)
+
+	DescribeTable("Should compute a float remainder", func(
+		ctx SpecContext,
+		source string,
+		expected float64,
+	) {
+		h := newFlowHarness(ctx, source, telem.Float64T, telem.Float64T)
+		defer h.Close(ctx)
+		h.Ingest(100, telem.NewSeriesV(5.5))
+		h.Tick(ctx, telem.Millisecond)
+		out, _ := h.Flush()
+		Expect(
+			out.Get(200).Series[0].Unmarshal[float64](),
+		).To(Equal([]float64{expected}))
+	},
+		Entry("in a flow", "x % 2.0 -> out", 1.5),
+		Entry("in a compound assignment", `
+		func rem() {v f64} f64 {
+			v %= 2.0
+			return v
+		}
+		x -> rem() -> out`, 1.5),
+		Entry("in a compound assignment to a series element", `
+		func rem() {v f64} f64 {
+			data := [v, v]
+			data[1] %= 2.0
+			return data[1]
+		}
+		x -> rem() -> out`, 1.5),
+		Entry("the same as a series", `
+		func rem() {v f64} f64 {
+			data := [v, -v] % [2.0, 0.7]
+			return data[0] - v % 2.0 + data[1] - -v % 0.7
+		}
+		x -> rem() -> out`, 0.0),
 	)
 
 	It("Should use a constant as f32 and f64 in one program", func(ctx SpecContext) {

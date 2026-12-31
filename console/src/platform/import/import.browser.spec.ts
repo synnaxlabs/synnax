@@ -32,6 +32,7 @@ import {
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import { fakePickedFile, interceptFilePicker, type TestStore } from "@/testutil";
 
@@ -163,7 +164,7 @@ const pickFilesWithStore = async (
   const picker = interceptFilePicker();
   const { store } = await renderModalOpener(Import.use, [proj.key], {
     client,
-    preloadedState: { project: { version: 0, selected: proj.key } },
+    preloadedState: { project: createActiveState(proj) },
   });
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
   picker.selectFiles(files.map(({ name, text }) => fakePickedFile(name, text)));
@@ -485,7 +486,7 @@ describe("import through the change dialog", () => {
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
     const dialog = await findModalWithText("Failed to import Missing.json");
-    expect(dialog.textContent).toContain(`no channel is at "${path}"`);
+    expect(dialog.textContent).toContain(`No channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
     expect(within(dialog).queryByText(/Try again/)).toBeNull();

@@ -59,7 +59,7 @@ TEST(Curve, RoundTripsLinear) {
 TEST(Curve, RoundTripsMap) {
     expect_round_trip<MapCurve>({
         {"type", "map"},
-        {"pre_scaled", {{"lower", 0.5}, {"upper", 4.5}}},
+        {"raw", {{"lower", 0.5}, {"upper", 4.5}}},
         {"scaled", {{"lower", 500.0}, {"upper", 0.0}}},
     });
 }
@@ -69,8 +69,7 @@ TEST(Curve, RoundTripsTable) {
     expect_round_trip<TableCurve>({
         {"type", "table"},
         {"breakpoints",
-         {{{"pre_scaled", 0.0}, {"scaled", 0.0}},
-          {{"pre_scaled", 1.0}, {"scaled", 20.0}}}},
+         {{{"raw", 0.0}, {"scaled", 0.0}}, {{"raw", 1.0}, {"scaled", 20.0}}}},
     });
 }
 
@@ -100,9 +99,9 @@ TEST(Curve, RejectsUnknownType) {
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should give the test values that the Core also gives.
+/// @brief it should give the test values that the Core and the Console also give.
 TEST(Curve, GivesSharedValues) {
-    std::ifstream file("x/go/curve/testdata/values.json");
+    std::ifstream file("x/testdata/curve/values.json");
     ASSERT_TRUE(file.good());
     const auto cases = x::json::json::parse(file);
     ASSERT_FALSE(cases.empty());

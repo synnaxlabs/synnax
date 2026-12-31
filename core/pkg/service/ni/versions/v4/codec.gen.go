@@ -169,6 +169,14 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 		w.String(v.Key)
 		w.String(v.Name)
 		w.Bool(v.Disabled)
@@ -592,6 +600,19 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		if v.Key, err = r.String(); err != nil {
@@ -1156,6 +1177,14 @@ func (baic BaseAIChannel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if baic.Raw != nil {
+		w.Bool(true)
+		if err := baic.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.String(baic.Key)
 	w.String(baic.Name)
 	w.Bool(baic.Disabled)
@@ -1184,6 +1213,19 @@ func (baic *BaseAIChannel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			baic.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			baic.Raw = &hv
 		}
 	}
 	if baic.Key, err = r.String(); err != nil {
@@ -1271,6 +1313,14 @@ func (bcic BaseCIChannel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if bcic.Raw != nil {
+		w.Bool(true)
+		if err := bcic.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	w.String(bcic.Key)
 	w.String(bcic.Name)
 	w.Bool(bcic.Disabled)
@@ -1299,6 +1349,19 @@ func (bcic *BaseCIChannel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			bcic.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			bcic.Raw = &hv
 		}
 	}
 	if bcic.Key, err = r.String(); err != nil {
@@ -2307,6 +2370,56 @@ func (s *Scaled) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			s.Scale = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (si ScaledInput) EncodeOrc(w *orc.Writer) error {
+	if si.Scale != nil {
+		w.Bool(true)
+		w.Write((*si.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
+	if si.Raw != nil {
+		w.Bool(true)
+		if err := si.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (si *ScaledInput) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			si.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			si.Raw = &hv
 		}
 	}
 	return nil

@@ -15,6 +15,20 @@ import * as z from "zod";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
 import { tls } from "@/tls";
+const pushBranchZSchema = z.object({
+  /** branch is the name of the new branch, such as synnax/0a1b2c3d4e. */
+  branch: z.string(),
+  /**
+   * pullRequestUrl is the page that opens a pull request from the new branch. Absent
+   * when the Core does not know the page of this host.
+   */
+  pullRequestUrl: z.string().optional(),
+});
+type PushBranchZSchema = typeof pushBranchZSchema;
+export interface PushBranchZ extends PushBranchZSchema {}
+/** PushBranch is a new branch on the host that holds the commits of the Core. */
+export const pushBranchZ: PushBranchZ = pushBranchZSchema;
+export interface PushBranch extends z.infer<typeof pushBranchZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -34,8 +48,8 @@ const githubAppAuthZSchema = tls.tlsZ.extend({
 type GithubAppAuthZSchema = typeof githubAppAuthZSchema;
 export interface GithubAppAuthZ extends GithubAppAuthZSchema {}
 /**
- * GithubAppAuth reads a repository on GitHub or GitHub Enterprise Server as a GitHub
- * App.
+ * GithubAppAuth reaches a repository on GitHub or GitHub Enterprise Server as a GitHub
+ * App. The Core asks for a token that can write only for a push.
  */
 export const githubAppAuthZ: GithubAppAuthZ = githubAppAuthZSchema;
 export interface GithubAppAuth extends z.infer<typeof githubAppAuthZ> {}
@@ -50,7 +64,7 @@ const gitlabTokenAuthZSchema = tls.tlsZ.extend({
 type GitlabTokenAuthZSchema = typeof gitlabTokenAuthZSchema;
 export interface GitlabTokenAuthZ extends GitlabTokenAuthZSchema {}
 /**
- * GitlabTokenAuth reads a repository on GitLab with an access token. The Core warns
+ * GitlabTokenAuth reaches a repository on GitLab with an access token. The Core warns
  * before the token expires.
  */
 export const gitlabTokenAuthZ: GitlabTokenAuthZ = gitlabTokenAuthZSchema;
@@ -67,7 +81,7 @@ const tokenAuthZSchema = tls.tlsZ.extend({
 });
 type TokenAuthZSchema = typeof tokenAuthZSchema;
 export interface TokenAuthZ extends TokenAuthZSchema {}
-/** TokenAuth reads a repository over HTTPS with a user name and a token. */
+/** TokenAuth reaches a repository over HTTPS with a user name and a token. */
 export const tokenAuthZ: TokenAuthZ = tokenAuthZSchema;
 export interface TokenAuth extends z.infer<typeof tokenAuthZ> {}
 
@@ -88,7 +102,7 @@ const sshAuthZSchema = z.object({
 });
 type SSHAuthZSchema = typeof sshAuthZSchema;
 export interface SSHAuthZ extends SSHAuthZSchema {}
-/** SSHAuth reads a repository over SSH with a key. */
+/** SSHAuth reaches a repository over SSH with a key. */
 export const sshAuthZ: SSHAuthZ = sshAuthZSchema;
 export interface SSHAuth extends z.infer<typeof sshAuthZ> {}
 
@@ -107,7 +121,10 @@ const authZSchema = z.discriminatedUnion("type", [
 ]);
 type AuthZSchema = typeof authZSchema;
 export interface AuthZ extends AuthZSchema {}
-/** Auth is how the Core proves to the host that it may read the repository. */
+/**
+ * Auth is how the Core proves to the host that it may read the repository, and write it
+ * for a push.
+ */
 export const authZ: AuthZ = authZSchema;
 export type Auth = GithubAppAuth | GitlabTokenAuth | TokenAuth | SSHAuth;
 
@@ -118,6 +135,91 @@ export const AUTH_SCHEMAS: {
   gitlab_token: gitlabTokenAuthZ,
   token: tokenAuthZ,
   ssh: sshAuthZ,
+};
+
+const upToDatePushZSchema = z.object({
+  type: z.literal("up_to_date"),
+});
+type UpToDatePushZSchema = typeof upToDatePushZSchema;
+export interface UpToDatePushZ extends UpToDatePushZSchema {}
+/** UpToDatePush means that the branch on the host holds every commit of the Core. */
+export const upToDatePushZ: UpToDatePushZ = upToDatePushZSchema;
+export interface UpToDatePush extends z.infer<typeof upToDatePushZ> {}
+
+const pushedPushZSchema = z.object({
+  type: z.literal("pushed"),
+  /** commit is the hash of the commit that the branch holds now. */
+  commit: z.string(),
+});
+type PushedPushZSchema = typeof pushedPushZSchema;
+export interface PushedPushZ extends PushedPushZSchema {}
+/**
+ * PushedPush means that the branch on the host took the commits. The Core merged the
+ * commits of others first when both sides changed different files.
+ */
+export const pushedPushZ: PushedPushZ = pushedPushZSchema;
+export interface PushedPush extends z.infer<typeof pushedPushZ> {}
+
+const conflictPushZSchema = pushBranchZ.extend({
+  type: z.literal("conflict"),
+  /**
+   * files are the paths of the files that both sides changed, from the root of the
+   * repository. Empty when the two sides share no commit.
+   */
+  files: z
+    .string()
+    .array()
+    .default(() => []),
+});
+type ConflictPushZSchema = typeof conflictPushZSchema;
+export interface ConflictPushZ extends ConflictPushZSchema {}
+/**
+ * ConflictPush means that somebody else changed the same files on the host, so the
+ * commits went to a new branch.
+ */
+export const conflictPushZ: ConflictPushZ = conflictPushZSchema;
+export interface ConflictPush extends z.infer<typeof conflictPushZ> {}
+
+const refusedPushZSchema = pushBranchZ.extend({
+  type: z.literal("refused"),
+  /** message is why the host refused the branch, in the words of the host. */
+  message: z.string(),
+});
+type RefusedPushZSchema = typeof refusedPushZSchema;
+export interface RefusedPushZ extends RefusedPushZSchema {}
+/**
+ * RefusedPush means that the host does not let the Core move the branch, as when a rule
+ * protects it, so the commits went to a new branch.
+ */
+export const refusedPushZ: RefusedPushZ = refusedPushZSchema;
+export interface RefusedPush extends z.infer<typeof refusedPushZ> {}
+
+export const PUSH_TYPES = ["up_to_date", "pushed", "conflict", "refused"] as const;
+const pushTypeZSchema = z.enum(PUSH_TYPES);
+type PushTypeZSchema = typeof pushTypeZSchema;
+export interface PushTypeZ extends PushTypeZSchema {}
+export const pushTypeZ: PushTypeZ = pushTypeZSchema;
+export type PushType = z.infer<typeof pushTypeZ>;
+
+const pushZSchema = z.discriminatedUnion("type", [
+  upToDatePushZ,
+  pushedPushZ,
+  conflictPushZ,
+  refusedPushZ,
+]);
+type PushZSchema = typeof pushZSchema;
+export interface PushZ extends PushZSchema {}
+/** Push is what a push did with the commits that the remote lacked. */
+export const pushZ: PushZ = pushZSchema;
+export type Push = UpToDatePush | PushedPush | ConflictPush | RefusedPush;
+
+export const PUSH_SCHEMAS: {
+  [K in PushType]: z.ZodType<Extract<Push, { type: K }>>;
+} = {
+  up_to_date: upToDatePushZ,
+  pushed: pushedPushZ,
+  conflict: conflictPushZ,
+  refused: refusedPushZ,
 };
 
 /** Where is a filter that selects Git remotes. */
@@ -172,7 +274,7 @@ const remoteZSchema = z.object({
    * folder is the folder of the configuration in the repository. Empty for the root.
    */
   folder: z.string().default(""),
-  /** auth is how the Core proves that it may read the repository. */
+  /** auth is how the Core proves that it may reach the repository. */
   auth: authZ,
 });
 type RemoteZSchema = typeof remoteZSchema;

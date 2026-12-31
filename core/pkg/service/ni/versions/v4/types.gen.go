@@ -22,6 +22,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -466,16 +467,23 @@ type Scaled struct {
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
+// ScaledInput holds the scale of an input and where its readings are saved.
+type ScaledInput struct {
+	Scaled
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+}
+
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
-	Scaled
+	ScaledInput
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
@@ -781,13 +789,15 @@ type AITempBuiltinChannel struct {
 	// Scale is the key of the scale that turns the value of the port into the value of
 	// the channel, if any. An output uses it backwards.
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Device is the key of the device the channel belongs to, if any.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
@@ -1769,14 +1779,14 @@ type ZIndex = v3.ZIndex
 
 // BaseCIChannel carries the fields every NI counter input channel shares.
 type BaseCIChannel struct {
-	Scaled
+	ScaledInput
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical counter the channel uses.
 	Port uint16 `json:"port" msgpack:"port"`
@@ -2845,7 +2855,7 @@ type DIChannel struct {
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
@@ -2911,21 +2921,45 @@ func (a *AnalogReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (a *AnalogReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(a))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(a)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (a *AnalogReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain AnalogReadConfig
-	if reflect.ValueOf(*a).IsZero() {
+	fresh := reflect.ValueOf(*a).IsZero()
+	if fresh {
 		a.SetDefaults()
 	}
-	return dec.Decode((*plain)(a))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&a.StreamRate, &a.SampleRate)
+	}
+	if err := dec.Decode((*plain)(a)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3015,21 +3049,45 @@ func (c *CounterReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (c *CounterReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(c))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(c)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (c *CounterReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain CounterReadConfig
-	if reflect.ValueOf(*c).IsZero() {
+	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
 		c.SetDefaults()
 	}
-	return dec.Decode((*plain)(c))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := dec.Decode((*plain)(c)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3143,21 +3201,45 @@ func (d *DigitalReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (d *DigitalReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(d))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(d)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (d *DigitalReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain DigitalReadConfig
-	if reflect.ValueOf(*d).IsZero() {
+	fresh := reflect.ValueOf(*d).IsZero()
+	if fresh {
 		d.SetDefaults()
 	}
-	return dec.Decode((*plain)(d))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&d.StreamRate, &d.SampleRate)
+	}
+	if err := dec.Decode((*plain)(d)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

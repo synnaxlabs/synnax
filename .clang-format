@@ -1,107 +1,70 @@
-# Generated from CLion C/C++ Code Style settings
+# Options that match the LLVM base are left out.
 ---
 Language: Cpp
 BasedOnStyle: LLVM
 AccessModifierOffset: -4
-AlignAfterOpenBracket: BlockIndent
-AlignConsecutiveAssignments: false
-AlignConsecutiveDeclarations: false
+AlignAfterOpenBracket: true
+BreakAfterOpenBracketBracedList: true
+BreakAfterOpenBracketFunction: true
+BreakAfterOpenBracketIf: true
+BreakBeforeCloseBracketBracedList: true
+BreakBeforeCloseBracketFunction: true
+BreakBeforeCloseBracketIf: true
 AlignOperands: AlignAfterOperator
-AlignTrailingComments: false
-AlwaysBreakTemplateDeclarations: Yes
-BraceWrapping:
-    AfterCaseLabel: false
-    AfterClass: false
-    AfterControlStatement: false
-    AfterEnum: false
-    AfterFunction: false
-    AfterNamespace: false
-    AfterStruct: false
-    AfterUnion: false
-    AfterExternBlock: false
-    BeforeCatch: false
-    BeforeElse: false
-    BeforeLambdaBody: false
-    BeforeWhile: false
-    SplitEmptyFunction: true
-    SplitEmptyRecord: true
-    SplitEmptyNamespace: true
-BreakBeforeBraces: Custom
-BreakConstructorInitializersBeforeComma: false
+AlignTrailingComments:
+    Kind: Never
+BreakTemplateDeclarations: Yes
 BreakConstructorInitializers: AfterColon
 ColumnLimit: 88
 CompactNamespaces: true
-NamespaceIndentation: None
-ConstructorInitializerAllOnOneLineOrOnePerLine: true
-ConstructorInitializerIndentWidth: 4
-ContinuationIndentWidth: 4
-SortIncludes: CaseSensitive
+PackConstructorInitializers: NextLine
 IncludeBlocks: Regroup
 IncludeCategories:
     # std - C++ standard library headers without extensions
     - Regex: "^<[a-z_]+>$"
       Priority: 1
-      SortPriority: 1
     # external - System C headers (with .h extension)
     - Regex: "^<[a-z_]+\\.h>$"
       Priority: 2
-      SortPriority: 2
     # external - Other angle bracket includes
     - Regex: "^<.*>$"
       Priority: 2
-      SortPriority: 2
     # external - Third-party libraries with quotes (from MODULE.bazel and vendor/)
     - Regex: '^"(absl|asio|benchmark|gmock|google|grpc(pp)?)/'
       Priority: 2
-      SortPriority: 2
-    - Regex: '^"(gtest|libplctag|mbedtls|modbus|nlohmann|open62541|soem|vendor)/'
+    - Regex: '^"(gtest|libplctag|modbus|nlohmann|open62541|openssl|soem|vendor)/'
       Priority: 2
-      SortPriority: 2
     # external - Third-party single-file and SDK headers with quotes
-    - Regex: '^"(httplib\.h|wasmtime\.hh|nisyscfg|LJM_|LabJackM)'
+    - Regex: '^"(httplib\.h|wasmtime(\.hh|/)|nisyscfg|LJM_|LabJackM)'
       Priority: 2
-      SortPriority: 2
     # module - Synnax cross-component headers (x/cpp, client, freighter)
     - Regex: '^"(x/cpp|client|freighter)/'
       Priority: 3
-      SortPriority: 3
     # internal - Same-directory/module headers (includes protos)
     - Regex: '^".*"$'
       Priority: 4
-      SortPriority: 4
 IncludeIsMainRegex: "$^"
 IndentCaseLabels: true
 IndentWidth: 4
 InsertNewlineAtEOF: true
-MacroBlockBegin: ""
-MacroBlockEnd: ""
-MaxEmptyLinesToKeep: 1
 SpaceAfterCStyleCast: true
 SpaceAfterTemplateKeyword: false
 SpaceBeforeRangeBasedForLoopColon: false
-SpaceInEmptyParentheses: false
-SpacesInAngles: false
-SpacesInConditionalStatement: false
-SpacesInCStyleCastParentheses: false
-SpacesInParentheses: false
 TabWidth: 4
-BinPackArguments: false
-BinPackParameters: false
+PackArguments:
+    BinPack: OnePerLine
+PackParameters:
+    BinPack: OnePerLine
 AllowAllArgumentsOnNextLine: false
 AllowAllParametersOfDeclarationOnNextLine: false
 PenaltyBreakAssignment: 10000
 PenaltyBreakBeforeFirstCallParameter: 1
-PenaltyExcessCharacter: 1000000
-ExperimentalAutoDetectBinPacking: false
-AllowShortFunctionsOnASingleLine: Inline
-AlwaysBreakAfterReturnType: None
-BreakAfterJavaFieldAnnotations: false
-BreakBeforeInheritanceComma: false
-AllowShortBlocksOnASingleLine: true
-AllowShortIfStatementsOnASingleLine: true
-SpaceBeforeParens: ControlStatements
-BreakBeforeTernaryOperators: true
+AllowShortFunctionsOnASingleLine:
+    Empty: true
+    Inline: true
+    Other: false
+AllowShortBlocksOnASingleLine: Always
+AllowShortIfStatementsOnASingleLine: WithoutElse
 SpaceBeforeCtorInitializerColon: false
-AlwaysBreakBeforeMultilineStrings: false
 FixNamespaceComments: false
 BreakStringLiterals: false

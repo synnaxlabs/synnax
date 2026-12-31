@@ -96,6 +96,9 @@ var (
 	// holds a part or a segment file and no head or log of its database. Repair makes a
 	// new database in such a root and sets aside each segment file.
 	ErrHeadsLost = recovery.ErrHeadsLost
+	// ErrRecordRefused marks the error of an Open on the pointer log whose log holds a
+	// record that passes its checks and breaks a rule. Repair can skip a Seal.
+	ErrRecordRefused = recovery.ErrRecordRefused
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
 	// Close of a writer: a sync of the pointer log failed, and no write is durable
 	// until the next Open.
@@ -260,9 +263,9 @@ func (db *DB) runEngine(ctx context.Context) error {
 	return db.runErr
 }
 
-// startWork starts the check pass and the compactor. The returned stop stops the check
-// pass, and waits for it and for the compactor, which drops its rewrite when ctx ends.
-func (db *DB) startWork(ctx context.Context) (stop func()) {
+// startWork starts the check pass and the compactor, which end with ctx. The returned
+// wait waits for both.
+func (db *DB) startWork(ctx context.Context) (wait func()) {
 	var work sync.WaitGroup
 	work.Go(func() { db.compact.Run(ctx) })
 	work.Go(func() {
@@ -273,10 +276,7 @@ func (db *DB) startWork(ctx context.Context) (stop func()) {
 			)
 		}
 	})
-	return func() {
-		close(db.check.Stop)
-		work.Wait()
-	}
+	return work.Wait
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -313,8 +313,21 @@ func (db *DB) Close(ctx context.Context) error {
 	return db.runEngine(done)
 }
 
-// HistoryChange names a time range of the stored data of a channel that changed.
-type HistoryChange = store.HistoryChange
+type (
+	// HistoryChange names a time range of the stored data of a channel that changed.
+	HistoryChange = store.HistoryChange
+	// HistoryKind is how a HistoryChange changed the stored data.
+	HistoryKind = store.HistoryKind
+)
+
+const (
+	// HistoryAdded is a write of samples before the newest data of the channel.
+	HistoryAdded = store.HistoryAdded
+	// HistoryDeleted is a delete that a caller of the DB asked for.
+	HistoryDeleted = store.HistoryDeleted
+	// HistoryLost is a loss of samples that no caller asked for, such as a failed sync.
+	HistoryLost = store.HistoryLost
+)
 
 // OnHistoryChange registers handler to receive every HistoryChange. The DB calls
 // handlers after it releases its locks, so a handler may call the DB. The returned

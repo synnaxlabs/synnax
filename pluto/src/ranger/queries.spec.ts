@@ -29,7 +29,7 @@ import {
 
 const path = Ranger.formPath;
 const created = Ranger.createFormPath;
-const pair = Ranger.kvPairFormPath;
+const pair = Ranger.metadataFormPath;
 
 const client = createTestClient();
 
@@ -39,7 +39,7 @@ const createRange = async (name: string): Promise<ranger.Range> =>
     timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
   });
 
-/** Records the order in which a KV mutation's callbacks run. */
+/** Records the order in which a metadata mutation's callbacks run. */
 const trackOrder = () => {
   const order: string[] = [];
   const callbacks = {
@@ -138,15 +138,15 @@ describe("queries", () => {
     });
   });
 
-  describe("useResultMetaData", () => {
+  describe("useResultMetadata", () => {
     it("should follow a pair set on the range", async () => {
       const rng = await createRange("metadata");
       const { result } = renderHook(
-        () => Ranger.useResultMetaData({ rangeKey: rng.key }),
+        () => Ranger.useResultMetadata({ rangeKey: rng.key }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.data).toEqual([]));
-      await client.ranges.getKV(rng.key).create("key", "value");
+      await client.ranges.getMetadata(rng.key).create("key", "value");
       await waitFor(() =>
         expect(result.current.data).toEqual([
           { key: "key", value: "value", range: rng.key },
@@ -365,11 +365,11 @@ describe("queries", () => {
     });
   });
 
-  describe("useUpdateKV", () => {
+  describe("useUpdateMetadata", () => {
     it("should set the value of a pair on the range", async () => {
       const rng = await createRange("set_kv_hook");
-      await rng.kv.create("foo", "old");
-      const { result } = renderHook(() => Ranger.useUpdateKV(), { wrapper });
+      await rng.metadata.create("foo", "old");
+      const { result } = renderHook(() => Ranger.useUpdateMetadata(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           rangeKey: rng.key,
@@ -378,14 +378,16 @@ describe("queries", () => {
           value: "bar",
         });
       });
-      expect(await rng.kv.list()).toEqual({ foo: "bar" });
+      expect(await rng.metadata.list()).toEqual({ foo: "bar" });
     });
 
     it("should run afterOptimistic before the set commits", async () => {
       const rng = await createRange("set_kv_hook_optimistic");
-      await rng.kv.create("foo", "old");
+      await rng.metadata.create("foo", "old");
       const { order, callbacks } = trackOrder();
-      const { result } = renderHook(() => Ranger.useUpdateKV(callbacks), { wrapper });
+      const { result } = renderHook(() => Ranger.useUpdateMetadata(callbacks), {
+        wrapper,
+      });
       await act(async () => {
         await result.current.updateAsync({
           rangeKey: rng.key,
@@ -398,22 +400,24 @@ describe("queries", () => {
     });
   });
 
-  describe("useDeleteKV", () => {
+  describe("useDeleteMetadata", () => {
     it("should delete a pair from the range", async () => {
       const rng = await createRange("delete_kv_hook");
-      await rng.kv.create("foo", "bar");
-      const { result } = renderHook(() => Ranger.useDeleteKV(), { wrapper });
+      await rng.metadata.create("foo", "bar");
+      const { result } = renderHook(() => Ranger.useDeleteMetadata(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
       });
-      expect(await rng.kv.list()).toEqual({});
+      expect(await rng.metadata.list()).toEqual({});
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
       const rng = await createRange("delete_kv_hook_optimistic");
-      await rng.kv.create("foo", "bar");
+      await rng.metadata.create("foo", "bar");
       const { order, callbacks } = trackOrder();
-      const { result } = renderHook(() => Ranger.useDeleteKV(callbacks), { wrapper });
+      const { result } = renderHook(() => Ranger.useDeleteMetadata(callbacks), {
+        wrapper,
+      });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
       });
@@ -422,6 +426,39 @@ describe("queries", () => {
   });
 
   describe("useCreateForm", () => {
+    it("should create a range with the trimmed name", async () => {
+      const name = `trimmed-${id.create()}`;
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, ` ${name} `);
+        result.current.form.set(
+          created.timeRange,
+          TimeStamp.now().spanRange(TimeSpan.minutes(5)).string,
+        );
+      });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(name);
+    });
+
+    it.each(["", "   ", "\t"])("should refuse the blank name %j", (name) => {
+      const { result } = renderHook(() => Ranger.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(created.name, name);
+      });
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(created.name).status.message).toBe(
+        "Name is required",
+      );
+    });
+
     it("should create a new range", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(5));
 
@@ -624,12 +661,12 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreateKVPairForm", () => {
-    const renderCreateKVPairForm = async (name: string) => {
+  describe("useCreateMetadataForm", () => {
+    const renderCreateMetadataForm = async (name: string) => {
       const rng = await createRange(name);
       const { result } = renderHook(
         () =>
-          Ranger.useCreateKVPairForm({
+          Ranger.useCreateMetadataForm({
             query: null,
             initialValues: { key: "", value: "", range: rng.key },
           }),
@@ -644,33 +681,42 @@ describe("queries", () => {
     };
 
     it("should set the pair on the range when it saves", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_create");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_create");
       fill("operator", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      expect(await rng.kv.get("operator")).toBe("Ada");
+      expect(await rng.metadata.get("operator")).toBe("Ada");
     });
 
-    it("should fail and keep the stored value for an existing key", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_existing");
-      await rng.kv.create("operator", "Ada");
-      fill("operator", "Grace");
+    it.each([
+      ["a word", "operator", "operator already exists"],
+      ["a name with its own case", "pH", "pH already exists"],
+      ["a name with an underscore", "vehicle_id", "vehicle_id already exists"],
+    ])("should refuse an existing key that is %s", async (_, key, message) => {
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_existing");
+      await rng.metadata.create(key, "Ada");
+      // The form keeps a refusal only when a field shows the key.
+      act(() => {
+        result.current.form.addFocusHandler(pair.key, () => {});
+      });
+      fill(key, "Grace");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
-      expect(await rng.kv.get("operator")).toBe("Ada");
+      expect(result.current.form.get(pair.key).status.message).toBe(message);
+      expect(await rng.metadata.get(key)).toBe("Ada");
     });
 
     it("should fail with Key is required for a blank key", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_blank");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_blank");
       fill("   ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(result.current.form.get(pair.key).status.message).toBe("Key is required");
-      expect(await rng.kv.list()).toEqual({});
+      expect(await rng.metadata.list()).toEqual({});
     });
 
     it("should trim the key before it saves", async () => {
-      const { rng, result, fill } = await renderCreateKVPairForm("kv_trim");
+      const { rng, result, fill } = await renderCreateMetadataForm("kv_trim");
       fill("  operator  ", "Ada");
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      expect(await rng.kv.list()).toEqual({ operator: "Ada" });
+      expect(await rng.metadata.list()).toEqual({ operator: "Ada" });
     });
   });
 
@@ -712,6 +758,7 @@ describe("useLabels", () => {
 
   it("should show the new name of a label the range holds", async () => {
     const name = `original ${id.create()}`;
+    const renamed = `renamed ${id.create()}`;
     const lbl = await client.labels.create({
       name,
       color: { type: "fixed", value: "#FF0000" },
@@ -725,9 +772,9 @@ describe("useLabels", () => {
     await waitFor(() => expect(result.current?.[0]?.name).toEqual(name));
     await client.labels.dispatch(
       lbl.key,
-      label.set({ path: ["name"], value: "renamed" }),
+      label.set({ path: ["name"], value: renamed }),
     );
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual("renamed"));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual(renamed));
   });
 
   it("should answer a range with no labels with an empty list", async () => {

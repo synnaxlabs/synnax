@@ -24,7 +24,7 @@ downward only — a layer never imports one above it:
 3. **`service/`** — business logic on top of distribution: resource (search and names
    across types), group, auth, access, user, ranger, rack, task, integration devices
    (ni, labjack, ...), arc, project items (schematic, lineplot, log, video, table,
-   panel, view), label, status, cleanup.
+   panel, view), label, status, retention.
 4. **`api/`** (highest) — transport-agnostic client interface: request/response types,
    validation, Freighter-compatible service definitions.
 
@@ -33,13 +33,15 @@ Supporting packages outside the stack:
 - `transport/` — concrete Freighter bindings (`grpc/`, `http/`) for the api layer.
 - `server/` — splits the traffic of each listener between gRPC, HTTP, and redirect
   branches (`branch.go`).
+- `profiler/` — serves Go profiles on a loopback port, only with `--profiler-port`.
 - `security/` — TLS/cert provider (secure + insecure modes).
 - `driver/` — embeds and manages the C++ driver binary lifecycle.
 - `console/` — serves the Console web build and the desktop update manifest.
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
 - `installation/` — the Core service on this computer: the files in which it reports its
-  state, a hold, and the last update, its log, and the support file.
+  state, a hold, the last update, and the last move of its data, its log, and the
+  support file.
 - `manager/` — embeds the Core management tool (`/manager/`), and installs, updates, and
   removes it with the service on Windows and macOS.
 

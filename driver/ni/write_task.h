@@ -13,9 +13,9 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -29,7 +29,9 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/thread/rt/rt.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/ni/channel/channels.h"
@@ -74,7 +76,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
-        std::set<synnax::channel::Key> states;
+        std::vector<std::unique_ptr<channel::Output>> commanded;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
@@ -82,37 +84,38 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
                 this->generators.push_back(std::move(ch));
                 return;
             }
-            if (!states.insert(ch->state_ch_key).second) {
-                ch_cfg.field_err(
-                    "state_channel",
-                    "another channel in the task writes its state to it"
-                );
-                return;
-            }
-            const auto key = ch->cmd_ch_key;
-            if (!this->channels.try_emplace(key, std::move(ch)).second)
-                ch_cfg.field_err(
-                    "cmd_channel",
-                    "another channel in the task takes commands from it"
-                );
+            commanded.push_back(std::move(ch));
         });
-        if (channels.empty() && generators.empty()) {
+        if (commanded.empty() && generators.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
         std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
-        dev_keys.reserve(this->generators.size() + this->channels.size());
+        dev_keys.reserve(this->generators.size() + commanded.size());
         for (const auto &generator: this->generators)
             dev_keys.push_back(generator->dev_key);
-        for (const auto &[_, ch]: this->channels)
+        for (const auto &ch: commanded)
             dev_keys.push_back(ch->dev_key);
         const auto aliases = retrieve_aliases(client, cfg, dev_keys);
         if (aliases.empty()) return;
         std::size_t alias_index = 0;
         for (const auto &generator: this->generators)
             generator->dev_loc = aliases[alias_index++];
-        for (const auto &[_, ch]: this->channels)
+        common::ChannelClaims states, cmds;
+        for (auto &ch: commanded) {
             ch->dev_loc = aliases[alias_index++];
+            const auto name = ch->location();
+            const auto cmd = ch->cmd_ch_key;
+            if (states.claim(
+                    client->channels,
+                    cfg,
+                    ch->path + ".state_channel",
+                    ch->state_ch_key,
+                    name
+                ) &&
+                cmds.claim(client->channels, cfg, ch->path + ".cmd_channel", cmd, name))
+                this->channels.emplace(cmd, std::move(ch));
+        }
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> keys;
@@ -139,6 +142,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             const auto it = this->channels.find(c.key);
             if (it == this->channels.end()) continue;
             it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, it->second->range()});
         }
@@ -155,7 +159,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
+            outs.push_back(
+                {ch->cmd_ch_key,
+                 ch->state_ch,
+                 data_type,
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
+            );
         return outs;
     }
 
@@ -229,7 +239,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             out.path,
             "the device " + out.dev_loc +
                 " names more than one physical channel. Give the device an NI-MAX "
-                "alias with no comma, colon, or slash"
+                "alias with no comma, colon, or slash."
         );
     }
 
@@ -302,10 +312,14 @@ public:
     /// @brief constructs a sink that writes with the hardware that make_hw creates.
     /// @param rt_manager gives the loop thread of a clocked sink a real-time core.
     /// Nullptr runs the loop as a normal thread.
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
     WriteTaskSink(
         WriteTaskConfig cfg,
         MakeHardware make_hw,
-        std::shared_ptr<x::thread::rt::Manager> rt_manager
+        std::shared_ptr<x::thread::rt::Manager> rt_manager,
+        synnax::task::Task task,
+        common::OutputClaims outputs
     ):
         Sink(
             cfg.state_rate,
@@ -316,6 +330,8 @@ public:
         data_type(command_type()),
         make_hw(std::move(make_hw)),
         rt_manager(std::move(rt_manager)),
+        task(std::move(task)),
+        outputs(std::move(outputs)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
         active(this->buf.size()),
@@ -336,6 +352,9 @@ public:
         this->buf = this->written;
     }
 
+    WriteTaskSink(const WriteTaskSink &) = delete;
+    WriteTaskSink &operator=(const WriteTaskSink &) = delete;
+
     ~WriteTaskSink() override { this->stop_loop(); }
 
 private:
@@ -351,6 +370,13 @@ private:
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
+    /// @brief the claim on each output. Set on start and released on stop, after the
+    /// hardware.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_writer;
@@ -396,16 +422,42 @@ private:
     /// @brief writes at the ticks of the hardware clock.
     std::thread loop;
 
-    /// @brief implements common::Sink to claim the hardware and start it.
+    /// @brief claims each output of the task, generators included.
+    x::errors::Error claim_outputs() {
+        std::vector<common::OutputClaims::Output> outs;
+        for (const auto *out: this->cfg.outputs()) {
+            const auto port = out->port_name();
+            outs.push_back({
+                .serial = out->dev_key.value().to_string(),
+                .device = out->dev_loc,
+                .key = port,
+                .name = port,
+            });
+        }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
+        this->claims = std::move(taken);
+        return err;
+    }
+
+    /// @brief implements common::Sink to claim the outputs and the hardware, and start
+    /// it.
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         // DAQmx rejects a second task with a live task's name.
         this->stop_loop();
         this->hw_writer.reset();
+        this->claims.clear();
+        if (auto err = this->claim_outputs()) return err;
         auto [hw, err] = this->make_hw(this->cfg);
-        if (err) return err;
+        if (err) {
+            this->claims.clear();
+            return err;
+        }
         this->hw_writer = std::move(hw);
         if (const auto start_err = this->hw_writer->start()) {
             this->hw_writer.reset();
+            this->claims.clear();
             return start_err;
         }
         if (!this->cfg.clocked()) return x::errors::NIL;
@@ -432,13 +484,15 @@ private:
         return std::exchange(this->held_err, x::errors::NIL);
     }
 
-    /// @brief implements common::Sink to stop the hardware and release it. A clocked
-    /// sink first writes the pending values and waits for the tick that applies them.
+    /// @brief implements common::Sink to stop the hardware, and release it and the
+    /// outputs. A clocked sink first writes the pending values and waits for the tick
+    /// that applies them.
     x::errors::Error stop() override {
         if (this->hw_writer == nullptr) return x::errors::NIL;
         this->stop_loop();
         const auto err = this->hw_writer->stop();
         this->hw_writer.reset();
+        this->claims.clear();
         return err;
     }
 

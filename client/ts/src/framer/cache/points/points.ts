@@ -22,13 +22,13 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnsupportedError, ValidationError } from "@/errors";
+import { UnsupportedError, ValidationError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import type { reader } from "@/framer/cache/reader";
 import { spans as cacheSpans } from "@/framer/cache/spans";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
-import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import type { streamer } from "@/framer/cache/streamer";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { PointsLimit, Snapshot } from "@/framer/subscription";
@@ -37,7 +37,7 @@ import { status } from "@/status";
 export interface Props {
   /** Reports the history changes that make the points out of date. */
   store: cacheStore.Store;
-  streamer: cacheStreamer.Multiplexed;
+  streamer: streamer.Multiplexed;
   /** Reads reduced ranges. */
   reduced: reader.Reduced;
   /** Reads the newest count stored samples of each channel in the time range. */
@@ -82,7 +82,7 @@ const timed = (
  */
 export class Points {
   private spans: cacheSpans.Spans;
-  private demand: cacheStreamer.Demand | null = null;
+  private demand: streamer.Demand | null = null;
   // found is true once the channel is found, and readable while the Core stores it.
   private found = false;
   private readable = true;
@@ -157,11 +157,10 @@ export class Points {
     if (!this.landed && this.previous != null)
       this.snapshot = { ...this.previous, status };
     else {
-      const { series, time } = this.spans.points();
-      const empty = series.length === 0;
+      const points = this.spans.points();
       this.snapshot = {
-        series: new MultiSeries(empty ? [] : [series]),
-        time: new MultiSeries(empty ? [] : [time]),
+        series: new MultiSeries(points.map(({ series }) => series)),
+        time: new MultiSeries(points.map(({ time }) => time)),
         status,
         end: this.spans.end ?? undefined,
       };
@@ -380,7 +379,6 @@ export class Points {
     if (this.found) return;
     const [payload] = await this.props.retrieveChannels([this.key]);
     if (signal.aborted) return;
-    if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
     if (!payload.dataType.isNumeric)
       throw new ValidationError(
         `cannot draw a ${payload.dataType.toString()} channel: its samples are not numbers`,

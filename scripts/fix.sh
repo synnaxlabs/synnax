@@ -32,7 +32,7 @@ FILES=()
 add_files() {
     local f
     while IFS= read -r -d '' f; do
-        [ -f "$f" ] && FILES+=("$f")
+        if [ -f "$f" ]; then FILES+=("$f"); fi
     done
 }
 

@@ -71,6 +71,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -164,9 +167,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				c *ReadConfig,
 				h *content.Hash,
 			) error {
-				return s.Cameras.Hash(ctx, snap, h, c.Device, c.Path)
+				return s.Cameras.Hash(ctx, snap, h, c.Device)
 			},
 			CheckReferences: s.checkReferences,
+			Slots:           s.readSlots,
+			Points:          readPoints,
 			HashedTables:    append(camera.HashedTables(), "channel"),
 		},
 	); !ok(err, s.Read) {

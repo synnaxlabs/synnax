@@ -10,7 +10,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A WebSocket read task reads the messages that a server sends on a WebSocket connection
@@ -66,7 +66,8 @@ A task holds entries. An entry reads the messages of one ICD.
 2. Click **Add entry**. The entry reads a new message with no fields. The message goes
    into the ICD that most entries read, or into a new ICD named after the server.
 3. Select the entry. In **Message format**, select the message that the server sends, or
-   select **New JSON message**, **New text message**, or **New binary message**.
+   select **Create JSON message**, **Create text message**, or **Create binary
+   message**.
 4. Click **Add field** for each value of the message. Select a field to set where it is
    in the message, such as its **Pointer** in a JSON message.
 5. Under **Channel**, set the **Data type** of the field's channel.
@@ -75,17 +76,18 @@ A task holds entries. An entry reads the messages of one ICD.
    crossed out.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. It names the channel
+The Core creates a channel for each field that the task reads. It names the channel
 after the server, the position of the entry, and the field, such as
-`Telemetry_feed_1_temp`. After the task creates the channel, you can rename it in the
-**Channel** field.
+`Telemetry_feed_1_temp`. After the task creates the channel, you can rename it in
+**Name**.
 
 To read more than one message in an entry, select the entry and click **Add message**.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -134,7 +136,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, websocket } from "@synnaxlabs/client";
@@ -280,6 +283,20 @@ in Python, or `requests: [{ message: { message: query.key }, rate: 2 }]` in Type
 
 <Divider.Divider x />
 
+## Tare channels
+
+Tare sets the current value of a `float32` or `float64` channel to zero. The task must
+be running.
+
+1. In the entry list, click **Tare** on a field with a float channel. To tare several
+   fields, select them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
 ## Task options
 
 | Field                  | Default | Notes                                                       |
@@ -290,13 +307,13 @@ in Python, or `requests: [{ message: { message: query.key }, rate: 2 }]` in Type
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                                     |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                       |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel and [scale](/reference/hardware/scales) of each field. |
-| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none.        |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.           |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                                  |
+| Field           | Default | Notes                                                                                                                                                                    |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                                                                                      |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel, [scale](/reference/hardware/scales), and [raw readings](/reference/hardware/scales#save-raw-readings) of each field. |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none.                                                                       |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.                                                                          |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                                                                                                 |
 
 <Divider.Divider x />
 
@@ -504,8 +521,8 @@ the messages that the server sends.
 <Problem.Item symptom={"The task warns that it dropped messages."}>
 <Problem.Cause>
 
-A message was larger than the **Max message size** of the server, or messages arrived
-faster than the task read them.
+A message was larger than the **Max size** of the server, or messages arrived faster
+than the task read them.
 
 </Problem.Cause>
 <Problem.Fix>

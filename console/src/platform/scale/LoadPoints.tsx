@@ -48,24 +48,26 @@ const numberColumns = (text: string): Column[] => {
   );
 };
 
-/** @returns the points of the two columns, in order of reading. */
-const pointsOf = (reading: Column, value: Column): curve.Breakpoint[] =>
-  reading.cells
+/** @returns the points of the two columns, in order of raw reading. */
+const pointsOf = (raw: Column, scaled: Column): curve.Breakpoint[] =>
+  raw.cells
     .flatMap((cell, i) => {
-      const other = value.cells[i];
+      const other = scaled.cells[i];
       if (cell === "" && other === "") return [];
       if (cell === "" || other === "") {
-        const [empty, filled] = cell === "" ? [reading, value] : [value, reading];
-        throw new Error(`${empty.name} has an empty cell where ${filled.name} has not`);
+        const [empty, filled] = cell === "" ? [raw, scaled] : [scaled, raw];
+        throw new Error(
+          `"${empty.name}" has an empty cell where "${filled.name}" has not`,
+        );
       }
-      return [{ preScaled: Number(cell), scaled: Number(other) }];
+      return [{ raw: Number(cell), scaled: Number(other) }];
     })
-    .toSorted((a, b) => a.preScaled - b.preScaled);
+    .toSorted((a, b) => a.raw - b.raw);
 
 interface Loaded {
   columns: Column[];
-  reading: string;
-  value: string;
+  raw: string;
+  scaled: string;
 }
 
 interface SelectColumnProps extends Input.Control<string> {
@@ -101,10 +103,10 @@ export const LoadPoints = (): ReactElement => {
   const [loaded, setLoaded] = useState<Loaded>();
   const load = (next: Loaded): void => {
     const find = (key: string) => next.columns.find((column) => column.key === key);
-    const reading = find(next.reading);
-    const value = find(next.value);
-    if (reading == null || value == null) return;
-    set(path, pointsOf(reading, value));
+    const raw = find(next.raw);
+    const scaled = find(next.scaled);
+    if (raw == null || scaled == null) return;
+    set(path, pointsOf(raw, scaled));
     setLoaded(next);
   };
   const handlePick = (): void =>
@@ -117,8 +119,8 @@ export const LoadPoints = (): ReactElement => {
       const bytes = await Runtime.toBytes(await file.read());
       const columns = numberColumns(new TextDecoder().decode(bytes));
       if (columns.length < 2)
-        throw new Error(`${file.path} needs two columns of numbers`);
-      load({ columns, reading: columns[0].key, value: columns[1].key });
+        throw new Error(`"${file.path}" needs two columns of numbers`);
+      load({ columns, raw: columns[0].key, scaled: columns[1].key });
     }, "Failed to load points");
   const handleChange = (change: Partial<Loaded>): void => {
     if (loaded == null) return;
@@ -131,7 +133,7 @@ export const LoadPoints = (): ReactElement => {
         size="small"
         textColor={9}
         onClick={handlePick}
-        tooltip="Take the readings and the values from two columns of a file"
+        tooltip="Take the raw and scaled numbers from two columns of a file"
       >
         <Icon.Import />
         Load CSV
@@ -139,16 +141,16 @@ export const LoadPoints = (): ReactElement => {
       {loaded != null && loaded.columns.length > 2 && (
         <>
           <SelectColumn
-            label="Readings"
+            label="Raw"
             columns={loaded.columns}
-            value={loaded.reading}
-            onChange={(reading) => handleChange({ reading })}
+            value={loaded.raw}
+            onChange={(raw) => handleChange({ raw })}
           />
           <SelectColumn
-            label="Values"
+            label="Scaled"
             columns={loaded.columns}
-            value={loaded.value}
-            onChange={(value) => handleChange({ value })}
+            value={loaded.scaled}
+            onChange={(scaled) => handleChange({ scaled })}
           />
         </>
       )}

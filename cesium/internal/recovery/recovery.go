@@ -56,9 +56,8 @@ type RootConfig struct {
 	FileSize telem.Size
 	// Threshold is state.Config.Threshold.
 	Threshold float32
-	// Version0Room returns the free space that a copy of an old data file may use. It
-	// is nil without WithVersion0Rewritable.
-	Version0Room func() telem.Size
+	// Version0Rewritable is true with WithVersion0Rewritable.
+	Version0Rewritable bool
 }
 
 // Recovery reads a root on the pointer log: the newest head that passes its checks,
@@ -183,7 +182,7 @@ func (r *Recovery) PickHead() (*state.Snapshot, error) {
 			incomplete = nil
 		}
 		for _, gen := range incomplete {
-			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
+			if err := xfs.Remove(r.fs, checkpoint.Name(gen)); err != nil {
 				return nil, err
 			}
 		}
@@ -232,9 +231,7 @@ func identityError(db, held uint64) error {
 // Such a root that holds a part or a segment file lost its heads and logs, and unused
 // returns an error that wraps place.ErrCorrupt.
 func (r *Recovery) unused(incomplete []uint64) (bool, error) {
-	later := func(g uint64) bool { return g > 1 }
-	if len(incomplete) < len(r.Heads) || slices.ContainsFunc(r.Heads, later) ||
-		slices.ContainsFunc(r.logs, later) {
+	if len(incomplete) < len(r.Heads) || max(newest(r.Heads), newest(r.logs)) > 1 {
 		return false, nil
 	}
 	v, ok, err := r.openLog(1)
@@ -394,7 +391,7 @@ func (r *Recovery) logDB(generation uint64) (uint64, bool, error) {
 			return 0, false, err
 		}
 		if db, ok := log.HeaderDB(b); ok {
-			if _, _, ok = r.header(b, db, generation); ok {
+			if _, ok = header(b, db, generation); ok {
 				return db, true, nil
 			}
 		}
@@ -450,7 +447,7 @@ func (r *Recovery) CheckLogs() error {
 // log exists, so a crash never leaves such a root. Only head 1 comes before the header
 // of its log.
 func (r *Recovery) lostLog(g, db uint64) (uint64, error) {
-	live := r.Heads[len(r.Heads)-1]
+	live := newest(r.Heads)
 	if live == 1 {
 		live = 0
 	}
@@ -599,19 +596,19 @@ func (r *Recovery) reread(generation uint64, b []byte, off int64) error {
 }
 
 // header returns the header of the log of generation in b, from the first copy that
-// passes, and the crc field of the copy at 0 that the first frame links to.
-func (r *Recovery) header(b []byte, db, generation uint64) (log.Header, uint32, bool) {
+// passes. Its CRC is the crc that the first frame links to.
+func header(b []byte, db, generation uint64) (log.Header, bool) {
 	if len(b) < log.FramesStart {
-		return log.Header{}, 0, false
+		return log.Header{}, false
 	}
 	for _, off := range []uint64{0, log.HeaderCopy} {
 		h, err := log.DecodeHeader(b[off:], db, generation, off)
 		if err != nil {
 			continue
 		}
-		return h, h.CRC(), true
+		return h, true
 	}
-	return log.Header{}, 0, false
+	return log.Header{}, false
 }
 
 // verifiedHeader is header with the second read of the header copies of the rule that a
@@ -619,18 +616,18 @@ func (r *Recovery) header(b []byte, db, generation uint64) (log.Header, uint32, 
 func (r *Recovery) verifiedHeader(
 	b []byte,
 	db, generation uint64,
-) (log.Header, uint32, bool, error) {
-	if h, crc, ok := r.header(b, db, generation); ok {
-		return h, crc, true, nil
+) (log.Header, bool, error) {
+	if h, ok := header(b, db, generation); ok {
+		return h, true, nil
 	}
 	if len(b) < log.FramesStart {
-		return log.Header{}, 0, false, nil
+		return log.Header{}, false, nil
 	}
 	if err := r.reread(generation, b[:log.FramesStart], 0); err != nil {
-		return log.Header{}, 0, false, err
+		return log.Header{}, false, err
 	}
-	h, crc, ok := r.header(b, db, generation)
-	return h, crc, ok, nil
+	h, ok := header(b, db, generation)
+	return h, ok, nil
 }
 
 // readHeader reads the header of the log of generation from its file, and reads it
@@ -640,8 +637,7 @@ func (r *Recovery) readHeader(db, generation uint64) (log.Header, bool, error) {
 	if err := r.reread(generation, b, 0); err != nil {
 		return log.Header{}, false, err
 	}
-	h, _, ok, err := r.verifiedHeader(b, db, generation)
-	return h, ok, err
+	return r.verifiedHeader(b, db, generation)
 }
 
 // frameAt returns the frame at off of v when it is valid: its magic, bounds, and check
@@ -688,7 +684,7 @@ func (r *Recovery) nextFrame(v *logBytes, end int64, sequence uint64, prev uint3
 	bool,
 	error,
 ) {
-	starts := []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)}
+	starts := []int64{end, log.NextBlock(end)}
 	if starts[1] == end {
 		starts = starts[:1]
 	}
@@ -710,56 +706,56 @@ func (r *Recovery) nextFrame(v *logBytes, end int64, sequence uint64, prev uint3
 	return 0, log.Frame{}, false, nil
 }
 
-// openHead opens the log of the head, and returns it with its header and the crc that
-// its first frame links to. It returns false for the log 1 of a new database whose
-// headers a crash tore, which holds no entry.
-func (r *Recovery) openHead() (*logBytes, log.Header, uint32, bool, error) {
+// openHead opens the log of the head, and returns it with the crc that its first frame
+// links to. It sets r.First to the sequence of its header. It returns false for the log
+// 1 of a new database whose headers a crash tore, which holds no entry.
+func (r *Recovery) openHead() (*logBytes, uint32, bool, error) {
 	r.Gen = r.Head.Generation
 	v, ok, err := r.openLog(r.Gen)
 	if err != nil {
-		return nil, log.Header{}, 0, false, err
+		return nil, 0, false, err
 	}
 	if !ok {
-		return nil, log.Header{}, 0, false, errors.Wrapf(
+		return nil, 0, false, errors.Wrapf(
 			place.ErrCorrupt,
 			"log %d of the head is missing",
 			r.Gen,
 		)
 	}
-	h, prev, ok, err := r.headOf(v)
+	prev, ok, err := r.headOf(v)
 	if err != nil || !ok {
-		return nil, log.Header{}, 0, false, errors.Join(err, v.close())
+		return nil, 0, false, errors.Join(err, v.close())
 	}
-	return v, h, prev, true, nil
+	return v, prev, true, nil
 }
 
 // headOf checks the header of v, the log of the head.
-func (r *Recovery) headOf(v *logBytes) (log.Header, uint32, bool, error) {
+func (r *Recovery) headOf(v *logBytes) (uint32, bool, error) {
 	r.size = v.size
 	b, err := v.bytes(0, log.FramesStart)
 	if err != nil {
-		return log.Header{}, 0, false, err
+		return 0, false, err
 	}
-	h, prev, ok, err := r.verifiedHeader(b, r.DB, r.Gen)
+	h, ok, err := r.verifiedHeader(b, r.DB, r.Gen)
 	if err != nil {
-		return log.Header{}, 0, false, err
+		return 0, false, err
 	}
 	if !ok {
 		fresh, err := r.fresh1(v)
 		if err != nil || fresh {
-			return log.Header{}, 0, false, err
+			return 0, false, err
 		}
-		return log.Header{}, 0, false, errors.Wrapf(
+		return 0, false, errors.Wrapf(
 			place.ErrCorrupt,
 			"no header of log %d passes",
 			r.Gen,
 		)
 	}
 	if err = checkLength(h, v.size); err != nil {
-		return log.Header{}, 0, false, err
+		return 0, false, err
 	}
 	r.First, r.logHeader = h.Sequence, h
-	return h, prev, true, nil
+	return h.CRC(), true, nil
 }
 
 // Replay applies every entry of the logs after the head to replay, in log order, and
@@ -768,14 +764,14 @@ func (r *Recovery) headOf(v *logBytes) (log.Header, uint32, bool, error) {
 func (r *Recovery) Replay(
 	apply func(sequence uint64, records []log.Record) error,
 ) (err error) {
-	v, h, prev, ok, err := r.openHead()
+	v, prev, ok, err := r.openHead()
 	if err != nil || !ok {
 		return err
 	}
 	defer func() { err = errors.Join(err, v.close()) }()
 	var (
 		next     *logBytes
-		sequence = h.Sequence
+		sequence = r.First
 		end      = int64(log.FramesStart)
 	)
 	for {
@@ -870,7 +866,7 @@ func (r *Recovery) goesOn(
 	if err != nil {
 		return 0, false, err
 	}
-	h, crc, passes, err := r.verifiedHeader(b, r.DB, next.gen)
+	h, passes, err := r.verifiedHeader(b, r.DB, next.gen)
 	switch {
 	case err != nil:
 		return 0, false, err
@@ -882,7 +878,7 @@ func (r *Recovery) goesOn(
 		r.First, r.logHeader, r.size = h.Sequence, h, next.size
 		// The offset of last is in the log before, where its frame is durable.
 		r.last = r.last[:0]
-		return crc, true, nil
+		return h.CRC(), true, nil
 	case passes:
 		return 0, false, errors.Wrapf(
 			place.ErrCorrupt,
@@ -1099,12 +1095,7 @@ var ErrRestartSize = errors.New("restart frame does not fit")
 // the tails: the last valid frame is a clean mark, and the newest log has room for the
 // next one.
 func (r *Recovery) StoppedClean() bool {
-	return r.clean && r.frameStart()+log.FrameHeaderSize <= r.size
-}
-
-// frameStart returns the offset of the first whole block after the last valid frame.
-func (r *Recovery) frameStart() int64 {
-	return (r.Pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
+	return r.clean && log.NextBlock(r.Pos.End)+log.FrameHeaderSize <= r.size
 }
 
 // Restart writes and syncs the first frame after an open. A plain mark after a clean
@@ -1112,7 +1103,7 @@ func (r *Recovery) frameStart() int64 {
 // and Restart, even after a retry in a new log.
 func (r *Recovery) Restart(records []log.Record) error {
 	frame := log.Frame{Sequence: r.Pos.Sequence, PrevCRC: r.Pos.PrevCRC}
-	start := r.frameStart()
+	start := log.NextBlock(r.Pos.End)
 	if len(records) > 0 {
 		var e log.Entry
 		for _, rec := range records {
@@ -1230,16 +1221,19 @@ func StateConfig(cfg *RootConfig) state.Config {
 	return state.Config{
 		Versions: set.New[uint16](
 			0, segment.RawVersion, segment.ProgressionVersion, segment.KeyframeVersion,
+			segment.PackedVersion,
 		),
 		Version:    segment.VersionOf,
 		Threshold:  cfg.Threshold,
 		Block:      segment.BlockSize,
+		Packable:   segment.Packable,
+		MaxPacked:  segment.MaxPackedSize,
 		EntryLimit: log.EntryLimitAt(cfg.LogDeleteReserve),
 		Executor:   cfg.Steps,
 		Bounds:     state.Bounds{Length: int64(cfg.FileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(cfg.Clock.Now()) },
 
-		Version0Rewritable: cfg.Version0Room != nil,
+		Version0Rewritable: cfg.Version0Rewritable,
 	}
 }
 
@@ -1247,12 +1241,12 @@ func StateConfig(cfg *RootConfig) state.Config {
 // and draws the identity of a new database.
 func (r *Recovery) Create(cfg *RootConfig) error {
 	for _, g := range r.Heads {
-		if err := cfg.FS.Remove(checkpoint.Name(g)); err != nil {
+		if err := xfs.Remove(cfg.FS, checkpoint.Name(g)); err != nil {
 			return err
 		}
 	}
 	for _, g := range r.logs {
-		if err := cfg.FS.Remove(log.Name(g)); err != nil {
+		if err := xfs.Remove(cfg.FS, log.Name(g)); err != nil {
 			return err
 		}
 	}

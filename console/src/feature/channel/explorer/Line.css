@@ -42,14 +42,6 @@
     min-width: 0;
 }
 
-/* A fixed width, so a live value that gains a digit never moves the chips. */
-.console-channel-explorer__value {
-    display: block;
-    flex-shrink: 0;
-    width: 10rem;
-    text-align: right;
-}
-
 @container view-frame (width < 40rem) {
     .console-channel-explorer__value {
         display: none;

@@ -81,6 +81,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// QueueSize is the count of messages that the queue of one read task holds
 	// before it drops the oldest.
@@ -113,7 +116,7 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	ReconnectInterval time.Duration
-	// NewClient builds the client of each connection of a read, write, or edge task.
+	// NewClient builds the client of each connection of a task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
 	NewClient func(*paho.ClientOptions) paho.Client
@@ -605,11 +608,11 @@ func (s *readSource) addEntry(
 		if entry.Disabled {
 			return nil
 		}
-		ch, converter, err := c.BindTag(tagOf(i, entry))
+		bound, err := c.BindTag(tagOf(i, entry))
 		if err != nil {
 			return err
 		}
-		tag, err := newReadTag(entry, ch, converter)
+		tag, err := newReadTag(entry, bound)
 		if err != nil {
 			return err
 		}
@@ -620,7 +623,10 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.tags[tag.tagID] = tag
-		w.add(channel.Keys{tag.channel}, tag.timeKey())
+		w.add(tag.timed(), tag.timeKey())
+		if tag.raw != nil && tag.raw.virtual {
+			w.add(channel.Keys{tag.raw.channel}, 0)
+		}
 		return nil
 	case nil:
 		return validate.PathedError(
@@ -718,7 +724,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 				return nil, nil, validate.PathedError(
 					validate.Errorf(
 						"target %s: command channel %s does not exist. Create it, "+
-							"then set its key",
+							"then set its key.",
 						target.Tag, c.Name,
 					),
 					"targets", strconv.Itoa(i), "command", "name",
@@ -739,7 +745,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		return nil, nil, validate.PathedError(
 			validate.Errorf(
 				"no enabled target of the task has a command channel. Give a "+
-					"target a command channel, or configure the task from the Console",
+					"target a command channel, or configure the task from the Console.",
 			),
 			"targets",
 		)
@@ -925,6 +931,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 			brokers:          f.brokers,
 			rack:             *t.Rack,
 			operationTimeout: f.cfg.OperationTimeout,
+			newClient:        f.cfg.NewClient,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,

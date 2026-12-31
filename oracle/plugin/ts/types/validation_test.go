@@ -10,6 +10,8 @@
 package types_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/ts/types"
@@ -1234,6 +1236,73 @@ var _ = Describe("Validation Rules", func() {
 			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,
 			`Math.max(v.channels.length, 1) <= 100`,
 		)
+	})
+
+	It("Should fit absent defaults to an lte rule and export its check", func() {
+		source := `
+			@ts output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+
+			Other struct extends Base {
+				name string
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`streamRate: z.number().default(5),
+}).check(zod.fitDefaults("streamRate", "sampleRate"));`,
+			"const childZSchema = baseZ\n  .safeExtend({",
+			"const otherZSchema = baseZ\n  .extend({",
+			`export const validateBaseStreamRate = zod.atMost("streamRate", "sampleRate", `+
+				`"Stream rate must be less than or equal to the sample rate");`,
+		).
+			ToNotContain(".omit(")
+		content := string(resp.Files[0].Content)
+		Expect(strings.Count(content, "zod.fitDefaults(")).To(Equal(1))
+		Expect(strings.Count(content, "zod.atMost(")).To(Equal(1))
+	})
+
+	It("Should let a union variant override a field of a refined base", func() {
+		source := `
+			@ts output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Payload struct {
+				name string
+			}
+
+			Choice union on type extends Base {
+				fast {
+					sample_rate float64 = 50
+				}
+				named Payload
+			}
+
+			Plain union on type {
+				first {
+					sample_rate float64 = 50
+				}
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			"const fastChoiceZSchema = baseZ.safeExtend({",
+			"const namedChoiceZSchema = baseZ.safeExtend(payloadZ.shape).safeExtend({",
+			"const firstPlainZSchema = z.object({",
+		).ToNotContain("baseZ.extend(")
 	})
 
 	Describe("Restated fields", func() {

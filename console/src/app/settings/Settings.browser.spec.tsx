@@ -68,7 +68,8 @@ describe("Settings", () => {
   it("should open the page of each section", async () => {
     await renderSettings();
     const sections = ["Profile", "API keys", "Appearance", "Storage", "About"];
-    for (const name of [...sections, "Users", "Secrets", "Certificates", "License"]) {
+    const ofCore = ["Disk space", "Users", "Secrets", "Certificates", "License"];
+    for (const name of [...sections, ...ofCore]) {
       fireEvent.click(await screen.findByRole("menuitem", { name }));
       expect(await screen.findByRole("heading", { name })).toBeTruthy();
     }
@@ -77,7 +78,7 @@ describe("Settings", () => {
   it("should hide the sections that a user cannot use", async () => {
     await renderSettings(await createLimitedClient());
     expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
-    for (const name of ["License", "Users", "Secrets", "Certificates"])
+    for (const name of ["License", "Disk space", "Users", "Secrets", "Certificates"])
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
   });
 
@@ -153,7 +154,10 @@ describe("Settings", () => {
     }
   });
 
-  it("should show the License page when Show license info runs", async () => {
+  it.each([
+    ["License", "Show license info"],
+    ["Disk space", "Show disk space"],
+  ])("should show the %s page when %s runs", async (section, command) => {
     const existing = await createServerPanel(client, {
       variant: "leaf",
       tabs: [{ variant: "view", key: uuid.create(), type: "other" }],
@@ -172,12 +176,15 @@ describe("Settings", () => {
       store,
     });
     await openCommandPalette();
-    await selectCommand("Show license info");
-    expect(await screen.findByRole("heading", { name: "License" })).toBeTruthy();
+    await selectCommand(command);
+    expect(await screen.findByRole("heading", { name: section })).toBeTruthy();
   });
 
-  it("should withhold Show license info without a license grant", async () => {
-    const gate = findCommand(Settings.COMMANDS, "Show license info").useVisible;
+  it.each([
+    ["Show license info", "a license grant"],
+    ["Show disk space", "a grant to read samples"],
+  ])("should withhold %s without %s", async (command) => {
+    const gate = findCommand(Settings.COMMANDS, command).useVisible;
     assertDefined(gate);
     // The user grant resolves through the same query, so the gate has answered too.
     const { result } = await renderHookWithConsole(

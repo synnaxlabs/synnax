@@ -60,10 +60,7 @@ func (r Reader) Behind(
 		return nil, err
 	}
 	var (
-		h = history{
-			store:   r.store(ctx),
-			commits: make(map[plumbing.Hash]*object.Commit),
-		}
+		h         = r.history(ctx)
 		distances = make([]Distance, len(folders))
 		open      []*search
 		atHead    = h.root(tip)
@@ -104,6 +101,35 @@ func (r Reader) Behind(
 	return distances, nil
 }
 
+// Version returns a hash of the entries of f that count. Two folders with the same
+// files have the same version. It is empty when the commit has no such folder, or when
+// no entry of the folder counts. It returns an error wrapping query.ErrNotFound when
+// the repository does not hold the commit, or a folder that Version has to read.
+func (r Reader) Version(ctx context.Context, f Folder) (Hash, error) {
+	c, err := r.commit(ctx, f.Commit)
+	if err != nil {
+		return "", err
+	}
+	v, err := r.store(ctx).root(c).version(f, version{})
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		// A fetch stores a commit before its files, and it can stop in between.
+		return "", errors.Wrapf(
+			query.ErrNotFound,
+			"the repository does not hold each folder of %s",
+			f.Commit,
+		)
+	} else if err != nil {
+		return "", err
+	}
+	if v.counted.IsZero() || v.counted == emptyTree {
+		return "", nil
+	}
+	return v.counted.String(), nil
+}
+
+// emptyTree is the hash of a tree with no entry.
+var emptyTree = plumbing.ComputeHash(plumbing.TreeObject, nil)
+
 // search looks for the last commit of a branch that held the version of a folder.
 type search struct {
 	folder   Folder
@@ -121,6 +147,13 @@ type search struct {
 type history struct {
 	store
 	commits map[plumbing.Hash]*object.Commit
+}
+
+func (r Reader) history(ctx context.Context) history {
+	return history{
+		store:   r.store(ctx),
+		commits: make(map[plumbing.Hash]*object.Commit),
+	}
 }
 
 func (h history) commit(hash plumbing.Hash) (*object.Commit, error) {

@@ -27,16 +27,17 @@ import (
 )
 
 const (
-	// attempts is how often a fetch starts again when the branch or the remote changes
-	// while it downloads.
+	// attempts is how often a fetch or a push tries when the branch or the remote
+	// changes meanwhile.
 	attempts = 3
 	// batchObjects and batchSize bound one transaction, because each one stops every
-	// other write to the metadata of the Core.
+	// other write to the metadata of the Core. Only the one with the commits is larger.
 	batchObjects = 500
 	batchSize    = 4 * telem.Megabyte
 )
 
-// fetcher follows the remote. Only the goroutine of Service.Run uses it.
+// fetcher fetches the remote. It is not safe for concurrent use, so Service.Run, each
+// push, and each call of Service.FetchCommits have their own.
 type fetcher struct {
 	*Service
 	token   cachedToken
@@ -92,7 +93,11 @@ func (f *fetcher) fetch(ctx context.Context) error {
 	)
 	for range attempts {
 		if t, exists, err = f.read(ctx); err == nil && exists {
-			head, err = f.update(ctx, t)
+			client, closeClient := f.newClient(t)
+			if head, err = f.update(ctx, client, t); err == nil {
+				f.updateExpiry(ctx, client, t)
+			}
+			closeClient()
 		}
 		if !errors.Is(err, git.ErrMoved) {
 			break
@@ -111,21 +116,31 @@ func (f *fetcher) fetch(ctx context.Context) error {
 	return f.writeStatus(ctx, t.remote, f.newStatus(t.remote, head, err))
 }
 
+// newClient returns a client for the host of t, or nil for a remote over SSH, and a
+// function that closes its connections.
+func (s *Service) newClient(t target) (client *http.Client, closeClient func()) {
+	if t.tls == nil {
+		return nil, func() {}
+	}
+	client = host.NewClient(t.tls, host.Dialer{Silence: s.cfg.Silence})
+	return client, client.CloseIdleConnections
+}
+
 // update fetches the remote of t once. It returns the commit that the branch holds now,
 // or none for a repository with no commit, and git.ErrMoved when another write moved
 // the branch or changed the remote.
-func (f *fetcher) update(ctx context.Context, t target) (head git.Hash, err error) {
-	var client *http.Client
-	if t.tls != nil {
-		client = host.NewClient(t.tls, host.Dialer{Silence: f.cfg.Silence})
-		defer client.CloseIdleConnections()
-	}
-	session, err := f.connect(ctx, client, t)
+func (f *fetcher) update(
+	ctx context.Context,
+	client *http.Client,
+	t target,
+) (head git.Hash, err error) {
+	session, err := f.connect(
+		ctx, client, t, host.Read, host.OpenSSH, host.OpenHTTPS,
+	)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Combine(err, session.Close()) }()
-	f.updateExpiry(ctx, client, t)
 	if head, err = session.Head(t.remote.Branch); err != nil || head == "" ||
 		head == t.head {
 		return head, err
@@ -139,7 +154,10 @@ func (f *fetcher) update(ctx context.Context, t target) (head git.Hash, err erro
 		}
 		return "", err
 	}
-	return head, f.follow(ctx, t, head)
+	if err = f.follow(ctx, t, head); err != nil {
+		return "", err
+	}
+	return head, nil
 }
 
 // download stores the objects that head reaches and that the Core lacks.
@@ -212,10 +230,12 @@ func (f *fetcher) haves(ctx context.Context) ([]git.Hash, error) {
 	return haves, nil
 }
 
+// store stores the objects of p in parts. The commits go last, in one transaction, so
+// the Core never holds a commit without everything that it reaches.
 func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 	var (
-		batch []plumbing.EncodedObject
-		size  telem.Size
+		batch, commits []plumbing.EncodedObject
+		size           telem.Size
 	)
 	write := func() error {
 		defer func() { batch, size = batch[:0], 0 }()
@@ -227,6 +247,10 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 		if err != nil {
 			return err
 		}
+		if o.Type() == plumbing.CommitObject {
+			commits = append(commits, o)
+			continue
+		}
 		batch = append(batch, o)
 		size += telem.Size(o.Size())
 		if len(batch) < batchObjects && size < batchSize {
@@ -236,23 +260,64 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 			return err
 		}
 	}
+	batch = append(batch, commits...)
 	return write()
 }
 
 // follow moves the branch to head when the remote is still the one of t.
 func (f *fetcher) follow(ctx context.Context, t target, head git.Hash) error {
+	pushed, err := f.pushed(ctx, t, head)
+	if err != nil {
+		return err
+	}
 	return f.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		var now Remote
-		err := f.NewRetrieve().Where(MatchKeys(t.remote.Key)).Entry(&now).Exec(ctx, tx)
-		if errors.Is(err, query.ErrNotFound) {
-			return git.ErrMoved
-		}
+		now, err := f.current(ctx, tx, t.remote.Key)
 		if err != nil {
 			return err
 		}
 		if now.URL != t.remote.URL || now.Branch != t.remote.Branch {
 			return git.ErrMoved
 		}
-		return f.cfg.Git.NewWriter(tx).Follow(ctx, t.remote.Branch, t.head, head)
+		w := f.cfg.Git.NewWriter(tx)
+		if err = w.Follow(ctx, t.remote.Branch, t.head, head); err != nil ||
+			pushed == "" {
+			return err
+		}
+		return w.Reset(ctx, t.remote.Branch, pushed, head)
 	})
+}
+
+// pushed returns the commit of the Core's own branch when head holds it and the branch
+// would not follow by itself, as when the Core stopped before it stored a push.
+func (f *fetcher) pushed(
+	ctx context.Context,
+	t target,
+	head git.Hash,
+) (git.Hash, error) {
+	r := f.cfg.Git.NewReader(f.cfg.DB)
+	own, err := r.Head(ctx, t.remote.Branch)
+	if errors.Is(err, query.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil || own == t.head {
+		return "", err
+	}
+	base, err := r.MergeBase(ctx, own, head)
+	if err != nil || base != own {
+		return "", err
+	}
+	return own, nil
+}
+
+// current returns the remote under key as tx sees it, or none after a delete.
+func (s *Service) current(
+	ctx context.Context,
+	tx gorp.Tx,
+	key Key,
+) (r Remote, err error) {
+	err = s.NewRetrieve().Where(MatchKeys(key)).Entry(&r).Exec(ctx, tx)
+	if errors.Is(err, query.ErrNotFound) {
+		return Remote{}, nil
+	}
+	return r, err
 }

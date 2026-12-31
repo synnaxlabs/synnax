@@ -36,19 +36,12 @@ var _ = Describe("Go PB Plugin", func() {
 		pbPlugin = pb.New(pb.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("go/pb"))
-		})
-
-		It("Should filter on pb domain", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"pb"}))
-		})
-
-		It("Should require go/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"go/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"go/pb",
+		[]string{"pb"},
+		[]string{"go/types", "pb/types"},
+	)
 
 	Describe("Generate", func() {
 		It("Should translate the recursive Where of a filter", func() {
@@ -329,6 +322,46 @@ var _ = Describe("Go PB Plugin", func() {
 						"inner, err := BodyFromPB(v.ScramSha_256)",
 					)
 			})
+
+			It(
+				"Should add an underscore to a name that protoc-gen-go reserves",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Body struct {
+						r float64
+					}
+
+					Auth union on mechanism {
+						marshal       Body
+						proto_reflect Body
+					}
+
+					Thing struct {
+						reset      uint32
+						descriptor string
+						name       string
+						auth       Auth
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"Reset_: r.Reset,",
+							"r.Reset = pb.Reset_",
+							"Descriptor_: r.Descriptor,",
+							"r.Descriptor = pb.Descriptor_",
+							"Name: r.Name,",
+							"pb.Variant = &Auth_Marshal_{Marshal_: inner}",
+							"case *Auth_Marshal_:",
+							"inner, err := BodyFromPB(v.Marshal_)",
+							"pb.Variant = &Auth_ProtoReflect{ProtoReflect: inner}",
+							"inner, err := BodyFromPB(v.ProtoReflect)",
+						)
+				},
+			)
 		})
 
 		Context("union translation", func() {
@@ -1212,6 +1245,29 @@ var _ = Describe("Go PB Plugin", func() {
 				ToNotContain("StageToDO")
 		})
 
+		It("Should use the translator of an enum that has another output", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Request struct {
+					level Level?
+
+					@go output "core/pkg/api/thing"
+				}
+				Thing struct {
+					level Level
+				}
+			`, "thing", loader, pbPlugin)
+			ExpectContent(resp, "core/pkg/api/thing/pb/translator.gen.go").
+				ToContain("thingpb.LevelToPB(*r.Level)", "thingpb.LevelFromPB(*pb.Level)").
+				ToNotContain("func LevelToPB(")
+		})
+
 		It("Should preserve enum declaration order", func() {
 			source := `
 					@go output "core/status"
@@ -1663,6 +1719,70 @@ var _ = Describe("Go PB Plugin", func() {
 						ToNotContain("StopList")
 				},
 			)
+
+			Context("two pb packages with the same namespace", func() {
+				BeforeEach(func() {
+					loader.Add("schemas/x/color", `
+					@go output "x/go/color"
+					@pb
+
+					Color struct {
+						r uint8
+					}
+				`)
+					loader.Add("schemas/synnax/color", `
+					@go output "core/pkg/service/color"
+					@pb
+
+					Stop struct {
+						position float64
+					}
+				`)
+				})
+
+				It("Should import each pb package under its own alias", func() {
+					resp := MustGenerate(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+
+					@go output "core/pkg/service/vis"
+					@pb
+
+					Gradient struct {
+						key   uint32
+						color color.Color
+						stop  color.Stop
+					}
+				`, "vis", loader, pbPlugin)
+					ExpectContent(resp, "core/pkg/service/vis/pb/translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							`colorpb "github.com/synnaxlabs/synnax/x/go/color/pb"`,
+							`servicecolorpb "github.com/synnaxlabs/synnax/core/pkg/service/color/pb"`,
+							"colorpb.ColorToPB(r.Color)",
+							"servicecolorpb.StopToPB(r.Stop)",
+							"servicecolorpb.StopFromPB(pb.Stop)",
+						)
+				})
+
+				It("Should refuse two Go packages that take the same alias", func() {
+					req := MustGenerateRequest(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+
+					@go output "core/pkg/service/vis"
+					@pb
+
+					Gradient struct {
+						key    uint32
+						colors map<string, color.Color>
+						stops  map<string, color.Stop>
+					}
+				`, "vis", loader)
+					Expect(pbPlugin.Generate(req)).Error().
+						To(MatchError(ContainSubstring("import alias conflicts")))
+				})
+			})
 
 			It(
 				"Should call a hand-written translator without an error",
@@ -2991,6 +3111,8 @@ var _ = Describe("Go PB Plugin", func() {
 					@pb
 
 					Key uint32
+					Small uint8
+					Name string
 					Port = uint16
 					Doc record
 
@@ -3050,6 +3172,46 @@ var _ = Describe("Go PB Plugin", func() {
 				"pb.Items = make(map[uint32]uint32",
 				"pb.Items[k] = uint32(v)",
 				"r.Items[k] = test.Key(v)",
+			),
+			Entry("a distinct key with a direct value", "items map<Key, string>",
+				"pb.Items = make(map[uint32]string",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[test.Key]string",
+				"key := test.Key(k)",
+				"r.Items[key] = v",
+			),
+			Entry("a narrow distinct key", "items map<Small, uint32>",
+				"pb.Items = make(map[uint32]uint32",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[test.Small]uint32",
+				"key, err := xpb.Narrow[test.Small](k)",
+				"r.Items[key] = v",
+			),
+			Entry("a distinct key with a struct value", "items map<Key, Pair>",
+				"pb.Items = make(map[uint32]*Pair",
+				"pb.Items[uint32(k)] = converted",
+				"r.Items = make(map[test.Key]test.Pair",
+				"key := test.Key(k)",
+				"r.Items[key] = converted",
+			),
+			Entry("a distinct key with a bytes value", "items map<Key, bytes>",
+				"pb.Items = make(map[uint32][]byte",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[test.Key][]byte",
+				"key := test.Key(k)",
+			),
+			Entry("a narrow key with a bytes value", "items map<uint8, bytes>",
+				"pb.Items = make(map[uint32][]byte",
+				"pb.Items[uint32(k)] = v",
+				"r.Items = make(map[uint8][]byte",
+				"key, err := xpb.Narrow[uint8](k)",
+			),
+			Entry("a distinct string key", "items map<Name, Key>",
+				"pb.Items = make(map[string]uint32",
+				"pb.Items[string(k)] = uint32(v)",
+				"r.Items = make(map[test.Name]test.Key",
+				"key := test.Name(k)",
+				"r.Items[key] = test.Key(v)",
 			),
 		)
 
@@ -3112,6 +3274,81 @@ var _ = Describe("Go PB Plugin", func() {
 			resp := MustGenerate(source, "test", loader, pbPlugin)
 			ExpectContent(resp, "translator.gen.go").ToNotContain("record(v)")
 		})
+
+		DescribeTable(
+			"Should convert each element that proto holds as a Struct or as bytes",
+			func(field string, expected ...string) {
+				source := `
+					@go output "core/test"
+					@pb
+
+					Doc record
+					Blob bytes
+					Val any
+
+					Test struct {
+						` + field + `
+					}
+				`
+				resp := MustGenerate(source, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(expected...)
+			},
+			Entry("a list of a distinct record", "items Doc[]",
+				"lo.MapErr(r.Items, func(v test.Doc, _ int) (*structpb.Struct, error) "+
+					"{ return structpb.NewStruct(v) })",
+				"lo.Map(pb.Items, func(v *structpb.Struct, _ int) test.Doc "+
+					"{ return test.Doc(v.AsMap()) })",
+			),
+			Entry("a list of a distinct bytes", "items Blob[]",
+				"lo.Map(r.Items, func(v test.Blob, _ int) []byte { return v })",
+				"lo.Map(pb.Items, func(v []byte, _ int) test.Blob "+
+					"{ return test.Blob(v) })",
+			),
+			Entry("a list of a distinct any", "items Val[]",
+				"lo.MapErr(r.Items, func(v test.Val, _ int) ([]byte, error) "+
+					"{ return json.Marshal(v) })",
+				"lo.Map(pb.Items, func(v []byte, _ int) test.Val { return test.Val("+
+					"func() (a any) { _ = json.Unmarshal(v, &a); return a }()) })",
+			),
+			Entry("a list of any", "items any[]",
+				"lo.MapErr(r.Items, func(v any, _ int) ([]byte, error) "+
+					"{ return json.Marshal(v) })",
+				"lo.Map(pb.Items, func(v []byte, _ int) any "+
+					"{ return func() (a any) { _ = json.Unmarshal(v, &a); return a }() })",
+			),
+			Entry("an optional list of a distinct record", "items Doc[]?",
+				"pb.Items = &DocList{Values: vals}",
+				"r.Items = xpb.ListValues(lo.Map(pb.Items.Values, "+
+					"func(v *structpb.Struct, _ int) test.Doc "+
+					"{ return test.Doc(v.AsMap()) }))",
+			),
+			Entry("a map value of a distinct record", "items map<uint32, Doc>",
+				"pb.Items = make(map[uint32]*structpb.Struct",
+				"converted, err := structpb.NewStruct(v)",
+				"r.Items = make(map[uint32]test.Doc",
+				"r.Items[k] = test.Doc(v.AsMap())",
+			),
+			Entry("a map value of a distinct bytes", "items map<string, Blob>",
+				"pb.Items = make(map[string][]byte",
+				"pb.Items[k] = v",
+				"r.Items = make(map[string]test.Blob",
+				"r.Items[k] = test.Blob(v)",
+			),
+			Entry("a map value of a distinct any", "items map<string, Val>",
+				"pb.Items = make(map[string][]byte",
+				"converted, err := json.Marshal(v)",
+				"r.Items[k] = test.Val("+
+					"func() (a any) { _ = json.Unmarshal(v, &a); return a }())",
+			),
+			Entry("a map value of any", "items map<string, any>",
+				"pb.Items = make(map[string][]byte",
+				"converted, err := json.Marshal(v)",
+				"r.Items = make(map[string]any",
+				"r.Items[k] = func() (a any) { _ = json.Unmarshal(v, &a); return a }()",
+			),
+		)
 
 		Context("any field conversion", func() {
 			It("Should handle any fields with json.Marshal", func() {
@@ -3708,6 +3945,36 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+
+			DescribeTable(
+				"Should translate an optional one as optional bytes",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+						@go output "core/crypto"
+						@pb
+
+						Hash uint8[32]
+
+						Digest struct {
+							`+field+`
+						}
+					`, "crypto", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(expected...).
+						ToNotContain("Uint8List", "HashList")
+				},
+				Entry("an inline array", "hash uint8[32]?",
+					"pb.Hash = r.Hash[:]",
+					"val := func() (a [32]uint8) { copy(a[:], pb.Hash); return a }()",
+					"r.Hash = &val",
+				),
+				Entry("a distinct type", "hash Hash?",
+					"pb.Hash = r.Hash.Bytes()",
+					"val := crypto.FromBytes(pb.Hash)",
+					"r.Hash = &val",
+				),
+			)
 		})
 
 		Context("delegation translator (distinct wrapping a struct)", func() {
@@ -3742,6 +4009,30 @@ var _ = Describe("Go PB Plugin", func() {
 							"ranger_pb.RangeFromPB",
 							"ts.TSRange(result)",
 						)
+				},
+			)
+
+			It(
+				"Should call the struct's own translators when it is in the same file",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"func WrappedToPB(\n\tr thing.Wrapped,\n) (*Pair, error) {",
+							"return PairToPB(thing.Pair(r))",
+							"result, err := PairFromPB(pb)",
+						).
+						ToNotContain("service/thing/pb\"", "_pb.")
 				},
 			)
 		})

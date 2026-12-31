@@ -15,8 +15,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -26,6 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -41,9 +46,7 @@ var _ = Describe("Service", func() {
 	createStored := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, node.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -424,9 +427,7 @@ var _ = Describe("Service", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, &ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -472,9 +473,7 @@ var _ = Describe("Service", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				Create(ctx, n.DB, cfg.Channel, &ch)
 				return ch
 			}
 			fast, slow := create(), create()
@@ -570,6 +569,54 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Control", func() {
+		It("Should return each state, and report each transfer until it disconnects",
+			func(ctx SpecContext) {
+				key := createStored(ctx).Key()
+				held := func() []framer.ControlState {
+					return lo.Filter(
+						framerSvc.ControlStates(),
+						func(s framer.ControlState, _ int) bool {
+							return s.Resource == key
+						},
+					)
+				}
+				open := func() *framer.Writer {
+					GinkgoHelper()
+					return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: testSubject,
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						Authorities:    []control.Authority{10},
+					}))
+				}
+				var updates []framer.ControlUpdate
+				disconnect := framerSvc.OnControlUpdate(
+					func(_ context.Context, u framer.ControlUpdate) {
+						updates = append(updates, u)
+					},
+				)
+				w := open()
+				Expect(held()).To(HaveExactElements(SatisfyAll(
+					HaveField("Subject.Name", testSubject.Name),
+					HaveField("Authority", control.Authority(10)),
+				)))
+				state := held()[0]
+				Expect(w.Close()).To(Succeed())
+				Expect(held()).To(BeEmpty())
+				disconnect()
+				Expect(open().Close()).To(Succeed())
+				Expect(updates).To(HaveExactElements(
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{To: &state},
+					)),
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{From: &state},
+					)),
+				))
+			})
+	})
+
 	Describe("OnHistoryChange", func() {
 		It("Should report a write before the newest samples until it disconnects",
 			func(ctx SpecContext) {
@@ -587,7 +634,9 @@ var _ = Describe("Service", func() {
 				write(ctx, ch, 5)
 				tr := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					framer.HistoryChange{Key: ch.Key(), TimeRange: tr},
+					framer.HistoryChange{
+						Key: ch.Key(), TimeRange: tr, Kind: framer.HistoryAdded,
+					},
 				))
 			})
 	})
@@ -721,6 +770,30 @@ var _ = Describe("Service", func() {
 			Expect(usage.TimeRanges).To(Equal(
 				[]telem.Size{all.Size + usage.Clocks.Size, 0},
 			))
+		})
+	})
+
+	Describe("DiskSpace", func() {
+		It("Should return the space of the disk of the samples", func(ctx SpecContext) {
+			store := DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
+			))
+			node := testutil.NewNode(
+				ctx,
+				distribution.LayerConfig{Storage: store.Layer},
+			)
+			l := MustOpenContext(layer.Open(ctx, node))
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
+				Size:    10 * telem.Gigabyte,
+				Free:    4 * telem.Gigabyte,
+				Reserve: 500 * telem.Megabyte,
+			}))
+		})
+
+		It("Should know no disk for samples in memory", func() {
+			_, ok := framerSvc.DiskSpace()
+			Expect(ok).To(BeFalse())
 		})
 	})
 })

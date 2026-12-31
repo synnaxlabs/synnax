@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { logix, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
 import { createController } from "@/feature/logix/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 
@@ -74,8 +73,6 @@ describe("Logix.Controller.useConnectModal", () => {
       rack: rack.key,
       address: { host: "plc.local" },
       path: "1,3",
-      reads: [],
-      writes: [],
     });
   });
 

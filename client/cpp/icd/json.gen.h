@@ -258,6 +258,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
         ),
         .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
         .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
+        .raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw"),
     };
 }
 
@@ -267,6 +268,7 @@ inline x::json::json ReadBinding::to_json() const {
     j["channel"] = this->channel;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 
@@ -278,6 +280,10 @@ inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
             "bindings",
             std::vector<ReadBinding>{}
         ),
+        .disabled_bindings = parser.field<std::vector<ReadBinding>>(
+            "disabled_bindings",
+            std::vector<ReadBinding>{}
+        ),
     };
 }
 
@@ -286,6 +292,7 @@ inline x::json::json ReadMessage::to_json() const {
     j["message"] = this->message.to_json();
     if (this->time.has_value()) j["time"] = this->time->to_json();
     j["bindings"] = x::json::to_array(this->bindings);
+    j["disabled_bindings"] = x::json::to_array(this->disabled_bindings);
     return j;
 }
 
@@ -304,14 +311,24 @@ inline x::json::json WriteBaseBinding::to_json() const {
 inline WriteMessage WriteMessage::parse(x::json::Parser parser) {
     return WriteMessage{
         .message = parser.field<MessageKey>("message"),
-        .bindings = [&] {
-            std::vector<WriteBinding> result;
-            if (parser.has("bindings"))
-                parser.iter("bindings", [&result](x::json::Parser &p) {
-                    result.push_back(parse_write_binding(p));
-                });
-            return result;
-        }(),
+        .bindings =
+            [&] {
+                std::vector<WriteBinding> result;
+                if (parser.has("bindings"))
+                    parser.iter("bindings", [&result](x::json::Parser &p) {
+                        result.push_back(parse_write_binding(p));
+                    });
+                return result;
+            }(),
+        .disabled_bindings =
+            [&] {
+                std::vector<WriteBinding> result;
+                if (parser.has("disabled_bindings"))
+                    parser.iter("disabled_bindings", [&result](x::json::Parser &p) {
+                        result.push_back(parse_write_binding(p));
+                    });
+                return result;
+            }(),
     };
 }
 
@@ -323,6 +340,12 @@ inline x::json::json WriteMessage::to_json() const {
         for (const auto &item: this->bindings)
             arr.push_back(::synnax::icd::to_json(item));
         j["bindings"] = arr;
+    }
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->disabled_bindings)
+            arr.push_back(::synnax::icd::to_json(item));
+        j["disabled_bindings"] = arr;
     }
     return j;
 }

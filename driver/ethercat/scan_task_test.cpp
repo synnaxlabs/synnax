@@ -184,7 +184,7 @@ protected:
                 .vendor_id = 0x1,
                 .product_code = 0x2,
                 .serial = 12345,
-                .name = "Test Module",
+                .name = " Test Module ",
                 .input_pdos = {
                     {.pdo_index = 0x1A00,
                      .index = 0x6000,
@@ -711,11 +711,11 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
 /// user knows.
 TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     const auto network = make_unique_name("Ethernet");
-    this->master->set_name(network);
+    this->master->set_name(network + " ");
     ASSERT_NIL(this->scanner->scan({.count = 1}));
     const auto m = this->master_on();
     EXPECT_EQ(m.name, network);
-    EXPECT_EQ(m.network_name, network);
+    EXPECT_EQ(m.network_name, network + " ");
     EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
@@ -887,6 +887,54 @@ TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
     EXPECT_EQ(this->slaves().size(), 2);
 }
 
+/// @brief it should save the slaves of the other masters when the Core refuses a
+/// master, and report the refusal.
+TEST_F(EtherCATScanTest, SavesTheSlavesBesideARefusedMaster) {
+    auto manager = std::make_unique<testutil::Manager>();
+    for (const auto *network: {"eth0", "bad interface"}) {
+        auto master = std::make_shared<testutil::Master>();
+        master->add_slave(identity(1, 0x2, 777, network));
+        manager->configure(network, master);
+    }
+    const auto pool = std::make_shared<engine::Pool>(
+        std::move(manager),
+        NO_SLAVE_CONFIGS
+    );
+    Scanner scanner(this->ctx, this->scan_task(), ScanTaskConfig{}, pool, NO_FILTER);
+    const auto err = scanner.scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("(" + std::to_string(this->rack.key) + ":bad interface)"),
+        std::string::npos
+    ) << err.data();
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should save the other slaves of a bus when the Core refuses a slave, and
+/// report the refusal.
+TEST_F(EtherCATScanStatusTest, SavesTheSlavesBesideARefusedSlave) {
+    auto refused = identity(2, 0x2, 777);
+    // The Core takes input PDOs from 0x1A00 to 0x1BFF only.
+    refused.input_pdos = {
+        {.pdo_index = 0x1000,
+         .index = 0x6000,
+         .sub_index = 1,
+         .bit_length = 16,
+         .is_input = true,
+         .data_type = x::telem::INT16_T}
+    };
+    this->master->add_slave(refused);
+    this->master->add_slave(identity(3, 0x2, 6789));
+    const auto err = this->scanner->scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("The Core refused to create Slave (1:2:777): "),
+        std::string::npos
+    ) << err.data();
+    EXPECT_EQ(this->slaves().size(), 2);
+}
+
 /// @brief it should save no new slave for a slave whose serial number read fails,
 /// discover the slaves again every sixth scan, and report the slave once two
 /// rediscoveries in a row fail to read it.
@@ -920,6 +968,65 @@ TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     EXPECT_EQ(s.key, stored.key);
     EXPECT_EQ(s.serial, 777U);
     EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should give the stored slave only to the slave that reads its serial
+/// number, when a slave of its model with an unread serial number takes its position.
+TEST_F(EtherCATScanStatusTest, GivesTheStoredSlaveToTheSlaveThatReadsItsSerial) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_NE(order.at(0), stored.key);
+    EXPECT_EQ(order.at(1), stored.key);
+    EXPECT_EQ(this->slave_at(2).serial, 777U);
+}
+
+/// @brief it should keep the stored slaves at their positions when a slave with an
+/// unread serial number and a slave that reads the serial number share a fixed serial
+/// number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAFixedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 777));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+}
+
+/// @brief it should keep the stored slaves at their positions when the master cleared
+/// the repeated serial number of the second slave, and the first slave has an unread
+/// serial number.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlavesOfAClearedSerialAtTheirPositions) {
+    this->master->replace_slave(1, identity(1, 0x2, 0));
+    this->master->set_starting(1, true);
+    this->master->add_slave(identity(2, 0x2, 777));
+    const auto first = this->store(identity(1, 0x2, 777));
+    const auto second = this->store(identity(2, 0x2, 0));
+    ASSERT_NIL(this->scanner->scan({.count = 1}));
+    const auto order = this->master_on().slaves;
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), first.key);
+    EXPECT_EQ(order.at(1), second.key);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
+    this->master->replace_slave(1, identity(1, 0x2, 777));
+    this->master->replace_slave(2, identity(2, 0x2, 0));
+    this->master->set_starting(1, false);
+    this->master->deactivate();
+    ASSERT_NIL(this->scanner->scan({.count = 2}));
+    const auto read = this->master_on().slaves;
+    ASSERT_EQ(read.size(), 2);
+    EXPECT_EQ(read.at(0), first.key);
+    EXPECT_EQ(read.at(1), second.key);
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slave_at(2).serial, 0U);
 }
 
 /// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
@@ -1202,6 +1309,20 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
         status.description,
         "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
         "in the object dictionary. The Driver tries again while no task uses the port."
+    );
+}
+
+/// @brief it should not add a second period to a failed settings read whose error ends
+/// with one.
+TEST_F(EtherCATScanStatusTest, FailedSettingsReadKeepsOnePeriod) {
+    this->master->fail_settings_read(
+        1,
+        "0x8050:00 counts 0 options. The count must be from 1 to 255."
+    );
+    EXPECT_EQ(
+        this->scan_status().description,
+        "Failed to read the settings: 0x8050:00 counts 0 options. The count must be "
+        "from 1 to 255. The Driver tries again while no task uses the port."
     );
 }
 
@@ -2387,7 +2508,8 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        this->stored().name + " is not on Ethernet 2. Check its power and cabling."
+        "Module " + this->stored().name +
+            " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

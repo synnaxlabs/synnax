@@ -125,6 +125,22 @@ var _ = Describe("Python aliases", func() {
 				ident Ident = 0
 			}
 		`, "ident: Ident = UUID(int=0)\n"),
+		Entry("a text default on an alias of a uuid", `
+			Panel struct {
+				key Key = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+			}
+		`, `key: Key = UUID("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01")`+"\n"),
+		Entry("a uuid key that a union literal sets", `
+			Ref union on type {
+				named { key Ident }
+			}
+			Panel struct {
+				ref Ref = {
+					type = "named",
+					key  = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+				}
+			}
+		`, `key=UUID("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01")`),
 		Entry("a zero element of an array default of a distinct type over a uuid", `
 			Panel struct {
 				idents Ident[] = [0]

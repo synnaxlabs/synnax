@@ -264,6 +264,19 @@ describe("sparkline", () => {
       });
     });
 
+    it("should draw one line through points that come as two series", () => {
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const whole = layoutOf({ average: createPoints(values) }).line;
+      const average = createPoints(values);
+      const split = ({ series: [s] }: MultiSeries): MultiSeries =>
+        new MultiSeries([s.slice(0, 4), s.slice(4)]);
+      const { source } = average;
+      source.time = split(source.time ?? new MultiSeries());
+      const [range, points] = source.value().data;
+      source.setValue([range, split(points)]);
+      expect(layoutOf({ average }).line).toEqual(whole);
+    });
+
     it("should keep an average that rounds past its pair inside the band", () => {
       const average = createPoints([10.0001]);
       const extremes = createPoints([9, 10], [0, 0]);
@@ -432,6 +445,15 @@ describe("sparkline", () => {
       ).toBeCloseTo(1);
     });
 
+    it("should take the last digit of an engineering number from its mantissa", () => {
+      // 12.00ᴇ3 to 12.05ᴇ3 moves by five of its last digits.
+      const thousands = Array.from({ length: 100 }, (_, i) => 12_000 + i * 0.5);
+      const average = createPoints(thousands);
+      expect(
+        heightOf(layoutOf({ average }, { precision: 2, notation: "engineering" })),
+      ).toBeCloseTo(1);
+    });
+
     it("should fit every line on one scale", () => {
       const others = [createPoints([100, 100, 100])];
       const layout = layoutOf({ average: createPoints([0, 1, 2]), others });
@@ -465,6 +487,26 @@ describe("sparkline", () => {
     it("should leave out a threshold far from the line", () => {
       const average = createPoints([1, 2, 3, 4]);
       expect(layoutOf({ average, state: { redline } }).bands).toHaveLength(0);
+    });
+
+    it.each([
+      ["to the bottom under a normal one", true],
+      ["from its threshold up with no normal one", false],
+    ])("should tint the lowest band %s", (_, normal) => {
+      const [low] = redline.bands;
+      const good = { ...low, key: "good", threshold: 170, normal };
+      const limits = { bands: [low, good], smooth: false };
+      const average = createPoints([140, 150, 160]);
+      const { bands, plot } = layoutOf({ average, state: { redline: limits } });
+      expect(bands[0].bottom >= box.bottom(plot)).toBe(normal);
+    });
+
+    it("should not reach the threshold of a band with no low end", () => {
+      const [high] = redline.bands;
+      const low = { ...high, key: "low", threshold: -50 };
+      const limits = { bands: [low, { ...high, normal: true }], smooth: false };
+      const { line, plot } = layoutOf({ average: ramp(), state: { redline: limits } });
+      expect(line?.[0][0].mean).toBeCloseTo(box.bottom(plot));
     });
 
     it("should blend the bands of a smooth redline from threshold to threshold", () => {

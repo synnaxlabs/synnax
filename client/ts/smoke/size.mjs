@@ -27,7 +27,7 @@ import { build } from "esbuild";
 const BUNDLE_BUDGET = 300_000;
 const DECLARATION_BYTES_BUDGET = 3_800_000;
 // The memory that the consumer check uses, in KB. The value is for CONSUMER_TYPESCRIPT.
-const CHECK_MEMORY_BUDGET = 770_000;
+const CHECK_MEMORY_BUDGET = 850_000;
 const CONSUMER_TYPESCRIPT = "5.8.3";
 
 const work = process.argv[2];

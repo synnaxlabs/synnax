@@ -66,6 +66,33 @@ describe("minMaxValZ", () => {
   });
 });
 
+describe("scaledZ", () => {
+  const customScale = { type: "linear", slope: 2, yIntercept: 0 };
+
+  it.each([
+    ["an analog input", ni.aiVoltageChannelZ, { type: "ai_voltage", port: 0 }],
+    ["a counter input", ni.ciFrequencyChannelZ, { type: "ci_frequency", port: 0 }],
+    ["an analog output", ni.aoVoltageChannelZ, { type: "ao_voltage", port: 0 }],
+  ])("should reject the replaced customScale key of %s", (_, schema, channel) => {
+    expect(schema.safeParse(channel).success).toBe(true);
+    const result = schema.safeParse({ ...channel, customScale });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["customScale"],
+        message:
+          "customScale was replaced by scale: create a scale with " +
+          "client.scales.create, and set scale to its key. The range is now in the " +
+          "unit of the port.",
+      }),
+    ]);
+  });
+
+  it("should read a scale of null as no scale", () => {
+    const channel = { type: "ai_voltage", port: 0, scale: null };
+    expect(ni.aiVoltageChannelZ.parse(channel).scale).toBeUndefined();
+  });
+});
+
 describe("schema types", () => {
   it("should infer the record type from a schema", () => {
     expectTypeOf<

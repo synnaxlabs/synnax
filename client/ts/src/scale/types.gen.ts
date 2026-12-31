@@ -12,6 +12,7 @@
 import { curve, filter, telem, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { channel } from "@/channel";
 import { project } from "@/project";
 import { resource } from "@/resource";
 
@@ -21,6 +22,20 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const rawReadingsZSchema = z.object({
+  /**
+   * channel is the channel that the raw readings are written to. Zero until it exists.
+   */
+  channel: channel.keyZ.default(0),
+});
+type RawReadingsZSchema = typeof rawReadingsZSchema;
+export interface RawReadingsZ extends RawReadingsZSchema {}
+/**
+ * RawReadings says where a task saves the raw readings of an input, before the scale
+ * and the tare.
+ */
+export const rawReadingsZ: RawReadingsZ = rawReadingsZSchema;
+export interface RawReadings extends z.infer<typeof rawReadingsZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -35,11 +50,11 @@ const scaleZSchema = z.object({
   key: keyZ.default(uuid.create),
   /** name is the name of the scale. */
   name: z.string().min(1, "Name is required"),
-  /** inputUnit is the unit of the readings that the scale takes, such as V. */
-  inputUnit: z.string().default(""),
-  /** outputUnit is the unit of the values that the scale gives, such as psi. */
-  outputUnit: z.string().default(""),
-  /** curve turns a reading into a value. */
+  /** rawUnit is the unit of the raw readings that the scale takes, such as V. */
+  rawUnit: z.string().default(""),
+  /** scaledUnit is the unit of the scaled values that the scale gives, such as psi. */
+  scaledUnit: z.string().default(""),
+  /** curve turns a raw reading into a scaled value. */
   curve: curve.curveZ,
   /** serialNumber is the serial number of the sensor. Empty when it has none. */
   serialNumber: z.string().default(""),
@@ -58,9 +73,9 @@ const scaleZSchema = z.object({
 type ScaleZSchema = typeof scaleZSchema;
 export interface ScaleZ extends ScaleZSchema {}
 /**
- * Scale turns the reading of a sensor into a value in its engineering unit. An input
- * holds its key, so one scale serves each input that reads the sensor. It also records
- * the calibration of the sensor.
+ * Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+ * An input holds its key, so one scale serves each input that reads the sensor. It also
+ * records the calibration of the sensor.
  */
 export const scaleZ: ScaleZ = scaleZSchema;
 export interface Scale extends z.infer<typeof scaleZ> {}

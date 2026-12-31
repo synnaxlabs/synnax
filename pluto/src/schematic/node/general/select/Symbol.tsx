@@ -21,6 +21,7 @@ import { control } from "@/telem/control/aether";
 import { Options } from "@/vis/options";
 import { Setpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const {
@@ -38,21 +39,26 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     },
   } = props;
   const resolve = Color.useResolve();
-  const { states: options } = Options.use(enumeration);
+  const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
-  const { key: readbackKey, stale } = StateIndicator.use({
+  const {
+    key: readbackKey,
+    stale,
+    received,
+  } = StateIndicator.use({
     aetherKey: `${nodeKey}-readback`,
     source: telem.streamChannelValue({ channel: stateChannel }),
     options,
     stalenessTimeout,
   });
   const readback = options.find((o) => o.key === readbackKey);
-  const target = options.find((o) => o.value === value)?.key ?? null;
+  const target = stateIndicator.optionOf(options, value)?.key ?? null;
   const { guard, disabled, ...field } = Control.useField(props, {
     stale,
-    received: readback != null,
+    received,
+    unmatched: !loading && received && readback == null,
     offNominal: readback?.abnormal,
   });
   return (

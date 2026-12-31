@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
@@ -23,11 +24,10 @@ export const stateZ = live.stateZ.extend({
   // and fades out where it would overflow.
   box: box.box,
   // justify places text that fits. Text that overflows starts at the left edge.
-  justify: z.enum(["left", "center"]).default("left"),
+  justify: z.enum(["left", "center", "right"]).default("left"),
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
-  // color is the text color. Absent, the text takes the theme's text color.
-  color: color.colorZ.optional(),
+  // look is how the text draws. With no color, it takes the theme's text color.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -76,10 +76,8 @@ export class StringValue
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
   }
 
   override afterDelete(): void {
@@ -90,12 +88,21 @@ export class StringValue
     return this.state.box;
   }
 
+  /** The last value, or an empty string before one arrives. */
+  get text(): string {
+    return this.internal.live.source.value().data;
+  }
+
   private get textColor(): color.Color {
-    return this.state.color ?? this.internal.live.theme.colors.text;
+    return this.state.look.color ?? this.internal.live.theme.colors.text;
   }
 
   private get placeholderColor(): color.Color {
     return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
+  }
+
+  start(): void {
+    this.internal.live.start();
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
@@ -112,7 +119,9 @@ export class StringValue
     const textWidth = renderCtx.text.dimensions(text, fontString).width;
     const fits = textWidth <= width;
     let left = box.left(b);
-    if (fits && this.state.justify === "center") left += (width - textWidth) / 2;
+    const { justify } = this.state;
+    if (fits && justify === "center") left += (width - textWidth) / 2;
+    else if (fits && justify === "right") left += width - textWidth;
     const textColor = empty ? this.placeholderColor : this.textColor;
     const props: draw2d.TextProps = {
       text,

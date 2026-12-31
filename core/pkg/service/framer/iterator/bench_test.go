@@ -381,12 +381,12 @@ func BenchmarkIteratorCalc_TwoInputAdd(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 
-	dataChannels := env.createChannels(b, "twoinput", 2)
+	dataChannels := env.createChannels(b, "two_input", 2)
 	env.writeData(b, dataChannels, 100)
 	calc := env.createCalculation(
 		b,
-		"twoinput_calc",
-		"return twoinput_sensor_0 + twoinput_sensor_1",
+		"two_input_calc",
+		"return two_input_sensor_0 + two_input_sensor_1",
 	)
 
 	env.iterate(b, []channel.Key{calc.Key()}, 100)

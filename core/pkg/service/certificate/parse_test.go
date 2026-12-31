@@ -303,6 +303,18 @@ var _ = Describe("ParseDetails", func() {
 			To(MatchError("x509: malformed certificate"))
 	})
 
+	DescribeTable("Should fail for a chain that holds a cut certificate",
+		func(chain func(cut string) string) {
+			cut := newCertificate(newKey(), "Cut", time.Hour)
+			Expect(certificate.ParseDetails(
+				[]byte(chain(cut[:len(cut)-60] + "\n")),
+			)).Error().To(MatchError(ContainSubstring("is damaged or incomplete")))
+		},
+		Entry("first", func(cut string) string { return cut + leaf + ca }),
+		Entry("in the middle", func(cut string) string { return leaf + cut + ca }),
+		Entry("last", func(cut string) string { return leaf + ca + cut }),
+	)
+
 	It("Should fail for data that holds no certificate", func() {
 		Expect(certificate.ParseDetails([]byte("no certificate"))).Error().
 			To(MatchError("x509: malformed certificate"))

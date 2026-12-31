@@ -215,9 +215,54 @@ var _ = Describe("Rewrite", func() {
 		legacy.Rewrite{}.Apply(in)
 		Expect(in).To(HaveKeyWithValue("data_saving", true))
 	})
+
+	It("Should not mutate the nested values of the input config in Pre", func() {
+		in := msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{"headers": map[string]any{"A": "1"}}},
+		}
+		out := legacy.Rewrite{Pre: func(config msgpack.EncodedJSON) {
+			legacy.EachChild(config, "endpoints", func(ep msgpack.EncodedJSON) {
+				legacy.RecordToList(ep, "headers", "name", "value")
+			})
+		}}.Apply(in)
+		Expect(in).To(Equal(msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{"headers": map[string]any{"A": "1"}}},
+		}))
+		Expect(out).To(Equal(msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{
+				"headers": []any{map[string]any{"name": "A", "value": "1"}},
+			}},
+		}))
+	})
 })
 
 var _ = Describe("Helpers", func() {
+	DescribeTable("CamelToSnake",
+		func(str, expected string) {
+			Expect(legacy.CamelToSnake(str)).To(Equal(expected))
+		},
+		Entry("one capital", "pumpFlow", "pump_flow"),
+		Entry("a capital after a digit", "Pump1Flow", "Pump1_flow"),
+		Entry("two capitals in a row", "tankPV", "tank_p_v"),
+		Entry("capitals at the start of a word", "NS=2;S=PV", "NS=2;S=PV"),
+		Entry("no capital", "tank_level", "tank_level"),
+		Entry("no characters", "", ""),
+	)
+
+	DescribeTable("SnakeToCamel",
+		func(str, expected string) {
+			Expect(legacy.SnakeToCamel(str)).To(Equal(expected))
+		},
+		Entry("one word break", "pump_flow", "pumpFlow"),
+		Entry("a break after a capital", "NS=2;S=PV_tank", "NS=2;S=PVTank"),
+		Entry("a break before a digit", "PLC_1", "PLC_1"),
+		Entry("a break before a capital", "Motor_Speed", "motor_Speed"),
+		Entry("two underscores", "tank__level", "tank_Level"),
+		Entry("two capitals at the start", "PVTank", "PVTank"),
+		Entry("one capital", "P", "p"),
+		Entry("no characters", "", ""),
+	)
+
 	Describe("RenameKey", func() {
 		It("Should move the value under the new key", func() {
 			m := msgpack.EncodedJSON{"old": 1}

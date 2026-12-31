@@ -101,8 +101,8 @@ var _ = Describe("Avatars", func() {
 		denied        func(access.Action, resource.ID) OmegaMatcher
 	)
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eve = createUser(ctx, "eve-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eve = createUser(ctx, "eve-"+uuid.New().String(), "synnax-password")
 		asRoot = func(ctx context.Context) freighter.Context {
 			GinkgoHelper()
 			return logIn(ctx, creds.Username)

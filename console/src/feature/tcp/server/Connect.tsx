@@ -22,7 +22,7 @@ import {
 } from "@/feature/tcp/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -31,7 +31,7 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "TCP",
@@ -40,18 +40,19 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
-      <Form.Section title="Server">
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
         <Flex.Box x>
           <Form.TextField
             path={formPath.address.host}
@@ -59,7 +60,6 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
             padHelpText={false}
             required
             grow
-            inputProps={HOST_INPUT_PROPS}
           />
           <Form.Field<number>
             path={formPath.address.port}
@@ -70,25 +70,19 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
             {(p) => <Address.PortInput {...p} emptyValue={0} />}
           </Form.Field>
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "TCP device"];
+const TITLE = "TCP device";
 
-const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
-
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "TCP",
-  title: "TCP device",
+  title: TITLE,
   description: "Read and write ICD messages on a TCP connection.",
   icon: <Icon.Network />,
   make: MAKE,

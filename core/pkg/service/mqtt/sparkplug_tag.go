@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -86,22 +87,36 @@ type readTag struct {
 	dataType telem.DataType
 	// converter scales the values of the tag. It is nil for a tag with no scale.
 	converter *scale.Converter
+	// raw takes the values before the scale. It is nil for a tag that does not save
+	// them.
+	raw *rawReadings
 }
 
-// newReadTag validates entry, whose channel is ch and whose scale has converter.
-func newReadTag(
-	entry SparkplugReadEntry,
-	ch icdv0.Channel,
-	converter *scale.Converter,
-) (readTag, error) {
+// rawReadings is the channel that takes the raw readings of a tag.
+type rawReadings struct {
+	channel channel.Key
+	// virtual is true when the Core does not store channel.
+	virtual  bool
+	dataType telem.DataType
+}
+
+// newReadTag validates entry, which bound binds.
+func newReadTag(entry SparkplugReadEntry, bound read.BoundTag) (readTag, error) {
 	t := readTag{
 		node:      sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
 		device:    entry.Device,
 		name:      entry.Tag,
 		channel:   entry.Channel,
-		virtual:   ch.Virtual,
-		dataType:  ch.DataType,
-		converter: converter,
+		virtual:   bound.Channel.Virtual,
+		dataType:  bound.Channel.DataType,
+		converter: bound.Converter,
+	}
+	if bound.Raw != nil {
+		t.raw = &rawReadings{
+			channel:  entry.Raw.Channel,
+			virtual:  bound.Raw.Virtual,
+			dataType: bound.Raw.DataType,
+		}
 	}
 	if err := t.validate(); err != nil {
 		return readTag{}, err
@@ -120,6 +135,15 @@ func (t readTag) appendSample(dst []byte, v sparkplug.Value) ([]byte, error) {
 		return nil, err
 	}
 	return t.converter.Convert(reading), nil
+}
+
+// timed returns the channels of the tag that share its times: its own channel, and the
+// channel of its raw readings when the Core stores it.
+func (t readTag) timed() channel.Keys {
+	if t.raw == nil || t.raw.virtual {
+		return channel.Keys{t.channel}
+	}
+	return channel.Keys{t.channel, t.raw.channel}
 }
 
 // timeKey returns the channel whose stored samples hold the times of the tag: its own

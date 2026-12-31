@@ -425,6 +425,20 @@ var _ = Describe("Update", func() {
 		Expect(cancel(ctx, true)).To(Succeed())
 	})
 
+	It("Should not start the updater during a move of the data", func(ctx SpecContext) {
+		Expect(installation.WriteMove(state, installation.Move{
+			From:  data,
+			To:    "/new",
+			Phase: installation.MovePhaseCopying,
+		})).To(Succeed())
+		const moves = "a move of the data to /new is in progress"
+		Expect(update(ctx, true)).To(MatchError(moves))
+		show(installation.UpdatePhaseWaiting, "0.64.0")
+		Expect(resume(ctx, true)).To(MatchError(moves))
+		Expect(calls).To(BeEmpty())
+		Expect(cancel(ctx, true)).To(Succeed())
+	})
+
 	Describe("An updater that does not begin", func() {
 		It("Should return why it did not start", func(ctx SpecContext) {
 			missing := errors.New("the binary is gone")
@@ -481,7 +495,7 @@ var _ = Describe("Update", func() {
 			Expect(update(ctx, true)).To(And(
 				matchMark(installation.ErrUnconfirmed),
 				MatchError("the updater did not begin the update within 50ms. It can "+
-					"still begin"),
+					"still begin."),
 			))
 		})
 
@@ -571,7 +585,6 @@ var _ = Describe("Update", func() {
 			for range 2 {
 				info := s.Info(true)
 				Expect(info.State.Version).To(Equal("0.63.0"))
-				Expect(info.FreeSpace).ToNot(BeNil())
 				Expect(info.RefusedVersion).To(BeNil())
 			}
 			Expect(logs.All()).To(HaveExactElements(HaveField(
@@ -582,13 +595,11 @@ var _ = Describe("Update", func() {
 			for range 2 {
 				info := s.Info(true)
 				Expect(info.State.Version).To(Equal("0.63.0"))
-				Expect(info.FreeSpace).To(BeNil())
 				Expect(info.LastBackup).To(BeNil())
 			}
-			Expect(logs.All()[1:]).To(HaveExactElements(
-				HaveField("Message", "failed to read the backups of the data"),
-				HaveField("Message", "failed to read the free space of the disk"),
-			))
+			Expect(logs.All()[1:]).To(HaveExactElements(HaveField(
+				"Message", "failed to read the backups of the data",
+			)))
 		})
 
 		It("Should show no update of a Core with no state folder", func() {

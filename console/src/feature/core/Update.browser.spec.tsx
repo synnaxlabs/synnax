@@ -83,7 +83,7 @@ describe("Core.Service update", () => {
       latest,
     });
     await renderService();
-    expect(await screen.findByText("v0.0.1")).toBeTruthy();
+    expect(await screen.findByText("dev")).toBeTruthy();
     await act(async () => {});
     expect(service.latest).not.toHaveBeenCalled();
   });
@@ -156,8 +156,8 @@ describe("Core.Service update", () => {
   });
 
   it.each<[installation.UpdateBlock[], RegExp[]]>([
-    [["setting_off"], [/turn on Allow updates from the Console\.$/]],
-    [["not_encrypted"], [/Connect with TLS, or update in the Synnax Core tool/]],
+    [["setting_off"], [/turn them on in its settings\.$/]],
+    [["not_encrypted"], [/Connect with TLS, or update in Synnax Core Manager/]],
     [
       ["setting_off", "not_encrypted"],
       [/^Updates from the Console are off\./, /is not encrypted\./],
@@ -203,7 +203,7 @@ describe("Core.Service update", () => {
     });
     await renderService();
     expect(await screen.findByText("Can't check for a new version")).toBeTruthy();
-    expect(screen.queryByText(/Synnax Core tool/)).toBeNull();
+    expect(screen.queryByText(/Synnax Core Manager/)).toBeNull();
     expect(screen.getByRole("link", { name: "Update guide" })).toBeTruthy();
   });
 
@@ -338,7 +338,7 @@ describe("Core.Service update", () => {
     // The Core refuses this version until a person allows it again.
     expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
     expect(
-      screen.getByText(/allow the version again in the Synnax Core tool/),
+      screen.getByText(/allow the version again in Synnax Core Manager/),
     ).toBeTruthy();
     expect(screen.queryByText("synnax update retry")).toBeNull();
     expect(screen.queryByRole("button", { name: "Update the Core" })).toBeNull();
@@ -352,7 +352,7 @@ describe("Core.Service update", () => {
     });
     await renderService();
     expect(await screen.findByText("synnax update retry")).toBeTruthy();
-    expect(screen.queryByText(/Synnax Core tool/)).toBeNull();
+    expect(screen.queryByText(/Synnax Core Manager/)).toBeNull();
   });
 
   it("should offer a version again that failed before it opened the data", async () => {

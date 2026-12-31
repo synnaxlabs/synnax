@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The tint of a badge is see-through, so a solid ground hides the pipe under it. */
+.pluto-pipe-indicator {
+    position: absolute;
+    z-index: 1;
+    transform: translate(-50%, -50%);
+    border-radius: var(--pluto-border-radius-small);
+    background: var(--pluto-gray-l0);
+}
+
+/* A person who edits presses the pipe under it. */
+.pluto-schematic:not(.lyra--editable) .pluto-pipe-indicator {
+    pointer-events: auto;
+}
+
+.pluto-pipe-indicator--faded {
+    filter: var(--pluto-lens-filter);
+}

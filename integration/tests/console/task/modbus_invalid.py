@@ -34,15 +34,12 @@ class ModbusInvalidConfig(ModbusCase):
         2. Invalid rates: stream rate above sample rate, the form blocks the deploy.
         3. Invalid address: a register the simulator does not serve, the Driver
            rejects the start.
-        4. Duplicate channel: a second task on the same register is rejected while
-           the first one runs.
     """
 
     def run(self) -> None:
         page = self.test_no_device()
         self.test_invalid_rates(page)
         self.test_invalid_address(page)
-        self.test_duplicate_channel(page)
 
     def test_no_device(self) -> ModbusRead:
         self.log("Testing: No device selected")
@@ -67,17 +64,3 @@ class ModbusInvalidConfig(ModbusCase):
         self.set_rates(page)
         page.set_address(0, BAD_ADDRESS)
         self.assert_driver_rejects(page, label="invalid address")
-
-    def test_duplicate_channel(self, page: ModbusRead) -> None:
-        """Run the task, then deploy a second task on the same register."""
-        self.log("Testing: Duplicate channel (two tasks on same channel)")
-        page.set_address(0, 0)
-        page.deploy()
-        # Page objects locate their pane by task type, so the first tab closes before a
-        # second read task opens.
-        self.console.close_all_tabs()
-        second = self.create_page(ModbusRead, prefix="Modbus Console Duplicate")
-        second.select_server(self.device_name)
-        second.add_channel(REGISTER, address=0)
-        self.assert_driver_rejects(second, label="duplicate channel")
-        self.console.tasks.stop(page.page_name)

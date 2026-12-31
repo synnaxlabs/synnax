@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import { type ReactElement, type RefCallback, useState } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -23,24 +24,21 @@ import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
+import { Readout } from "@/vis/readout";
 import { Setpoint } from "@/vis/setpoint";
 import { Value } from "@/vis/value";
 
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
 
-interface UseReadbackProps {
-  nodeKey: string;
-  position?: xy.XY;
-  channel: channel.Key;
-  size: Component.Size;
-  stalenessTimeout?: number;
+interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
+  /** The unit of the field, which the number shows in when it converts. */
+  units: string;
 }
 
-interface UseReadbackReturn {
-  stale: boolean;
-  received: boolean;
-  valueRef: RefCallback<HTMLParagraphElement>;
+interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
+  /** The unit that the number shows in. */
+  units: string;
 }
 
 // useReadback draws the actual value on the canvas, so samples never re-render React.
@@ -49,13 +47,13 @@ const useReadback = ({
   nodeKey,
   position,
   channel,
+  units,
   size,
   stalenessTimeout,
 }: UseReadbackProps): UseReadbackReturn => {
-  const theme = Theming.use();
-  const level = BasePrimitive.READOUT_LEVELS[size];
-  const fontHeight = theme.typography[level].size * theme.sizes.base;
-  const textInset = 6 + fontHeight * 0.75;
+  const t = Theming.use();
+  const fontSize = theme.fontSize(t, BasePrimitive.READOUT_LEVELS[size]);
+  const textInset = 6 + fontSize * 0.75;
   const offset = xy.construct(READOUT_INSET - textInset, Component.HEIGHTS[size]);
   // offsetWidth ignores the diagram zoom, so it is in the same units as the box.
   const [cellWidth, setCellWidth] = useState(0);
@@ -63,11 +61,14 @@ const useReadback = ({
     setCellWidth(el.offsetWidth),
   );
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = Value.use({
+  const {
+    stale,
+    received,
+    units: shown = units,
+  } = Value.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
-    level,
-    color: theme.colors.gray.l10,
+    look: { size: fontSize, weight: 400, color: t.colors.gray.l10 },
     // The box ends at the value cell's right edge, and the clip keeps a long value
     // inside it.
     box: box.construct(xy.translate(position ?? xy.ZERO, offset), {
@@ -75,11 +76,11 @@ const useReadback = ({
       width: textInset + cellWidth,
     }),
     clip: true,
-    telem: telem.streamChannelValue({ channel }),
+    telem: telem.streamChannelValue({ channel, units }),
     minWidth: 0,
     stalenessTimeout,
   });
-  return { stale, received, valueRef };
+  return { stale, received, units: shown, valueRef };
 };
 
 export const Symbol = (
@@ -101,23 +102,34 @@ export const Symbol = (
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = control.setChannelValue({ channel: commandChannel });
-  const source = telem.streamChannelValue({ channel: commandChannel });
+  // The field, its last command, and the command it sends are all in this unit.
+  const { unit } = Readout.useUnit(commandChannel, units);
+  const sink = control.setChannelValue({ channel: commandChannel, units: unit });
+  const source = telem.streamChannelValue({
+    channel: commandChannel,
+    units: unit,
+    shortest: true,
+  });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
-  const { stale, received, valueRef } = useReadback({
+  const {
+    valueRef,
+    units: readbackUnit,
+    ...readback
+  } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
+    units: unit,
     size,
     stalenessTimeout,
   });
-  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
+  const { guard, disabled, ...field } = Control.useField(props, readback);
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Setpoint
         onSend={guard(set)}
         value={value}
-        units={units}
+        units={unit}
         fillColor={resolve(fillColor)}
         orientation={orientation}
         disabled={disabled}
@@ -126,7 +138,11 @@ export const Symbol = (
         inlineSize={inlineSize}
         readback={
           stateChannel !== 0 && (
-            <BasePrimitive.Readout size={size} units={units} valueRef={valueRef} />
+            <BasePrimitive.Readout
+              size={size}
+              units={readbackUnit}
+              valueRef={valueRef}
+            />
           )
         }
       />

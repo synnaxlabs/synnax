@@ -8,9 +8,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA read task reads the values of nodes on a server at a fixed rate and records
@@ -58,7 +58,7 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 4. Drag the variables to read into **Channels**. You can select more than one.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each node, named from the browse name of the node. To
+The Core creates a channel for each node, named from the browse name of the node. To
 choose a name, edit the name of the channel before you start.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
@@ -66,7 +66,8 @@ choose a name, edit the name of the channel before you start.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create a channel for each node first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -91,7 +92,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create a channel for each node first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
@@ -102,7 +104,7 @@ const pressure = await client.channels.create({
   dataType: "float64",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Line 1 PLC read",
   rack: server.rack,
   type: "opc_read",
@@ -368,6 +370,9 @@ be running.
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -391,20 +396,21 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 ## Channel reference
 
-| Field       | Default     | Notes                                                                                                 |
-| ----------- | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `name`      | `""`        | The name of the channel that the Console creates.                                                     |
-| `channel`   |             | The key of the channel that records the values.                                                       |
-| `node_id`   |             | See [node IDs](#node-ids).                                                                            |
-| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).                        |
-| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates.                                                |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
-| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
+| Field       | Default | Notes                                                                                                 |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `name`      | `""`    | The name of the channel that the Core creates.                                                        |
+| `channel`   |         | The key of the channel that records the values.                                                       |
+| `node_id`   |         | See [node IDs](#node-ids).                                                                            |
+| `field`     | `""`    | The field of a structure node. See [structure fields](#read-structure-fields).                        |
+| `node_name` | `""`    | The browse name, or the folder path. Names the channel when the name is empty.                        |
+| `data_type` |         | The [data type](#data-types) of the node.                                                             |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
+| `disabled`  | `false` | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 
-The Console creates each channel with the data type of its node:
+The Core creates each channel with the data type of its node:
 
 | OPC UA type | Synnax data type |
 | ----------- | ---------------- |
@@ -427,7 +433,12 @@ The Console creates each channel with the data type of its node:
 
 A channel can have a different data type than its node. The Driver converts each value
 to the data type of the channel, and a value that does not fit is a
-[bad value](#bad-values).
+[bad value](#bad-values). A `Float` or `Double` node needs a `float32` or `float64`
+channel. When you deploy the task, the Core changes an integer channel of such a node to
+the data type of the entry.
+
+A script can leave out `data_type`. The entry then takes the type of the channel that it
+holds, or `float32` for a new channel. With a scale, a new channel is a `float64`.
 
 <Divider.Divider x />
 
@@ -509,20 +520,6 @@ The task lost the connection to the server. It tries again until the server answ
 
 Check the
 [server connection](/reference/hardware/opc-ua/connect-server#troubleshooting).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"A channel that you cannot see reads ..."}>
-<Problem.Cause>
-
-The server reads the node into a channel that your account cannot see, such as a channel
-of another task. The deploy does not take the node from that channel.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Ask a user who can see the channel to unbind it from the node or to deploy the task.
 
 </Problem.Fix>
 </Problem.Item>

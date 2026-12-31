@@ -11,9 +11,6 @@
 #include <string_view>
 
 #include "gtest/gtest.h"
-
-#include "x/cpp/x509/testutil/testutil.h"
-
 #include "openssl/asn1.h"
 #include "openssl/bio.h"
 #include "openssl/evp.h"
@@ -21,6 +18,8 @@
 #include "openssl/pem.h"
 #include "openssl/x509.h"
 #include "openssl/x509v3.h"
+
+#include "x/cpp/x509/testutil/testutil.h"
 
 namespace x::x509::testutil {
 namespace {

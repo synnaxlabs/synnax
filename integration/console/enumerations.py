@@ -8,10 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import re
-import time
 from collections.abc import Callable
 
-from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
+from playwright.sync_api import Locator, expect
 
 import synnax as sy
 from console.base import ResourceClient
@@ -19,11 +18,9 @@ from console.color import pick as pick_color
 from console.layout import LayoutClient
 from synnax import enumeration
 
-_ITEM_SELECTOR = ".console-enumeration-settings__item"
+_ITEM_SELECTOR = ".console-collection-table__item"
 _NAME_LABEL = re.compile(r"^Name \d+$")
 _SEARCH_PLACEHOLDER = "Search enumerations"
-_POLL_MS = 100
-_CORE_TIMEOUT_S = 5
 
 
 class EnumerationClient(ResourceClient):
@@ -47,7 +44,7 @@ class EnumerationClient(ResourceClient):
             raise ValueError("A new enumeration starts with one entry to name")
         self._show_page()
         item = self.layout.open_settings_create("Create enumeration")
-        item.get_by_placeholder("Enumeration name", exact=True).fill(name)
+        item.get_by_label("Enumeration name", exact=True).fill(name)
         item.get_by_role("button", name="Create", exact=True).click()
         item.wait_for(state="hidden", timeout=5000)
         self.wait_for(name, lambda _: True, f"The Core did not create {name}")
@@ -182,23 +179,17 @@ class EnumerationClient(ResourceClient):
         :returns: The enumeration as the Core holds it.
         :raises PlaywrightTimeoutError: If the Core holds none in time.
         """
-        deadline = time.monotonic() + _CORE_TIMEOUT_S
-        while True:
-            found = self.client.enumerations.retrieve(names=[name])
-            if len(found) == 1 and check(found[0]):
-                return found[0]
-            if time.monotonic() >= deadline:
-                raise PlaywrightTimeoutError(message)
-            self.page.wait_for_timeout(_POLL_MS)
+        return self._wait_for_one(
+            lambda: self.client.enumerations.retrieve(names=[name]), check, message
+        )
 
     def _wait_gone(self, name: str) -> None:
         """Wait until neither the page nor the Core holds the enumeration."""
         expect(self.item(name)).to_have_count(0, timeout=5000)
-        deadline = time.monotonic() + _CORE_TIMEOUT_S
-        while self.client.enumerations.retrieve(names=[name]):
-            if time.monotonic() >= deadline:
-                raise PlaywrightTimeoutError(f"The Core did not delete {name}")
-            self.page.wait_for_timeout(_POLL_MS)
+        self._wait_for_none(
+            lambda: self.client.enumerations.retrieve(names=[name]),
+            f"The Core did not delete {name}",
+        )
 
     def _names(self, enumeration_name: str) -> Locator:
         """The Name cells of the listed enumeration, in order."""

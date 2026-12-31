@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -44,6 +43,7 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
+		r     = &records{}
 		u     user.User
 		plan  func(freighter.Context, upload) (impact.Plan, error)
 		apply func(freighter.Context, upload) (impact.Plan, error)
@@ -55,6 +55,7 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 		plan = uploadOf(svc.ImportPlanHandler(binder))
 		apply = uploadOf(svc.ImportApplyHandler(binder))
 		proj = createProject(ctx, db, layer, "Stand")
+		*r = records{db: db, layer: layer, proj: proj.Key}
 		u = CreateUser(ctx, db, layer)
 		grant := func(action access.Action, objects ...resource.ID) {
 			Grant(ctx, db, layer, u, []access.Action{action}, objects...)
@@ -78,13 +79,7 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 
 	createChannel := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
+		return r.createChannel(ctx, UniqueChannelName(), nil)
 	}
 
 	drop := func(_ SpecContext, ch channel.Channel) map[string]impact.Effect {

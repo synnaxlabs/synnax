@@ -11,8 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -56,15 +54,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		Expect(segments(disk, 2)).To(HaveLen(2))
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
-		gate := rootListGateFS{
-			FS:      disk,
-			armed:   &atomic.Bool{},
-			held:    make(chan struct{}),
-			once:    &sync.Once{},
-			release: make(chan struct{}),
-		}
-		release := sync.OnceFunc(func() { close(gate.release) })
-		DeferCleanup(release)
+		gate, release := newRootListGate(disk)
 		db = openDBOnFS(ctx, gate, sizeCap)
 		gate.armed.Store(true)
 		stop = GoRun(ctx, db.Run)

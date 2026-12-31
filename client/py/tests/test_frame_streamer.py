@@ -18,12 +18,13 @@ from unittest.mock import Mock
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from freighter import EOF
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found, create_stored
-from tests.fake_core import FakeCore, connect
+from tests.fake_core import FakeCore, connect, end_open
 from tests.framer import ChannelUnaryClient, HeldUnaryClient, SlowUnaryClient
 from x.strings import random_name
 
@@ -529,17 +530,17 @@ class TestAsyncStreamerOpen:
         core = _StreamerCore()
         async with connect(core) as client:
             opening = asyncio.create_task(client.open_async_streamer([]))
-            async with asyncio.timeout(5):
-                await core.opened.wait()
-            core.stall()
-            opening.cancel()
-            # Less than the time that the closing handshake waits for the Core.
-            _, waiting = await asyncio.wait([opening], timeout=5)
-            core.resume()
-            assert not waiting
+            await end_open(core, opening)
             assert opening.cancelled()
-            async with asyncio.timeout(5):
-                await core.closed.wait()
+
+    async def test_failed_open(self) -> None:
+        """Should free the connection at once when the answer to the open is not valid
+        and the Core then hangs."""
+        core = _StreamerCore()
+        async with connect(core) as client:
+            opening = asyncio.create_task(client.open_async_streamer([]))
+            await end_open(core, opening, invalid=True)
+            assert isinstance(opening.exception(), ValidationError)
 
     @pytest.mark.parametrize("factor", [0, 1, 2**32 - 1])
     async def test_options(self, factor: int) -> None:
@@ -554,6 +555,7 @@ class TestAsyncStreamerOpen:
             async with await client.open_async_streamer([], **options) as s:
                 await s.update(1)
         opened, updated = core.requests
+        options["ack_requested"] = False
         assert opened == {"keys": [], **options, "missed_requested": True}
         assert updated == {"keys": [1], **options, "missed_requested": False}
 
@@ -792,3 +794,40 @@ class TestStreamerMissed:
         assert "fell behind" in warning.message
         if on_missed is not None:
             on_missed.assert_called_once_with()
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestStreamerClose:
+    """Specs that need no Core."""
+
+    async def test_timeout_closes_connection(self) -> None:
+        """Should close the connection when the Core does not acknowledge the close
+        within the timeout, with no wait for the closing handshake."""
+        core = _StreamerCore(_EMPTY)
+        async with connect(core) as client:
+            s = await asyncio.to_thread(client.open_streamer, [])
+            core.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await asyncio.to_thread(s.close, timeout=0.1)
+            core.resume()
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
+    async def test_close_after_timeout(self) -> None:
+        """Should do nothing on a close after a close that timed out, and raise EOF on a
+        read."""
+        core = _StreamerCore(_EMPTY)
+        async with connect(core) as client:
+            s = await asyncio.to_thread(client.open_streamer, [])
+            core.stall()
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await asyncio.to_thread(s.close, timeout=0.1)
+                await asyncio.to_thread(s.close)
+                with pytest.raises(EOF):
+                    await asyncio.to_thread(s.read)
+            core.resume()

@@ -34,9 +34,11 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores each server's status.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Certificate holds the client and server certificates of each server.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Signals publishes sy_opcua_server_set, sy_opcua_server_delete, and

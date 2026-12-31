@@ -187,6 +187,49 @@ var _ = Describe("Follow", func() {
 		})
 	})
 
+	Describe("Reset", func() {
+		reset := func(ctx context.Context, from, to git.Hash) error {
+			return write(ctx, func(w git.Writer) error {
+				return w.Reset(ctx, "main", from, to)
+			})
+		}
+
+		It("Should move only the branch of the Core", func(ctx SpecContext) {
+			first := store(ctx, "a")
+			Expect(follow(ctx, "main", "", first)).To(Succeed())
+			own := MustSucceed(tryCommit(ctx, "main", change("own")))
+			Expect(reset(ctx, own, first)).To(Succeed())
+			Expect(tryHead(ctx, "main")).To(Equal(first))
+			second := store(ctx, "b", first)
+			Expect(reset(ctx, first, second)).To(Succeed())
+			Expect(tryHead(ctx, "main")).To(Equal(second))
+			Expect(svc.NewReader(db).RemoteHead(ctx, "main")).To(Equal(first))
+		})
+
+		It("Should leave a branch that moved", func(ctx SpecContext) {
+			first := store(ctx, "a")
+			Expect(follow(ctx, "main", "", first)).To(Succeed())
+			own := MustSucceed(tryCommit(ctx, "main", change("own")))
+			later := MustSucceed(tryCommit(ctx, "main", change("later")))
+			Expect(reset(ctx, own, first)).To(Succeed())
+			Expect(tryHead(ctx, "main")).To(Equal(later))
+		})
+
+		It("Should make no branch", func(ctx SpecContext) {
+			first := store(ctx, "a")
+			Expect(reset(ctx, "", first)).To(Succeed())
+			Expect(tryHead(ctx, "main")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse a commit that the repository lacks", func(ctx SpecContext) {
+			first := store(ctx, "a")
+			Expect(follow(ctx, "main", "", first)).To(Succeed())
+			Expect(reset(ctx, first, unknown)).
+				To(MatchError(query.ErrNotFound))
+			Expect(tryHead(ctx, "main")).To(Equal(first))
+		})
+	})
+
 	Describe("Forget", func() {
 		It("Should remove the branches of the remote", func(ctx SpecContext) {
 			first := store(ctx, "a")

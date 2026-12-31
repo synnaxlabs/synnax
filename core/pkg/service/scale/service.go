@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package scale stores scales, which turn the reading of a sensor into a value in its
-// engineering unit. An input refers to a scale by key.
+// Package scale stores scales, which turn the raw reading of a sensor into a scaled
+// value in its engineering unit. An input refers to a scale by key.
 package scale
 
 import (

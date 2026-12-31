@@ -94,6 +94,7 @@ export const Splash = (props: SplashProps): ReactElement => {
         getItem={getItem}
         subscribe={subscribe}
         onFetchMore={more}
+        searchText={searchTerm}
         keysActive
       >
         <Flex.Box
@@ -157,7 +158,7 @@ export const Splash = (props: SplashProps): ReactElement => {
           )}
           {hasCreatePermission && (
             <Button.CreateListItem size="large" onClick={() => openCreate()}>
-              New project
+              Create project
             </Button.CreateListItem>
           )}
         </Flex.Box>

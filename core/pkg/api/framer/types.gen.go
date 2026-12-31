@@ -25,7 +25,7 @@ type DeleteRequest struct {
 	// Names are the names or paths of more channels to delete samples from.
 	Names []string `json:"names" msgpack:"names"`
 	// Project is the project to read each of names in, from the top of the project and
-	// of the Core-wide part. An absent project reads them in every project.
+	// of the Global tier. An absent project reads them in every project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Bounds is the time range to delete.
 	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
@@ -76,7 +76,7 @@ type DiskUsageRequest struct {
 	// Names are the names or paths of more channels to measure.
 	Names []string `json:"names" msgpack:"names"`
 	// Project is the project to read each of names in, from the top of the project and
-	// of the Core-wide part. An absent project reads them in every project.
+	// of the Global tier. An absent project reads them in every project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// TimeRanges are the time ranges to measure. With none, it measures all time.
 	TimeRanges []telem.TimeRange `json:"time_ranges" msgpack:"time_ranges"`
@@ -100,6 +100,17 @@ type ChannelUsage struct {
 	Key channel.Key `json:"key" msgpack:"key"`
 }
 
+// DiskSpace is the space of the disk that holds the samples of a Core.
+type DiskSpace struct {
+	// Size is the size of the disk.
+	Size telem.Size `json:"size" msgpack:"size"`
+	// Free is the space that the Core can still use.
+	Free telem.Size `json:"free" msgpack:"free"`
+	// Reserve is the free space at which the Core stops saving samples. With zero it
+	// never stops.
+	Reserve telem.Size `json:"reserve" msgpack:"reserve"`
+}
+
 // DiskUsage is the disk space of the samples of channels. The size of a time range is
 // an estimate, because the Core reads no samples for it.
 type DiskUsage struct {
@@ -114,4 +125,7 @@ type DiskUsage struct {
 	// Unread are the channels whose sizes can be too low, because the Core could not
 	// read all the records of their files.
 	Unread []channel.Key `json:"unread" msgpack:"unread"`
+	// Disk is the space of the disk that holds the samples. Absent for a Core that
+	// keeps its samples in memory, or that cannot read the size of its disk.
+	Disk *DiskSpace `json:"disk,omitzero" msgpack:"disk,omitempty"`
 }

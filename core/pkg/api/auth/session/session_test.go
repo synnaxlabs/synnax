@@ -11,17 +11,22 @@ package session_test
 
 import (
 	"context"
+	"fmt"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
@@ -37,6 +42,7 @@ var _ = Describe("ServiceConfig", func() {
 			Auth:     &auth.Service{},
 			Password: &password.Service{},
 			User:     &user.Service{},
+			Throttle: &throttle.Throttle{},
 		}
 	}
 
@@ -72,6 +78,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *session.ServiceConfig) { c.User = nil },
 				"user: must be non-nil",
 			),
+			Entry(
+				"throttle",
+				func(c *session.ServiceConfig) { c.Throttle = nil },
+				"throttle: must be non-nil",
+			),
 		)
 	})
 
@@ -83,6 +94,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -92,6 +104,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 		})
 	})
 })
@@ -105,7 +118,10 @@ var _ = Describe("NewService", func() {
 
 var _ = Describe("Disabled password method", func() {
 	It("Should refuse a password login and keep the password", func(ctx SpecContext) {
-		own := auth.Credentials{Username: uuid.New().String(), Password: "old"}
+		own := auth.Credentials{
+			Username: uuid.New().String(),
+			Password: "the-old-password",
+		}
 		createUser(ctx, own.Username, own.Password)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
@@ -114,7 +130,7 @@ var _ = Describe("Disabled password method", func() {
 			Authenticators: auth.Authenticators{
 				APIKey: apiKeySvc,
 			},
-		})))
+		})), newClock())
 		proof := passwordProof(own.Username, own.Password)
 		Expect(disabled.Create(
 			requestCtx(ctx),
@@ -185,6 +201,73 @@ var _ = Describe("Create", func() {
 			requestCtx(ctx),
 			session.CreateRequest{Proof: passwordProof(creds.Username, "wrong")},
 		)).Error().To(MatchError(auth.ErrInvalidCredentials))
+	})
+	DescribeTable("Should hold the answer to the fourth wrong password",
+		func(ctx SpecContext, username string) {
+			clock := newClock()
+			svc := newService(authSvc, clock)
+			attempt := func() error {
+				GinkgoHelper()
+				res, err := svc.Create(
+					requestCtx(ctx),
+					session.CreateRequest{Proof: passwordProof(username, "wrong")},
+				)
+				Expect(res).To(BeZero())
+				return err
+			}
+			for range 3 {
+				Expect(attempt()).To(MatchError(auth.ErrInvalidCredentials))
+			}
+			result := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				result <- attempt()
+			}()
+			Eventually(clock.Pending).Should(Equal(1))
+			Expect(result).ToNot(Receive())
+			clock.Advance(time.Second)
+			Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+		},
+		Entry("for a known username", creds.Username),
+		Entry("for an unknown username", "nobody"),
+	)
+	It("Should answer each wrong API key at once", func(ctx SpecContext) {
+		svc := newService(authSvc, newClock())
+		for range 10 {
+			Expect(svc.Create(
+				requestCtx(ctx),
+				session.CreateRequest{Proof: keyProof("syk_wrong")},
+			)).Error().To(MatchError(auth.ErrInvalidCredentials))
+		}
+	})
+	It("Should not slow API keys and session tokens in a password flood", func(
+		ctx SpecContext,
+	) {
+		clock := newClock()
+		svc := newService(authSvc, clock)
+		key := createKey(ctx, root.ResourceID())
+		wrong := func(username string) (freighter.Context, session.CreateRequest) {
+			dropped, cancel := context.WithCancel(ctx)
+			cancel()
+			req := requestCtx(dropped)
+			req.Remote = "10.0.0.1:1"
+			return req, session.CreateRequest{Proof: passwordProof(username, "wrong")}
+		}
+		for i := range 36 {
+			Expect(svc.Create(wrong(fmt.Sprint("nobody", i)))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		}
+		By("taking every place of the network")
+		Expect(clock.Pending()).To(Equal(16))
+		Expect(svc.Create(wrong("nobody"))).Error().To(MatchError(context.Canceled))
+		req := requestCtx(ctx)
+		req.Remote = "10.0.0.1:1"
+		created := MustSucceed(
+			svc.Create(req, session.CreateRequest{Proof: keyProof(key)}),
+		)
+		MustSucceed(svc.Renew(authed(ctx, created.Token), struct{}{}))
+		Expect(clock.Pending()).To(Equal(16))
+		clock.Advance(4 * time.Second)
 	})
 	It("Should reject a proof with no method", func(ctx SpecContext) {
 		Expect(apiSvc.Create(
@@ -345,8 +428,8 @@ var _ = Describe("Sessions", func() {
 		))
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = logIn(ctx, bob.Name, "p").Token
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		bobToken = logIn(ctx, bob.Name, "synnax-password").Token
 		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
@@ -374,7 +457,7 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should return an empty list for a subject with no sessions",
 			func(ctx SpecContext) {
-				idle := createUser(ctx, "idle-"+uuid.New().String(), "p")
+				idle := createUser(ctx, "idle-"+uuid.New().String(), "synnax-password")
 				res := MustSucceed(retrieveSessions(
 					authed(ctx, rootToken),
 					session.RetrieveRequest{
@@ -404,8 +487,24 @@ var _ = Describe("Sessions", func() {
 				authed(ctx, bobToken),
 				session.DeleteRequest{Keys: []auth.SessionKey{key}},
 			)).Error().ToNot(HaveOccurred())
+			Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
+				MatchError(auth.ErrInvalidToken),
+				Not(HaveWireType("sy.auth.invalid_token.session_revoked")),
+			))
+		})
+		It("Should tell the caller's other clients of a revocation", func(
+			ctx SpecContext,
+		) {
+			other := logIn(ctx, bob.Name, "synnax-password")
+			own := MustSucceed(authSvc.Authenticate(ctx, bobToken)).Key
+			MustSucceed(deleteSessions(
+				authed(ctx, bobToken),
+				session.DeleteRequest{Keys: []auth.SessionKey{own, other.Session.Key}},
+			))
+			Expect(authSvc.Authenticate(ctx, other.Token)).Error().
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				ToNot(HaveWireType("sy.auth.invalid_token.session_revoked"))
 		})
 		It(
 			"Should deny a user ending another subject's session",
@@ -421,8 +520,8 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
-				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := logIn(ctx, eng.Name, "p").Token
+				eng := createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
+				engToken := logIn(ctx, eng.Name, "synnax-password").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(
@@ -430,7 +529,7 @@ var _ = Describe("Sessions", func() {
 					session.DeleteRequest{Keys: []auth.SessionKey{key}},
 				)).Error().ToNot(HaveOccurred())
 				Expect(authSvc.Authenticate(ctx, engToken)).Error().
-					To(MatchError(auth.ErrInvalidToken))
+					To(HaveWireType("sy.auth.invalid_token.session_revoked"))
 			},
 		)
 		It("Should let the owner end another subject's session", func(ctx SpecContext) {

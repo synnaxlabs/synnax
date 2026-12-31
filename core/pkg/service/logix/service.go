@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -60,10 +61,17 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Channel returns the data types of the channels that the entries of a task hold.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// Signals publishes controller changes.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -75,6 +83,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Scale = override.Nil(c.Scale, other.Scale)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -87,6 +96,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("scale", c.Scale)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -153,9 +163,16 @@ func (s *Service) openRead(
 	cfg ServiceConfig,
 ) (*config.Service[ReadConfig, *ReadConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: config.NewTextPlacement(
+			"tag",
+			func(c *ReadConfig) []ReadChannel { return c.Channels },
+			func(ch ReadChannel) (string, string) { return ch.Key, ch.Tag },
+			config.Shared,
+		),
+		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Rates:           readRates,
@@ -176,6 +193,7 @@ func (s *Service) openRead(
 		},
 		HashedTables:  append(controller.HashedTables(), scale.HashedTables()...),
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	})
 }
 
@@ -184,9 +202,16 @@ func (s *Service) openWrite(
 	cfg ServiceConfig,
 ) (*config.Service[WriteConfig, *WriteConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: config.NewTextPlacement(
+			"tag",
+			func(c *WriteConfig) []WriteChannel { return c.Channels },
+			func(ch WriteChannel) (string, string) { return ch.Key, ch.Tag },
+			config.NotShared,
+		),
+		Slots:           writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,
 		Ladder:          versions.WriteConfigLadder,

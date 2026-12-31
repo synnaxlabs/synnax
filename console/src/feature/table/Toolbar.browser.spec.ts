@@ -9,8 +9,9 @@
 
 import {
   type color as clientColor,
-  type Synnax as Client,
+  type Synnax,
   table,
+  type text,
 } from "@synnaxlabs/client";
 import {
   createTestClient,
@@ -21,7 +22,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { color, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -36,7 +37,13 @@ import {
   ROW_KEY,
   TabToolbar,
 } from "@/feature/table/testutil";
-import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
+import { findLastButton } from "@/platform/modals/testutil";
+import {
+  getHexInput,
+  getSwatches,
+  openTextStyle,
+  pickTextStyle,
+} from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { dragHandle, getInputByItemLabel } from "@/testutil";
@@ -44,15 +51,15 @@ import { dragHandle, getInputByItemLabel } from "@/testutil";
 interface RenderToolbarOptions {
   tableState?: Partial<Session.Table.State>;
   withCells?: boolean;
-  as?: Client;
+  as?: Synnax;
 }
 
 const roles = new RoleClients(client);
 
 const createUncoloredGrid = (): ReturnType<typeof createCellGrid> =>
   createCellRow({
-    a: { variant: "text", value: "Cell A", level: "h5" },
-    b: { variant: "text", value: "Cell B", level: "h5" },
+    a: { variant: "text", value: "Cell A" },
+    b: { variant: "text", value: "Cell B" },
   });
 
 const hexOf = (ref?: clientColor.Ref | null): string | undefined =>
@@ -169,7 +176,7 @@ describe("table/Toolbar", () => {
       },
     });
     expect(await screen.findByText("Selection")).toBeDefined();
-    expect(screen.getByText("Size")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Style Label" })).toBeDefined();
     await waitFor(() => expect(result.container.textContent).toContain("2 cells"));
   });
 
@@ -236,6 +243,21 @@ describe("table/Toolbar", () => {
     );
   });
 
+  it("lists no color of another project", async () => {
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const [shared, foreign] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: other.key },
+    ]);
+    await renderToolbar({
+      tableState: { selectedCells: ["a", "b"], propertiesTab: "style" },
+    });
+    await screen.findByText("Colors");
+    fireEvent.click(getSwatches("Fill")[0]);
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+  });
+
   it("sets a named fill on every selected cell and shows its name", async () => {
     const palette = await client.groups.create({
       scope: "color",
@@ -274,7 +296,7 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Colors");
     expect(getHexInput("Fill").placeholder).toBe("Mixed");
-    expect(getHexInput("Text").placeholder).toBe("Auto");
+    expect(getHexInput("Color").placeholder).toBe("Auto");
   });
 
   it("recolors only the cells that hold a selection color", async () => {
@@ -456,7 +478,7 @@ describe("table/Toolbar", () => {
             size,
             cells: ["c0", "c1"].map((col) => ({
               key: `r${y}-${col}`,
-              config: { variant: "text", value: `r${y} ${col}`, level: "p" },
+              config: { variant: "text", value: `r${y} ${col}` },
             })),
           })),
           columns: [
@@ -523,6 +545,33 @@ describe("table/Toolbar", () => {
       expect(equal("rows").ariaDisabled).toBe("true");
     });
 
+    it("merges the selected cells into one, and takes them apart", async () => {
+      const { key } = await renderSizes(["r1-c0", "r1-c1"]);
+      const button = (name: string) => screen.getByRole("button", { name });
+      const marks = async () =>
+        (await client.tables.retrieve(key)).rows[1].cells.map(({ merge }) => merge);
+      expect(button("Unmerge cells").ariaDisabled).toBe("true");
+      fireEvent.click(button("Merge cells"));
+      // Both cells have a text, and only the first one keeps it.
+      await screen.findByText("Merge cells?");
+      fireEvent.click(findLastButton("Merge"));
+      await waitFor(async () => {
+        const [first, second] = await marks();
+        expect(first).toBeDefined();
+        expect(second).toBe(first);
+      });
+      await waitFor(() => expect(button("Unmerge cells").ariaDisabled).toBeNull());
+      fireEvent.click(button("Unmerge cells"));
+      await waitFor(async () => expect(await marks()).toEqual([undefined, undefined]));
+    });
+
+    it("offers a merge only for a block of cells", async () => {
+      await renderSizes(["r0-c0", "r1-c1"]);
+      expect(screen.getByRole("button", { name: "Merge cells" }).ariaDisabled).toBe(
+        "true",
+      );
+    });
+
     it("fits each selected column to its own content", async () => {
       const { key } = await renderSizes(["r0-c0", "r0-c1"]);
       await client.tables.dispatch(
@@ -575,6 +624,52 @@ describe("table/Toolbar", () => {
     await waitFor(async () =>
       expect((await client.tables.retrieve(key)).gridlines).toBe("editing"),
     );
+  });
+
+  it("freezes the first rows and columns while no cell is selected", async () => {
+    const { key } = await renderToolbar({
+      tableState: { toolbarTab: "properties" },
+    });
+    const expectFrozen = async (rows: number, columns: number): Promise<void> =>
+      await waitFor(async () => {
+        const t = await client.tables.retrieve(key);
+        const countOf = (items: { key: string }[], last?: string): number =>
+          items.findIndex((item) => item.key === last) + 1;
+        expect([
+          countOf(t.rows, t.frozenRow),
+          countOf(t.columns, t.frozenColumn),
+        ]).toEqual([rows, columns]);
+      });
+    const type = async (name: string, value: string): Promise<void> => {
+      const input = await screen.findByLabelText(name);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    await type("Frozen columns", "1");
+    await expectFrozen(0, 1);
+    // One column always scrolls.
+    await type("Frozen columns", "9");
+    await expectFrozen(0, 1);
+    await type("Frozen columns", "0");
+    await expectFrozen(0, 0);
+  });
+
+  it("shows every table setting at the height that the panel opens with", async () => {
+    const { result } = await renderToolbar({
+      tableState: { toolbarTab: "properties" },
+    });
+    const panel = result.container.querySelector<HTMLElement>(":scope > div");
+    assertDefined(panel);
+    Object.assign(panel.style, { position: "fixed", top: "0", height: "200px" });
+    const isInView = (el: Element): boolean => {
+      const { left, top, bottom } = el.getBoundingClientRect();
+      return [top + 1, bottom - 1].every((y) =>
+        el.contains(document.elementFromPoint(left + 8, y)),
+      );
+    };
+    for (const name of ["Frozen rows", "Frozen columns"])
+      expect(isInView(await screen.findByLabelText(name)), name).toBe(true);
+    expect(isInView(screen.getByText(/^No cell selected/))).toBe(true);
   });
 
   it("fills one cell from its form", async () => {
@@ -738,27 +833,68 @@ describe("table/Toolbar", () => {
     });
     await screen.findByText("Fill");
     expect(getHexInput("Fill").placeholder).toBe("Mixed");
-    expect(getHexInput("Text").placeholder).toBe("Auto");
+    expect(getHexInput("Color").placeholder).toBe("Auto");
   });
 
   it("sets the weight and the alignment of every text cell", async () => {
-    const { key, result } = await renderToolbar({
+    const { key } = await renderToolbar({
       tableState: {
         selectedCells: ["a", "b"],
         propertiesTab: "style",
       },
     });
-    fireEvent.click(await screen.findByText("Bold"));
-    const right = result.container.querySelector(".lyra-icon--text-align-right");
-    assertDefined(right);
-    fireEvent.click(right);
+    const dialog = await openTextStyle("Label");
+    fireEvent.click(within(dialog).getByText("Custom"));
+    fireEvent.click(within(dialog).getByText("Bold"));
+    fireEvent.click(screen.getByLabelText("Right"));
+    fireEvent.click(screen.getByLabelText("Top"));
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
-      expect(["a", "b"].map((cell) => configOf(t, cell))).toMatchObject([
-        { weight: 600, align: "end" },
-        { weight: 600, align: "end" },
+      const textStyle = { type: "fixed", size: 14, weight: 600 };
+      const cell = { config: { textStyle }, align: { x: "right", y: "top" } };
+      expect(["a", "b"].map((key) => cellOf(t, key))).toMatchObject([cell, cell]);
+    });
+  });
+
+  it("aligns a text and a readout together, and leaves a button out", async () => {
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "text" },
+          b: { variant: "readout" },
+          c: { variant: "button" },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c"],
+          propertiesTab: "style",
+        }),
+    });
+    fireEvent.click(await screen.findByLabelText("Right"));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const align = { x: "right", y: "center" };
+      expect(["a", "b", "c"].map((key) => cellOf(t, key)?.align)).toEqual([
+        align,
+        align,
+        undefined,
       ]);
     });
+  });
+
+  it("offers no alignment for a control", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({ a: { variant: "button" } }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a"], propertiesTab: "style" }),
+    });
+    await screen.findByText("Borders");
+    expect(screen.queryByText("Alignment")).toBeNull();
   });
 
   it("hides the value groups when only text cells are selected", async () => {
@@ -773,19 +909,108 @@ describe("table/Toolbar", () => {
     expect(screen.queryByText("Staleness")).toBeNull();
   });
 
-  it("applies a size change to every selected cell", async () => {
-    const { key } = await renderToolbar({
-      tableState: {
-        selectedCells: ["a", "b"],
-        propertiesTab: "style",
-      },
+  describe("text styles of several cells", () => {
+    const GREEN: clientColor.Ref = { type: "fixed", value: color.construct("#00ff00") };
+    const SMALL: text.Ref = { type: "fixed", size: 12, weight: 400 };
+    const LARGE: text.Ref = { type: "fixed", size: 20, weight: 700 };
+
+    const createStyle = async (style: Partial<text.New> = {}): Promise<text.Style> =>
+      await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 24,
+        weight: 600,
+        ...style,
+      });
+
+    const renderCells = async (configs: Parameters<typeof createCellRow>[0]) => {
+      const { key } = await renderTable(TabToolbar, {
+        table: { name: uniqueName("table"), ...createCellRow(configs) },
+        preloadedState: (key) =>
+          createPreloadedState(key, {
+            selectedCells: Object.keys(configs),
+            propertiesTab: "style",
+          }),
+      });
+      const configsOf = async () => {
+        const t = await client.tables.retrieve(key);
+        return Object.keys(configs).map((cell) => configOf(t, cell));
+      };
+      return { key, configsOf };
+    };
+
+    it("sets one style on a text and a readout, in one undo step", async () => {
+      const style = await createStyle();
+      const { key, configsOf } = await renderCells({
+        a: { variant: "text" },
+        b: { variant: "readout" },
+        c: { variant: "button" },
+      });
+      const before = await configsOf();
+      await pickTextStyle("Mixed", style.name);
+      const textStyle = { type: "named", key: style.key };
+      await expect
+        .poll(configsOf)
+        .toMatchObject([{ textStyle }, { textStyle }, before[2]]);
+      await act(async () => {
+        await client.tables.undo(key);
+      });
+      await expect.poll(configsOf).toEqual(before);
     });
-    await screen.findByText("Size");
-    fireEvent.click(screen.getByText("M"));
-    await waitFor(async () => {
-      const t = await client.tables.retrieve(key);
-      expect(configOf(t, "a")).toMatchObject({ level: "h4" });
-      expect(configOf(t, "b")).toMatchObject({ level: "h4" });
+
+    it("changes only the size, and each cell keeps its weight", async () => {
+      const { configsOf } = await renderCells({
+        a: { variant: "text", textStyle: SMALL },
+        b: { variant: "text", textStyle: LARGE },
+      });
+      const dialog = await openTextStyle("Mixed");
+      const size = within(dialog).getByRole<HTMLInputElement>("textbox", {
+        name: "Size",
+      });
+      expect([size.value, size.placeholder]).toEqual(["", "Mixed"]);
+      fireEvent.focus(size);
+      fireEvent.change(size, { target: { value: "30" } });
+      fireEvent.blur(size);
+      await expect
+        .poll(configsOf)
+        .toMatchObject([
+          { textStyle: { ...SMALL, size: 30 } },
+          { textStyle: { ...LARGE, size: 30 } },
+        ]);
+    });
+
+    it("keeps the color of a style on a cell that takes its own weight", async () => {
+      const { key } = await createStyle({ color: GREEN });
+      const textStyle: text.Ref = { type: "named", key };
+      const { configsOf } = await renderCells({
+        a: { variant: "text", textStyle },
+        b: { variant: "readout", textStyle },
+      });
+      const { name } = await client.textStyles.retrieve(key);
+      const dialog = await openTextStyle(name);
+      fireEvent.click(within(dialog).getByText("Custom"));
+      fireEvent.click(within(dialog).getByText("Normal"));
+      const own = { type: "fixed", size: 24, weight: 400 };
+      await expect.poll(configsOf).toMatchObject([
+        { textStyle: own, textColor: GREEN },
+        { textStyle: own, textColor: GREEN },
+      ]);
+    });
+
+    it("sets the size of setpoints apart from the text", async () => {
+      const { configsOf } = await renderCells({
+        a: { variant: "text" },
+        b: { variant: "setpoint" },
+      });
+      const [before] = await configsOf();
+      await screen.findByText("Size");
+      fireEvent.click(screen.getByText("M"));
+      await expect.poll(configsOf).toMatchObject([before, { level: "h4" }]);
+    });
+
+    it("offers no text style for buttons alone", async () => {
+      await renderCells({ a: { variant: "button" }, b: { variant: "button" } });
+      await screen.findByText("Borders");
+      expect(screen.queryByRole("button", { name: /^Style / })).toBeNull();
     });
   });
 });

@@ -54,11 +54,15 @@ type ObservablePublisherConfig struct {
 	// DataType need to be provided. The config will automatically set the key to
 	// channel.FreeKey and Virtual to true. Leave Name empty to disable the set channel;
 	// in that case sets from the observable are dropped.
+	//
+	// [OPTIONAL] - SetChannel or DeleteChannel is required.
 	SetChannel channel.Channel
 	// DeleteChannel is the channel used to propagate delete operations. Only Name and
 	// DataType need to be provided. The config will automatically set the key to
 	// channel.FreeKey and Virtual to true. Leave Name empty to disable the delete
 	// channel; in that case deletes from the observable are dropped.
+	//
+	// [OPTIONAL] - SetChannel or DeleteChannel is required.
 	DeleteChannel channel.Channel
 }
 
@@ -132,7 +136,7 @@ func (c ObservablePublisherConfig) Override(
 }
 
 // declareObserved declares the set and delete channels of cfg that have a name, fills
-// them with the stored channels, and returns their keys.
+// them with the stored channels, makes Publishes report them, and returns their keys.
 func (p *Provider) declareObserved(
 	ctx context.Context,
 	cfg *ObservablePublisherConfig,
@@ -153,7 +157,11 @@ func (p *Provider) declareObserved(
 	for i, ch := range channels {
 		*ch = declared[i]
 	}
-	return channel.KeysFromChannels(declared), nil
+	keys := channel.KeysFromChannels(declared)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mu.observedKeys.Add(keys...)
+	return keys, nil
 }
 
 // PublishFromObservable declares the configured channels, subscribes to the

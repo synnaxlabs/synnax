@@ -28,6 +28,7 @@ import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
+import { Retention } from "@/feature/retention";
 import { Schematic } from "@/feature/schematic";
 import { Search } from "@/feature/search";
 import { Status } from "@/feature/status";
@@ -98,7 +99,10 @@ export const GROUPS: Group[] = [
   },
   // The search palette provides Rename for each result.
   { name: "Search", commands: Search.COMMANDS, overlaps: [TOOLBAR_ITEMS_GROUP] },
-  { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
+  {
+    name: "Channels",
+    commands: [...Channel.COMMANDS, ...Framer.COMMANDS, ...Retention.COMMANDS],
+  },
   { name: "Devices", commands: Device.COMMANDS },
   { name: "Ranges", commands: Range.COMMANDS },
   { name: "Tasks", commands: Task.COMMANDS },

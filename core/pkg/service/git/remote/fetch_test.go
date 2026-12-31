@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -190,7 +191,9 @@ var _ = Describe("Run", func() {
 		Expect(remoteHead(ctx, "main")()).To(Equal(first))
 	})
 
-	It("Should store a repository with many files in parts", func(ctx SpecContext) {
+	It("Should store a repository with many files in parts, its commit last", func(
+		ctx SpecContext,
+	) {
 		many := make(map[string]string)
 		var commit strings.Builder
 		commit.WriteString("commit refs/heads/main\n" +
@@ -207,10 +210,30 @@ var _ = Describe("Run", func() {
 			)
 		}
 		repository.Git(strings.NewReader(commit.String()), "fast-import", "--quiet")
+		head := repository.Git(nil, "rev-parse", "main")
+		blob := repository.Git(nil, "rev-parse", "main:site/sensor_0/channels.json")
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
+		// early counts the transactions after which the Core holds a file but not the
+		// commit, and broken those after which it holds the commit but not its files.
+		var early, broken atomic.Int64
+		DeferCleanup(e.db.Observe().OnChange(func(ctx context.Context, _ gorp.Commit) {
+			reader := e.git.NewReader(e.db)
+			missing, err := reader.Missing(ctx, head, blob)
+			if err == nil && slices.Equal(missing, []git.Hash{head}) {
+				early.Add(1)
+			}
+			if err == nil && !slices.Contains(missing, head) {
+				_, err = reader.Files(ctx, head, "")
+			}
+			if err != nil {
+				broken.Add(1)
+			}
+		}))
 		StartRun(e.svc.Run)
 		e.expectStatus(ctx, r.Key, "Fetched main")
 		Expect(files(ctx)).To(Equal(many))
+		Expect(early.Load()).To(BeNumerically(">", 0))
+		Expect(broken.Load()).To(BeZero())
 	})
 
 	It("Should start again when the remote changes during a download", func(
@@ -414,6 +437,25 @@ var _ = Describe("Run", func() {
 			r.Branch = "stand_3"
 			return r
 		}, "The repository does not have this branch."),
+		Entry("a branch that moves back during the fetch", func(
+			ctx context.Context,
+		) remote.Remote {
+			first := repository.Git(nil, "rev-parse", "main")
+			repository.Commit(map[string]string{"channels.json": "[]"})
+			return e.viaToken(ctx, repository.ServeHTTPS(
+				func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(
+						w http.ResponseWriter,
+						r *http.Request,
+					) {
+						if isDownload(r) {
+							repository.Git(nil, "update-ref", "refs/heads/main", first)
+						}
+						next.ServeHTTP(w, r)
+					})
+				},
+			))
+		}, "The Core tries again on its own."),
 		Entry("another host key", func(ctx context.Context) remote.Remote {
 			private, public := testutil.NewKeyPair()
 			_, other := testutil.NewKeyPair()

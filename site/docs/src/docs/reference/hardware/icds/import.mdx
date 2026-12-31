@@ -7,7 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Import a DBC file, an XTCE file, or a CSV or XLSX file with one line for each field,
@@ -322,7 +322,7 @@ Console, an error shows under "Failed to import ICD". Fix the file and import it
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["<container>: <feature> is not supported"]}>
+<Problem.Item message={['"<container>": <feature> is not supported']}>
   <Problem.Cause>An XTCE file uses a feature that Synnax does not read.</Problem.Cause>
   <Problem.Fix>
     Change the container or the parameter type to use only the features in [XTCE
@@ -332,9 +332,9 @@ Console, an error shows under "Failed to import ICD". Fix the file and import it
 
 <Problem.Item
   message={[
-    '<container>: parameter "<name>" does not exist',
-    '<container>: parameter <name>: type "<name>" does not exist',
-    '<container>: base container "<name>" does not exist',
+    '"<container>": parameter "<name>" does not exist',
+    '"<container>": parameter <name>: type "<name>" does not exist',
+    '"<container>": base container "<name>" does not exist',
   ]}
 >
   <Problem.Cause>

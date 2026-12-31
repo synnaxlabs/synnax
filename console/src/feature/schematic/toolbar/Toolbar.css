@@ -23,8 +23,8 @@
 }
 
 .console-schematic__symbols {
-    /* The groups run down the left edge and scroll on their own, above the pinned New
-       group button; the symbols of the picked group fill the rest. */
+    /* The folders run down the left edge and scroll on their own, above the pinned
+       Create folder button; the symbols of the picked folder fill the rest. */
     .console-schematic__symbols-groups {
         width: 36rem;
         flex-shrink: 0;
@@ -46,6 +46,11 @@
 
     .console-schematic__symbols-groups-item {
         width: 100%;
+    }
+
+    /* The items are small, and so is the button. It takes the inset of their list. */
+    .console-schematic__symbols-groups-create {
+        margin: 0 0.5rem 0.5rem;
     }
 
     .console-schematic__symbols-groups-name {

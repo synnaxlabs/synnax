@@ -109,9 +109,9 @@ describe("Task notification rule in a read task form", () => {
   });
 
   it.each([
-    ["New JSON message", "json"],
-    ["New text message", "text"],
-    ["New binary message", "binary"],
+    ["Create JSON message", "json"],
+    ["Create text message", "text"],
+    ["Create binary message", "binary"],
   ] as const)(
     "should not notify a problem while the task's tab shows, after %s",
     async (item, format: icd.Payload["format"]) => {

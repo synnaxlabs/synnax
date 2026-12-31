@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/types"
@@ -164,6 +165,25 @@ var _ = Describe("Provision", func() {
 			resource.TypeScale,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner text styles", "Owner", resource.TypeTextStyle, access.AllActions),
+		Entry(
+			"Engineer text styles",
+			"Engineer Edit Access",
+			resource.TypeTextStyle,
+			access.AllActions,
+		),
+		Entry(
+			"Operator text styles",
+			"Operator View Access",
+			resource.TypeTextStyle,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer text styles",
+			"Viewer",
+			resource.TypeTextStyle,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry("Owner commits", "Owner", resource.TypeCommit, access.AllActions),
 		Entry(
 			"Engineer commits",
@@ -191,27 +211,27 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
-			"Owner cleanup rules",
+			"Owner retention rules",
 			"Owner",
-			resource.TypeCleanupRule,
+			resource.TypeRetentionRule,
 			access.AllActions,
 		),
 		Entry(
-			"Engineer cleanup rules",
+			"Engineer retention rules",
 			"Engineer Edit Access",
-			resource.TypeCleanupRule,
+			resource.TypeRetentionRule,
 			access.AllActions,
 		),
 		Entry(
-			"Operator cleanup rules",
+			"Operator retention rules",
 			"Operator View Access",
-			resource.TypeCleanupRule,
+			resource.TypeRetentionRule,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
-			"Viewer cleanup rules",
+			"Viewer retention rules",
 			"Viewer",
-			resource.TypeCleanupRule,
+			resource.TypeRetentionRule,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
@@ -265,8 +285,10 @@ var _ = Describe("Provision", func() {
 			ViewerKey:   uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc"),
 		}))
 		for _, b := range builtin.Roles() {
+			b.Role.Handle = handle.From(b.Role.Name, "")
 			Expect(retrieveRole(ctx, b.Role.Key)).To(Equal(b.Role))
 			for _, p := range b.Policies {
+				p.Handle = handle.From(p.Name, "")
 				var stored policy.Policy
 				Expect(policySvc.NewRetrieve().
 					Where(policy.MatchKeys(p.Key)).

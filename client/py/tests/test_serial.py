@@ -7,15 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import threading
 from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 
 import synnax as sy
-from tests.driver import Driver, read_command, set_reply
+from tests.driver import answer_scan
 
 PORT = {
     "key": "22222222-2222-4222-8222-222222222222",
@@ -73,25 +72,6 @@ def scan_task(client: sy.Synnax, silent_rack: sy.Rack) -> Iterator[sy.Task]:
     client.tasks.delete(scan.key)
 
 
-def _scan_driver(
-    client: sy.Synnax,
-    scan: sy.Task,
-    variant: sy.status.Variant,
-    message: str,
-    description: str = "",
-    data: dict[str, JsonValue] | None = None,
-) -> Driver:
-    """Answers the next command of the scan task with a status."""
-
-    def answer(ready: threading.Event) -> None:
-        cmd = read_command(client, ready)
-        assert cmd.task == scan.key
-        assert cmd.type == "list_ports"
-        set_reply(client, cmd, variant, message, description, data)
-
-    return Driver(answer)
-
-
 @pytest.mark.serial
 class TestListPorts:
     """Tests for the listing of the serial ports that a Driver finds."""
@@ -100,9 +80,10 @@ class TestListPorts:
         self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
     ) -> None:
         """Should list the ports that the Driver finds."""
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_ports",
             sy.status.VARIANT_SUCCESS,
             "Listed serial ports",
             data={
@@ -122,9 +103,10 @@ class TestListPorts:
         self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
     ) -> None:
         """Should list no ports when the Driver finds none."""
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_ports",
             sy.status.VARIANT_SUCCESS,
             "Listed serial ports",
             data={"ports": []},
@@ -137,9 +119,10 @@ class TestListPorts:
     ) -> None:
         """Should raise the reason when the Driver cannot list its ports."""
         reason = "failed to read /sys: Permission denied"
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_ports",
             sy.status.VARIANT_ERROR,
             "Failed to list serial ports",
             reason,

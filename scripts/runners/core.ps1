@@ -43,13 +43,13 @@ switch ($Step) {
     'download' {
         Remove-Item $Temp -Recurse -Force -ErrorAction Ignore
         New-Item -ItemType Directory $Temp | Out-Null
-        if ($Version) {
-            Invoke-WebRequest $Url -OutFile $New -UseBasicParsing
-        }
-        else {
+        $artifact = Join-Path $Temp 'artifact'
+        $download = if ($Version) { $New } else { "$artifact.zip" }
+        Invoke-WebRequest $Url -OutFile $download -UseBasicParsing
+        $hash = (Get-FileHash $download -Algorithm SHA256).Hash
+        if ($hash -ne $Sha256) { throw "The SHA-256 of the download is $hash" }
+        if (-not $Version) {
             # A dev build is the zip of a workflow artifact with one binary in it.
-            $artifact = Join-Path $Temp 'artifact'
-            Invoke-WebRequest $Url -OutFile "$artifact.zip" -UseBasicParsing
             Expand-Archive "$artifact.zip" $artifact
             Move-Item (Join-Path $artifact '*.exe') $New
         }

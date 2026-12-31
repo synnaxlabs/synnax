@@ -16,7 +16,8 @@ import "github.com/synnaxlabs/synnax/pkg/service/git/remote/versions/v0"
 // Key uniquely identifies a Git remote.
 type Key = v0.Key
 
-// Auth is how the Core proves to the host that it may read the repository.
+// Auth is how the Core proves to the host that it may read the repository, and write it
+// for a push.
 type Auth = v0.Auth
 
 // AuthVariant is implemented by every Auth variant.
@@ -26,30 +27,30 @@ type AuthVariant = v0.AuthVariant
 type AuthType = v0.AuthType
 
 const (
-	// GithubAppAuthType reads a repository on GitHub or GitHub Enterprise Server as a
-	// GitHub App.
+	// GithubAppAuthType reaches a repository on GitHub or GitHub Enterprise Server as a
+	// GitHub App. The Core asks for a token that can write only for a push.
 	GithubAppAuthType AuthType = v0.GithubAppAuthType
-	// GitlabTokenAuthType reads a repository on GitLab with an access token. The Core
+	// GitlabTokenAuthType reaches a repository on GitLab with an access token. The Core
 	// warns before the token expires.
 	GitlabTokenAuthType AuthType = v0.GitlabTokenAuthType
-	// TokenAuthType reads a repository over HTTPS with a user name and a token.
+	// TokenAuthType reaches a repository over HTTPS with a user name and a token.
 	TokenAuthType AuthType = v0.TokenAuthType
-	// SSHAuthType reads a repository over SSH with a key.
+	// SSHAuthType reaches a repository over SSH with a key.
 	SSHAuthType AuthType = v0.SSHAuthType
 )
 
-// GithubAppAuth reads a repository on GitHub or GitHub Enterprise Server as a GitHub
-// App.
+// GithubAppAuth reaches a repository on GitHub or GitHub Enterprise Server as a GitHub
+// App. The Core asks for a token that can write only for a push.
 type GithubAppAuth = v0.GithubAppAuth
 
-// GitlabTokenAuth reads a repository on GitLab with an access token. The Core warns
+// GitlabTokenAuth reaches a repository on GitLab with an access token. The Core warns
 // before the token expires.
 type GitlabTokenAuth = v0.GitlabTokenAuth
 
-// TokenAuth reads a repository over HTTPS with a user name and a token.
+// TokenAuth reaches a repository over HTTPS with a user name and a token.
 type TokenAuth = v0.TokenAuth
 
-// SSHAuth reads a repository over SSH with a key.
+// SSHAuth reaches a repository over SSH with a key.
 type SSHAuth = v0.SSHAuth
 
 // Remote is the Git repository that the Core reads its configuration from.

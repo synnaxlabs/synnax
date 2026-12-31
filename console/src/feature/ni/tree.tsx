@@ -37,6 +37,12 @@ const useRenameDevice = Tree.createUseRename({
 
 const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
+const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
+  adapter: Device.ADAPTER,
+  hardware: Device.HARDWARE,
+  refit: { source: Task.SOURCE_CONFIG, plan: Device.planReplace },
+});
+
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   adapter: Device.ADAPTER,
   icon: "Logo.NI",
@@ -166,6 +172,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             }
           />
           <ChangeIdentifierMenuItem {...props} />
+          <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
@@ -198,12 +205,36 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = Tree.createStatusContent(Device.useRetrieve);
+const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
+  const { data: device } = Device.useRetrieve({ key: resource.id.key });
+  return (
+    <PlatformDevice.TreeItemContent
+      {...rest}
+      resource={resource}
+      logo={Device.HARDWARE.icon}
+      deviceStatus={device?.status}
+      location={device?.alias ?? ""}
+      locationFormat={Device.HARDWARE.location}
+      ports={
+        device && (
+          <PlatformDevice.FreePorts
+            device={resource.id}
+            portsOf={(tasks) => Task.devicePorts(device, tasks)}
+          />
+        )
+      }
+      renameable
+    />
+  );
+};
 
 const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
+  children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

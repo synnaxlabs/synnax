@@ -35,6 +35,7 @@ class ChannelClient(ResourceClient):
 
     ITEM_PREFIX = "channel:"
     _HEADER = ".console-toolbar__header"
+    _GLOBAL_TOGGLE = ".console-global-section__header [aria-expanded]"
     _SEARCH_FIELD = "input[placeholder='Search channels']"
 
     def __init__(
@@ -71,8 +72,15 @@ class ChannelClient(ResourceClient):
         return item
 
     def show_channels(self) -> None:
-        """Show the channels pane in the sidebar if not already visible."""
+        """Show the channels pane in the sidebar if not already visible, with its
+        Global section open. A channel that the client creates in no project is there.
+        """
         self.layout.show_resource_toolbar("Channels")
+        self.layout.page.locator(self._HEADER).first.wait_for(state="visible")
+        # Search results take the place of the section.
+        section = self.layout.page.locator(self._GLOBAL_TOGGLE)
+        if section.count() > 0 and section.get_attribute("aria-expanded") == "false":
+            section.click()
         self.layout.page.locator(f"div[id^='{self.ITEM_PREFIX}']").first.wait_for(
             state="visible", timeout=5000
         )
@@ -186,7 +194,7 @@ class ChannelClient(ResourceClient):
 
         :param name: The name for the calculated channel.
         :param expression: The calculation expression (e.g., "channel_a * 2").
-        :returns: None if successful, error message string if failed.
+        :returns: None if successful, else the error under the expression.
         """
         self.open_create_calculated_modal()
 
@@ -206,21 +214,10 @@ class ChannelClient(ResourceClient):
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            if modal.count() > 0:
-                modal_text = modal.inner_text()
-                if "Failed to create calculated channel" in modal_text:
-                    error_start = modal_text.find("Failed to create calculated channel")
-                    error_section = modal_text[error_start:]
-                    for delimiter in ["\n\nCreate more", "\n\nSave"]:
-                        if delimiter in error_section:
-                            error_section = error_section[
-                                : error_section.find(delimiter)
-                            ]
-                            break
-                    self.close_modal()
-                    return error_section.strip()
+            error = modal.locator(".lyra-field__expression .lyra-input-help-text")
+            text = error.inner_text().strip() if error.count() > 0 else ""
             self.close_modal()
-            return "Unknown error"
+            return text or "Unknown error"
         finally:
             self.hide_channels()
 

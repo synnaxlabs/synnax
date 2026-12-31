@@ -42,6 +42,22 @@ export interface Props<V extends number | string> {
   onRepeat?: (value: V) => void;
 }
 
+// Look is what a component draws of the newest value.
+interface Look extends Pick<
+  telem.Result<unknown>,
+  "unit" | "converted" | "mismatched"
+> {
+  value: number | string;
+  deleted: boolean;
+}
+
+const isSame = (a: Look, b: Look): boolean =>
+  Object.is(a.value, b.value) &&
+  a.unit === b.unit &&
+  a.converted === b.converted &&
+  a.mismatched === b.mismatched &&
+  a.deleted === b.deleted;
+
 /**
  * Live holds what a component needs to draw the newest value of a source on the canvas.
  * It asks for a frame when the look of the value or its staleness changes.
@@ -83,12 +99,18 @@ export class Live<V extends number | string, S extends State = State> {
       () => this.requestor.current("data"),
     );
     prev?.stopListening();
-    let last: { look: number | string; deleted: boolean } | undefined;
+    let last: Look | undefined;
     this.stopListening = this.source.onChange(() => {
       this.staleness.received();
-      const { data, status } = this.source.value();
-      const next = { look: look(data), deleted: status === telem.DELETED_STATUS };
-      if (Object.is(next.look, last?.look) && next.deleted === last?.deleted) {
+      const { data, unit, converted, mismatched, status } = this.source.value();
+      const next: Look = {
+        value: look(data),
+        unit,
+        converted,
+        mismatched,
+        deleted: status === telem.DELETED_STATUS,
+      };
+      if (last != null && isSame(next, last)) {
         onRepeat?.(data);
         return;
       }
@@ -97,6 +119,11 @@ export class Live<V extends number | string, S extends State = State> {
       this.requestRender("data");
     });
     this.requestRender("layout");
+  }
+
+  /** Starts the stream of the source, for a component that has nothing to lay out. */
+  start(): void {
+    this.source.value();
   }
 
   /** Asks for the next frame of a fade that is not over. Call it after each draw. */

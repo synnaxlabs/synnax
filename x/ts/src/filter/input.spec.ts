@@ -178,6 +178,26 @@ describe("filter input", () => {
     });
   });
 
+  describe("fieldsInputZ", () => {
+    const inputZ = filter.fieldsInputZ(
+      { name: filter.stringInputZ.exactOptional(), limit: z.number().optional() },
+      ["name"],
+    );
+
+    it("should move the named fields into where", () => {
+      expect(inputZ.parse({ name: "a", limit: 2 })).toEqual({
+        where: { name: { eq: "a" } },
+        limit: 2,
+      });
+    });
+
+    it("should reject an unknown key", () => {
+      expect(() => zod.parse(inputZ, { nam: "a" })).toThrow(
+        '✗ "nam": "a"  × unexpected key',
+      );
+    });
+  });
+
   describe("split", () => {
     it("should move the named fields into where", () => {
       expect(filter.split({ key: { eq: 1 }, limit: 2 }, ["key"])).toEqual({

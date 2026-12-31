@@ -22,8 +22,12 @@ const client = createTestClient();
 // change stream.
 const driver = createTestClient();
 
-const renderListener = async (listening: Synnax = client) =>
-  await renderDeviceListener(NI.Device.useListenForChanges, listening);
+const renderListener = async (listening: Synnax = createTestClient()) =>
+  await renderDeviceListener(
+    NI.Device.useListenForChanges,
+    NI.Device.ADAPTER.useFound,
+    listening,
+  );
 
 describe("NI.Device.useListenForChanges", async () => {
   const rack = await driver.racks.create({ name: uniqueName("ni_rack") });
@@ -90,7 +94,7 @@ describe("NI.Device.useListenForChanges", async () => {
   });
 
   it("should not notify for a device that this client writes", async () => {
-    const { statuses } = await renderListener();
+    const { statuses } = await renderListener(client);
     const model = uniqueName("model");
     await create(model, undefined, client);
     const other = uniqueName("model");

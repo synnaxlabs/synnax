@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, schematic } from "@synnaxlabs/client";
+import { connection, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -37,6 +37,7 @@ import { Schematic } from "@/schematic";
 import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
@@ -47,6 +48,12 @@ import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
+
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
 
 const PUMP: schematic.New["nodes"] = [
   {
@@ -61,6 +68,7 @@ interface RenderOptions {
   editable?: boolean;
   lens?: Lens.Key;
   registry?: aether.ComponentRegistry;
+  connectionStatus?: connection.Status;
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
@@ -80,6 +88,7 @@ const renderSchematic = async (
     editable = true,
     lens,
     registry = {},
+    connectionStatus,
     edges,
     selected = [],
     onSelectionChange = () => {},
@@ -100,6 +109,7 @@ const renderSchematic = async (
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client,
+    connectionStatus,
     additionalRegistry: { ...diagram.REGISTRY, ...registry },
     renderContext: canvasTest.record(),
     telemFactories: [],
@@ -153,10 +163,14 @@ class StubLatestSample extends aether.Leaf<typeof looseZ> {
   override schema = looseZ;
 }
 
+const STUB_SAMPLE_REGISTRY: aether.ComponentRegistry = {
+  [StubLatestSample.TYPE]: StubLatestSample,
+};
+
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  [StubLatestSample.TYPE]: StubLatestSample,
+  ...STUB_SAMPLE_REGISTRY,
 };
 
 describe("Schematic", () => {
@@ -1421,6 +1435,104 @@ describe("Schematic", () => {
     fireEvent.mouseMove(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
   });
+
+  it("should start the tooltip of a symbol with the reason it has no data", async () => {
+    const { key, name } = await client.channels.create({
+      name: `position_${id.create()}`,
+      dataType: DataType.UINT8,
+      virtual: true,
+    });
+    const { utils } = await renderSchematic(
+      [
+        {
+          key: "v1",
+          position: xy.ZERO,
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "valve" },
+            states: [{ key: "active", source: { type: "channel", key } }],
+          },
+        },
+      ],
+      {
+        editable: false,
+        registry: { ...symbolNode.REGISTRY, ...STUB_SAMPLE_REGISTRY },
+      },
+    );
+    await utils.findByRole("img", { name: "Unknown" }, { timeout: 3000 });
+    const node = utils.container.querySelector(".react-flow__node");
+    assertDefined(node);
+    await userEvent.hover(node);
+    // The Core of this spec is not connected, which is the reason for every symbol.
+    const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+    await waitFor(() => expect(tooltip.textContent).toMatch(/^CoreDisconnected/));
+    await waitFor(() => expect(tooltip.textContent).toContain(name));
+    expect(tooltip.textContent).toContain("Stale timeout");
+  });
+
+  it.each([
+    ["alone", CONNECTED, /^Deleted channelPick another channel\.$/],
+    // The connection is then the one reason, and it does not name the channel.
+    [
+      "under a lost connection",
+      connection.DEFAULT_STATUS,
+      /^CoreDisconnected.*Deleted channelStale timeout/,
+    ],
+  ])(
+    "should say %s in the tooltip that the channel was deleted",
+    async (_, connectionStatus, text) => {
+      const { key } = await client.channels.create({
+        name: `gone_${id.create()}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      await client.channels.delete(key);
+      const { utils } = await renderSchematic(
+        [
+          {
+            key: "v1",
+            position: xy.ZERO,
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [{ key: "active", source: { type: "channel", key } }],
+            },
+          },
+        ],
+        {
+          editable: false,
+          registry: { ...symbolNode.REGISTRY, ...STUB_SAMPLE_REGISTRY },
+          connectionStatus,
+        },
+      );
+      await utils.findByRole("img", { name: "Deleted channel" }, { timeout: 3000 });
+      const node = utils.container.querySelector(".react-flow__node");
+      assertDefined(node);
+      await userEvent.hover(node);
+      const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+      await waitFor(() => expect(tooltip.textContent).toMatch(text), { timeout: 5000 });
+    },
+  );
+
+  it.each([
+    ["button", "Abort"],
+    ["setpoint", "Set"],
+  ] as const)(
+    "should say over a grayed out %s that it has no channel",
+    async (variant, text) => {
+      const { utils } = await renderSchematic(
+        [{ key: "c1", name: "Abort", position: xy.ZERO, config: { variant } }],
+        { editable: false, registry: { ...button.REGISTRY, ...STALE_REGISTRY } },
+      );
+      const control = await utils.findByRole("button", { name: text });
+      expect(control.classList).toContain("lyra--disabled");
+      await userEvent.hover(control);
+      const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
+      const reason = await within(tooltip).findByText("No channel set");
+      expect(reason.querySelector(".lyra-icon--none")).not.toBeNull();
+      expect(reason.closest(".lyra--status-warning")).toBeNull();
+    },
+  );
 
   // Hovers the valve until its tooltip shows, and clicks it to open its command menu.
   const openValveMenu = async () => {

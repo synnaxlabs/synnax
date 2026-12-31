@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, table } from "@synnaxlabs/client";
+import { type color, table, type text } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color as xcolor } from "@synnaxlabs/x";
+import { color as xcolor, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Cell } from "@/table/cells";
 
 const RED: color.Ref = { type: "fixed", value: xcolor.construct("#ff0000") };
 const KEY = "0d3c9a2e-5b7f-4c1d-8e6a-1f2b3c4d5e6f";
+
+const TEXT_STYLE = { type: "fixed", size: 21, weight: 600 } as const;
 
 const parse = (config: Record<string, unknown>): table.CellConfig =>
   table.cellConfigZ.parse(config);
@@ -24,7 +26,7 @@ const READOUT = table.CELL_CONFIG_SCHEMAS.readout.parse({
   variant: "readout",
   channel: 5,
   units: "psi",
-  level: "h3",
+  textStyle: TEXT_STYLE,
   enumeration: KEY,
   stalenessTimeout: 7_000_000_000,
   textColor: RED,
@@ -32,7 +34,12 @@ const READOUT = table.CELL_CONFIG_SCHEMAS.readout.parse({
 
 /** A config of each variant with a value in every field that another variant has. */
 const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
-  text: parse({ variant: "text", value: "Heater", level: "h3", textColor: RED }),
+  text: parse({
+    variant: "text",
+    value: "Heater",
+    textStyle: TEXT_STYLE,
+    textColor: RED,
+  }),
   readout: READOUT,
   button: parse({
     variant: "button",
@@ -114,22 +121,52 @@ describe("Cell.changeConfig", () => {
   });
 });
 
-describe("Cell.changeConfig alignment", () => {
+describe("Cell.changeConfig of the text style", () => {
   it.each([
-    ["left", "start"],
-    ["center", "center"],
-    ["right", "end"],
-  ] as const)("should align text as a readout on the %s", (x, align) => {
-    const readout = parse({ variant: "readout", location: { x, y: "center" } });
-    expect(Cell.changeConfig(readout, "text").align).toBe(align);
+    ["text", "readout"],
+    ["readout", "text"],
+  ] as const)(
+    "should move a %s on the style that it starts with to the one of a %s",
+    (from, to) => {
+      const { textStyle } = Cell.changeConfig(Cell.defaultConfig(from), to);
+      expect(textStyle).toEqual(Cell.defaultConfig(to).textStyle);
+      expect(textStyle).not.toEqual(Cell.defaultConfig(from).textStyle);
+    },
+  );
+
+  it("should keep a style that no type of cell starts with", () => {
+    const textStyle: text.Ref = { type: "named", key: KEY };
+    const config = { ...Cell.defaultConfig("text"), textStyle };
+    expect(Cell.changeConfig(config, "readout").textStyle).toEqual(textStyle);
   });
 
-  it.each([
-    ["start", "left"],
-    ["end", "right"],
-  ] as const)("should put a readout on the side of text at the %s", (align, x) => {
-    const text = parse({ variant: "text", align });
-    expect(Cell.changeConfig(text, "readout").location).toEqual({ x, y: "center" });
+  it("should keep the style that the other type starts with", () => {
+    const { textStyle } = Cell.defaultConfig("readout");
+    const config = { ...Cell.defaultConfig("text"), textStyle };
+    expect(Cell.changeConfig(config, "readout").textStyle).toEqual(textStyle);
+  });
+});
+
+describe("Cell.defaultPlace", () => {
+  it.each(VARIANTS)("should center the content of a new %s", (variant) => {
+    const config = Cell.defaultConfig(variant);
+    expect(Cell.defaultPlace(config, false)).toEqual(location.CENTER);
+  });
+
+  it("should put a number at the left of its sparkline while it shows", () => {
+    const config = { variant: "readout", sparkline: { visible: true } };
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER_LEFT);
+  });
+
+  it("should center a name, which hides its sparkline", () => {
+    const sparkline = { visible: true };
+    const config = { variant: "readout", enumeration: KEY, sparkline };
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER);
+  });
+
+  it("should center text, which hides its sparkline", () => {
+    const config = { variant: "readout", sparkline: { visible: true } };
+    expect(Cell.defaultPlace(parse(config), true)).toEqual(location.CENTER);
   });
 });
 
@@ -194,7 +231,7 @@ describe("Cell.clearContent", () => {
   it("should keep the units and the format of a readout", () => {
     expect(Cell.clearContent(CONFIGS.readout)).toMatchObject({
       units: "psi",
-      level: "h3",
+      textStyle: TEXT_STYLE,
       textColor: RED,
     });
   });

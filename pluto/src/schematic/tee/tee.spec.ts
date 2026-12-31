@@ -43,7 +43,7 @@ const labeled = (
     label: {
       text,
       hidden: false,
-      level: "small",
+      textStyle: { type: "fixed", size: 12, weight: 400 },
       positions: positions.map((along) => ({ along, below })),
     },
   },

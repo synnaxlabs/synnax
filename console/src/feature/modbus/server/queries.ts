@@ -82,8 +82,6 @@ export type FormValues = z.infer<typeof formSchema>;
 
 export const formPath = deep.path<FormValues>();
 
-const BASE_CONNECTION = modbus.server.baseConnectionZ.parse({});
-
 /**
  * The connection that a server starts with on each transport. The address is blank, so
  * the form asks for it.
@@ -93,19 +91,14 @@ export const INITIAL_CONNECTIONS: Record<
   modbus.server.Connection
 > = {
   tcp: {
-    ...BASE_CONNECTION,
-    transport: "tcp",
-    address: { host: "", port: 502 },
-    unitId: 255,
+    ...modbus.server.tcpConnectionZ.omit({ address: true }).parse({ transport: "tcp" }),
+    address: { host: "" },
   },
   rtu: {
-    ...BASE_CONNECTION,
-    transport: "rtu",
+    ...modbus.server.rtuConnectionZ
+      .omit({ serialPort: true })
+      .parse({ transport: "rtu" }),
     serialPort: "",
-    baudRate: modbus.server.BaudRate.b19200,
-    parity: "even",
-    stopBits: modbus.server.StopBits.one,
-    unitId: 1,
   },
 };
 

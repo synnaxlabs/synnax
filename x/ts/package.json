@@ -169,6 +169,10 @@
       "types": "./dist/grid/grid.d.ts",
       "default": "./dist/grid/grid.js"
     },
+    "./handle": {
+      "types": "./dist/handle/external.d.ts",
+      "default": "./dist/handle/external.js"
+    },
     "./http": {
       "types": "./dist/http/external.d.ts",
       "default": "./dist/http/external.js"
@@ -313,6 +317,10 @@
       "types": "./dist/unique/unique.d.ts",
       "default": "./dist/unique/unique.js"
     },
+    "./unit": {
+      "types": "./dist/unit/external.d.ts",
+      "default": "./dist/unit/external.js"
+    },
     "./url": {
       "types": "./dist/url/url.d.ts",
       "default": "./dist/url/url.js"
@@ -446,6 +454,10 @@
       "./grid": {
         "types": "./dist/grid/grid.d.ts",
         "default": "./dist/grid/grid.js"
+      },
+      "./handle": {
+        "types": "./dist/handle/external.d.ts",
+        "default": "./dist/handle/external.js"
       },
       "./http": {
         "types": "./dist/http/external.d.ts",
@@ -586,6 +598,10 @@
       "./unique": {
         "types": "./dist/unique/unique.d.ts",
         "default": "./dist/unique/unique.js"
+      },
+      "./unit": {
+        "types": "./dist/unit/external.d.ts",
+        "default": "./dist/unit/external.js"
       },
       "./url": {
         "types": "./dist/url/url.d.ts",

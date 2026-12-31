@@ -12,11 +12,13 @@ package framer
 import (
 	"context"
 	"encoding/json/v2"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
@@ -61,6 +63,53 @@ var probes = map[string]probe{
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
 
+// actsOn maps each task type to its commands that change, or read files from, something
+// that a record stands for: a device, or the Driver of a rack and its computer. Each
+// function returns the record. Create access on a target does not cover these commands.
+var actsOn = map[string]map[string]func(task.Task, task.Command) (resource.ID, error){
+	ethercat.ScanTaskType: {
+		"set_standalone":          slaveArg,
+		"disable_dewesoft_filter": rackOf,
+	},
+	file.BrowserTaskType: {"list": rackOf},
+	opcua.ScanTaskType:   {"regenerate_certificate": rackOf},
+}
+
+// slaveArg returns the EtherCAT slave that the "device" argument of cmd names.
+func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
+	device, _ := cmd.Args["device"].(string)
+	key, err := uuid.Parse(device)
+	if err != nil {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation,
+			"command %s names no EtherCAT device: %q",
+			cmd.Type,
+			device,
+		)
+	}
+	return slave.ResourceID(key), nil
+}
+
+// rackOf returns the rack of t, or the type of all racks when t is on none.
+func rackOf(t task.Task, _ task.Command) (resource.ID, error) {
+	if t.Rack == nil {
+		return resource.ID{Type: resource.TypeRack}, nil
+	}
+	return t.Rack.ResourceID(), nil
+}
+
+// ActsOn returns the record that a subject needs update access on to run cmd on t, and
+// false when cmd needs none. It returns a validation error when cmd does not name its
+// record.
+func ActsOn(t task.Task, cmd task.Command) (resource.ID, bool, error) {
+	record, ok := actsOn[t.Type][cmd.Type]
+	if !ok {
+		return resource.ID{}, false, nil
+	}
+	id, err := record(t, cmd)
+	return id, err == nil, err
+}
+
 func isType(t string) func(task.Command) bool {
 	return func(cmd task.Command) bool { return cmd.Type == t }
 }
@@ -80,8 +129,13 @@ func httpFromArgs(cmd task.Command) bool {
 	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
 }
 
-// anyFromArgs returns whether fromArgs of any probe holds for cmd.
-func anyFromArgs(cmd task.Command) bool {
+// mayNeedAccess returns whether cmd needs an access check on a task of some type.
+func mayNeedAccess(cmd task.Command) bool {
+	for _, cmds := range actsOn {
+		if _, ok := cmds[cmd.Type]; ok {
+			return true
+		}
+	}
 	for _, p := range probes {
 		if p.fromArgs(cmd) {
 			return true
@@ -108,33 +162,28 @@ func opcuaFromArgs(cmd task.Command) bool {
 }
 
 // checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
-// connects to a target or sends a request that its arguments give, and the subject may
-// neither update the task nor create records of the target type. Such a command whose
-// task does not exist needs update access on the task. A sample on the command channel
-// that is not a command is a validation error.
+// the subject may not send. A command that ActsOn covers needs update access on the
+// record that it returns. A command that connects to a target or sends a request that
+// its arguments give needs update access on the task or create access on the target
+// type. Either command needs update access on the task when the task does not exist. A
+// sample on the command channel that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
 	subject resource.ID,
 	fr Frame,
 ) error {
-	cmds, err := s.argsCommands(fr)
+	cmds, err := s.checkedCommands(fr)
 	if err != nil || len(cmds) == 0 {
 		return err
 	}
 	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
 		for _, cmd := range cmds {
-			var t task.Task
-			err := s.cfg.Task.NewRetrieve().
-				Where(task.MatchKeys(cmd.Task)).
-				Entry(&t).
-				Exec(ctx, snap)
-			if err != nil && !errors.Is(err, query.ErrNotFound) {
+			need, err := s.accessNeed(ctx, snap, cmd)
+			if err != nil {
 				return err
 			}
-			found := err == nil
-			p, ok := probes[t.Type]
-			if found && (!ok || !p.fromArgs(cmd)) {
+			if need == (commandAccess{}) {
 				continue
 			}
 			if allowed == nil {
@@ -142,21 +191,78 @@ func (s *Service) checkCommands(
 					return err
 				}
 			}
-			id := task.ResourceID(cmd.Task)
-			if allowed[access.ActionUpdate](id) ||
-				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
-				continue
+			if err = need.check(subject, allowed); err != nil {
+				return err
 			}
-			return access.Denied(subject, access.ActionUpdate, id)
 		}
 		return nil
 	})
 }
 
-// argsCommands returns the commands in fr that may connect to a target or send a
-// request that their arguments give. A sample on the command channel that is not a
-// command is a validation error.
-func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
+// commandAccess is the access that a subject needs to send a command. It is zero for a
+// command that any subject can send.
+type commandAccess struct {
+	// record is the record that needs update access, or zero for none.
+	record resource.ID
+	// task is the task that needs update access, or zero for none.
+	task resource.ID
+	// target is the type whose create access replaces the access on task, or empty for
+	// none.
+	target resource.Type
+}
+
+// accessNeed returns the access that cmd needs, by its task in snap. It returns a
+// validation error when cmd does not name the record that it acts on.
+func (s *Service) accessNeed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cmd task.Command,
+) (commandAccess, error) {
+	var t task.Task
+	err := s.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(cmd.Task)).
+		Entry(&t).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return commandAccess{task: task.ResourceID(cmd.Task)}, nil
+	}
+	if err != nil {
+		return commandAccess{}, err
+	}
+	record, acts, err := ActsOn(t, cmd)
+	if err != nil {
+		return commandAccess{}, err
+	}
+	var need commandAccess
+	if acts {
+		need.record = record
+	}
+	if p, ok := probes[t.Type]; ok && p.fromArgs(cmd) {
+		need.task, need.target = task.ResourceID(cmd.Task), p.target
+	}
+	return need, nil
+}
+
+// check returns an error wrapping access.ErrDenied when allowed, the checks of the
+// access of subject, does not cover a.
+func (a commandAccess) check(
+	subject resource.ID,
+	allowed map[access.Action]func(resource.ID) bool,
+) error {
+	update, create := allowed[access.ActionUpdate], allowed[access.ActionCreate]
+	if a.record != (resource.ID{}) && !update(a.record) {
+		return access.Denied(subject, access.ActionUpdate, a.record)
+	}
+	if a.task == (resource.ID{}) || update(a.task) ||
+		(a.target != "" && create(resource.ID{Type: a.target})) {
+		return nil
+	}
+	return access.Denied(subject, access.ActionUpdate, a.task)
+}
+
+// checkedCommands returns the commands in fr that may need an access check. A sample on
+// the command channel that is not a command is a validation error.
+func (s *Service) checkedCommands(fr Frame) ([]task.Command, error) {
 	var cmds []task.Command
 	for key, sr := range fr.Entries() {
 		if key != s.commandChannel {
@@ -171,7 +277,7 @@ func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 					err,
 				)
 			}
-			if anyFromArgs(cmd) {
+			if mayNeedAccess(cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
@@ -185,12 +291,12 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	return map[access.Action]func(resource.ID) bool{
-		access.ActionUpdate: rbac.Allows(subject, policies, access.ActionUpdate),
-		access.ActionCreate: rbac.Allows(subject, policies, access.ActionCreate),
+		access.ActionUpdate: rights.Allowed(access.ActionUpdate),
+		access.ActionCreate: rights.Allowed(access.ActionCreate),
 	}, nil
 }
