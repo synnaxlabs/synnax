@@ -109,6 +109,51 @@ export const openSubmenu = async (name: string): Promise<HTMLElement> => {
   return await screen.findByRole("dialog", { name });
 };
 
+/** @returns the x of the middle of the element. */
+export const centerOf = (el: Element): number => {
+  const { left, width } = el.getBoundingClientRect();
+  return left + width / 2;
+};
+
+/** @returns the x where the first text of the element starts, past any icon. */
+export const textLeftOf = (el: Element): number => {
+  const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+  assertDefined(text, "no text");
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  return range.getBoundingClientRect().left;
+};
+
+/** @returns the caret that opens the item, or the group of the heading, in place. */
+export const getCaret = (el: Element): Element => {
+  const caret = (el.closest(".lyra-header-group") ?? el).querySelector(
+    ".lyra-caret-disclosure",
+  );
+  assertDefined(caret, "no caret");
+  return caret;
+};
+
+const getRules = (item: Element): Element => {
+  const rules = item.querySelector(".lyra-tree-rules");
+  assertDefined(rules, "no guide lines");
+  return rules;
+};
+
+/** @returns whether the guide lines of the item show. */
+export const guideLinesShown = (item: Element): boolean =>
+  getComputedStyle(getRules(item)).opacity === "1";
+
+/** @returns the x of the middle of the first guide line of the item. */
+export const guideLineOf = (item: Element): number => {
+  const rules = getRules(item);
+  const start = document.createElement("span");
+  start.style.cssText = "display: block; width: var(--pluto-tree-rule-start)";
+  rules.append(start);
+  const { right } = start.getBoundingClientRect();
+  start.remove();
+  return right + 0.5;
+};
+
 /** An item of an open menu: its label, and whether it leads with an icon. */
 export interface MenuItem {
   label: string;
@@ -212,6 +257,13 @@ export const getInputItem = (labelText: string): HTMLElement => {
   const item = screen.getByText(labelText).closest<HTMLElement>(".lyra-input__item");
   if (item == null) throw new Error(`no input item wraps label ${labelText}`);
   return item;
+};
+
+/** The bounds of the box that the user sees around a text input. */
+export const getInputBounds = (input: HTMLElement): DOMRect => {
+  const box = input.closest(".lyra-input");
+  if (box == null) throw new Error("no box around the input");
+  return box.getBoundingClientRect();
 };
 
 /**

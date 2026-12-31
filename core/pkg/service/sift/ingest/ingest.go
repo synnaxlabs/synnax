@@ -47,6 +47,15 @@ import (
 // Positions maps each channel to the time before which every sample of it was sent.
 type Positions map[channel.Key]telem.TimeStamp
 
+// lower moves each position in positions back to its own in p, if that is earlier.
+func (p Positions) lower(positions Positions) {
+	for key, ts := range p {
+		if pos, ok := positions[key]; ok {
+			positions[key] = min(pos, ts)
+		}
+	}
+}
+
 // Checkpoint reports what Sift confirmed.
 type Checkpoint struct {
 	// Positions holds, for each data channel, the time before which Sift confirmed
@@ -105,7 +114,8 @@ type Config struct {
 	// [OPTIONAL] - Defaults to none.
 	Since Positions
 	// Fills holds the stored samples that Stream sends though they precede their
-	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	// position, and the positions that Stream moves back. Stream drops the ones Sift
+	// confirms before it calls OnCheckpoint.
 	//
 	// [OPTIONAL] - Defaults to none.
 	Fills *Fills
@@ -230,7 +240,10 @@ var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 // not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run during
 // Upload or Stream.
 type Engine struct {
-	cfg     Config
+	cfg Config
+	// units holds the unit that each channel had when New got it. Each read and each
+	// streamer opens in these units, and only Upload and Stream use it.
+	units   *framer.UnitReader
 	flows   []flow
 	dropped []error
 	ingest  ingestv1.IngestServiceClient
@@ -272,12 +285,17 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 			since[f.Channel] = min(s, f.TimeRange.Start)
 		}
 	}
-	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange, since)
+	units, err := cfg.Framer.NewUnitReader(ctx, framer.UnitSelection{}, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	flows, dropped, err := widen(ctx, cfg.Channel, units, flows, cfg.TimeRange, since)
 	if err != nil {
 		return nil, err
 	}
 	return &Engine{
 		cfg:     cfg,
+		units:   units,
 		flows:   flows,
 		dropped: dropped,
 		ingest:  ingestv1.NewIngestServiceClient(cfg.Conn),
@@ -466,6 +484,7 @@ func (e *Engine) openRead(
 ) (*storedRead, error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{ch.Key()},
+		Units:     e.units.Selection(),
 		Bounds:    tr,
 		ChunkSize: e.cfg.ChunkSize,
 	})
@@ -536,7 +555,11 @@ func (e *Engine) read(
 			r.through = tr.End
 			continue
 		}
-		for key, series := range newKeyed(r.it.Value()) {
+		chunk, err := e.keyed(ctx, r.it.Value())
+		if err != nil {
+			return err
+		}
+		for key, series := range chunk {
 			rest[key] = append(rest[key], series...)
 			// The iterator ends a chunk at the stamp of the next sample of the channel.
 			if n := len(series); n > 0 && data.Contains(key) {
@@ -943,7 +966,11 @@ func (l *live) open(ctx context.Context) (*streamer, error) {
 	}
 	fs, err := e.cfg.Framer.NewStreamer(
 		ctx,
-		framer.StreamerConfig{Keys: keys, SendOpenAck: true},
+		framer.StreamerConfig{
+			Keys:        keys,
+			Units:       e.units.Selection(),
+			SendOpenAck: true,
+		},
 	)
 	if err != nil {
 		return nil, err
