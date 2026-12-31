@@ -20,12 +20,7 @@ import {
 } from "@/feature/logix/task/types";
 import { Task } from "@/platform/task";
 
-const Properties = () => (
-  <>
-    <Controller.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Controller.Select />;
 
 const Form = createForm({
   path: deep.path<Task.Values<WriteSchemas>>().config.channels,

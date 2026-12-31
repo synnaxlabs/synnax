@@ -120,7 +120,6 @@ const Properties = () => (
         {renderStartOffsetSelect}
       </PForm.Field>
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 

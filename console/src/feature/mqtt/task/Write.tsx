@@ -54,12 +54,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => (
-  <>
-    <Broker.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Broker.Select />;
 
 const NO_COMMAND: mqtt.WriteCommand = { type: "none" };
 

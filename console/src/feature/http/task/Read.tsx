@@ -63,7 +63,6 @@ const Properties = () => (
       />
       <Task.Fields.NaNFill />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 

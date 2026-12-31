@@ -1231,12 +1231,7 @@ const Content = ({ device }: Device.TaskFormContentProps<mqtt.broker.Broker>) =>
   );
 };
 
-const Properties = () => (
-  <>
-    <Broker.Select />
-    <Task.FolderField />
-  </>
-);
+const Properties = () => <Broker.Select />;
 
 const Form = Broker.wrapTaskForm(Content);
 

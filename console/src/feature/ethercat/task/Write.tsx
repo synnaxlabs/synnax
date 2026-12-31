@@ -46,7 +46,6 @@ const Properties = () => (
       <Task.Fields.ExecutionRate />
       <Task.Fields.StateUpdateRate />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 

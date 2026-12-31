@@ -47,7 +47,6 @@ const Properties = () => (
     <Device.Select />
     <Flex.Box x>
       <Task.Fields.StateUpdateRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
