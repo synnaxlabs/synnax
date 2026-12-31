@@ -15,6 +15,242 @@ Find a range in the Console and open its range overview, or retrieve it in code.
 
 <Divider.Divider x />
 
+## Retrieve ranges
+
+### Single
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Press **Ctrl+P** (**Cmd+P** on macOS), type part of the name, and select the range. Its
+[range overview](#range-overview) opens.
+
+A range that runs, that ended a short time ago, or that you favorite is also in the
+[ranges toolbar](#ranges-toolbar). Click it there to open it.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Retrieve a range by its name or key.
+
+```python
+# By name
+my_range = client.ranges.retrieve(name="My Range")
+
+# By key
+my_range = client.ranges.retrieve(key=my_range.key)
+```
+
+`retrieve` raises `NotFoundError` when no range matches, and `MultipleFoundError` when
+more than one range has the name. To get one range for any other filter, pass
+`one=True`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Retrieve a range by its name or key.
+
+```typescript
+// By name
+const myRange = await client.ranges.retrieve("My Range");
+
+// By key
+const sameRange = await client.ranges.retrieve(myRange.key);
+```
+
+`retrieve` throws a `NotFoundError` when no range matches, and a `MultipleFoundError`
+when more than one range has the name. To get one range for any other filter, pass
+`one: true`.
+
+  </Fragment>
+</Client.Tabs>
+
+### Multiple
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Click <Icon.Explore /> in the ranges toolbar to open the
+   [range explorer](#range-explorer).
+2. Search for part of a name, or click **Filter** and select labels, a stage, a time, or
+   a parent range. The explorer shows the ranges that match the search and all the
+   filters.
+3. To act on several ranges, hold **Shift** or **Ctrl** (**Cmd** on macOS), click each
+   range, and right-click one of them.
+
+To keep the filters for later, make a [view](#views).
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Pass a list of names or keys, or a filter. The result leaves out a name or a key that
+matches no range. Results match all the filters. A name pattern takes the same
+[operators](/reference/channels/find#by-pattern) as a channel name.
+
+```python
+# By name
+my_ranges = client.ranges.retrieve(name=["My Range", "My Other Range"])
+
+# By key
+my_ranges = client.ranges.retrieve(key=[my_range.key, my_other_range.key])
+
+# By search term
+ranges = client.ranges.retrieve(search_term="Hotfire")
+
+# By name pattern
+hotfires = client.ranges.retrieve(
+    name=sy.filter.String(contains="hotfire", case_insensitive=True)
+)
+
+# By label
+passed = client.ranges.retrieve(labels=[pass_label.key])
+
+# By time: the ranges that overlap a time range
+today = client.ranges.retrieve(overlaps=sy.TimeRange(start, end))
+
+# By parent: the child ranges of one or more ranges
+children = client.ranges.retrieve(parents=[my_range.key])
+```
+
+To read past the first page, sort with `order` and pass the position of the last range
+as `after`:
+
+```python
+order = sy.ranger.Order(field="time_range_start")
+page = client.ranges.retrieve(order=order, limit=100)
+if len(page) == 100:
+    last = page[-1]
+    after = sy.ranger.Cursor(key=last.key, time_range_start=last.time_range.start)
+    next_page = client.ranges.retrieve(order=order, after=after, limit=100)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Pass a list of names or keys, or a filter. The result leaves out a name that matches no
+range. A list in which every entry is a key throws a `NotFoundError` that names each key
+with no range. A list with any entry that is not a valid key reads as a list of names.
+Results match all the filters. A name pattern takes the same
+[operators](/reference/channels/find#by-pattern) as a channel name.
+
+```typescript
+// By name
+const myRanges = await client.ranges.retrieve(["My Range", "My Other Range"]);
+
+// By key
+const sameRanges = await client.ranges.retrieve([myRange.key, myOtherRange.key]);
+
+// By search term
+const ranges = await client.ranges.retrieve({ searchTerm: "Hotfire" });
+
+// By name pattern
+const hotfires = await client.ranges.retrieve({
+  where: { name: { contains: "hotfire", caseInsensitive: true } },
+});
+
+// By label
+const passed = await client.ranges.retrieve({ where: { labels: [passLabel.key] } });
+
+// By time: the ranges that overlap a time range
+const today = await client.ranges.retrieve(new TimeRange(start, end));
+
+// By parent: the child ranges of one or more ranges
+const children = await client.ranges.retrieve({ where: { parents: [myRange.key] } });
+```
+
+To read past the first page, sort with `order` and pass the position of the last range
+as `after`:
+
+```typescript
+const order = { field: "time_range_start" } as const;
+const page = await client.ranges.retrieve({ order, limit: 100 });
+if (page.length === 100) {
+  const last = page[page.length - 1];
+  const after = { key: last.key, timeRangeStart: last.timeRange.start };
+  const nextPage = await client.ranges.retrieve({ order, after, limit: 100 });
+}
+```
+
+  </Fragment>
+</Client.Tabs>
+
+### Child
+
+Find the child ranges of a range.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Open the [range overview](#range-overview) of the parent range. **Child ranges** lists
+them as a tree or a timeline.
+
+To search and sort the child ranges, open the [range explorer](#range-explorer), click
+**Filter**, and select the parent range.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+child_ranges = my_range.retrieve_children()
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const childRanges = await myRange.retrieveChildren();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+### Parent
+
+Find the parent of a child range.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Open the [range overview](#range-overview) of the child range. The names of its parent
+ranges are at the top, with the nearest parent last. Click a name to open that range.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+parent_range = my_range.retrieve_parent()
+```
+
+`retrieve_parent` returns `None` when the range has no parent. To read the parent from
+the key of a range, use `client.ranges.retrieve_parent(key)`.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const parentRange = await myRange.retrieveParent();
+```
+
+`retrieveParent` returns `null` when the range has no parent. To read the parent from
+the key of a range, use `client.ranges.retrieveParent(key)`.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
 ## Range explorer
 
 The range explorer lists all the ranges in Synnax. To open it, click <Icon.Explore /> in
@@ -113,203 +349,3 @@ header. In this menu, you can copy a link to the range or the code that retrieve
 download its data (see [export data](/reference/ranges/export)), and delete it. Synnax
 Desktop does not show the link. Right-click the name of a parent range to open the menu
 of that range.
-
-<Divider.Divider x />
-
-## Retrieve ranges
-
-### Single
-
-Retrieve a range by its name or key. The client raises `NotFoundError` when no range
-matches, and `MultipleFoundError` when more than one range has the name. To get one
-range for any other filter, pass `one=True` in Python or `one: true` in TypeScript.
-
-<Client.Tabs
-  unavailable={{
-    console: 'See "Range explorer" and "Ranges toolbar" for the Console steps.',
-  }}
->
-
-  <Fragment slot="python">
-
-```python
-# By name
-my_range = client.ranges.retrieve(name="My Range")
-
-# By key
-my_range = client.ranges.retrieve(key=my_range.key)
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-// By name
-const myRange = await client.ranges.retrieve("My Range");
-
-// By key
-const sameRange = await client.ranges.retrieve(myRange.key);
-```
-
-  </Fragment>
-</Client.Tabs>
-
-### Multiple
-
-Pass a list of names or keys, or a filter, to retrieve several ranges. A name that
-matches no range is left out of the result, and so is a key in Python. In TypeScript, a
-list in which every entry is a key throws a `NotFoundError` that names each key with no
-range. A list with any entry that is not a valid key reads as a list of names. Results
-match all the filters. A name pattern takes the same
-[operators](/reference/channels/find#by-pattern) as a channel name.
-
-<Client.Tabs
-  unavailable={{
-    console: 'See "Range explorer" and "Ranges toolbar" for the Console steps.',
-  }}
->
-
-  <Fragment slot="python">
-
-```python
-# By name
-my_ranges = client.ranges.retrieve(name=["My Range", "My Other Range"])
-
-# By key
-my_ranges = client.ranges.retrieve(key=[my_range.key, my_other_range.key])
-
-# By search term
-ranges = client.ranges.retrieve(search_term="Hotfire")
-
-# By name pattern
-hotfires = client.ranges.retrieve(
-    name=sy.filter.String(contains="hotfire", case_insensitive=True)
-)
-
-# By label
-passed = client.ranges.retrieve(labels=[pass_label.key])
-
-# By time: the ranges that overlap a time range
-today = client.ranges.retrieve(overlaps=sy.TimeRange(start, end))
-
-# By parent: the child ranges of one or more ranges
-children = client.ranges.retrieve(parents=[my_range.key])
-```
-
-To read past the first page, sort with `order` and pass the position of the last range
-as `after`:
-
-```python
-order = sy.ranger.Order(field="time_range_start")
-page = client.ranges.retrieve(order=order, limit=100)
-if len(page) == 100:
-    last = page[-1]
-    after = sy.ranger.Cursor(key=last.key, time_range_start=last.time_range.start)
-    next_page = client.ranges.retrieve(order=order, after=after, limit=100)
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-// By name
-const myRanges = await client.ranges.retrieve(["My Range", "My Other Range"]);
-
-// By key
-const sameRanges = await client.ranges.retrieve([myRange.key, myOtherRange.key]);
-
-// By search term
-const ranges = await client.ranges.retrieve({ searchTerm: "Hotfire" });
-
-// By name pattern
-const hotfires = await client.ranges.retrieve({
-  where: { name: { contains: "hotfire", caseInsensitive: true } },
-});
-
-// By label
-const passed = await client.ranges.retrieve({ where: { labels: [passLabel.key] } });
-
-// By time: the ranges that overlap a time range
-const today = await client.ranges.retrieve(new TimeRange(start, end));
-
-// By parent: the child ranges of one or more ranges
-const children = await client.ranges.retrieve({ where: { parents: [myRange.key] } });
-```
-
-To read past the first page, sort with `order` and pass the position of the last range
-as `after`:
-
-```typescript
-const order = { field: "time_range_start" } as const;
-const page = await client.ranges.retrieve({ order, limit: 100 });
-if (page.length === 100) {
-  const last = page[page.length - 1];
-  const after = { key: last.key, timeRangeStart: last.timeRange.start };
-  const nextPage = await client.ranges.retrieve({ order, after, limit: 100 });
-}
-```
-
-  </Fragment>
-</Client.Tabs>
-
-### Child
-
-If a range has child ranges, you can retrieve them directly from the parent range.
-
-<Client.Tabs
-  unavailable={{
-    console: 'The range overview lists the child ranges. See "Range overview".',
-  }}
->
-
-  <Fragment slot="python">
-
-```python
-child_ranges = my_range.retrieve_children()
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-const childRanges = await myRange.retrieveChildren();
-```
-
-  </Fragment>
-</Client.Tabs>
-
-### Parent
-
-Navigate up the hierarchy by retrieving a child range's parent.
-
-<Client.Tabs
-  unavailable={{
-    console: 'The range overview shows the parent ranges. See "Range overview".',
-  }}
->
-
-  <Fragment slot="python">
-
-```python
-parent_range = my_range.retrieve_parent()
-```
-
-`retrieve_parent` returns `None` when the range has no parent. To read the parent from
-the key of a range, use `client.ranges.retrieve_parent(key)`.
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-const parentRange = await myRange.retrieveParent();
-```
-
-`retrieveParent` returns `null` when the range has no parent. To read the parent from
-the key of a range, use `client.ranges.retrieveParent(key)`.
-
-  </Fragment>
-</Client.Tabs>
