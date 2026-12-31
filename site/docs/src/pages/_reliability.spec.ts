@@ -40,6 +40,15 @@ describe("Reliability", () => {
     expect(names.filter((name) => /^[\d,]+$/.test(name))).toEqual([]);
   });
 
+  // Lyra gives a span the size of the text around it, so a level has no effect there.
+  it("should show each count at the size of its level", () => {
+    const counts = elements(root).filter(
+      (n) => hasClass(n, "lyra-text--code") && /^[\d,]+$/.test(text(n).trim()),
+    );
+    expect(counts.length).toBeGreaterThan(0);
+    expect(counts.filter(({ tagName }) => tagName === "span")).toEqual([]);
+  });
+
   it("should put each tile one heading level below its section", () => {
     const tiles = elements(root).filter((n) => hasClass(n, "reliability-tile"));
     expect(tiles.length).toBeGreaterThan(0);
