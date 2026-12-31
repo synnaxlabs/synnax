@@ -63,6 +63,12 @@ const feeds = (nodes: Element[]): unknown[] =>
     .map(({ properties: { href } }) => href);
 
 describe("Root", () => {
+  it("should link to the contact page of the website", async () => {
+    expect(hrefs(await render(null), "Contact")).toEqual([
+      "https://www.synnaxlabs.com/contact",
+    ]);
+  });
+
   describe.each([
     ["an unversioned build", null],
     ["the newest train", resolve("0.61", TRAINS, "0.61.0")],
