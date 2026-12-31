@@ -46,13 +46,12 @@ export class SyntheticCamera {
     period: TimeSpan = TimeSpan.milliseconds(100),
   ): void {
     this.domain++;
-    samples.forEach((sample, i) =>
+    for (const [i, sample] of samples.entries())
       this.pictures.push({
         time: start.add(period.mult(i)),
         alignment: (this.domain << 32n) + BigInt(i),
         sample,
-      }),
-    );
+      });
   }
 
   /** Records the samples after the newest one, in its domain. */
@@ -60,14 +59,14 @@ export class SyntheticCamera {
     samples: Uint8Array<ArrayBuffer>[],
     period: TimeSpan = TimeSpan.milliseconds(100),
   ): void {
-    samples.forEach((sample) => {
+    for (const sample of samples) {
       const { time, alignment } = this.pictures.at(-1)!;
       this.pictures.push({
         time: time.add(period),
         alignment: alignment + 1n,
         sample,
       });
-    });
+    }
   }
 
   /** Deletes the samples in the time range. */
@@ -119,19 +118,18 @@ export class SyntheticCamera {
 
   private stretches(tr: TimeRange): Picture[][] {
     const out: Picture[][] = [];
-    this.pictures
-      .filter(({ time }) => tr.contains(time))
-      .forEach((p) => {
-        const last = out.at(-1);
-        if (last?.at(-1)?.alignment === p.alignment - 1n) last.push(p);
-        else out.push([p]);
-      });
+    for (const p of this.pictures) {
+      if (!tr.contains(p.time)) continue;
+      const last = out.at(-1);
+      if (last?.at(-1)?.alignment === p.alignment - 1n) last.push(p);
+      else out.push([p]);
+    }
     return out;
   }
 
   private frame(stretches: Picture[][]): framer.Frame {
     const frame = new framer.Frame();
-    stretches.forEach((stretch) => {
+    for (const stretch of stretches) {
       const shared = {
         alignment: stretch[0].alignment,
         clock: CLOCK,
@@ -153,7 +151,7 @@ export class SyntheticCamera {
           ...shared,
         }),
       );
-    });
+    }
     return frame;
   }
 }
