@@ -12,9 +12,13 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): import("@/testutil/runtime").EngineRef => ({
-  engine: "web",
-}));
+import type { Runtime } from "@/session/runtime";
+
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; tlsProxyError?: Runtime.TLSProxyError } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");

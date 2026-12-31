@@ -105,8 +105,8 @@ export interface ConnParams extends SynnaxParams {
 export interface ProviderProps extends PropsWithChildren {
   connParams?: ConnParams;
   /**
-   * Why the Core is out of reach, when the caller knows more than the client can see. It
-   * replaces the text of each status that says the Core is unreachable.
+   * Why the Core is out of reach, when the caller knows more than the client can see.
+   * It replaces the text of each status that says the Core is unreachable.
    */
   unreachableCause?: Pick<connection.ErrorStatus, "message" | "description">;
 }
