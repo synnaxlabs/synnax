@@ -17,6 +17,8 @@ package orc
 import (
 	"encoding/binary"
 	"math"
+
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 var order = binary.BigEndian
@@ -47,16 +49,22 @@ func (w *Writer) Uint32(v uint32) { w.buf = order.AppendUint32(w.buf, v) }
 func (w *Writer) Uint64(v uint64) { w.buf = order.AppendUint64(w.buf, v) }
 
 // Int8 appends a signed 8-bit integer.
-func (w *Writer) Int8(v int8) { w.buf = append(w.buf, byte(v)) }
+func (w *Writer) Int8(v int8) { w.buf = append(w.buf, xmath.Reinterpret[byte](v)) }
 
 // Int16 appends a signed 16-bit integer.
-func (w *Writer) Int16(v int16) { w.buf = order.AppendUint16(w.buf, uint16(v)) }
+func (w *Writer) Int16(v int16) {
+	w.buf = order.AppendUint16(w.buf, xmath.Reinterpret[uint16](v))
+}
 
 // Int32 appends a signed 32-bit integer.
-func (w *Writer) Int32(v int32) { w.buf = order.AppendUint32(w.buf, uint32(v)) }
+func (w *Writer) Int32(v int32) {
+	w.buf = order.AppendUint32(w.buf, xmath.Reinterpret[uint32](v))
+}
 
 // Int64 appends a signed 64-bit integer.
-func (w *Writer) Int64(v int64) { w.buf = order.AppendUint64(w.buf, uint64(v)) }
+func (w *Writer) Int64(v int64) {
+	w.buf = order.AppendUint64(w.buf, xmath.Reinterpret[uint64](v))
+}
 
 // Float32 appends a 32-bit float.
 func (w *Writer) Float32(v float32) {
@@ -77,26 +85,20 @@ func (w *Writer) Bool(v bool) {
 	}
 }
 
-// String appends a length-prefixed string (4-byte length + raw bytes). Panics if the
-// string length exceeds math.MaxUint32.
+// String appends a length-prefixed string (4-byte length + raw bytes). It panics with
+// an xmath.ErrOverflow error if the string length exceeds math.MaxUint32.
 func (w *Writer) String(v string) {
-	if len(v) > math.MaxUint32 {
-		panic("orc: string length exceeds maximum encodable size")
-	}
-	w.buf = order.AppendUint32(w.buf, uint32(len(v)))
+	w.buf = order.AppendUint32(w.buf, xmath.MustNarrow[uint32](len(v)))
 	w.buf = append(w.buf, v...)
 }
 
 // Write appends raw bytes without any length prefix.
 func (w *Writer) Write(data []byte) { w.buf = append(w.buf, data...) }
 
-// WriteWithLen appends a length-prefixed byte slice (4-byte length + raw bytes). Panics
-// if the slice length exceeds math.MaxUint32.
+// WriteWithLen appends a length-prefixed byte slice (4-byte length + raw bytes). It
+// panics with an xmath.ErrOverflow error if the slice length exceeds math.MaxUint32.
 func (w *Writer) WriteWithLen(data []byte) {
-	if len(data) > math.MaxUint32 {
-		panic("orc: bytes length exceeds maximum encodable size")
-	}
-	w.buf = order.AppendUint32(w.buf, uint32(len(data)))
+	w.buf = order.AppendUint32(w.buf, xmath.MustNarrow[uint32](len(data)))
 	w.buf = append(w.buf, data...)
 }
 
