@@ -19,10 +19,14 @@
     container: panel-tab / inline-size;
 }
 
-/* The unselected border is too faint for its dashes to show. */
+/* A dash shortens with its border, so a quiet gray is hard to see in a hairline. */
 .console-panel-selector__tab.console--draft {
     border-style: dashed;
-    border-color: var(--pluto-gray-l9);
+    border-width: 1px;
+
+    &:not([aria-selected="true"]) {
+        border-color: var(--pluto-gray-l6);
+    }
 }
 
 /* The Draft badge closes the pill as a close button would. */
