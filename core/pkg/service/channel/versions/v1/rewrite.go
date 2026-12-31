@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -940,17 +941,39 @@ func (p parsed) column(r Reference) int {
 	return r.Column
 }
 
-// stored returns w.Config with free lines, as a v0.62 Core parsed each text.
+// readStored parses a stored text with parse. The line pass ran before, so a line end
+// ends an item: with free lines, `f()` and then `-x -> a` would read as `f() - x`. A
+// line that is only a value is no error yet. A text that the line pass could not write
+// still has the free lines of a v0.62 Core. It reports false when the text does not
+// parse.
+func readStored[T any](
+	cfg parser.Config,
+	parse func(parser.Config) (T, *diagnostics.Diagnostics),
+) (T, bool) {
+	cfg.FreeLines = false
+	tree, diag := parse(cfg)
+	if diag == nil || lo.EveryBy(*diag, func(d diagnostics.Diagnostic) bool {
+		return d.Code == codes.UnusedValue.Code
+	}) {
+		return tree, true
+	}
+	cfg.FreeLines = true
+	tree, diag = parse(cfg)
+	return tree, diag == nil
+}
+
+// stored returns w.Config for the analysis of a stored text, which accepts a line that
+// is only a value.
 func (w Rewriter) stored() parser.Config {
 	cfg := w.Config
 	cfg.FreeLines = true
 	return cfg
 }
 
-// parse parses raw, the text of src or a probe of it, as a v0.62 Core parsed src, and
-// binds the scope that holds it under a root that resolves channels with names. It
-// reports false when raw does not parse, or when a v0.62 Core could not bind the graph
-// function of src.
+// parse parses raw, the text of src or a probe of it, as readStored does, and binds the
+// scope that holds it under a root that resolves channels with names. It reports false
+// when raw does not parse, or when a v0.62 Core could not bind the graph function of
+// src.
 func (w Rewriter) parse(
 	ctx context.Context,
 	src Source,
@@ -959,9 +982,16 @@ func (w Rewriter) parse(
 ) (parsed, bool, error) {
 	root := symbol.NewRoot(names, w.Ambient)
 	w.Config = w.stored()
+	parseBlock := func(raw string) (parser.IBlockContext, bool) {
+		return readStored(w.Config, func(cfg parser.Config) (
+			parser.IBlockContext, *diagnostics.Diagnostics,
+		) {
+			return parser.ParseBlock(raw, cfg)
+		})
+	}
 	switch src.Form {
 	case FormCalculation:
-		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
+		if block, ok := parseBlock("{" + raw + "}"); ok {
 			aCtx := acontext.NewRoot(ctx, block, root).WithConfig(w.Config)
 			return parsed{
 				scope:   root,
@@ -974,11 +1004,11 @@ func (w Rewriter) parse(
 			}, true, nil
 		}
 	case FormBody:
-		if block, diag := parser.ParseBlock(raw, w.Config); diag == nil {
+		if block, ok := parseBlock(raw); ok {
 			return w.parseBody(ctx, root, block, src)
 		}
 	case FormProgram, FormModule:
-		if t, diag := text.Parse(text.Text{Raw: raw}, w.Config); diag == nil {
+		if t, ok := parseText(raw, w.Config); ok {
 			aCtx := acontext.NewRoot(ctx, t.AST, root).
 				WithConfig(w.Config).
 				WithModule(src.Form == FormModule)
@@ -997,6 +1027,15 @@ func (w Rewriter) parse(
 		return parsed{}, false, errors.Newf("unknown text form %d", src.Form)
 	}
 	return parsed{}, false, nil
+}
+
+// parseText parses raw, a program or a module, as readStored does.
+func parseText(raw string, cfg parser.Config) (text.Text, bool) {
+	return readStored(cfg, func(cfg parser.Config) (
+		text.Text, *diagnostics.Diagnostics,
+	) {
+		return text.Parse(text.Text{Raw: raw}, cfg)
+	})
 }
 
 // parseBody binds the graph function of src, whose body is block, under root as a v0.62

@@ -73,4 +73,19 @@ var _ = Describe("Lone value upgrade", func() {
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
+
+	It("Should keep the items of a stage apart after it removes their commas", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
+		const one = "func one() f64 {\n    return 1.0\n}\n"
+		arcs := storeArcs(ctx, n, []string{
+			one + "s := stage {\n    one(), -raw\n}\n",
+		}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).
+			To(Equal(one + "s := stage {\n    one()\n    /* -raw */\n}\n"))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
 })
