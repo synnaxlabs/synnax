@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { resource } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Modal as Base } from "@synnaxlabs/lyra/modal";
@@ -36,6 +37,23 @@ export const useBusy = (busy: boolean): void => {
     setBusy(true);
     return () => setBusy(false);
   }, [busy, setBusy]);
+};
+
+const [ShownContext, useSetShown] = context.create<Session.Modals.Entry["setShown"]>({
+  displayName: "Modals.ShownContext",
+  defaultValue: () => {},
+});
+
+/**
+ * Tells that the modal shows the state of the resources, so a notification rule can
+ * leave that state to it. Does nothing outside a modal.
+ */
+export const useShown = (ids: resource.ID[]): void => {
+  const setShown = useSetShown();
+  useLayoutEffect(() => {
+    setShown(ids);
+    return () => setShown([]);
+  }, [ids, setShown]);
 };
 
 /** The longest a modal stays pending. An open modal blocks the page. */
@@ -113,6 +131,7 @@ export const Modal = ({
   render,
   setBusy,
   setGuard,
+  setShown,
 }: ModalProps): ReactElement => {
   const confirm = useConfirm();
   const confirmDiscard = async () =>
@@ -145,13 +164,15 @@ export const Modal = ({
     >
       <PendingContext value={{ setPending, drawn: !hidden }}>
         <BusyContext value={setBusy}>
-          <UnsavedContext value={setUnsaved}>
-            <DismissContext value={dismiss}>
-              <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
-                {render()}
-              </PErrors.SuspenseBoundary>
-            </DismissContext>
-          </UnsavedContext>
+          <ShownContext value={setShown}>
+            <UnsavedContext value={setUnsaved}>
+              <DismissContext value={dismiss}>
+                <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
+                  {render()}
+                </PErrors.SuspenseBoundary>
+              </DismissContext>
+            </UnsavedContext>
+          </ShownContext>
         </BusyContext>
       </PendingContext>
     </Dialog.Frame>

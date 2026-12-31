@@ -27,6 +27,7 @@ import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
 import { FileBrowser } from "@/platform/file-browser";
+import { Modals } from "@/platform/modals";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
 import { Version } from "@/platform/version";
@@ -76,28 +77,30 @@ const RULES: Notifications.Rules = {
   device: LEGACY_DEVICE_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
-  task: Task.createNotificationRule(
-    [
-      EtherCAT.Device.SCANNER,
-      HTTP.Device.SCANNER,
-      Kafka.Cluster.SCANNER,
-      LabJack.Device.SCANNER,
-      Logix.Controller.SCANNER,
-      Modbus.Device.SCANNER,
-      MQTT.Broker.SCANNER,
-      NI.Device.SCANNER,
-      OPCUA.Device.SCANNER,
-      RTSP.Camera.SCANNER,
-      Sift.Environment.SCANNER,
-    ],
-    [
-      can.SCAN_TYPE,
-      FileBrowser.TASK_TYPE,
-      HTTP.Device.SCAN_TYPE,
-      Kafka.Cluster.SCAN_TYPE,
-      MQTT.Broker.SCAN_TYPE,
-      serial.SCAN_TYPE,
-    ],
+  task: CoreLink.withLinkInPlace(
+    Task.createNotificationRule(
+      [
+        EtherCAT.Device.SCANNER,
+        HTTP.Device.SCANNER,
+        Kafka.Cluster.SCANNER,
+        LabJack.Device.SCANNER,
+        Logix.Controller.SCANNER,
+        Modbus.Device.SCANNER,
+        MQTT.Broker.SCANNER,
+        NI.Device.SCANNER,
+        OPCUA.Device.SCANNER,
+        RTSP.Camera.SCANNER,
+        Sift.Environment.SCANNER,
+      ],
+      [
+        can.SCAN_TYPE,
+        FileBrowser.TASK_TYPE,
+        HTTP.Device.SCAN_TYPE,
+        Kafka.Cluster.SCAN_TYPE,
+        MQTT.Broker.SCAN_TYPE,
+        serial.SCAN_TYPE,
+      ],
+    ),
   ),
 };
 
@@ -109,5 +112,10 @@ const KEY_RULES: Notifications.KeyRules = {
 export const Feed = () => <Notifications.Feed notifications={NOTIFICATIONS} />;
 
 /** Notifies the status writes that the Core streams by the rules of each feature. */
-export const useForward = (): void =>
-  Notifications.useForward(RULES, KEY_RULES, Panel.useGetIsShown());
+export const useForward = (): void => {
+  const modals = Modals.useStore("Notifications.useForward");
+  const isTabShown = Panel.useGetIsShown();
+  const isShown: Notifications.IsShown = async (id) =>
+    modals.isShowing(id) || (await isTabShown(id));
+  Notifications.useForward(RULES, KEY_RULES, isShown);
+};

@@ -26,7 +26,10 @@ export interface InUseParams {
   key: string;
 }
 
-/** Resolves whether a focused window shows a tab of the resource. */
+/**
+ * Resolves whether a focused window shows a tab of the resource, or an open modal of
+ * this window shows its state.
+ */
 export type IsShown = (id: resource.ID) => Promise<boolean>;
 
 /** Parameters for {@link Rule.statesInPlace} and {@link Rule.repliesInPlace}. */

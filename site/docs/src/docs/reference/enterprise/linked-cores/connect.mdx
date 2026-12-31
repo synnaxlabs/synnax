@@ -70,6 +70,10 @@ one, with the role Managing Core. That role can do what an Engineer can, and it 
 update and restart that Core and read its log. This Core keeps an API key of that user,
 so a new password of yours does not end the link.
 
+That role does not let this Core back up the other one, because a backup holds the
+password hashes and the encrypted secrets of that Core. To keep its backups here, give
+the user of this Core on the other one a role that also has **Create** on backups.
+
 **Remote viewing** also lets the other Core open this one, as a user with the role
 Viewer. Turn it off if people there must not see this Core.
 

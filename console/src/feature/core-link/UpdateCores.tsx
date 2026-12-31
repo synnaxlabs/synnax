@@ -9,6 +9,7 @@
 
 import "@/feature/core-link/UpdateCores.css";
 
+import { link as clientLink } from "@synnaxlabs/client";
 import { link } from "@synnaxlabs/client/link/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -128,6 +129,11 @@ const Update = ({
   const [isStopped, setIsStopped] = useState(false);
   Modals.useBusy(phase === "update");
   Modals.usePending(cores == null && error == null);
+  // Until this Core has the release too, each link to an updated Core says that it
+  // needs an update.
+  const shown =
+    phase === "plan" ? [] : progress.filter(({ core }) => core.path.length === 1);
+  Modals.useShown(shown.map(({ core }) => clientLink.resourceID(core.path[0])));
 
   useAsyncEffect(
     async (signal) => {

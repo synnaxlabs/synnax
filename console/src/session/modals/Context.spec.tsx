@@ -207,6 +207,20 @@ describe("Store", () => {
       expect(listener).toHaveBeenCalledTimes(2);
     });
 
+    it("should show the resources of an open modal until it closes", () => {
+      const store = new Modals.Store();
+      const id = { type: "core_link", key: "a" } as const;
+      store.push(Noop, undefined, () => {});
+      store.push(Noop, undefined, () => {});
+      expect(store.isShowing(id)).toBe(false);
+      store.getState()[0].setShown([id]);
+      expect(store.isShowing(id)).toBe(true);
+      expect(store.isShowing({ type: "core_link", key: "b" })).toBe(false);
+      expect(store.isShowing({ type: "task", key: "a" })).toBe(false);
+      void store.getState()[0].dismiss();
+      expect(store.isShowing(id)).toBe(false);
+    });
+
     it("should notify every subscribed listener", () => {
       const store = new Modals.Store();
       const a = vi.fn();

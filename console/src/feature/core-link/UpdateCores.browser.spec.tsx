@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { link } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -17,9 +18,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
+import { hideOtherProblems } from "@/feature/core-link/testutil";
 import {
   createIdleLink,
   createLinkToItself,
@@ -109,6 +120,19 @@ const requestUpdate = (core: Scripted, version: string): Response => {
   return json({});
 };
 
+/** Hides the links that other spec files make on the test Core. */
+const showOwnLinks = async (): Promise<void> => {
+  const made = await client.links.retrieve({ where: { name: { in: names } } });
+  const key = { in: made.map(({ key }) => key) };
+  const { links } = client;
+  const retrieve = links.retrieve.bind(links) as (params: object) => Promise<never>;
+  const watch = links.watch.bind(links) as (params: object) => never;
+  const narrow = (params: object = {}): object =>
+    "key" in params || "name" in params ? params : { ...params, where: { key } };
+  vi.spyOn(links, "retrieve").mockImplementation((params) => retrieve(narrow(params)));
+  vi.spyOn(links, "watch").mockImplementation((params) => watch(narrow(params)));
+};
+
 /**
  * Links the test Core to itself, and answers for the service of each side. The linked
  * side names no cluster, so it counts as another Core.
@@ -127,6 +151,7 @@ const renderCores = async (
     const { status } = await client.links.retrieve({ key, includeStatus: true });
     expect(status?.details.state).toBe("connected");
   });
+  await showOwnLinks();
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
@@ -140,16 +165,16 @@ const renderCores = async (
       return requestUpdate(core, body.version);
     }
     const res = await real(input, init);
-    if (!path.endsWith("/api/v1/link/retrieve")) return res;
+    if (!path.endsWith("/link/retrieve")) return res;
     const { links, ...rest } = (await res.json()) as LinksAnswer;
-    // Another spec file can make links on the same Core.
-    const own = links?.filter(({ name }) => names.includes(name));
-    own?.forEach(({ status }) => {
+    links?.forEach(({ status }) => {
       if (status?.details == null) return;
       delete status.details.cluster;
       status.details.version = there.version;
     });
-    return json({ ...rest, links: own });
+    // The linked side has the links of every other spec file too.
+    const isThere = path.includes(`/link/${key}/`);
+    return json({ ...rest, links: isThere ? [] : links });
   });
   const { wrapper } = await createConsoleWrapper({
     client,
@@ -162,15 +187,22 @@ const renderCores = async (
       },
     },
   });
+  let modals: Modals.Store | undefined;
+  const Probe = (): null => {
+    modals = Modals.useStore("Probe");
+    return null;
+  };
   render(
     <>
+      <Probe />
       <CoreLink.Cores service={null} />
       <Modals.Stack />
     </>,
     { wrapper },
   );
   await screen.findByRole("option", { name });
-  return name;
+  const isShown = (): boolean => modals?.isShowing(link.resourceID(key)) === true;
+  return { name, isShown };
 };
 
 const openUpdate = async (): Promise<HTMLElement> => {
@@ -181,6 +213,8 @@ const openUpdate = async (): Promise<HTMLElement> => {
 };
 
 describe("the update of every Core", () => {
+  beforeEach(() => hideOtherProblems());
+
   beforeAll(async () => {
     await client.core.rename("Core B");
   });
@@ -192,7 +226,7 @@ describe("the update of every Core", () => {
   });
 
   it("should offer no update while every Core has the release", async () => {
-    const name = await renderCores(
+    const { name } = await renderCores(
       createScripted({ version: NEW }),
       createScripted({ version: NEW }),
     );
@@ -205,7 +239,7 @@ describe("the update of every Core", () => {
     let answer: (version: string) => void = () => {};
     const newest = new Promise<string>((resolve) => (answer = resolve));
     // Every release of the linked Core is older than this one.
-    const name = await renderCores(
+    const { name } = await renderCores(
       createScripted({ version: "998.0.0" }),
       createScripted(),
       newest,
@@ -217,7 +251,6 @@ describe("the update of every Core", () => {
   });
 
   it("should offer the update in the details of a Core that needs one", async () => {
-    await renderCores(createScripted(), createScripted());
     const { key, name } = await createIdleLink(client, uniqueName("Valves"));
     names.push(name);
     const { status } = await client.links.retrieve({ key, includeStatus: true });
@@ -228,6 +261,7 @@ describe("the update of every Core", () => {
       message: "Needs an update",
       details: { ...status.details, state: "other_release", version: "0.0.5" },
     });
+    await renderCores(createScripted(), createScripted());
     const line = await screen.findByRole("option", { name });
     await within(line).findByText("Needs an update");
     fireEvent.click(line);
@@ -241,7 +275,7 @@ describe("the update of every Core", () => {
       { type: "task", name: "Load cells", started: STARTED, auto_start: false },
       { type: "task", name: "Pressures", started: STARTED, auto_start: true },
     ];
-    const name = await renderCores(
+    const { name } = await renderCores(
       createScripted({ updateBlocks: ["setting_off"] }),
       createScripted({ activities }),
     );
@@ -280,7 +314,7 @@ describe("the update of every Core", () => {
   it("should stop at the first Core that fails, and say why", async () => {
     const here = createScripted();
     const there = createScripted({ fails: true });
-    const name = await renderCores(here, there);
+    const { name } = await renderCores(here, there);
     const element = await openUpdate();
     const dialog = within(element);
     await waitFor(() => findButton("Update 2 Cores"));
@@ -321,14 +355,20 @@ describe("the update of every Core", () => {
   it("should start no other Core after a stop, and stay open until then", async () => {
     const here = createScripted();
     const there = createScripted({ hangs: true });
-    const name = await renderCores(here, there);
+    const { name, isShown } = await renderCores(here, there);
     const dialog = within(await openUpdate());
+    expect(isShown()).toBe(false);
     fireEvent.click(findButton("Update 2 Cores"));
     await dialog.findByText("Installing");
+    expect(isShown()).toBe(true);
     fireEvent.keyDown(document.body, { key: "Escape" });
     dialog.getByText("Installing");
     fireEvent.click(findButton("Stop after this Core"));
     await dialog.findByText(`${name} finishes its update by itself`);
     expect(here.asked).toEqual([]);
+    expect(isShown()).toBe(true);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(isShown()).toBe(false);
   });
 });

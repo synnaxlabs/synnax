@@ -14,6 +14,7 @@ import {
   framer,
   link,
   rack,
+  resource,
   secret,
   status,
   type Synnax,
@@ -40,6 +41,7 @@ import {
   afterEach,
   assert,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -48,6 +50,7 @@ import {
 } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
+import { hideOtherProblems } from "@/feature/core-link/testutil";
 import { Task } from "@/feature/task";
 import { Core } from "@/platform/core";
 import {
@@ -328,13 +331,18 @@ describe("CoreLink.Cores", () => {
 
   describe("state", () => {
     const problems: status.Key[] = [];
+    /** What hideOtherProblems keeps. */
+    const shown: string[] = [];
     const tasks: task.Key[] = [];
+
+    beforeEach(() => hideOtherProblems(shown));
 
     afterEach(async () => {
       // A link that a task uses cannot go.
       cleanup();
       await client.tasks.delete(tasks.splice(0));
       await client.statuses.delete(problems.splice(0));
+      shown.length = 0;
     });
 
     /** Links the Core to itself, so it is the linked Core too. */
@@ -361,6 +369,7 @@ describe("CoreLink.Cores", () => {
     ): Promise<void> => {
       const id = `storage_fault/${uniqueName(key)}`;
       problems.push(id);
+      shown.push(id);
       await client.statuses.set({ key: id, name: "", variant, message });
     };
 
@@ -508,6 +517,7 @@ describe("CoreLink.Cores", () => {
         config: { link: key },
       });
       tasks.push(made.key);
+      shown.push(resource.idToString(task.resourceID(made.key)));
       await client.statuses.set({
         key: `task:${made.key}`,
         owner: task.resourceID(made.key),
@@ -528,7 +538,7 @@ describe("CoreLink.Cores", () => {
     });
 
     it("should count a stopped Driver and its tasks as one problem", async () => {
-      const { key: rackKey } = await client.racks.create({
+      const { key: rackKey, name: cabinet } = await client.racks.create({
         name: uniqueName("Cabinet"),
       });
       const made = await client.tasks.create({
@@ -541,10 +551,14 @@ describe("CoreLink.Cores", () => {
         await client.tasks.delete([made.key]);
         await client.racks.delete([rackKey]);
       });
+      shown.push(
+        resource.idToString(rack.resourceID(rackKey)),
+        resource.idToString(task.resourceID(made.key)),
+      );
       await client.statuses.set({
         key: `rack:${rackKey}`,
         owner: rack.resourceID(rackKey),
-        name: "Cabinet",
+        name: cabinet,
         variant: "warning",
         message: "Driver not running",
       });
@@ -562,7 +576,7 @@ describe("CoreLink.Cores", () => {
       await within(line).findByText(/^since/);
       fireEvent.click(line);
       const details = within(await screen.findByLabelText(`${name} details`));
-      await details.findByText("Driver not running");
+      await details.findByText(cabinet);
       expect(details.queryByText(made.name)).toBeNull();
     });
 

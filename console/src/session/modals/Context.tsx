@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { resource } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { id, type record } from "@synnaxlabs/x";
 import {
@@ -71,6 +72,10 @@ export interface Entry {
   setBusy: (busy: boolean) => void;
   /** Sets the guard that a dismiss asks first, or removes it. */
   setGuard: (guard: Guard | undefined) => void;
+  /** Sets the resources whose state the modal shows. */
+  setShown: (ids: resource.ID[]) => void;
+  /** @returns whether the modal shows the state of the resource. */
+  isShowing: (id: resource.ID) => boolean;
 }
 
 type Listener = () => void;
@@ -95,6 +100,9 @@ export class Store {
   /** isAnyOpen reports whether at least one modal is currently open in this window. */
   isAnyOpen = (): boolean => this.stack.length > 0;
 
+  /** isShowing reports whether an open modal of this window shows the resource. */
+  isShowing = (id: resource.ID): boolean => this.stack.some((e) => e.isShowing(id));
+
   private emit(next: readonly Entry[]): void {
     this.stack = next;
     this.listeners.forEach((l) => l());
@@ -116,6 +124,7 @@ export class Store {
     const bound = params ?? ({} as Params);
     let busy = false;
     let guard: Guard | undefined;
+    let shown: resource.ID[] = [];
     const settle = (result?: Result): void => {
       this.emit(this.stack.filter((e) => e.key !== key));
       resolve(result ?? null);
@@ -135,6 +144,11 @@ export class Store {
       setGuard: (next) => {
         guard = next;
       },
+      setShown: (next) => {
+        shown = next;
+      },
+      isShowing: (id) =>
+        shown.some(({ type, key }) => type === id.type && key === id.key),
     };
     this.emit([...this.stack, entry]);
   }
