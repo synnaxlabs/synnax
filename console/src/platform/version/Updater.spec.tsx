@@ -177,7 +177,7 @@ describe("version Provider", () => {
     expect(result.current).toMatchObject({ available: { variant: "downgrade" } });
   });
 
-  it("should block a release with no ML-DSA signature", async () => {
+  it("should block a release that lacks a signature", async () => {
     const ipc = mockUpdater({ version: "1.5.0", served: "1.4.2", unsigned: true });
     const { result } = await renderCheck({ coreVersion: "1.4.1", secure: true });
     await waitFor(() =>

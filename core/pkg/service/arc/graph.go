@@ -38,33 +38,29 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	if !ok {
 		return nil
 	}
-	r := &pathResolver{
-		Resolver: resolver.New(s.cfg.Channel, tx, b.Project),
-		channels: s.cfg.Channel,
-		snap:     tx,
-	}
+	r := s.newPathResolver(tx, b)
 	newRoot := func() *symbol.Symbol {
 		return symbol.NewRoot(
 			r, standardSymbols(), symbol.WithChannelNamesHidden(true),
 		)
 	}
 	prog, err := arc.CompileGraph(ctx, src.Graph, newRoot())
-	if r.err != nil {
-		return r.err
+	if *r.err != nil {
+		return *r.err
 	}
 	if err != nil {
 		return errors.Wrap(ErrGraphCompile, err.Error())
 	}
 	raw, err := graph.ToText(ctx, src.Graph, prog.Nodes, newRoot())
-	if r.err != nil {
-		return r.err
+	if *r.err != nil {
+		return *r.err
 	}
 	if err != nil {
 		return err
 	}
 	_, err = arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
-	if r.err != nil {
-		return r.err
+	if *r.err != nil {
+		return *r.err
 	}
 	if err != nil {
 		return errors.Wrapf(
@@ -84,9 +80,21 @@ type pathResolver struct {
 	symbol.Resolver
 	channels *channel.Service
 	snap     gorp.Snapshot
-	// err is the first failed read of snap. A compile reports one only as the text of a
-	// diagnostic.
-	err error
+	// err holds the first failed read of snap. A compile reports one only as the text
+	// of
+	// a diagnostic. The resolvers of the modules of one Arc share it.
+	err *error
+}
+
+// newPathResolver returns a pathResolver of the channels of tx that b sees, in the
+// units that b names.
+func (s *Service) newPathResolver(tx gorp.Tx, b Base) *pathResolver {
+	return &pathResolver{
+		Resolver: resolver.New(s.cfg.Channel, tx, b.Project, b.Units...),
+		channels: s.cfg.Channel,
+		snap:     tx,
+		err:      new(error),
+	}
 }
 
 func (r *pathResolver) Resolve(
@@ -117,8 +125,8 @@ func (r *pathResolver) ResolveKey(
 
 // keep returns err, and keeps it when it is the first failed read.
 func (r *pathResolver) keep(err error) error {
-	if r.err == nil && errors.Skip(err, query.ErrNotFound) != nil {
-		r.err = err
+	if *r.err == nil && errors.Skip(err, query.ErrNotFound) != nil {
+		*r.err = err
 	}
 	return err
 }

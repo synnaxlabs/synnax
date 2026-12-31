@@ -28,7 +28,7 @@ const kindOf = ({ address, taskType }: PlatformDevice.AddressKindArgs): string =
 };
 
 /** The ports of NI devices, which channels can move between. */
-export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
+export const SOURCE_CONFIG = {
   List: Device.TYPED_SOURCE.List,
   label: "Port",
   addresses: {
@@ -58,4 +58,4 @@ export const SOURCE_CONFIG: PlatformDevice.SourceConfig = {
     },
     kindOf,
   },
-};
+} satisfies PlatformDevice.SourceConfig;

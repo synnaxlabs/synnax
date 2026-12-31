@@ -144,6 +144,32 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (uu UnitUse) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(uu.Channel))
+	w.Uint16(uint16(uu.Unit))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (uu *UnitUse) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		uu.Channel = Key(rawV)
+	}
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		uu.Unit = UnitKey(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wv Where) EncodeOrc(w *orc.Writer) error {
 	if wv.And != nil {
 		w.Bool(true)
