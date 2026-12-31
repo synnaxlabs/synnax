@@ -30,9 +30,9 @@ func Narrow[D, S types.Integer](v S) (D, error) {
 // MustNarrow converts v to the integer type D, for a v the caller knows fits. It panics
 // with an ErrOverflow error if D cannot hold v.
 func MustNarrow[D, S types.Integer](v S) D {
-	d, err := Narrow[D](v)
-	if err != nil {
-		panic(err)
+	d := D(v)
+	if S(d) != v || (d < 0) != (v < 0) {
+		panicOverflow[D](v)
 	}
 	return d
 }
@@ -43,7 +43,14 @@ func MustNarrow[D, S types.Integer](v S) D {
 func Reinterpret[D, S types.Integer](v S) D {
 	d := D(v)
 	if S(d) != v {
-		panic(errors.Wrapf(ErrOverflow, "%d does not fit in the bits of %T", v, d))
+		panicOverflow[D](v)
 	}
 	return d
+}
+
+// panicOverflow is apart from its callers so that the compiler can inline them.
+//
+//go:noinline
+func panicOverflow[D, S types.Integer](v S) {
+	panic(errors.Wrapf(ErrOverflow, "%d does not fit in %T", v, D(v)))
 }
