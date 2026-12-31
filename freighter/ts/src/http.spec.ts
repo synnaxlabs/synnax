@@ -283,6 +283,12 @@ describe("http", () => {
           size: 100,
           limit: 50,
         });
+        const body = encodeJSON(req);
+        const upload = async (target: string) =>
+          await c.upload(target, body, { encoding: "JSON" }, messageZ);
+        await expect(upload("/echo")).rejects.toMatchObject({ size: 100, limit: 50 });
+        // The test server has no such route, so the body went out.
+        await expect(upload("/large")).rejects.not.toBeInstanceOf(RequestTooLarge);
         const larger = { id: 1, message: padded(101) };
         expect(() => c.checkSize("/large", larger, messageZ)).toThrow(RequestTooLarge);
       });

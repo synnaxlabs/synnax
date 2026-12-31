@@ -359,8 +359,8 @@ export interface HTTPClientConfig {
   /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
   /**
-   * Returns the largest request body in bytes that send and checkSize allow for a
-   * target. Defaults to {@link REQUEST_SIZE_LIMIT} for each one.
+   * Returns the largest request body in bytes that send, upload and checkSize allow for
+   * a target. Defaults to {@link REQUEST_SIZE_LIMIT} for each one.
    */
   sizeLimit?: (target: string) => number;
   /**
@@ -526,6 +526,7 @@ export class HTTPClient
           url,
           appendQueryParams(ctx.target, options),
           init,
+          this.sizeLimit(target),
         );
         const data = await httpRes.arrayBuffer();
         if (httpRes.ok) {

@@ -42,6 +42,7 @@ import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";
+import { impact } from "@/impact";
 import {
   APIKeyUnavailableError,
   DisconnectedError,
@@ -54,6 +55,7 @@ import {
   ValidationError,
 } from "@/index";
 import { label } from "@/label";
+import { project } from "@/project";
 import { table } from "@/table";
 import {
   createTestClient,
@@ -1016,6 +1018,84 @@ describe("large requests", () => {
     ]);
     const { rows } = await createTestClient().tables.retrieve({ key });
     expect(rows[0].cells[0].config).toMatchObject({ variant: "text", value });
+  });
+
+  it("should export, import, delete and restore a large document", async () => {
+    const client = createTestClient();
+    await client.connect();
+    const { key: projectKey } = await client.projects.create({
+      name: `Large ${id.create()}`,
+    });
+    const parent = project.resourceID(projectKey);
+    const created = await client.tables.create({
+      project: projectKey,
+      name: `Large ${id.create()}`,
+      rows: [
+        {
+          key: id.create(),
+          size: 36,
+          cells: [{ key: id.create(), config: { variant: "text", value } }],
+        },
+      ],
+      columns: [{ key: id.create(), size: 80 }],
+    });
+    const stream = await client.imex.export(table.resourceID(created.key), {
+      encoding: "JSON",
+    });
+    const file = await new Response(stream).blob();
+    const { key: importedKey } = await client.imex.import(file, {
+      encoding: "JSON",
+      filename: "Large.json",
+      parent,
+      renameIfTaken: true,
+    });
+    const change = impact.importFile(file, {
+      filename: "Large.json",
+      parent,
+      renameIfTaken: true,
+    });
+    const { token } = await client.impact.plan(change);
+    const applied = await client.impact.apply(change, { token });
+    await client.tables.delete(created.key);
+    await client.tables.create(created);
+    const reader = createTestClient();
+    for (const key of [created.key, importedKey, applied.records[0].key]) {
+      const { rows } = await reader.tables.retrieve({ key });
+      expect(rows[0].cells[0].config).toMatchObject({ variant: "text", value });
+    }
+  });
+
+  it("should import a large project", async () => {
+    const client = createTestClient();
+    await client.connect();
+    const { key: projectKey } = await client.projects.create({
+      name: `Large ${id.create()}`,
+    });
+    // Random text, so the archive stays over 4 MiB.
+    const random = Array.from({ length: 800_000 }, () => id.create()).join("");
+    await client.tables.create({
+      project: projectKey,
+      name: "Large",
+      rows: [
+        {
+          key: id.create(),
+          size: 36,
+          cells: [{ key: id.create(), config: { variant: "text", value: random } }],
+        },
+      ],
+      columns: [{ key: id.create(), size: 80 }],
+    });
+    const stream = await client.projects.export(projectKey, { encoding: "JSON" });
+    const archive = await new Response(stream).blob();
+    expect(archive.size).toBeGreaterThan(4 << 20);
+    const imported = await client.projects.import(archive, {
+      filename: "Large.zip",
+      renameIfTaken: true,
+    });
+    const [{ rows }] = await createTestClient().tables.retrieve({
+      projects: [imported.key],
+    });
+    expect(rows[0].cells[0].config).toMatchObject({ value: random });
   });
 
   it("should refuse a request of the same size to another route", async () => {
