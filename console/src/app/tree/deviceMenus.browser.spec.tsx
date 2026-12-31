@@ -183,9 +183,12 @@ const CASES: [resource.Type, FC, () => Promise<Entry>, string[]][] = [
   ],
 ];
 
-const expectMenu = async (target: HTMLElement, items: string[]): Promise<void> => {
-  fireEvent.contextMenu(target);
-  const menu = await screen.findByRole("menu");
+const expectMenu = async (find: () => HTMLElement, items: string[]): Promise<void> => {
+  // Search results replace the options, so each try finds its target again.
+  const menu = await waitFor(() => {
+    fireEvent.contextMenu(find());
+    return screen.getByRole("menu");
+  });
   for (const item of [...items, "Copy", "Delete", "Reload Console"])
     await within(menu).findByText(item);
   expect(within(menu).queryByText("Move to new folder")).toBeNull();
@@ -204,7 +207,7 @@ describe("device menus in the selects of the task forms", () => {
         { deviceKey: key, client },
       );
       const trigger = await findDialogTriggerByText(name);
-      await expectMenu(trigger, items);
+      await expectMenu(() => trigger, items);
       fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
       fireEvent.click(trigger);
@@ -212,7 +215,7 @@ describe("device menus in the selects of the task forms", () => {
         target: { value: name },
       });
       await expectMenu(
-        await screen.findByRole("option", { name: new RegExp(name) }),
+        () => screen.getByRole("option", { name: new RegExp(name) }),
         items,
       );
     },
