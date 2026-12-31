@@ -79,6 +79,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/nan_min_max",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/program_exit",
           "parameters": { "rack_key": [65537, 65538] }
         },
