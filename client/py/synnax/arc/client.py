@@ -84,7 +84,7 @@ class UnitChanges(BaseModel):
     of units.
     """
 
-    effects: list[channel_.UnitEffect] = Field(default_factory=list)
+    effects: list[channel_.AffectedProgram] = Field(default_factory=list)
     """Each record that changes and that you may read, with its changes."""
     hidden: int = 0
     """The number of records that change and that you may not read."""

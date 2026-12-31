@@ -51,9 +51,9 @@ class UnitUse(BaseModel):
     unit: UnitKey = Field(ge=0, le=65535)
 
 
-class UnitChange(BaseModel):
-    """Is one place where a program takes other numbers, or loses samples, when the unit
-    of a channel changes.
+class ProgramChange(BaseModel):
+    """Is one place where a program takes other numbers, loses samples, or does not
+    compile, after a change of a channel.
 
     Attributes:
         line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
@@ -230,9 +230,9 @@ class Cursor(BaseModel):
     name: Name | None = None
 
 
-class UnitEffect(BaseModel):
-    """Is a record whose program takes other numbers, or loses samples, when the unit of
-    a channel changes.
+class AffectedProgram(BaseModel):
+    """Is a record whose program takes other numbers, loses samples, or does not
+    compile, after a change of a channel.
 
     Attributes:
         record: Is the Arc, or the channel that the calculation writes.
@@ -242,7 +242,7 @@ class UnitEffect(BaseModel):
 
     record: resource.ID
     name: str
-    changes: list[UnitChange] = Field(default_factory=list)
+    changes: list[ProgramChange] = Field(default_factory=list)
 
 
 class Use(BaseModel):

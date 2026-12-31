@@ -90,6 +90,55 @@ func (s *Service) Plan(
 	}), nil
 }
 
+// Changes returns what the next Apply of each task of keys, in that order, changes in
+// the channels that snap holds. A task that Apply refuses changes none. Changes returns
+// an error wrapping query.ErrNotFound when a task does not exist.
+func (s *Service) Changes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []task.Key,
+) (channel.Changes, error) {
+	next := make(map[channel.Key]channel.Channel)
+	for _, key := range keys {
+		t, err := s.retrieve(ctx, snap, key)
+		if err != nil {
+			return nil, err
+		}
+		steps, err := s.checkedPlan(ctx, snap, t)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, st := range steps {
+			if st.change == changeType {
+				next[st.channel.Key()] = st.channel
+			}
+		}
+	}
+	return s.cfg.Channel.ChangesTo(ctx, snap, lo.Values(next)...)
+}
+
+// checkedPlan returns what plan returns, or the error of a slot that refuses the
+// deploy.
+func (s *Service) checkedPlan(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]step, error) {
+	steps, err := s.plan(ctx, snap, t)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range steps {
+		if st.err != nil {
+			return nil, st.err
+		}
+	}
+	return steps, errors.Join(checkKeys(steps), checkTypes(steps), checkShared(steps))
+}
+
 // plan returns what a deploy of t does to each of its slots. It writes nothing.
 func (s *Service) plan(
 	ctx context.Context,

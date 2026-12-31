@@ -12,15 +12,15 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
-export interface UnitEffectsProps {
-  effects: channel.UnitEffect[];
+export interface AffectedProgramsProps {
+  effects: channel.AffectedProgram[];
 }
 
-const lineOf = ({ line, message }: channel.UnitChange): string =>
+const lineOf = ({ line, message }: channel.ProgramChange): string =>
   line === 0 ? message : `Line ${line}: ${message}`;
 
 /** The records whose programs a unit changes, with each number that changes in them. */
-export const UnitEffects = ({ effects }: UnitEffectsProps): ReactElement => (
+export const AffectedPrograms = ({ effects }: AffectedProgramsProps): ReactElement => (
   <Flex.Box y gap="medium">
     {effects.map(({ record, name, changes }) => (
       <Flex.Box key={record.key} y gap="tiny">

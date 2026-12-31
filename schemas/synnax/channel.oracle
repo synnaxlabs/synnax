@@ -62,7 +62,7 @@ UnitUse struct {
     @go output  "core/pkg/service/channel"
 }
 
-UnitChange struct {
+ProgramChange struct {
     line    uint32 = 0 {
         @doc value """
             is the line of the text of the Arc that changes, from 1. Zero for a graph, a
@@ -81,21 +81,21 @@ UnitChange struct {
 
     @cpp omit
     @doc value """
-        is one place where a program takes other numbers, or loses samples, when the
-        unit of a channel changes.
+        is one place where a program takes other numbers, loses samples, or does not
+        compile, after a change of a channel.
     """
     @go output "core/pkg/service/channel"
     @pb omit
 }
 
-UnitEffect struct {
-    record  resource.ID  {
+AffectedProgram struct {
+    record  resource.ID     {
         @doc value "is the Arc, or the channel that the calculation writes."
     }
-    name    string       {
+    name    string          {
         @doc value "is the name of the record."
     }
-    changes UnitChange[] {
+    changes ProgramChange[] {
         @doc value """
             is each change in the program of the record, in the order of its text.
         """
@@ -103,8 +103,8 @@ UnitEffect struct {
 
     @cpp omit
     @doc value """
-        is a record whose program takes other numbers, or loses samples, when the unit
-        of a channel changes.
+        is a record whose program takes other numbers, loses samples, or does not
+        compile, after a change of a channel.
     """
     @go output "core/pkg/service/channel"
     @pb omit

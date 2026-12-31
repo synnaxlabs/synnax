@@ -140,7 +140,7 @@ const unitChangesReqZ = z.union([
 export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
 
 const unitChangesZ = z.object({
-  effects: channel.unitEffectZ.array(),
+  effects: channel.affectedProgramZ.array(),
   hidden: z.number(),
 });
 
@@ -154,7 +154,7 @@ export const ignoresUnits = ({ units }: Pick<Arc, "units">): boolean =>
 /** The records whose programs take other numbers when a unit changes. */
 export interface UnitChanges {
   /** The records that change. */
-  effects: channel.UnitEffect[];
+  effects: channel.AffectedProgram[];
   /** The number of records that change and that the user cannot retrieve. */
   hidden: number;
 }

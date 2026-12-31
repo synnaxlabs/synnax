@@ -157,9 +157,9 @@ var _ = Describe("Units of a program", func() {
 
 		DescribeTable("SampleChanges with another unit",
 			func(prev, next string, before, after []channel.UnitUse, want string) {
-				var changes []channel.UnitChange
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
 				Expect(channel.SampleChanges(in(prev), in(next), before, after)).
 					To(Equal(changes))
@@ -178,9 +178,9 @@ var _ = Describe("Units of a program", func() {
 
 		DescribeTable("WriteChanges",
 			func(prev, next string, before, after []channel.UnitUse, want string) {
-				var changes []channel.UnitChange
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
 				Expect(channel.WriteChanges(in(prev), in(next), before, after)).
 					To(Equal(changes))
@@ -206,9 +206,9 @@ var _ = Describe("Units of a program", func() {
 						},
 					}
 				}
-				var changes []channel.UnitChange
+				var changes []channel.ProgramChange
 				if want != "" {
-					changes = []channel.UnitChange{{Message: want}}
+					changes = []channel.ProgramChange{{Message: want}}
 				}
 				Expect(channel.SampleChanges(in(has), in(corrected), uses, uses)).
 					To(Equal(changes))

@@ -166,7 +166,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
       </Text.Text>
       {affected && (
         <Flex.Box y gap="medium" className={CSS.BE("channel-overview", "effects")}>
-          <PlatformArc.UnitEffects effects={effects} />
+          <PlatformArc.AffectedPrograms effects={effects} />
           {hidden > 0 && (
             <Text.Text level="small" color={9}>
               {hidden}

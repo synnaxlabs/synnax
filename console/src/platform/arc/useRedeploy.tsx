@@ -13,7 +13,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Arc, type Flux, Synnax, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { UnitEffects } from "@/platform/arc/UnitEffects";
+import { AffectedPrograms } from "@/platform/arc/AffectedPrograms";
 import { Modals } from "@/platform/modals";
 
 /** An automation to deploy again. */
@@ -27,7 +27,7 @@ export interface RedeployTarget {
 }
 
 interface ConfirmParams {
-  effects: channel.UnitEffect[];
+  effects: channel.AffectedProgram[];
   /** Whether a redeploy that keeps the numbers changes something. */
   canKeep: boolean;
 }
@@ -60,7 +60,7 @@ const Confirm = ({
       onConfirm={() => close("use")}
       onCancel={() => close()}
     >
-      <UnitEffects effects={effects} />
+      <AffectedPrograms effects={effects} />
     </Modals.ConfirmLayout>
   );
 };

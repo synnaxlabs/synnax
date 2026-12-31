@@ -559,7 +559,7 @@ class TestArcTask:
         assert [(e.name, e.changes) for e in changes.effects] == [
             (
                 arc.name,
-                [sy.channel.UnitChange(line=1, message="50psi is 3.44738 bar")],
+                [sy.channel.ProgramChange(line=1, message="50psi is 3.44738 bar")],
             )
         ]
         client.arcs.update_task(arc.key, use_units=True)

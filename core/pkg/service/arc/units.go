@@ -162,10 +162,8 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 
 // unitView is how an analysis reads the units of channels.
 type unitView struct {
-	// relabeled is a channel with other units than the store has, or nil.
-	relabeled *channel.Channel
-	// move is the move of the numbers beside relabeled. The zero value moves none.
-	move channel.UnitMove
+	// changes are changes of channels that the store does not have.
+	changes channel.Changes
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
 }
@@ -259,10 +257,10 @@ func (s *Service) analyzeUnits(
 // unitChanges returns what differs in after, the diagnostics of a source with other
 // units than those of before: each new error, each new conversion between units, and
 // each conversion that is gone. A line is from 1.
-func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
-	var changes []channel.UnitChange
+func unitChanges(before, after diagnostics.Diagnostics) []channel.ProgramChange {
+	var changes []channel.ProgramChange
 	add := func(d diagnostics.Diagnostic, suffix string) {
-		changes = append(changes, channel.UnitChange{
+		changes = append(changes, channel.ProgramChange{
 			Line: d.Range.Start.Line + 1,
 			Message: strings.TrimPrefix(d.Message, codes.UnitConverted.Message+": ") +
 				suffix,
@@ -281,7 +279,7 @@ func unitChanges(before, after diagnostics.Diagnostics) []channel.UnitChange {
 			add(b, " until this change")
 		}
 	}
-	slices.SortStableFunc(changes, func(a, b channel.UnitChange) int {
+	slices.SortStableFunc(changes, func(a, b channel.ProgramChange) int {
 		return cmp.Compare(a.Line, b.Line)
 	})
 	return changes
@@ -332,91 +330,107 @@ func isConversion(d diagnostics.Diagnostic) bool {
 func (s *Service) UnitChanges(
 	ctx context.Context,
 	key Key,
-) ([]channel.UnitEffect, error) {
+) ([]channel.AffectedProgram, error) {
 	effect, err := s.changesOf(ctx, key, unitView{})
 	if err != nil || len(effect.Changes) == 0 {
 		return nil, err
 	}
-	return []channel.UnitEffect{effect}, nil
+	return []channel.AffectedProgram{effect}, nil
 }
 
-// ChannelChanges returns the Arcs that take other numbers when a corrected unit gives
-// the channel of next the units that next holds. With another unit for its new samples,
-// it returns the Arcs that cannot take the channel as they did. The others convert
-// those samples, or keep the unit that they had. It changes nothing.
-func (s *Service) ChannelChanges(
+// AffectedBy returns the Arcs that take other numbers after changes. For a corrected
+// unit, those are the Arcs that do something else with the new text. For another unit
+// of the new samples, or another data type, those are the Arcs that cannot take the
+// channel
+// as they did. The others convert those samples, or keep the unit that they had. It
+// changes nothing.
+func (s *Service) AffectedBy(
 	ctx context.Context,
-	next channel.Channel,
-) ([]channel.UnitEffect, error) {
-	stored, err := s.retrieveChannels(ctx, s.cfg.DB, []channel.Key{next.Key()})
-	if err != nil || len(stored) == 0 {
-		return nil, err
+	changes channel.Changes,
+) ([]channel.AffectedProgram, error) {
+	if len(changes) == 0 {
+		return nil, nil
 	}
-	arcs, err := s.users(ctx, s.cfg.DB, next.Key())
+	arcs, err := s.users(ctx, s.cfg.DB, changes.Keys()...)
 	if err != nil {
 		return nil, err
 	}
-	var effects []channel.UnitEffect
+	var effects []channel.AffectedProgram
 	for _, a := range arcs {
-		changes, err := s.channelChanges(ctx, a, stored[0], next)
+		found, err := s.channelChanges(ctx, a, changes)
 		if errors.Is(err, query.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if base := a.Base(); len(changes) > 0 {
-			effects = append(effects, channel.UnitEffect{
-				Record: ResourceID(base.Key), Name: base.Name, Changes: changes,
+		if base := a.Base(); len(found) > 0 {
+			effects = append(effects, channel.AffectedProgram{
+				Record: ResourceID(base.Key), Name: base.Name, Changes: found,
 			})
 		}
 	}
 	return effects, nil
 }
 
-// channelChanges returns what changes in a when its channel changes from prev to next.
+// channelChanges returns what changes in a after changes.
 func (s *Service) channelChanges(
 	ctx context.Context,
 	a Arc,
-	prev, next channel.Channel,
-) ([]channel.UnitChange, error) {
+	changes channel.Changes,
+) (found []channel.ProgramChange, err error) {
 	var (
 		base   = a.Base()
 		held   = heldChannels{params: s.params}
-		reads  = slices.Contains(held.reads(&a), next.Key())
-		writes = slices.Contains(held.writes(&a), next.Key()) ||
-			slices.Contains(held.writeInputs(&a), next.Key())
-		move, _ = channel.UnitMoveOf(prev, next)
-		uses    = move.Uses(base.Units, next.Key())
-		view    = unitView{relabeled: &next, move: move}
-		changes []channel.UnitChange
-	)
-	if reads {
-		changes = channel.SampleChanges(prev, next, base.Units, uses)
-	}
-	if writes {
-		changes = append(
-			changes, channel.WriteChanges(prev, next, base.Units, uses)...,
+		reads  = held.reads(&a)
+		writes = slices.Concat(
+			held.writes(&a),
+			held.writeInputs(&a),
 		)
+		view                        = unitView{changes: changes}
+		corrected, retyped, rounded bool
+	)
+	for _, c := range changes {
+		var (
+			key     = c.Next.Key()
+			uses    = c.Move.Uses(base.Units, key)
+			read    = slices.Contains(reads, key)
+			written = slices.Contains(writes, key)
+		)
+		if read {
+			found = append(
+				found, channel.SampleChanges(c.Prev, c.Next, base.Units, uses)...,
+			)
+		}
+		if written {
+			found = append(
+				found, channel.WriteChanges(c.Prev, c.Next, base.Units, uses)...,
+			)
+		}
+		if read || written {
+			corrected = corrected || c.Corrects()
+			retyped = retyped || c.Retypes(base.Units)
+			rounded = rounded || read && c.Moves() && c.Retypes(base.Units)
+		}
 	}
-	if prev.Unit == next.Unit {
+	if corrected {
 		effect, err := s.changesOf(ctx, base.Key, view)
-		return append(changes, effect.Changes...), err
+		return append(found, effect.Changes...), err
 	}
-	// A program that keeps its unit compiles to the same code, unless the channel now
+	// A program that keeps its units compiles to the same code, unless a channel now
 	// gives it another data type.
-	if channel.TypeOf(prev, base.Units) == channel.TypeOf(next, uses) {
-		return changes, nil
+	if !retyped {
+		return found, nil
 	}
 	refused, err := s.refusals(ctx, base.Key, view)
 	if err != nil {
 		return nil, err
 	}
-	changes = append(changes, refused...)
-	if reads && len(changes) == 0 && a.Type() == TypeAutomation {
-		changes = []channel.UnitChange{{Message: decimalsChange}}
+	found = append(found, refused...)
+	if rounded && len(found) == 0 && a.Type() == TypeAutomation {
+		found = []channel.ProgramChange{{Message: decimalsChange}}
 	}
-	return changes, nil
+	return found, nil
 }
 
 // refusals returns each reason why the Arc with key does not compile with view, and
@@ -425,11 +439,11 @@ func (s *Service) refusals(
 	ctx context.Context,
 	key Key,
 	view unitView,
-) ([]channel.UnitChange, error) {
+) ([]channel.ProgramChange, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
-	) ([]channel.UnitChange, error) {
+	) ([]channel.ProgramChange, error) {
 		a, hash, err := s.retrieveHashed(ctx, snap, key)
 		if err != nil {
 			return nil, err
@@ -449,7 +463,7 @@ func (s *Service) refusals(
 		if err != nil {
 			return nil, err
 		}
-		return lo.Filter(changes, func(c channel.UnitChange, _ int) bool {
+		return lo.Filter(changes, func(c channel.ProgramChange, _ int) bool {
 			return c.Refused
 		}), nil
 	})
@@ -479,20 +493,20 @@ func (s *Service) changesOf(
 	ctx context.Context,
 	key Key,
 	view unitView,
-) (channel.UnitEffect, error) {
+) (channel.AffectedProgram, error) {
 	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
-	) (channel.UnitEffect, error) {
+	) (channel.AffectedProgram, error) {
 		a, hash, err := s.retrieveHashed(ctx, snap, key)
 		if err != nil {
-			return channel.UnitEffect{}, err
+			return channel.AffectedProgram{}, err
 		}
 		base := a.Base()
 		s.recordArc(lookups, key, hash, base)
 		next := base
-		effect := channel.UnitEffect{Record: ResourceID(key), Name: base.Name}
-		if view.relabeled == nil {
+		effect := channel.AffectedProgram{Record: ResourceID(key), Name: base.Name}
+		if len(view.changes) == 0 {
 			next.Units = channel.FollowUnits(base.Units)
 			if len(next.Units) == len(base.Units) {
 				return effect, nil
@@ -512,7 +526,7 @@ func (s *Service) compareUnits(
 	a Arc,
 	next Base,
 	view unitView,
-) ([]channel.UnitChange, error) {
+) ([]channel.ProgramChange, error) {
 	before, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
 	if err != nil {
 		return nil, err
@@ -542,7 +556,7 @@ func (s *Service) programChanges(
 	a Arc,
 	base Base,
 	view unitView,
-) ([]channel.UnitChange, error) {
+) ([]channel.ProgramChange, error) {
 	before, compiled, err := s.compileUnits(
 		ctx, snap, lookups, a, a.Base(), unitView{},
 	)
@@ -554,7 +568,7 @@ func (s *Service) programChanges(
 		return nil, err
 	}
 	if !compiled {
-		return []channel.UnitChange{{Message: programRefusal, Refused: true}}, nil
+		return []channel.ProgramChange{{Message: programRefusal, Refused: true}}, nil
 	}
 	same, err := sameProgram(before, after)
 	if err != nil {
@@ -568,5 +582,5 @@ func (s *Service) programChanges(
 	if same {
 		return nil, nil
 	}
-	return []channel.UnitChange{{Message: message}}, nil
+	return []channel.ProgramChange{{Message: message}}, nil
 }

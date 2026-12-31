@@ -110,18 +110,18 @@ var _ = Describe("UnitChanges", func() {
 			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
 			resource.ID{Type: resource.TypeCalculation})
 		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{
+			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(),
 					Name:   "unit_changes_label",
-					Changes: []channel.UnitChange{
+					Changes: []channel.ProgramChange{
 						{Line: 1, Message: "50psi is 3.44738 bar"},
 					},
 				},
 				{
 					Record: out.ResourceID(),
 					Name:   out.Name,
-					Changes: []channel.UnitChange{
+					Changes: []channel.ProgramChange{
 						{Message: "the calculation gives other numbers"},
 					},
 				},
@@ -144,18 +144,18 @@ var _ = Describe("UnitChanges", func() {
 				Channel: pressure.Key(), Unit: &text,
 			})
 		}
-		skips := []channel.UnitChange{
+		skips := []channel.ProgramChange{
 			{Message: "skips each new sample, since V does not convert to psi"},
 		}
 		Expect(to("V")).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{
+			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{
 				{
 					Record: a.ResourceID(), Name: "unit_changes_move", Changes: skips,
 				},
 				{Record: out.ResourceID(), Name: out.Name, Changes: skips},
 			}}))
 		Expect(to("bar")).
-			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{}}))
+			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{}}))
 		Expect(to("p\nsi")).Error().To(MatchError(validate.ErrValidation))
 	})
 
@@ -166,7 +166,7 @@ var _ = Describe("UnitChanges", func() {
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, pressure.ResourceID())
 		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
 			To(Equal(apiarc.UnitChangesResponse{
-				Effects: []channel.UnitEffect{}, Hidden: 1,
+				Effects: []channel.AffectedProgram{}, Hidden: 1,
 			}))
 	})
 
@@ -180,7 +180,7 @@ var _ = Describe("UnitChanges", func() {
 				pressure.ResourceID(), granted(out))
 			Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
 				To(Equal(apiarc.UnitChangesResponse{
-					Effects: []channel.UnitEffect{}, Hidden: 1,
+					Effects: []channel.AffectedProgram{}, Hidden: 1,
 				}))
 		},
 		Entry("with its output", channel.Channel.ResourceID),
@@ -215,7 +215,7 @@ var _ = Describe("UnitChanges", func() {
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve, a.ResourceID())
 		Expect(apiSvc.UnitChanges(
 			AuthedCtx(ctx, reader), apiarc.UnitChangesRequest{Arc: a.Base().Key},
-		)).To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{}}))
+		)).To(Equal(apiarc.UnitChangesResponse{Effects: []channel.AffectedProgram{}}))
 	})
 
 	It("Should refuse a subject that cannot retrieve the channel", func(
