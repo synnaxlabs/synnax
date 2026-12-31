@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel } from "@synnaxlabs/client";
+
 import { Channel } from "@/channel";
 import type { Custom } from "@/schematic/node/common/custom";
 import {
@@ -33,8 +35,8 @@ export interface UseReturn extends Pick<SymbolNode.UseReturn, "set"> {
   readings: Custom.Readings;
   /** commanded holds the newest value of each command target, by its key. */
   commanded: Record<string, number>;
-  /** deleted is whether the Core deleted a channel that the symbol reads or writes. */
-  deleted: boolean;
+  /** deleted holds the channels of the symbol that the Core deleted. */
+  deleted: channel.Key[];
 }
 
 const NO_COMMANDS: ChannelTarget[] = [];
@@ -51,11 +53,11 @@ export const use = ({
     sources: sources(states),
     sinks: sinks(bindings),
   });
-  const deleted = Channel.useAnyDeleted([...channels(states), ...commands]);
+  const deleted = Channel.useDeletedKeys([...channels(states), ...commands]);
   return {
     readings: read(states, readings),
     commanded: commanded(states, readings),
-    deleted,
+    deleted: [...deleted],
     set,
   };
 };

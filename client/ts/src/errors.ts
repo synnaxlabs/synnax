@@ -224,6 +224,20 @@ export class APIKeyUnavailableError
 /** InvalidTokenError is raised when an authentication token is invalid. */
 export class InvalidTokenError extends /* @__PURE__ */ AuthError.sub("invalid_token") {}
 
+/**
+ * Raised when a person ended the session. A client with a username and password does
+ * not log in again by itself.
+ */
+export class SessionRevokedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("session_revoked") {}
+
+/**
+ * Raised when the session ended because the password that opened it changed. A client
+ * with a username and password does not log in again by itself.
+ */
+export class PasswordChangedError
+  extends /* @__PURE__ */ InvalidTokenError.sub("password_changed") {}
+
 export class ExpiredTokenError extends /* @__PURE__ */ AuthError.sub("expired_token") {}
 
 /** SessionEndedError is raised when the session a stream or request used has ended. */
@@ -240,7 +254,7 @@ export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_den
   toStatus() {
     return {
       message: "You do not have permission to do that",
-      description: this.message,
+      description: strings.startSentence(this.message),
     };
   }
 }
@@ -497,6 +511,10 @@ const decode = (payload: errors.Payload): Error | null => {
       return new MissingCredentialsError(payload.data);
     if (payload.type.startsWith(APIKeyUnavailableError.TYPE))
       return new APIKeyUnavailableError(payload.data);
+    if (payload.type.startsWith(SessionRevokedError.TYPE))
+      return new SessionRevokedError(payload.data);
+    if (payload.type.startsWith(PasswordChangedError.TYPE))
+      return new PasswordChangedError(payload.data);
     if (payload.type.startsWith(InvalidTokenError.TYPE))
       return new InvalidTokenError(payload.data);
     if (payload.type.startsWith(ExpiredTokenError.TYPE))

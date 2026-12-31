@@ -104,7 +104,8 @@ interface UseCommandProps {
 }
 
 interface UseCommandReturn {
-  deleted: boolean;
+  /** deleted holds the channels of the cell that the Core deleted. */
+  deleted: channel.Key[];
   /** lost is true when another took the cell from this table. */
   lost: boolean;
   disabled: boolean;
@@ -116,14 +117,14 @@ const useCommand = (
   variant: Variant,
   { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
-  const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
+  const deleted = [...Channel.useDeletedKeys([commandChannel, stateChannel])];
   const { lost, guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
     commandChannel,
   ]);
   return {
     deleted,
     lost,
-    disabled: deleted || primitive.isZero(commandChannel),
+    disabled: deleted.length > 0 || primitive.isZero(commandChannel),
     guard,
   };
 };
@@ -154,7 +155,7 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
 
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
-  deleted: boolean;
+  deleted: channel.Key[];
   /** What a copy of the cell gives. A state before the control gives its own. */
   text?: string;
   /** What the cell shows before its control. */
@@ -177,14 +178,15 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const editable = useEditable();
-  useShownText(cellKey, deleted ? undefined : text);
+  const isDeleted = deleted.length > 0;
+  useShownText(cellKey, isDeleted ? undefined : text);
   const faded = Problem.useIsFaded(cellKey);
   return (
     <Content kind="control" faded={faded}>
-      {deleted ? (
+      {isDeleted ? (
         <>
           <Channel.Deleted />
-          <Problems cellKey={cellKey} deleted />
+          <Problems cellKey={cellKey} deleted={deleted} />
         </>
       ) : (
         <>

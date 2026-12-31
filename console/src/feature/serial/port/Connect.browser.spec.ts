@@ -78,7 +78,7 @@ describe("Serial.Port.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Port/), {
       target: { value: " /dev/ttyUSB3\n" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("9600"), "115200");
@@ -170,6 +170,14 @@ describe("Serial.Port.useConnectModal", () => {
     expect(stored).toMatchObject({ name: renamed, path: "/dev/ttyUSB4" });
   });
 
+  it("should mark the port as required", async () => {
+    await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
+    const port = await screen.findByLabelText(/^Port/);
+    expect(
+      port.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator"),
+    ).toBeTruthy();
+  });
+
   it("should show the schema error of a blank port at its input", async () => {
     const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     await renderModalOpener(Serial.Port.useConnectModal, [{ rack: rack.key }], {
@@ -178,7 +186,7 @@ describe("Serial.Port.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("serial") },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Port/), {
       target: { value: "   " },
     });
     pressSubmit();
@@ -189,7 +197,7 @@ describe("Serial.Port.useConnectModal", () => {
     await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
     const box = (el: HTMLElement) => el.getBoundingClientRect();
     const sameRow = (a: DOMRect, b: DOMRect) => a.top < b.bottom && b.top < a.bottom;
-    const port = box(await screen.findByPlaceholderText("/dev/ttyUSB0"));
+    const port = box(await screen.findByLabelText(/^Port/));
     const baudRate = box(screen.getByDisplayValue("9600"));
     const dataBits = box(screen.getByDisplayValue("8"));
     const stopBits = box(await findDialogTriggerByText("1"));
