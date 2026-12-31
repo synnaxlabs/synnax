@@ -2138,6 +2138,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Arc,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
+			structArcMigration,
 			dashedArcMigration,
 			moduleClashMigration,
 			arcTextMigration,
