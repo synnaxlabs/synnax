@@ -43,13 +43,11 @@ import (
 // Example:
 //
 //	tree, diag := parser.Parse(`
-//	    import "schema/core/label"
+//	    import "schemas/synnax/label"
 //
-//	    struct Range {
-//	        field key uuid { domain id }
-//	        field name string {
-//	            domain validate { required }
-//	        }
+//	    Range struct {
+//	        key  uuid   { @key }
+//	        name string { @validate required }
 //	    }
 //	`)
 func Parse(source string) (ISchemaContext, *diagnostics.Diagnostics) {

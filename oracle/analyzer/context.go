@@ -18,7 +18,8 @@ import (
 // FileLoader loads schema files for import resolution.
 type FileLoader interface {
 	// Load loads a schema file by its import path. The importPath should be
-	// repo-relative (e.g., "schema/core/label"). Returns the file source content, the
+	// repo-relative (e.g., "schemas/synnax/label"). Returns the file source content,
+	// the
 	// repo-relative file path, and any error.
 	Load(importPath string) (source, filePath string, err error)
 
