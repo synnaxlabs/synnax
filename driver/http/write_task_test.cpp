@@ -2537,6 +2537,30 @@ TEST(HTTPWriteTask, WarnsOfEachReplacedCommand) {
     )) << warning.description;
 }
 
+/// @brief it should not count a command of a skipped message as dropped, since the next
+/// message sends it.
+TEST(HTTPWriteTask, SkippedMessageDropsNoCommand) {
+    testutil::Server server(
+        control_server({.status_code = 400, .remaining_failures = 1})
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        heater_pump(heater_pump_icd()),
+        server.base_url()
+    );
+    constexpr auto NONE = std::numeric_limits<double>::quiet_NaN();
+    auto frame = commands({{1, {1.0, NONE, 3.0}}, {2, {NONE, 5.0, NONE}}});
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{
+            R"({"heater":1,"pump":0})",
+            R"({"heater":3,"pump":5})",
+        })
+    );
+    EXPECT_EQ(sink->take_warning().message, "Dropped command");
+}
+
 /// @brief it should show a dropped command before a command that waits on another
 /// endpoint.
 TEST(HTTPWriteTask, WarnsOfReplacedCommandBeforeWaitingCommand) {

@@ -332,7 +332,7 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::deque<Queue> queues;
     std::vector<std::string> invalid;
     std::vector<std::string> replaced;
-    // How many commands the messages in replaced held.
+    // How many commands the refused messages in replaced held.
     std::size_t replaced_commands = 0;
     bool refused = false;
     const auto build = [&](Endpoint &e) {
@@ -421,9 +421,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 if (e->retry) channels.merge(e->retry->message.channels);
                 e->retry.reset();
                 messages.pop_front();
-                const auto later = messages.size();
                 if (skip_refused(messages, channels)) {
-                    const auto count = channels.size() + later - messages.size();
+                    const auto count = channels.size();
                     replaced_commands += count;
                     replaced.push_back(
                         common::error_sentence(err) +
