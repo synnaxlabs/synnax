@@ -39,10 +39,11 @@ export type Certificate = z.infer<typeof certificateZ>;
 type Target = Session.Core.Reach;
 
 /**
- * Reports whether the desktop Console can read the certificate of a Core. A browser
+ * Reports whether the desktop Console can read the certificate of the Core. A browser
  * checks a certificate itself, and the CNSA 2.0 proxy trusts one CA file. A Core on
  * another computer can have one although its record says no TLS: the person who added
- * the Core did not know. On this computer, a Core with one also serves without TLS.
+ * the Core did not know. On this computer, a Core with one also serves without TLS, and
+ * the Core that Synnax Desktop runs has none.
  */
 const isReadable = (core?: Target): core is Target =>
   core != null &&
@@ -51,17 +52,11 @@ const isReadable = (core?: Target): core is Target =>
   !(core.insecure && Address.isLoopback(core.host));
 
 /**
- * Reports whether the certificate decides if this Console connects to the Core. Synnax
- * Desktop starts its own Core, so it needs no check of that one.
+ * Reads what the certificate of the Core means for a connection to it. Undefined when
+ * the Console cannot read one, such as from a Core that is down: the status of the
+ * connection reports that.
  */
-const isChecked = (core?: Target): core is Target =>
-  !Session.Runtime.CORE_EMBEDDED && isReadable(core);
-
-/**
- * Reads what the certificate of any Core means for a connection to it, also in Synnax
- * Desktop. Undefined when the Console cannot read one, such as from a Core that is off.
- */
-export const inspect = async (core?: Target): Promise<Certificate | undefined> => {
+export const retrieve = async (core?: Target): Promise<Certificate | undefined> => {
   if (!isReadable(core)) return undefined;
   const { host, port, ca } = core;
   try {
@@ -72,14 +67,6 @@ export const inspect = async (core?: Target): Promise<Certificate | undefined> =
     return undefined;
   }
 };
-
-/**
- * Reads what the certificate of a Core that this Console connects to means for the
- * connection. Undefined when the Console cannot read one, such as from a Core that is
- * down: the status of the connection reports that.
- */
-export const retrieve = async (core?: Target): Promise<Certificate | undefined> =>
-  isChecked(core) ? await inspect(core) : undefined;
 
 /** The state of a read of the certificate of a Core. */
 export interface Read {
@@ -99,7 +86,7 @@ export interface Read {
 export const use = (core: Target | undefined, enabled: boolean = true): Read => {
   const [attempt, setAttempt] = useState(0);
   const key =
-    enabled && isChecked(core)
+    enabled && isReadable(core)
       ? `${core.host}:${core.port}:${core.insecure}:${core.ca}`
       : null;
   const [read, setRead] = useState<{

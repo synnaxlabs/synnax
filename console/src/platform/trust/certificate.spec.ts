@@ -99,20 +99,23 @@ describe("Trust.retrieve", () => {
   });
 });
 
-describe("in Synnax Desktop, which has a Core of its own", () => {
-  it("should not check the Core that this Console connects to", async () => {
+describe("in Synnax Desktop", () => {
+  beforeEach(() => {
     mocks.coreEmbedded = true;
+  });
+
+  it("should not read the certificate of the Core that it runs", async () => {
     const reads = answerCertificate(() => ({ state: "trusted" }));
-    expect(await Trust.retrieve(REACH)).toBeUndefined();
-    const { result } = renderHook(() => Trust.use(REACH));
+    const embedded = { ...REACH, host: "127.0.0.1", insecure: true };
+    expect(await Trust.retrieve(embedded)).toBeUndefined();
+    const { result } = renderHook(() => Trust.use(embedded));
     expect(result.current.pending).toBe(false);
     expect(reads).toEqual([]);
   });
 
   it("should read the certificate of another Core", async () => {
-    mocks.coreEmbedded = true;
     const reads = answerCertificate(() => ({ state: "trusted" }));
-    expect(await Trust.inspect({ ...REACH, ca: CA })).toEqual({ state: "trusted" });
+    expect(await Trust.retrieve({ ...REACH, ca: CA })).toEqual({ state: "trusted" });
     expect(reads).toEqual([{ host: "core.lan", port: 9090, accepted: CA }]);
   });
 });
