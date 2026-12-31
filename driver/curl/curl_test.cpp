@@ -7,15 +7,117 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstddef>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
+#include "openssl/ssl.h"
+#include "openssl/x509.h"
+#include "openssl/x509_vfy.h"
+
+#include "x/cpp/testutil/testutil.h"
 
 #include "driver/curl/curl.h"
+#include "driver/http/testutil/server.h"
 #include "driver/version/version.h"
 
 namespace driver::curl {
+namespace {
+const std::string CERT_PATH = "driver/http/testutil/test_cert.pem";
+const std::string KEY_PATH = "driver/http/testutil/test_key.pem";
+
+using Certificate = std::shared_ptr<X509>;
+using Inspect = std::function<void(X509_STORE *)>;
+
+/// @brief connects with tls to a server that presents the certificate of CERT_PATH.
+/// Calls inspect with the certificates that the connection trusts.
+CURLcode connect(const TLSConfig &tls, const Inspect &inspect) {
+    http::testutil::Server server({
+        .routes = {{.path = "/"}},
+        .secure = true,
+        .cert_path = CERT_PATH,
+        .key_path = KEY_PATH,
+    });
+    EXPECT_NIL(server.start());
+    init();
+    CURL *handle = curl_easy_init();
+    const auto url = server.base_url() + "/";
+    const curl_ssl_ctx_callback callback = [](CURL *, void *ctx, void *arg) {
+        const auto &fn = *static_cast<const Inspect *>(arg);
+        fn(SSL_CTX_get_cert_store(static_cast<SSL_CTX *>(ctx)));
+        return CURLE_OK;
+    };
+    curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(handle, CURLOPT_NOPROXY, "*");
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_FUNCTION, callback);
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_DATA, &inspect);
+    set_tls(handle, tls);
+    const auto code = curl_easy_perform(handle);
+    curl_easy_cleanup(handle);
+    return code;
+}
+
+/// @returns the certificates that a connection trusts with no certificate authority.
+std::vector<Certificate> system_roots() {
+    std::vector<Certificate> roots;
+    connect({}, [&](X509_STORE *store) {
+        auto *certs = X509_STORE_get1_all_certs(store);
+        for (int i = 0; i < sk_X509_num(certs); i++) {
+            auto *cert = sk_X509_value(certs, i);
+            X509_up_ref(cert);
+            roots.emplace_back(cert, X509_free);
+        }
+        sk_X509_pop_free(certs, X509_free);
+    });
+    return roots;
+}
+
+/// @returns whether store trusts cert. It also searches the folders of store, which
+/// X509_STORE_get1_all_certs leaves out.
+bool trusts(X509_STORE *store, const Certificate &cert) {
+    const std::unique_ptr<X509_STORE_CTX, decltype(&X509_STORE_CTX_free)> ctx(
+        X509_STORE_CTX_new(),
+        X509_STORE_CTX_free
+    );
+    X509_STORE_CTX_init(ctx.get(), store, nullptr, nullptr);
+    const std::unique_ptr<X509_OBJECT, decltype(&X509_OBJECT_free)> found(
+        X509_STORE_CTX_get_obj_by_subject(
+            ctx.get(),
+            X509_LU_X509,
+            X509_get_subject_name(cert.get())
+        ),
+        X509_OBJECT_free
+    );
+    return found != nullptr;
+}
+}
+
+/// @brief it should trust none of the system roots when the user gives a certificate
+/// authority.
+TEST(SetTLS, TrustsOnlyCertificateAuthority) {
+    const auto roots = system_roots();
+    if (roots.empty()) GTEST_SKIP() << "curl has no system roots on this platform";
+    std::ifstream file(CERT_PATH);
+    const std::string pem{
+        std::istreambuf_iterator<char>(file),
+        std::istreambuf_iterator<char>()
+    };
+    std::size_t trusted = 0;
+    const auto code = connect({.certificate_authority = pem}, [&](X509_STORE *store) {
+        for (const auto &root: roots)
+            if (trusts(store, root)) trusted++;
+    });
+    EXPECT_EQ(code, CURLE_OK) << curl_easy_strerror(code);
+    EXPECT_EQ(trusted, 0U) << "of " << roots.size() << " system roots";
+}
+
 /// @brief it should join a host and a port, and leave out an absent port.
 TEST(Authority, JoinsHostAndPort) {
     EXPECT_EQ(authority("example.com", 8080), "example.com:8080");
