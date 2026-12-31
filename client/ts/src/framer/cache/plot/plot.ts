@@ -93,7 +93,7 @@ interface Live {
 // The wait for late samples of a static window that no longer streams. It ends once
 // the channel holds a sample after the window, since the Core signals each write
 // before one.
-interface Tail {
+interface LateWait {
   // The stream of the channel, while a late sample can come.
   demand?: cacheStreamer.Demand;
   // Ends the wait for the stream's ack.
@@ -154,8 +154,8 @@ export class Plot {
   // rejection holds the failure of the last tile a definitive failure stopped.
   private rejection: status.Status | null = null;
   private live: Live | null = null;
-  // tail is null until the ended window misses samples at the end of a tile.
-  private tail: Tail | null = null;
+  // lateWait is null until the ended window misses samples at the end of a tile.
+  private lateWait: LateWait | null = null;
   private readonly tiles: Tiles;
   private readonly stopInvalidations: destructor.Destructor;
   // boundary is where tiles end and raw samples begin. It trails rawFrom until the
@@ -233,7 +233,7 @@ export class Plot {
       this.after.invalidate(tr);
       if (this.streaming && this.resolved) void this.readStored();
       // A delete can leave the window's end open again.
-      if (this.tail?.demand == null) this.endTail();
+      if (this.lateWait?.demand == null) this.endLateWait();
       this.changed();
     });
     void this.resolve();
@@ -278,7 +278,7 @@ export class Plot {
       this.after.reset();
     }
     if (!this.resolved) return;
-    if (moved) this.endTail();
+    if (moved) this.endLateWait();
     this.stream();
     if (moved) this.moveBoundary();
     // A dynamic window reads the newest sample of any time, which a new span keeps.
@@ -367,7 +367,12 @@ export class Plot {
       [...tiles.map((t) => t.spec), ...targets, ...next],
       this.targets(home, home, extremesKept),
     );
-    if (!this.streaming && this.tail == null && !this.tiles.pending && this.tiles.open)
+    if (
+      !this.streaming &&
+      this.lateWait == null &&
+      !this.tiles.pending &&
+      this.tiles.open
+    )
       void this.awaitLate();
     const tailSeries = tail.map((h) => h.series);
     const tiled = drawn.flatMap((d) => d.series);
@@ -487,7 +492,7 @@ export class Plot {
     this.tiles.close();
     this.raw = [];
     this.endLive();
-    this.endTail();
+    this.endLateWait();
   }
 
   private home(): TimeRange {
@@ -600,7 +605,7 @@ export class Plot {
   // does not.
   private stream(): void {
     const { streaming } = this;
-    if (streaming) this.endTail();
+    if (streaming) this.endLateWait();
     if (streaming === (this.live != null)) {
       this.joinClock();
       return;
@@ -666,9 +671,9 @@ export class Plot {
   // reads the tiles again for the samples in the window. No signal names a sample after
   // the newest one.
   private async awaitLate(): Promise<void> {
-    const tail: Tail = { abort: new AbortController() };
-    this.tail = tail;
-    const { signal } = tail.abort;
+    const wait: LateWait = { abort: new AbortController() };
+    this.lateWait = wait;
+    const { signal } = wait.abort;
     const { streamer } = this.props;
     const { start, end } = this.home();
     const brk = createBreaker(this.notifier, this.props.breaker);
@@ -677,34 +682,40 @@ export class Plot {
         const frame = await this.props.readLatest([this.key], 1, TimeRange.MAX);
         if (signal.aborted) return;
         this.readFailure = null;
-        if (frame.get(this.key).series.some((s) => s.timeRange.end.after(end)))
-          return this.changed();
-        tail.demand = streamer.demand([this.key], (frame, timeOf) => {
+        const { series } = frame.get(this.key);
+        const stored = TimeStamp.max(start, ...series.map((s) => s.timeRange.end));
+        if (stored.after(end)) return this.changed();
+        wait.demand = streamer.demand([this.key], (frame, timeOf) => {
           const series = frame.get(this.key);
           if (series == null) return;
           if (!this.recordLate(series, timeOf).after(end)) return;
-          tail.demand?.close();
-          tail.demand = undefined;
+          wait.demand?.close();
+          wait.demand = undefined;
         });
         await streamer.waitAcked([this.key], signal);
-        // The tiles can miss a sample from before the ack.
-        this.late = new TimeRange(start, end);
+        // The tiles can miss a sample from before the ack. It follows each stored one.
+        this.late = new TimeRange(stored, end);
         this.outdate();
         return;
       } catch (e) {
         // The Core stores no samples for a calculation over virtual channels.
         if (signal.aborted || UnsupportedError.matches(e)) return;
-        tail.demand?.close();
-        tail.demand = undefined;
+        wait.demand?.close();
+        wait.demand = undefined;
         this.fail(e);
-        if (isDefinitive(e) || !(await brk.wait())) return;
+        if (isDefinitive(e)) return void (this.parked = this.readFailure);
+        if (await brk.wait()) continue;
+        if (signal.aborted) return;
+        // The next rebuild waits again.
+        this.lateWait = null;
+        return this.changed();
       }
   }
 
-  private endTail(): void {
-    this.tail?.abort.abort();
-    this.tail?.demand?.close();
-    this.tail = null;
+  private endLateWait(): void {
+    this.lateWait?.abort.abort();
+    this.lateWait?.demand?.close();
+    this.lateWait = null;
   }
 
   private endLive(): void {
