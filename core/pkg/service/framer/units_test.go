@@ -37,6 +37,12 @@ const barInPSI = 14.503773773020923
 
 var _ = Describe("Units", func() {
 	type units = map[channel.UnitKey]string
+	const (
+		// firstPSI is the key of psi as the first unit of a channel.
+		firstPSI channel.UnitKey = 7483
+		// laterBar and laterV are the keys of units after the first one.
+		laterBar, laterV channel.UnitKey = 55294, 55973
+	)
 	var (
 		n   testutil.Node
 		cfg framer.ServiceConfig
@@ -227,10 +233,12 @@ var _ = Describe("Units", func() {
 			write(ctx, 2, 1, "bar")
 			stored := retrieve(ctx)
 			Expect(stored.UnitText()).To(Equal("psi"))
-			Expect(stored.Units).To(Equal(units{0: "psi", 1: "bar"}))
+			Expect(stored.Units).To(Equal(units{0: "psi", laterBar: "bar"}))
 			batches := rec.Snapshot()
 			Expect(batches).To(HaveLen(1))
-			Expect(batches[0].Actions).To(Equal([]channel.Action{label(1, "bar")}))
+			Expect(
+				batches[0].Actions,
+			).To(Equal([]channel.Action{label(laterBar, "bar")}))
 		})
 
 		It("Should write the unit whose key it names, after a label fix too", func(
@@ -307,7 +315,7 @@ var _ = Describe("Units", func() {
 				read(ctx, ch.Key(), framer.UnitSelection{Stored: true}),
 			)
 			Expect(values(series)).To(Equal([]float64{10, 1}))
-			Expect(series[len(series)-1].Unit).To(Equal(uint16(1)))
+			Expect(series[len(series)-1].Unit).To(Equal(uint16(laterBar)))
 		})
 
 		It("Should give samples that do not convert as they are, with their unit",
@@ -316,7 +324,7 @@ var _ = Describe("Units", func() {
 				series := MustSucceed(read(ctx, ch.Key(), framer.UnitSelection{}))
 				Expect(values(series)).
 					To(HaveExactElements(about(10), about(barInPSI), about(5)))
-				Expect(series[len(series)-1].Unit).To(Equal(uint16(2)))
+				Expect(series[len(series)-1].Unit).To(Equal(uint16(laterV)))
 			},
 		)
 
@@ -393,7 +401,7 @@ var _ = Describe("Units", func() {
 				Eventually(func(g Gomega) {
 					second++
 					write(ctx, second, 1, "")
-					g.Expect(next().Unit).To(Equal(uint16(1)))
+					g.Expect(next().Unit).To(Equal(uint16(firstPSI)))
 				}).Should(Succeed())
 			})
 
@@ -560,6 +568,42 @@ var _ = Describe("Units", func() {
 		})
 	})
 
+	Describe("An older copy of a channel", func() {
+		// putBack creates the channel with no unit, stores a sample in bar, and then
+		// puts back the record from before bar, as a restore of only the metadata does.
+		putBack := func(ctx context.Context) {
+			GinkgoHelper()
+			ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			before := retrieve(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			write(ctx, 1, 1, "bar")
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](n.DB).
+				Set(ctx, &before)).To(Succeed())
+		}
+
+		It("Should not read the stored samples in another unit", func(ctx SpecContext) {
+			putBack(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+			stored := MustSucceed(read(ctx, ch.Key(), framer.UnitSelection{}))
+			Expect(stored).To(HaveExactElements(
+				HaveField("Unit", Not(BeEquivalentTo(retrieve(ctx).Unit))),
+			))
+			Expect(values(stored)).To(HaveExactElements(1.0))
+		})
+
+		It("Should read the stored samples again once it has their unit", func(
+			ctx SpecContext,
+		) {
+			putBack(ctx)
+			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			stored := MustSucceed(read(ctx, ch.Key(), in("kPa")))
+			Expect(values(stored)).To(HaveExactElements(about(100)))
+		})
+	})
+
 	Describe("FixUnits", func() {
 		It(
 			"Should give the same numbers after the label of the unit is corrected",
@@ -645,7 +689,7 @@ var _ = Describe("Units", func() {
 					channel.Keys{ch.Key()},
 				))
 				s := telem.NewSeriesV(2.0)
-				s.Unit = 1
+				s.Unit = uint16(laterBar)
 				fr := MustSucceed(r.Convert(ctx, frame.NewUnary(ch.Key(), s)))
 				Expect(fr.Get(ch.Key()).Series[0].Unmarshal[float64]()).
 					To(HaveExactElements(about(2 * barInPSI)))
