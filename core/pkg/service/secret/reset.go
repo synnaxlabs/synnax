@@ -37,7 +37,7 @@ func ResetEncryptionKey(
 	k EncryptionKey,
 	dataKeyKeys ...string,
 ) error {
-	outer, err := newAEAD(k)
+	outer, err := k.Cipher()
 	if err != nil {
 		return err
 	}

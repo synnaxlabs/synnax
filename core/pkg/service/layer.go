@@ -13,11 +13,8 @@ package service
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
@@ -651,30 +648,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	l = &Layer{}
-	if l.IdempotencySecret, err = hkdf.Key(
-		sha256.New,
-		cfg.SecretsKey[:],
-		nil,
-		"synnax idempotency",
-		sha256.Size,
-	); err != nil {
-		return nil, err
-	}
-	sealKey, err := hkdf.Key(
-		sha256.New,
-		cfg.SecretsKey[:],
-		nil,
-		"synnax idempotency seal",
-		32,
-	)
+	idempotencyKey, err := cfg.SecretsKey.Derive("synnax idempotency")
 	if err != nil {
 		return nil, err
 	}
-	sealBlock, err := aes.NewCipher(sealKey)
+	l.IdempotencySecret = idempotencyKey[:]
+	sealKey, err := cfg.SecretsKey.Derive("synnax idempotency seal")
 	if err != nil {
 		return nil, err
 	}
-	if l.IdempotencySeal, err = cipher.NewGCMWithRandomNonce(sealBlock); err != nil {
+	if l.IdempotencySeal, err = sealKey.Cipher(); err != nil {
 		return nil, err
 	}
 	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{
