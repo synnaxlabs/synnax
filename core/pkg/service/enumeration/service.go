@@ -124,6 +124,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -135,6 +136,14 @@ func (s *Service) NumberDuplicateNames(
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx, builtinKeys()...)
+}
+
+// FillHandles gives each stored enumeration with no handle one from its name. A
+// built-in chooses first.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, func(e *Enumeration) bool {
+		return isBuiltin(e.Key)
+	})
 }
 
 // DropDangling removes each reference of e whose target the Core does not hold, such as

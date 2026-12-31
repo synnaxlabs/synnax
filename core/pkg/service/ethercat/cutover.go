@@ -199,6 +199,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	name := mst.Name
 	if err = m.svc.Masters.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
@@ -337,6 +338,7 @@ func (m move) slave(
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
