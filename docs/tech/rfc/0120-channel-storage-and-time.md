@@ -1070,12 +1070,13 @@ false by default (§4.5).
 ### 4.9 Tasks and devices
 
 **The rule**: A hardware task config holds ports, hardware facts, and scales. It holds
-no channel name, no channel data type, no index key, and no clock key. The typed device
-holds the link from a hardware address to a channel key. Each task writer derives its
-groups from its config at open and stores none, and it finds its clock again through
-continuation. A partial group from a task fails loud, as a partial index group does on
-`main`. Every Driver integration and both ICD readers change in a phase of their own
-(§5), and the Driver updates with the Core.
+no channel name, no channel data type, no index key, and no clock key. From Phase 54,
+its entries hold the link from a hardware address to a channel key, which the typed
+device holds until then. Each task writer derives its groups from its config at open and
+stores none, and it finds its clock again through continuation. A partial group from a
+task fails loud, as a partial index group does on `main`. Every Driver integration and
+both ICD readers change in a phase of their own (§5), and the Driver updates with the
+Core.
 
 | Producer                                                   | Groups                                                                                                                                                                                                                        |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

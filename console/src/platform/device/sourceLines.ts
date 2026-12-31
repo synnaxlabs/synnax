@@ -171,6 +171,10 @@ export const describeChanges = ({
     lines.flatMap(({ channels }) => channels.map(({ key, name }) => [key, name])),
   );
   const swaps = swapsOf(moved, picked);
+  swaps.forEach(({ channels, from }) => {
+    const name = nameAt(from);
+    if (channels.length === 1 && name != null) names.set(channels[0], name);
+  });
   const sentences =
     swaps.length > MOST_NAMES
       ? [`${swaps.length} other channels swap with these.`]

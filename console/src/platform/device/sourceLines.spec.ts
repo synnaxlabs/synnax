@@ -297,6 +297,21 @@ describe("sourceLines", () => {
       ).toEqual(["Check pt, which still uses AIN14.", "Clears the tare of pt."]);
     });
 
+    it("should name a channel that a swap moves when it loses something", () => {
+      const swap = { channels: [2], from: at("a", "AIN1"), to: at("a", "AIN0") };
+      expect(
+        describeChanges({
+          moved: [picked, swap],
+          adjusted: [{ channels: [2], note: "0 to 2.5 V only" }],
+          clearedTares: [1, 2],
+        }),
+      ).toEqual([
+        "tc goes to AIN0.",
+        "tc: 0 to 2.5 V only.",
+        "Clears the tare of pt, tc.",
+      ]);
+    });
+
     it("should count the channels when many lose their tare", () => {
       expect(describeChanges({ clearedTares: [1, 2, 3, 4] })).toEqual([
         "Clears the tare of 4 channels.",
