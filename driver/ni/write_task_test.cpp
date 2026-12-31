@@ -165,7 +165,7 @@ protected:
     }
 
     std::shared_ptr<hardware::mock::Writer<double>> mock_hw;
-    std::size_t make_hw_calls = 0;
+    std::atomic<std::size_t> make_hw_calls = 0;
 
     std::unique_ptr<common::WriteTask>
     create_task(std::unique_ptr<hardware::mock::Writer<double>> hw) {
@@ -209,7 +209,7 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     // The fixture and the running sink both hold the mock.
     EXPECT_EQ(mock_hw.use_count(), 2);
 
@@ -220,7 +220,7 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
 
     wt->start("start_cmd_2", this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     wt->stop("stop_cmd_2", true);
 }
@@ -359,7 +359,7 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
-    ASSERT_EVENTUALLY_GE(written_data->size(), 1);
+    ASSERT_EVENTUALLY_GE(mock_hw->write_call_count.load(), 1);
 
     auto last_write = written_data->back();
     ASSERT_EQ(last_write.size(), 2);

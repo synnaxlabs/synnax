@@ -297,7 +297,7 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
     std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
-    std::size_t make_hw_calls = 0;
+    std::atomic<std::size_t> make_hw_calls = 0;
     synnax::channel::Channel data_channel;
     /// @brief takes the readings of data_channel when the spec of the task says so.
     synnax::channel::Channel raw_channel;
@@ -548,7 +548,7 @@ TEST_F(AnalogReadTest, testStopAbortsBlockedRead) {
     rt->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
     EXPECT_EQ(mock_hw->abort_call_count.load(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     ASSERT_EQ(ctx->snapshot().size(), 2);
     const auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
@@ -672,7 +672,7 @@ TEST_F(AnalogReadTest, testStartClaimsFreshHardware) {
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     // The fixture and the running source both hold the mock.
     EXPECT_EQ(mock_hw.use_count(), 2);
 
@@ -683,7 +683,7 @@ TEST_F(AnalogReadTest, testStartClaimsFreshHardware) {
 
     rt->start("start_cmd_2", this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     rt->stop("stop_cmd_2", true);
 }
@@ -743,7 +743,7 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
             {.data = {0.5}}
         }
     );
-    size_t calls = 0;
+    std::atomic<size_t> calls = 0;
     const auto rt = create_task(
         [&](
             const ni::ReadTaskConfig &
@@ -761,7 +761,7 @@ TEST_F(AnalogReadTest, testFailedInLoopRestartReclaimsOnNextRead) {
     // Read 1 hits RESOURCE_RESERVED and triggers an in-loop restart whose build
     // fails, releasing the hardware. The retried read claims build 3 and recovers.
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        calls,
+        calls.load(),
         3,
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
@@ -797,7 +797,7 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
         std::chrono::milliseconds(10)
     );
     rt->stop("stop_cmd", true);
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
 }
 
 /// @brief it should write no frame for a temporary read error, so the first frame
@@ -852,7 +852,7 @@ TEST_F(AnalogReadTest, testReadAfterErrorWritesNoFrame) {
         std::chrono::milliseconds(10)
     );
     rt->stop("stop_cmd", true);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     const auto &first = mock_factory->writes->at(0);
     ASSERT_EQ(first.size(), 1);
     ASSERT_EQ(first.length(), 1);
@@ -886,7 +886,7 @@ TEST_F(AnalogReadTest, testRestartReportsReadError) {
     EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(read_err_state.message, "Failed to read data");
     rt->stop("stop_cmd", true);
-    EXPECT_LE(make_hw_calls, 3);
+    EXPECT_LE(make_hw_calls.load(), 3);
 }
 
 /// @brief it should stop the hardware on a read error that needs a restart and
@@ -908,14 +908,14 @@ TEST_F(AnalogReadTest, testRestartErrorStopsHardwareDuringWait) {
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(make_hw_calls, 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         mock_factory->writes->size(),
         1,
         std::chrono::seconds(10),
         std::chrono::milliseconds(10)
     );
-    EXPECT_EQ(make_hw_calls, 2);
+    EXPECT_EQ(make_hw_calls.load(), 2);
 }
 
 /// @brief it should make no read with hardware that a read rebuilt after the task
