@@ -24,6 +24,7 @@ import {
   holdRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -206,6 +207,31 @@ describe("useRuleModal", () => {
         }),
       ),
     );
+  });
+
+  it("should name the day again when midnight passes", async () => {
+    const { ch } = await createTestSavedData(client);
+    const began = TimeStamp.now();
+    const midnight = Telem.Text.nextMidnight(began);
+    let read: TimeStamp | undefined;
+    // The dialog opens a second before midnight, however long the setup takes.
+    const clock = (): TimeStamp => {
+      const now = TimeStamp.now();
+      read ??= now;
+      return midnight.sub(TimeSpan.SECOND).add(read.span(now));
+    };
+    await open(targetOf(ch), { clock });
+    await pick(AGE, "30 days");
+    await waitFor(() => {
+      const { textContent } = screen.getByText(/^will be deleted/);
+      // The real midnight can pass before the Core gives the rule its day.
+      const days = [began, TimeStamp.now()].map((from) =>
+        Telem.Text.describeDay(from.add(TimeSpan.DAY), midnight).toLowerCase(),
+      );
+      expect(textContent).toMatch(
+        new RegExp(`^will be deleted (${days.join("|")}) at`),
+      );
+    });
   });
 
   it("should keep data for a time that the user types", async () => {

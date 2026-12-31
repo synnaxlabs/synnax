@@ -16,12 +16,13 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { useClock } from "@synnaxlabs/lyra/hooks";
+import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color, Label, Synnax } from "@synnaxlabs/pluto";
 import { color, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -171,6 +172,7 @@ const RetentionRule = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const [opened] = useState(() => clock());
+  const now = useNow(Telem.Text.nextMidnight);
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -330,7 +332,7 @@ const RetentionRule = ({
             keep={applied.keep}
             first={plan.value?.size}
             starts={starts}
-            now={opened}
+            now={now}
             failure={
               plan.error == null
                 ? result
