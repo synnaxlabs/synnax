@@ -361,6 +361,15 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(await screen.findByText("Name is required")).toBeTruthy();
   });
 
+  it("should mark the host and the serial port as required", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    const mark = (input: HTMLElement) =>
+      input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
+    fireEvent.click(screen.getByText("Serial"));
+    expect(mark(await screen.findByLabelText(/^Serial port/))).toBeTruthy();
+  });
+
   it("should not show diagnostics for a new server", async () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
     await screen.findByText("Timing");

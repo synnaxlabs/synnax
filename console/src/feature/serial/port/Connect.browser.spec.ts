@@ -171,6 +171,14 @@ describe("Serial.Port.useConnectModal", () => {
     expect(stored).toMatchObject({ name: renamed, path: "/dev/ttyUSB4" });
   });
 
+  it("should mark the port as required", async () => {
+    await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
+    const port = await screen.findByLabelText(/^Serial port/);
+    expect(
+      port.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator"),
+    ).toBeTruthy();
+  });
+
   it("should show the schema error of a blank port at its input", async () => {
     const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     await renderModalOpener(Serial.Port.useConnectModal, [{ rack: rack.key }], {
