@@ -103,7 +103,7 @@ interface PlacesProps extends HighlightProps, Pick<Line, "places"> {
 }
 
 /**
- * The device and the port of a channel, such as "DAQ left ai0". Several ports or
+ * The device and the port of a channel, such as "DAQ left ai0". Several addresses or
  * devices show as their count.
  */
 export const Places = ({
@@ -122,7 +122,7 @@ export const Places = ({
   const shown = short || devices.length > 1 ? undefined : first.device;
   let { address } = first;
   if (devices.length > 1) address = `${devices.length} devices`;
-  else if (known.length > 1) address = `${known.length} ports`;
+  else if (known.length > 1) address = `${known.length} addresses`;
   if (shown == null && address === "") return null;
   const disabled = places.every(({ disabled }) => disabled);
   return (

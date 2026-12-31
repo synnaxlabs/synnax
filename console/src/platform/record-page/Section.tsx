@@ -140,10 +140,24 @@ export interface FieldProps {
   children: ReactNode;
   /** Shows at the end of the field on hover and focus. */
   actions?: ReactNode;
+  /** Whether the field creates a record, so its errors show under its inputs. */
+  draft?: boolean;
 }
 
-export const Field = ({ name, children, actions }: FieldProps): ReactElement => (
-  <div className={CSS.BE("record-page", "field")}>
+export const Field = ({
+  name,
+  children,
+  actions,
+  draft = false,
+}: FieldProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.BE("record-page", "field"),
+      draft && CSS.BEM("record-page", "field", "draft"),
+    )}
+    // A screen reader speaks an error when it shows.
+    aria-live={draft ? "polite" : undefined}
+  >
     {name}
     {children}
     {actions != null && (

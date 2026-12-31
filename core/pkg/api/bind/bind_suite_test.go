@@ -65,6 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Compound:    apicalculation.CompoundTables(),
 		Shipped:     apitext.ShippedRecords(),
 		Vouched:     apisecret.Vouched(svc.Certificate),
+		Redirects:   MustSucceed(svc.SecretRedirects(db)),
 	}))
 })
 

@@ -39,7 +39,21 @@
   short names and cut long ones.
 - Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
   together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
-  the start of its name, also beside a "Draft" badge.
+  the start of its name.
+- A dashed border marks the tab of a draft panel at every width, selected or not. It
+  takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
+  lighter gray has a contrast under 3:1 with the tab.
+- The "Draft" badge shows beside the name and says what the dashes mean. When a full
+  strip makes the tab narrower than about 146 px, the badge goes and the name takes its
+  room. A screen reader always gets "Draft" after the name.
+- The tooltip of a draft tab shows only what the tab hides. While the badge is hidden,
+  it shows "Draft", with the full name above it when the name is cut. While the badge
+  shows, it shows a cut name only, as on every other tab.
+- Rejected marks for a draft: a badge that stays, because at 120 px it cuts a name as
+  short as "Settings"; a tooltip alone, because nobody sees it at a glance; a pencil in
+  the place of the icon, because it hides the icon a person picked; an italic name,
+  because it is easy to miss; and a dot or a pencil after the name, because it cuts long
+  names, and a dot means a status.
 - Each component tab fits its name, from 100 to 200 px. A full strip cuts the longest
   names first, down to 100 px, then the strip scrolls. Rejected: one width for every
   component tab, and tabs that all shrink in proportion, which cuts short names too.
@@ -225,4 +239,13 @@
   the dialog can be too narrow for one line with the title. The field is the standard
   outlined one, in Settings too.
 - A search fades what does not match and moves nothing, so a person learns where each
-  key is. In a short window, it scrolls to the first match.
+  key is. In a short window, it scrolls to the first match. It matches the start of each
+  word, so "cut" finds Cut and not every name with "shortcuts".
+- A search that finds no key that works now lists the matches that work elsewhere, each
+  under what to do to use it: "Edit a schematic and click its canvas to use:". Each
+  command holds that text (`requires`), so change it when the condition of the keys
+  changes. The text names a click ("Click a log", never "Open a log"), since only the
+  focused tab takes keys and an open log can sit beside it. A key that works in every
+  view has no such text, so when another command has it here, the heading names that
+  command: "Align left uses these keys here:". Rejected: a heading or a note that says
+  "not available", since it gives no reason, and a link to Settings.

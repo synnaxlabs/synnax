@@ -274,10 +274,10 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
 	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+		return errors.Wrapf(err, "failed to verify %s", url)
 	}
 	if err = verifyStatement(mldsaKeys, signed.mldsa, want); err != nil {
-		return errors.Wrapf(err, "%s", url)
+		return errors.Wrapf(err, "failed to verify %s", url)
 	}
 	return nil
 }
@@ -315,7 +315,7 @@ func fetchStatements(
 	if errors.Is(err, ErrNotFound) {
 		return nil, errors.Wrapf(
 			ErrSignature,
-			"%s has no %s signature; install it by hand with --file",
+			"the file %s has no %s signature; install it by hand with --file",
 			url,
 			kind,
 		)
@@ -340,7 +340,9 @@ func fetchSignature(
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.Wrapf(ErrSignature, "%s is larger than %d bytes", url, limit)
+		return nil, errors.Wrapf(
+			ErrSignature, "the file %s is larger than %d bytes", url, limit,
+		)
 	}
 	return b, nil
 }
@@ -372,7 +374,7 @@ func body(res *http.Response, url string) (io.ReadCloser, error) {
 	case http.StatusOK:
 		return res.Body, nil
 	case http.StatusNotFound:
-		err = errors.Wrapf(ErrNotFound, "%s", url)
+		err = errors.Wrapf(ErrNotFound, "failed to download %s", url)
 	default:
 		err = errors.Newf("failed to download %s: %s", url, res.Status)
 	}

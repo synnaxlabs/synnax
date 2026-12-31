@@ -60,6 +60,11 @@ const commandChannelOf = ({ command }: MQTT.Task.EdgeTag): number => {
   return command.channel;
 };
 
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
+
 const createDataChannel = async (dataType: string = "float64") =>
   await client.channels.create({
     name: uniqueName("mqtt_tag"),
@@ -343,6 +348,24 @@ describe("MQTT Edge form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should keep the controls of a tag on the line of its name when it needs one", async () => {
+      const ch = await createDataChannel();
+      const { container } = await renderEdge([createTag("t1", { channel: ch.key })]);
+      const name = await screen.findByLabelText("Tag name");
+      const controls = [
+        await findDialogTriggerByText(ch.name),
+        await findDialogTriggerByText("Double"),
+        screen.getByText("No command channel"),
+        screen.getByLabelText("Enabled"),
+      ];
+      const offsets = (): number[] => controls.map((c) => middle(c) - middle(name));
+      const before = offsets();
+      before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
+      await clickDeploy(container);
+      await screen.findByText("Name is required");
+      expect(offsets()).toEqual(before);
+    });
+
     it("should put the deploy errors on the fields they belong to", async () => {
       const dev = await createBroker(client);
       const config = { ...createEdgeConfig(dev.key, [createTag("t1")]), group: "a/b" };
