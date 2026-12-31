@@ -168,3 +168,5 @@
   to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
   shows no badge and no status dot, because nothing checks whether the Driver reaches
   its devices.
+- A certificate select shows the certificate's expiry as a badge in the same place,
+  beside the caret. A long name fades before it.

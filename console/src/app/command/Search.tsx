@@ -7,10 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/app/command/Search.css";
-
 import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -21,8 +18,6 @@ import {
   useRef,
   useState,
 } from "react";
-
-import { CSS } from "@/platform/css";
 
 /**
  * @returns the text of each chord that a key press stands for, best match first. The
@@ -53,7 +48,7 @@ export interface SearchProps {
   recording: boolean;
   onRecordingChange: (recording: boolean) => void;
   autoFocus?: boolean;
-  size?: "medium" | "large" | "huge";
+  className?: string;
 }
 
 /** A field that searches shortcuts by name, or by keys after its keyboard button. */
@@ -66,7 +61,7 @@ export const Search = ({
   recording,
   onRecordingChange,
   autoFocus = false,
-  size = "large",
+  className,
 }: SearchProps): ReactElement => {
   const { os } = Shortcut.useContext();
   const ref = useRef<HTMLInputElement>(null);
@@ -87,43 +82,40 @@ export const Search = ({
   const placeholder = recording ? "Press keys" : "Search shortcuts";
   const toggleName = recording ? "Search by name" : "Search by pressed keys";
   return (
-    <Flex.Box x align="center" className={CSS.B("shortcut-search")}>
-      <Input.Text
-        ref={ref}
-        value={recording ? "" : term}
-        onChange={onTermChange}
-        placeholder={recording && shown != null ? "" : placeholder}
-        size={size}
-        variant="text"
-        flush
-        full="x"
-        onKeyDown={handleKeyDown}
-        autoComplete="off"
-        autoFocus={autoFocus}
-        startContent={
-          <>
-            <Icon.Search color={9} />
-            {recording && shown != null && (
-              <Shortcut.Text binding={Shortcut.parse(shown)} level="small" el="span" />
-            )}
-          </>
-        }
-      />
-      <Button.Toggle
-        value={recording}
-        onChange={(v) => {
-          onRecordingChange(v);
-          if (!v) onKeysChange(null);
-          ref.current?.focus();
-        }}
-        size="small"
-        variant="text"
-        tooltip={toggleName}
-        aria-label={toggleName}
-      >
-        <Icon.Keyboard.Command />
-      </Button.Toggle>
-    </Flex.Box>
+    <Input.Text
+      ref={ref}
+      className={className}
+      value={recording ? "" : term}
+      onChange={onTermChange}
+      placeholder={recording && shown != null ? "" : placeholder}
+      onKeyDown={handleKeyDown}
+      autoComplete="off"
+      autoFocus={autoFocus}
+      startContent={
+        <>
+          <Icon.Search />
+          {recording && shown != null && (
+            <Shortcut.Text binding={Shortcut.parse(shown)} level="small" el="span" />
+          )}
+        </>
+      }
+      endContent={
+        <Button.Toggle
+          value={recording}
+          onChange={(v) => {
+            onRecordingChange(v);
+            if (!v) onKeysChange(null);
+            ref.current?.focus();
+          }}
+          size="small"
+          variant="text"
+          tooltip={toggleName}
+          aria-label={toggleName}
+        >
+          <Icon.Keyboard.Command />
+        </Button.Toggle>
+      }
+    />
   );
 };
 
