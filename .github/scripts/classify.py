@@ -17,9 +17,9 @@ a public issue. A surface the head predates reports skipped, which does not rais
 tier. Otherwise the author picks the tier, so the script adds no label. It lowers
 review/human only when nothing flags the pull request now and the label is still the one
 it added, which restores the tier from before. It reads the pull request number from PR,
-or else <results-dir>/pr/number, and refuses it unless the pull request's head is
-HEAD_SHA. It reads only its own comment: one that the App named APP posted.
-Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and optionally PR.
+and refuses it unless the pull request's head is HEAD_SHA. It reads only its own
+comment: one that the App named APP posted.
+Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and PR.
 """
 
 import json
@@ -335,7 +335,7 @@ def main() -> None:
     root = Path(sys.argv[1])
     repo = os.environ["GITHUB_REPOSITORY"]
     head_sha = os.environ["HEAD_SHA"]
-    number = int(os.environ.get("PR") or (root / "pr" / "number").read_text().strip())
+    number = int(os.environ["PR"])
     pull = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
     if pull["head"]["sha"] != head_sha:
         print(f"#{number} moved past {head_sha}; a newer run classifies it")
