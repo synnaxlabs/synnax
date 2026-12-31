@@ -732,7 +732,8 @@ describe("range/Toolbar", () => {
       ".console-range-toolbar__group-header",
     );
     assert(frame instanceof HTMLElement && header != null);
-    for (const el of [header, line]) {
+    const top = screen.getByRole("group", { name: "Top level" });
+    for (const el of [header, line, top]) {
       const { fits, scrolls } = scrollGaps(el, frame);
       expect(scrolls).toEqual(fits);
       expect(fits.right).toBe(fits.left);

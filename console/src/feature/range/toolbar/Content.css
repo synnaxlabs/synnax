@@ -56,6 +56,12 @@
     }
 }
 
+/* Lines up the highlight of the space below the list with the lines. */
+.console-range-toolbar .console-range-tree__root-drop {
+    margin: 0 calc(var(--inset) - var(--pluto-scrollbar-width)) var(--inset)
+        var(--inset);
+}
+
 .console-range-toolbar__group-body {
     padding: 0.5rem 0;
 }
