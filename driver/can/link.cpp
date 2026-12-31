@@ -105,16 +105,16 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
                 ". Check that the CAN adapter is plugged in and its kernel driver is "
                 "loaded."
         );
-    if (!link->can) return refuse(port + " is not a CAN interface.");
+    if (!link->can) return refuse("Interface " + port + " is not a CAN interface.");
     if (!link->up)
         return x::errors::Error(
             transport::UNREACHABLE_ERROR,
-            port + " is down. To bring it up, " +
+            "Interface " + port + " is down. To bring it up, " +
                 run(link->is_virtual() ? "ip link set " + port + " up" : up(props))
         );
     if (props.fd.has_value() && link->mtu != FD_SIZE)
         return refuse(
-            port +
+            "Interface " + port +
             " does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
             "bus, or " +
             run(link->is_virtual()
@@ -125,28 +125,28 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
     if (link->is_virtual()) return x::errors::NIL;
     if (link->bitrate.has_value() && !reaches(*link->bitrate, props.bitrate))
         return refuse(
-            port + " runs at " + std::to_string(*link->bitrate) +
+            "Interface " + port + " runs at " + std::to_string(*link->bitrate) +
             " bit/s, but the bus sets " + std::to_string(props.bitrate) +
             " bit/s. Change the bitrate of the bus, or " + run(reset(props))
         );
     if (props.fd.has_value() && link->data_bitrate.has_value() &&
         !reaches(*link->data_bitrate, props.fd->data_bitrate))
         return refuse(
-            port + " runs its CAN FD data phase at " +
+            "Interface " + port + " runs its CAN FD data phase at " +
             std::to_string(*link->data_bitrate) + " bit/s, but the bus sets " +
             std::to_string(props.fd->data_bitrate) +
             " bit/s. Change the data bitrate of the bus, or " + run(reset(props))
         );
     if (props.listen_only && !link->listen_only)
         return refuse(
-            port +
+            "Interface " + port +
             " is not in listen-only mode, so it acknowledges frames, but the "
             "bus is listen-only. Turn off listen-only on the bus, or " +
             run(reset(props))
         );
     if (!props.listen_only && link->listen_only)
         return refuse(
-            port +
+            "Interface " + port +
             " is in listen-only mode, so it cannot send or acknowledge frames. "
             "Make the bus listen-only, or " +
             run(reset(props) + " listen-only off")
@@ -163,20 +163,23 @@ refused(const Link &link, const synnax::can::bus::Bus &props, const bool unsuppo
                             !reaches(*link.bitrate, props.bitrate);
     if (no_bitrate && !(unsupported && (no_fd || no_listen_only)))
         return refuse(
-            port + " cannot run at " + std::to_string(props.bitrate) +
+            "Interface " + port + " cannot run at " + std::to_string(props.bitrate) +
             " bit/s. Change the bitrate of the bus."
         );
     if (no_fd && no_listen_only)
         return refuse(
-            port +
+            "Interface " + port +
             " does not support CAN FD with listen-only mode. Turn off one of them on "
             "the bus."
         );
     if (no_fd)
-        return refuse(port + " does not support CAN FD. Turn off CAN FD on the bus.");
+        return refuse(
+            "Interface " + port +
+            " does not support CAN FD. Turn off CAN FD on the bus."
+        );
     if (no_listen_only)
         return refuse(
-            port +
+            "Interface " + port +
             " does not support listen-only mode. Turn off listen-only on the bus, or "
             "use another adapter."
         );
@@ -190,7 +193,7 @@ refused(const Link &link, const synnax::can::bus::Bus &props, const bool unsuppo
     if (!link.data_bitrate.has_value() ||
         !reaches(*link.data_bitrate, props.fd->data_bitrate))
         return refuse(
-            port + " cannot run its CAN FD data phase at " +
+            "Interface " + port + " cannot run its CAN FD data phase at " +
             std::to_string(props.fd->data_bitrate) +
             " bit/s. Change the data bitrate of the bus."
         );

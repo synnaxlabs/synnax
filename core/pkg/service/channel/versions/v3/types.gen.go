@@ -139,6 +139,9 @@ type Where struct {
 	// devices. Tasks the caller cannot retrieve count. A device the caller cannot
 	// retrieve matches no channel.
 	Devices []resource.ID `json:"devices,omitzero" msgpack:"devices,omitempty"`
+	// Global matches the channels in no project, or the channels in a project when
+	// false.
+	Global *bool `json:"global,omitzero" msgpack:"global,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

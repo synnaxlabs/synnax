@@ -12,6 +12,7 @@ package config
 import (
 	"encoding/json/v2"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,7 +28,8 @@ type Keep = func(err error) bool
 // check on stored with a Keep that notes the path of each validation error and the
 // value at that path, and goes on. The Keep it returns goes on past a validation error
 // of e when stored had an error at the same path and the value at that path did not
-// change, so a save keeps a break that stored already had and refuses a new one. A path
+// change, so a save keeps a break that stored already had and refuses a new one. For an
+// error with validate.LinkedFields, no value of those fields changed either. A path
 // names an element of a list by its key, field, or message, and else by its index, so a
 // path holds when an edit moves the element. The Keep reads e at its first call.
 // Ratchet returns a nil Keep when stored is nil, and the error of check that is not a
@@ -40,14 +42,14 @@ func Ratchet[E any](stored, e *E, check func(e *E, keep Keep) error) (Keep, erro
 	if err != nil {
 		return nil, err
 	}
-	broken := make(map[string]any)
+	broken := make(map[string][]any)
 	if err = check(stored, func(err error) bool {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false
 		}
-		for _, p := range pathsOf(err) {
-			id, value := locate(storedTree, p)
-			broken[id] = value
+		for _, fields := range fieldsOf(err) {
+			id, values := locateAll(storedTree, fields)
+			broken[id] = values
 		}
 		return true
 	}); err != nil && !errors.Is(err, validate.ErrValidation) {
@@ -64,15 +66,15 @@ func Ratchet[E any](stored, e *E, check func(e *E, keep Keep) error) (Keep, erro
 				return false
 			}
 		}
-		paths := pathsOf(err)
-		for _, p := range paths {
-			id, value := locate(tree, p)
+		members := fieldsOf(err)
+		for _, fields := range members {
+			id, values := locateAll(tree, fields)
 			was, ok := broken[id]
-			if !ok || !reflect.DeepEqual(was, value) {
+			if !ok || !reflect.DeepEqual(was, values) {
 				return false
 			}
 		}
-		return len(paths) > 0
+		return len(members) > 0
 	}, nil
 }
 
@@ -89,21 +91,38 @@ func treeOf[E any](e *E) (any, error) {
 	return tree, nil
 }
 
-// pathsOf returns the path of each member of err, or nil when a member has no path.
-func pathsOf(err error) [][]string {
+// fieldsOf returns the paths of the fields that the rule of each member of err reads:
+// the path of the member, then its linked fields. It returns nil when a member has no
+// path.
+func fieldsOf(err error) [][][]string {
 	members := errors.UnwrapMulti(err)
 	if members == nil {
 		members = []error{err}
 	}
-	paths := make([][]string, 0, len(members))
+	fields := make([][][]string, 0, len(members))
 	for _, m := range members {
 		p, ok := errors.AsType[validate.PathError](m)
 		if !ok {
 			return nil
 		}
-		paths = append(paths, p.Path)
+		paths := [][]string{p.Path}
+		parent := p.Path[:max(len(p.Path)-1, 0)]
+		for _, name := range validate.LinkedFields(p) {
+			paths = append(paths, slices.Concat(parent, []string{name}))
+		}
+		fields = append(fields, paths)
 	}
-	return paths
+	return fields
+}
+
+// locateAll returns one identity for paths and the value at each of them, as locate
+// does.
+func locateAll(tree any, paths [][]string) (string, []any) {
+	ids, values := make([]string, len(paths)), make([]any, len(paths))
+	for i, p := range paths {
+		ids[i], values[i] = locate(tree, p)
+	}
+	return strings.Join(ids, ","), values
 }
 
 // identities are the members that name an element of a list, in order of preference.
