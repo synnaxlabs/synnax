@@ -57,21 +57,21 @@ export const createUsePlacement = <F extends record.KeyedNamed<string>>({
     };
     const paths: Record<string, resource.ID[][]> = {};
     const used = new Map<string, Resource>();
-    hits.forEach((hit) => {
+    for (const hit of hits) {
       const path = pathOf(hit);
-      if (path == null) return;
+      if (path == null) continue;
       const shown = path.map(toFolder);
-      shown.forEach((f) => used.set(f.key, f));
+      for (const f of shown) used.set(f.key, f);
       paths[hit.key] = [shown.map(({ id }) => id)];
-    });
+    }
     return { resources: [...used.values()], paths };
   };
   const usePlacement: UsePlacement = (query) => {
     const above = new Set<string>();
-    query?.matches.forEach(({ parent }) => {
-      if (parent.type === type && !resource.idsEqual(parent, query.root))
-        above.add(parent.key);
-    });
+    if (query != null)
+      for (const { parent } of query.matches)
+        if (parent.type === type && !resource.idsEqual(parent, query.root))
+          above.add(parent.key);
     const ancestors = useAncestors(above.size === 0 ? null : { keys: [...above] });
     if (query == null) return { variant: "loading" };
     if (above.size === 0) return { variant: "success", placement: place(query, []) };
