@@ -78,9 +78,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "API key"},
 		}}
-		err := svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("key"))
+		if err := svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("key")); err != nil {
+			return err
+		}
 		apiKey = s.Base().Key
-		return err
+		return svc.Core.NewWriter(tx).Rename(ctx, "Core A")
 	})).To(Succeed())
 	apiSvc = MustSucceed(apireplication.NewService(fullConfig()))
 	binder := apitestutil.NewBinder(db, svc)

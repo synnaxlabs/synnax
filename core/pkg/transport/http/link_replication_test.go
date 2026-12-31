@@ -32,13 +32,14 @@ var _ = Describe("Replication over a link", func() {
 			central := openLinkedCore(ctx, "Central")
 			engine := openLinkedCore(ctx, "Engine")
 			centralRoot, centralKey := central.rootKey(ctx)
-			_, engineKey := engine.rootKey(ctx)
+			engineRoot, engineKey := engine.rootKey(ctx)
 			toEngine := central.storeLink(
 				ctx, "Engine", engineKey, link.AnswerRoute{User: centralRoot},
 			)
-			toCentral := engine.storeLink(
-				ctx, "Central", centralKey, dialRoute(central.server.URL),
-			)
+			// Central can call Engine only when the link of Engine names a user for it.
+			route := dialRoute(central.server.URL)
+			route.User = &engineRoot
+			toCentral := engine.storeLink(ctx, "Central", centralKey, route)
 			ch := channel.Channel{Name: "p_01", DataType: telem.Float64T}
 			engine.write(ctx, func(tx gorp.Tx) error {
 				return engine.Channel.NewWriter(tx).Create(ctx, &ch)
