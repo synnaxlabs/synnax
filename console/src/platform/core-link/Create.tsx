@@ -9,7 +9,7 @@
 
 import type { link, status, tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { useAsyncEffect, useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -17,7 +17,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { deep, errors, primitive, TimeSpan } from "@synnaxlabs/x";
+import { deep, errors, primitive, sleep, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Address } from "@/platform/address";
@@ -196,24 +196,20 @@ const useIsThereNameless = (
   const target = useMemoDeepEqual(
     address.host.trim() === "" ? null : { address, transport, known },
   );
-  const [settled, setSettled] = useState<typeof target>(null);
-  const settle = useDebouncedCallback(setSettled, ADDRESS_DEBOUNCE, []);
-  useEffect(() => settle(target), [target, settle]);
-  const [reached, setReached] = useState<{
-    target: typeof target;
-    params: Session.Core.ReachParams;
-  }>();
+  const [reach, setReach] = useState<Session.Core.ReachParams | null>(null);
   useAsyncEffect(
     async (signal) => {
-      if (client == null || settled == null || signal.aborted) return;
-      const params = await retrieveReachParams(client, settled, settled.known);
-      if (!signal.aborted) setReached({ target: settled, params });
+      if (signal.aborted) return;
+      setReach(null);
+      if (client == null || target == null) return;
+      await sleep.sleep(ADDRESS_DEBOUNCE);
+      if (signal.aborted) return;
+      const params = await retrieveReachParams(client, target, target.known);
+      if (!signal.aborted) setReach(params);
     },
-    [client, settled],
+    [client, target],
   );
-  const checked = Synnax.useCheckConnection(
-    reached != null && reached.target === target ? reached.params : null,
-  );
+  const checked = Synnax.useCheckConnection(reach);
   return checked?.variant === "success" && primitive.isZero(checked.details.coreName);
 };
 
