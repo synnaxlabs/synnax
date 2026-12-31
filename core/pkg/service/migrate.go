@@ -169,11 +169,10 @@ func newNegationMigration(service *arc.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			return rewriteArcs(ctx, tx, channelv1.Negations{
-				Renames: renames,
-				Ambient: storedArcSymbols(),
-				Modules: service.StoredModules(tx),
-			}, arcs)
+			w := channelv1.NewStoredNegations(
+				renames, storedArcSymbols(), service.StoredModules(tx),
+			)
+			return rewriteArcs(ctx, tx, w, arcs)
 		},
 	)
 }

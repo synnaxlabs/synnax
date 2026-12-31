@@ -84,6 +84,25 @@ var _ = Describe("Unsigned negation upgrade", func() {
 		})
 	})
 
+	It("Should rewrite an imported file that uses a module that reads a path", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		plant := folder("plant")
+		storeV062(ctx, n, []string{"raw"}, func(cs []channelv1.Channel) {
+			cs[0].DataType, cs[0].Group = telem.Uint8T, &plant.Key
+		}, plant)
+		module := storeModule(ctx, n, "export func count() u8 { return raw }")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, module)).
+			To(Equal("export func count() u8 { return plant.raw }"))
+		key := importArcText(ctx, n, l, "arc", "negation",
+			"import m\nfunc f() i64 { return i64(-m.count()) }")
+		Expect(sourceOf(ctx, n, key)).
+			To(Equal("import m\nfunc f() i64 { return i64((0 - m.count())) }"))
+		MustSucceed(l.Arc.CompileProgram(ctx, key))
+	})
+
 	It("Should rewrite an imported file", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		store(ctx, n)

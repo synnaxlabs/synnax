@@ -27,11 +27,11 @@ import (
 
 var _ = Describe("Negations", func() {
 	modules := map[string]string{
-		"lib":      "export func count() u8 { return 5 }",
-		"rig.lib":  "export func count() u16 { return 5 }",
-		"negated":  "export func count(x u8) u8 { return -x }",
-		"importer": "import lib\nexport func count() u8 { return -lib.count() }",
-		"cycle":    "import cycle\nexport func count() u8 { return 5 }",
+		"lib":      "export func total() u8 { return 5 }",
+		"rig.lib":  "export func total() u16 { return 5 }",
+		"negated":  "export func total(x u8) u8 { return -x }",
+		"importer": "import lib\nexport func total() u8 { return -lib.total() }",
+		"cycle":    "import cycle\nexport func total() u8 { return 5 }",
 	}
 	source := func(_ context.Context, path string) (string, error) {
 		raw, ok := modules[path]
@@ -47,11 +47,7 @@ var _ = Describe("Negations", func() {
 			1: {Name: "count", DataType: telem.Uint8T},
 			2: {Name: "temp", DataType: telem.Float32T},
 		}))
-		n := v1.Negations{
-			Renames: renames,
-			Ambient: stl.NewSymbols(),
-			Modules: source,
-		}
+		n := v1.NewStoredNegations(renames, stl.NewSymbols(), source)
 		return MustSucceed(n.RewriteAll(ctx, []v1.Source{src}))[0]
 	}
 
@@ -128,10 +124,10 @@ var _ = Describe("Negations", func() {
 			})
 			Expect(res.Text).To(Equal(fmt.Sprintf(text, "(0 - "+operand+")")))
 		},
-		Entry("a module", "lib", "lib.count()"),
-		Entry("a module in a folder", "rig.lib", "lib.count()"),
-		Entry("a module that the rewrite changes", "negated", "negated.count(1)"),
-		Entry("a module that imports a module", "importer", "importer.count()"),
+		Entry("a module", "lib", "lib.total()"),
+		Entry("a module in a folder", "rig.lib", "lib.total()"),
+		Entry("a module that the rewrite changes", "negated", "negated.total(1)"),
+		Entry("a module that imports a module", "importer", "importer.total()"),
 	)
 
 	DescribeTable("Should keep the negation of a member of unknown type",
@@ -139,8 +135,8 @@ var _ = Describe("Negations", func() {
 			res := rewrite(ctx, v1.Source{Text: text, Form: v1.FormProgram})
 			Expect(res).To(Equal(v1.Result{Text: text, Parsed: true}))
 		},
-		Entry("no module", "import other\ni64(-other.count()) -> temp"),
-		Entry("a cycle of imports", "import cycle\ni64(-cycle.count()) -> temp"),
+		Entry("no module", "import other\ni64(-other.total()) -> temp"),
+		Entry("a cycle of imports", "import cycle\ni64(-cycle.total()) -> temp"),
 	)
 
 	DescribeTable("Should keep another text",

@@ -27,64 +27,70 @@ type Negations struct {
 	Renames *Renames
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// Modules returns the text of the module at an import path. May be nil.
-	Modules ModuleSource
+	// Modules returns a new resolver of the modules that one text imports. May be nil.
+	Modules func() symbol.ModuleResolver
 }
 
 // ModuleSource returns the text of the module at an import path, or an error when the
 // path holds none.
 type ModuleSource = func(ctx context.Context, path string) (string, error)
 
+// NewStoredNegations returns Negations for the texts that a v0.62 Core stored, whose
+// modules source reads. It rewrites the text of each module before it reads its
+// members, since the analysis refuses a '-' that Negations rewrites.
+func NewStoredNegations(
+	renames *Renames,
+	ambient []*symbol.Symbol,
+	source ModuleSource,
+) Negations {
+	n, rewritten := Negations{Renames: renames, Ambient: ambient}, map[string]string{}
+	load := func(ctx context.Context, path string) (text.Module, error) {
+		if _, ok := rewritten[path]; !ok {
+			raw, err := source(ctx, path)
+			if err != nil {
+				return text.Module{}, err
+			}
+			// A cycle of imports reads the stored text, and does not compile.
+			rewritten[path] = raw
+			res, err := n.rewrite(ctx, Source{Text: raw, Form: FormModule})
+			if err != nil {
+				return text.Module{}, err
+			}
+			rewritten[path] = res.Text
+		}
+		return text.Module{
+			Text:     text.Text{Raw: rewritten[path]},
+			Channels: names{renames: renames},
+		}, nil
+	}
+	n.Modules = func() symbol.ModuleResolver {
+		return text.NewLoader(text.LoaderConfig{
+			Source:  load,
+			Ambient: func() []*symbol.Symbol { return ambient },
+			Config:  Rewriter{}.stored(),
+		})
+	}
+	return n
+}
+
 var _ TextRewriter = Negations{}
 
 // RewriteAll implements TextRewriter. A text that does not parse stays as it is.
 func (n Negations) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
-	results, modules := make([]Result, len(srcs)), make(map[string]string)
+	results := make([]Result, len(srcs))
 	for i, src := range srcs {
 		var err error
-		if results[i], err = n.rewrite(ctx, src, modules); err != nil {
+		if results[i], err = n.rewrite(ctx, src); err != nil {
 			return nil, err
 		}
 	}
 	return results, nil
 }
 
-// loader returns a loader of the rewritten modules, since the analysis refuses the
-// stored text of a module that Negations changes. modules holds each text by its path.
-func (n Negations) loader(modules map[string]string) *text.Loader {
-	return text.NewLoader(text.LoaderConfig{
-		Source: func(ctx context.Context, path string) (text.Module, error) {
-			if _, ok := modules[path]; !ok {
-				raw, err := n.Modules(ctx, path)
-				if err != nil {
-					return text.Module{}, err
-				}
-				// A cycle of imports reads the stored text, and does not compile.
-				modules[path] = raw
-				res, err := n.rewrite(ctx, Source{Text: raw, Form: FormModule}, modules)
-				if err != nil {
-					return text.Module{}, err
-				}
-				modules[path] = res.Text
-			}
-			return text.Module{
-				Text:     text.Text{Raw: modules[path]},
-				Channels: names{renames: n.Renames},
-			}, nil
-		},
-		Ambient: func() []*symbol.Symbol { return n.Ambient },
-		Config:  Rewriter{}.stored(),
-	})
-}
-
-func (n Negations) rewrite(
-	ctx context.Context,
-	src Source,
-	modules map[string]string,
-) (Result, error) {
+func (n Negations) rewrite(ctx context.Context, src Source) (Result, error) {
 	w := Rewriter{Ambient: n.Ambient}
 	if n.Modules != nil {
-		w.Modules = n.loader(modules)
+		w.Modules = n.Modules()
 	}
 	a, ok, err := w.Analyze(ctx, src, names{renames: n.Renames})
 	if err != nil || !ok {
