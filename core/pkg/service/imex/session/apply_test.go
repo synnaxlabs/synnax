@@ -245,7 +245,7 @@ var _ = Describe("Applier", func() {
 				MatchError(ContainSubstring("impact")),
 				MatchError(ContainSubstring("commit")),
 				MatchError(ContainSubstring("rack")),
-				MatchError(ContainSubstring("stopper")),
+				MatchError(ContainSubstring("status")),
 			))
 		})
 	})
