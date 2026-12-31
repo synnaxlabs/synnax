@@ -218,6 +218,39 @@ var _ = Describe("Units", func() {
 				))
 		})
 
+		It("Should name the units of the channels that the nodes of a graph hold", func(
+			ctx SpecContext,
+		) {
+			source := moved(ctx, "au_source", telem.Float64T)
+			sink := moved(ctx, "au_sink", telem.Float64T)
+			b := pipeBase("au_graph", source.Key(), sink.Key())
+			b.Units = []channel.UnitUse{psi(source), psi(sink)}
+			key := createDeleted(ctx, newAutomation(b)).Base().Key
+			Expect(MustSucceed(svc.CompileProgram(ctx, key)).ProgramUnits).
+				To(ConsistOf(psi(source), psi(sink)))
+		})
+
+		It("Should keep a graph from the unit that a channel moved to", func(
+			ctx SpecContext,
+		) {
+			source := moved(ctx, "au_source", telem.Float64T)
+			sink := moved(ctx, "au_sink", telem.Float64T)
+			b := pipeBase("au_graph", source.Key(), sink.Key())
+			b.Units = []channel.UnitUse{
+				{Channel: source.Key(), Unit: ignored},
+				{Channel: sink.Key(), Unit: ignored},
+			}
+			key := createDeleted(ctx, newAutomation(b)).Base().Key
+			Expect(dispatch(ctx, key, "au", []arc.Action{
+				arc.NewSetNodeInputsAction(arc.SetNodeInputsPayload{
+					Key:    "sink",
+					Inputs: msgpack.EncodedJSON{"channel": float64(sink.Key())},
+				}),
+			})).To(Succeed())
+			Consistently(func() []channel.UnitUse { return units(ctx, key) }).
+				Should(ConsistOf(b.Units))
+		})
+
 		It("Should name the channels that only a module reads", func(ctx SpecContext) {
 			ch := moved(ctx, "au_moved", telem.Float64T)
 			with(ctx, arc.TypeModule, "au_module",
