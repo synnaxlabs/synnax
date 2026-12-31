@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the ICD table for references. Pass it as
@@ -36,10 +38,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *ICD, string]
-	project *gorp.KeyReference[Key, *ICD, project.Key]
-	search  *gorp.SearchIndex[Key, *ICD]
-	sibling *gorp.UniqueIndex[Key, *ICD, group.Sibling]
+	name          *gorp.SortedIndex[Key, *ICD, string]
+	project       *gorp.KeyReference[Key, *ICD, project.Key]
+	search        *gorp.SearchIndex[Key, *ICD]
+	sibling       *gorp.UniqueIndex[Key, *ICD, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *ICD, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -80,7 +83,7 @@ func newIndexes() indexes {
 		search: gorp.NewWeightedSearchIndex[Key, *ICD](
 			"search",
 			func(e *ICD) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 			func(e *ICD) []string {
 				var texts []string
@@ -90,7 +93,8 @@ func newIndexes() indexes {
 				return texts
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -116,6 +120,30 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the ICD
+// records.
+func handleSiblingOf(e *ICD) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *ICD],
+) group.HandledTable[Key, *ICD] {
+	return group.HandledTable[Key, *ICD]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *ICD) string { return e.Name },
+		SetHandle: func(e *ICD, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *ICD] {
@@ -123,6 +151,7 @@ func (i indexes) all() []gorp.Index[Key, *ICD] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -222,6 +251,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *ICD] {
 		return gorp.MatchKeys[Key, *ICD](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// icds whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *ICD] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *ICD) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 
