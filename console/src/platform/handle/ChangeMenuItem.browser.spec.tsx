@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, lineplot, type resource } from "@synnaxlabs/client";
+import {
+  arc,
+  channel,
+  DataType,
+  impact,
+  lineplot,
+  type resource,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -93,5 +100,36 @@ describe("Handle.ChangeMenuItem", () => {
     save(input, next);
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect((await client.linePlots.retrieve(key)).handle).toEqual(next);
+  });
+
+  it("should show in the prompt why the Core refuses the planned change", async () => {
+    const create = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: "Tank pressure",
+        handle: randomHandle(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+    const [held, ch] = [await create(), await create()];
+    await renderMenuItem(
+      <Handle.ChangeMenuItem
+        id={channel.resourceID(ch.key)}
+        changeOf={(handle) => impact.editChannel(ch.key, handle)}
+      />,
+      { client },
+    );
+    fireEvent.click(await screen.findByText("Change handle"));
+    const input = await screen.findByRole<HTMLInputElement>("textbox");
+    expect(input.value).toEqual(ch.handle);
+    save(input, held.handle);
+    await screen.findByText(new RegExp(`the handle ${held.handle} already exists`));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const next = randomHandle();
+    save(input, next);
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(await client.channels.retrieve(ch.key)).toMatchObject({
+      name: "Tank pressure",
+      handle: next,
+    });
   });
 });

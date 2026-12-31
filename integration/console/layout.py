@@ -1195,7 +1195,8 @@ class LayoutClient:
         while time.monotonic() < deadline:
             if button.count() > 0 and button.is_enabled():
                 click_past(button)
-                modal.wait_for(state="hidden", timeout=timeout)
+                # The dialog can open over the prompt that made the change.
+                modal.first.wait_for(state="hidden", timeout=timeout)
                 return
             if landed() and modal.count() == 0:
                 return

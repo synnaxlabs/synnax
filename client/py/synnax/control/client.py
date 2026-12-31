@@ -91,7 +91,7 @@ class Client:
             name is given. Otherwise one state per controlled channel, with
             uncontrolled channels absent. Passing nothing reads every controlled
             channel in the cluster.
-        :raises NotFoundError: If the channel given by key or name does not exist, or if
+        :raises NotFoundError: If the channel given by key or path does not exist, or if
             the project of a path does not exist.
         :raises MultipleFoundError: If several projects hold a channel at a path, and no
             project is given.
