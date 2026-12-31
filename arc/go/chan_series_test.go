@@ -713,7 +713,7 @@ var _ = Describe("Chan series", func() {
 			go -> f(in)`, "'c' is a series in psi and cannot take a series in bar"),
 		Entry("a write of a series to a chan", `
 			func f(c chan series f64) { in = c }
-			go -> f(in)`, "cannot write chan series f64 to channel 'in' (type f64)"),
+			go -> f(in)`, "cannot write series f64 to channel 'in' (type f64)"),
 		Entry("a condition", `
 			func f(c chan series f64) { if c > 1.0 { } }
 			go -> f(in)`, "a condition must be a bool, got series bool"),
