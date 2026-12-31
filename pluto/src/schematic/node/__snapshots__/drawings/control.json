@@ -163,7 +163,7 @@
     "shapes": [
       "transform=translate(14.75 43) path d=M-10.5 -42H10.5A2.5 2.5 0 0 1 13 -39.5V39.5A2.5 2.5 0 0 1 10.5 42H-10.5A2.5 2.5 0 0 1 -13 39.5V-39.5A2.5 2.5 0 0 1 -10.5 -42Z | fill gray-l5 stroke gray-l7 1px butt round non-scaling-stroke",
       "transform=translate(14.75 43) path d=M-11.8 -41.4H11.8 | fill none stroke gray-l9 1px round round non-scaling-stroke",
-      "transform=translate(14.75 43) text x=8.5 y=-34.2 AI | fill gray-l10 stroke none 7.5px end",
+      "transform=translate(14.75 43) text x=8.5 y=-34.2 AI | fill symbol-display stroke none 7.5px end",
       "transform=translate(14.75 43) path d=M-8.5 -28H8.5A1.5 1.5 0 0 1 10 -26.5V37.5A1.5 1.5 0 0 1 8.5 39H-8.5A1.5 1.5 0 0 1 -10 37.5V-26.5A1.5 1.5 0 0 1 -8.5 -28Z | fill gray-l0 stroke none non-scaling-stroke",
       "transform=translate(14.75 43) path d=M-13 -22H-7.4M-13 -14H-7.4M-13 -6H-7.4M-13 2H-7.4M-13 10H-7.4M-13 18H-7.4M-13 26H-7.4M-13 34H-7.4 | fill none stroke gray-l9 1.5px round round non-scaling-stroke",
       "transform=translate(14.75 43) path d=M-7.1 -22A2.1 2.1 0 1 0 -2.9 -22A2.1 2.1 0 1 0 -7.1 -22ZM-7.1 -14A2.1 2.1 0 1 0 -2.9 -14A2.1 2.1 0 1 0 -7.1 -14ZM-7.1 -6A2.1 2.1 0 1 0 -2.9 -6A2.1 2.1 0 1 0 -7.1 -6ZM-7.1 2A2.1 2.1 0 1 0 -2.9 2A2.1 2.1 0 1 0 -7.1 2ZM-7.1 10A2.1 2.1 0 1 0 -2.9 10A2.1 2.1 0 1 0 -7.1 10ZM-7.1 18A2.1 2.1 0 1 0 -2.9 18A2.1 2.1 0 1 0 -7.1 18ZM-7.1 26A2.1 2.1 0 1 0 -2.9 26A2.1 2.1 0 1 0 -7.1 26ZM-7.1 34A2.1 2.1 0 1 0 -2.9 34A2.1 2.1 0 1 0 -7.1 34Z | fill none stroke gray-l8 1.1px round round non-scaling-stroke",
@@ -354,8 +354,8 @@
       "transform=translate(9.5 20.5) path d=M-7.5 -4H7.5A1 1 0 0 1 8.5 -3V-2A1 1 0 0 1 7.5 -1H-7.5A1 1 0 0 1 -8.5 -2V-3A1 1 0 0 1 -7.5 -4ZM-1.5 -1H1.5A0.5 0.5 0 0 1 2 -0.5V13.5A0.5 0.5 0 0 1 1.5 14H-1.5A0.5 0.5 0 0 1 -2 13.5V-0.5A0.5 0.5 0 0 1 -1.5 -1ZM-6.5 14H6.5A1.5 1.5 0 0 1 8 15.5V16.5A1.5 1.5 0 0 1 6.5 18H-6.5A1.5 1.5 0 0 1 -8 16.5V15.5A1.5 1.5 0 0 1 -6.5 14Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
       "transform=translate(9.5 20.5) path d=M-7.3 -3.4H7.3M-0.8 -0.4H0.8M-6.8 14.6H6.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
       "transform=translate(9.5 20.5) path d=M-7.5 -15H7.5A0.5 0.5 0 0 1 8 -14.5V-4.5A0.5 0.5 0 0 1 7.5 -4H-7.5A0.5 0.5 0 0 1 -8 -4.5V-14.5A0.5 0.5 0 0 1 -7.5 -15Z | fill gray-l0 stroke none non-scaling-stroke",
-      "transform=translate(9.5 20.5) path d=M-7.5 -15H7.5A0.5 0.5 0 0 1 8 -14.5V-4.5A0.5 0.5 0 0 1 7.5 -4H-7.5A0.5 0.5 0 0 1 -8 -4.5V-14.5A0.5 0.5 0 0 1 -7.5 -15Z | fill ink at 0.35 stroke none non-scaling-stroke",
-      "transform=translate(9.5 20.5) path d=M-7.5 -15H7.5A0.5 0.5 0 0 1 8 -14.5V-4.5A0.5 0.5 0 0 1 7.5 -4H-7.5A0.5 0.5 0 0 1 -8 -4.5V-14.5A0.5 0.5 0 0 1 -7.5 -15Z | fill ink stroke none non-scaling-stroke hidden",
+      "transform=translate(9.5 20.5) path d=M-7.5 -15H7.5A0.5 0.5 0 0 1 8 -14.5V-4.5A0.5 0.5 0 0 1 7.5 -4H-7.5A0.5 0.5 0 0 1 -8 -4.5V-14.5A0.5 0.5 0 0 1 -7.5 -15Z | fill symbol-display at 0.35 stroke none non-scaling-stroke",
+      "transform=translate(9.5 20.5) path d=M-7.5 -15H7.5A0.5 0.5 0 0 1 8 -14.5V-4.5A0.5 0.5 0 0 1 7.5 -4H-7.5A0.5 0.5 0 0 1 -8 -4.5V-14.5A0.5 0.5 0 0 1 -7.5 -15Z | fill symbol-display stroke none non-scaling-stroke hidden",
       "transform=translate(9.5 20.5) path d=M-3.7 -13H-3.7A1.3 1.3 0 0 1 -2.4 -11.7V-7.3A1.3 1.3 0 0 1 -3.7 -6H-3.7A1.3 1.3 0 0 1 -5 -7.3V-11.7A1.3 1.3 0 0 1 -3.7 -13Z | fill rgb(255, 255, 255) at 0.6 stroke none non-scaling-stroke hidden",
       "transform=translate(9.5 20.5) path d=M-6 -19.5H6A2 2 0 0 1 8 -17.5V-16.5A2 2 0 0 1 6 -14.5H-6A2 2 0 0 1 -8 -16.5V-17.5A2 2 0 0 1 -6 -19.5Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
       "transform=translate(9.5 20.5) path d=M-6.8 -18.9H6.8 | fill none stroke gray-l8 1px round round non-scaling-stroke"
