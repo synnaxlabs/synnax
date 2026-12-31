@@ -10,12 +10,16 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io;
+
 #[cfg(feature = "desktop")]
 mod install;
 mod keychain;
 #[cfg(target_os = "macos")]
 mod mouse;
 mod oidc;
+#[cfg(target_os = "macos")]
+mod relaunch;
 mod release;
 #[cfg(feature = "desktop")]
 mod supervisor;
@@ -24,17 +28,16 @@ mod updater;
 
 #[cfg(not(feature = "desktop"))]
 use desktop::certificate;
-use desktop::tls_proxy;
-use tauri::Manager;
+use desktop::{background::Background, crypto, fips, tls_proxy};
+use tauri::{Manager, State};
+use tokio_rustls::TlsConnector;
 
 use tauri_plugin_prevent_default::Flags;
 use tauri_plugin_prevent_default::KeyboardShortcut;
 use tauri_plugin_prevent_default::ModifierKey::MetaKey;
 
 fn main() {
-    desktop::fips::run_setup_command();
-    // The updater plugin takes ring when the process names no provider.
-    let _ = desktop::crypto::default_provider().install_default();
+    fips::run_setup_command();
     // WebKitGTK's DMABUF renderer draws a black window when the WebKitGTK bundled in an
     // AppImage runs on the host's graphics stack.
     #[cfg(target_os = "linux")]
@@ -58,10 +61,12 @@ fn main() {
         mouse::mouse_release,
         updater::updater_check,
         core_certificate,
+        release::updater_check_latest,
         release::updater_download,
         release::updater_install,
         oidc::oidc_listen,
         oidc::oidc_wait,
+        tls_proxy_failure,
     ]);
     #[cfg(feature = "desktop")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -72,6 +77,8 @@ fn main() {
         mouse::mouse_release,
         oidc::oidc_listen,
         oidc::oidc_wait,
+        tls_proxy_failure,
+        release::updater_check_latest,
         release::updater_download,
         release::updater_install,
         supervisor::commands::supervisor_status,
@@ -94,6 +101,8 @@ fn main() {
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
+    #[cfg(target_os = "macos")]
+    let mut relaunch = relaunch::Relaunch::default();
     builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
@@ -115,9 +124,19 @@ fn main() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            if let Ok((proxy, _)) = proxy {
-                tauri::async_runtime::spawn(proxy.serve());
-            }
+            // It takes up to a second at the first start, so the window does not wait.
+            let dir = app.path().app_local_data_dir();
+            let openssl = Background::run(|| {
+                dir.map_err(io::Error::other)
+                    .and_then(|dir| crypto::load(&dir, &tauri::utils::platform::current_exe()?))
+                    .inspect_err(|e| eprintln!("failed to load the FIPS module: {e}"))
+            });
+            app.manage(openssl.clone());
+            app.manage(ProxyTls(proxy.ok().map(|(proxy, _)| {
+                let tls = proxy.connector(&openssl);
+                tauri::async_runtime::spawn(proxy.serve(tls.clone()));
+                tls
+            })));
             #[cfg(feature = "desktop")]
             install::init(app.handle());
             #[cfg(feature = "desktop")]
@@ -155,11 +174,11 @@ fn main() {
         })
         .build(context)
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(move |_app, _event| {
             #[cfg(feature = "desktop")]
-            match _event {
+            match &_event {
                 tauri::RunEvent::ExitRequested { code, api, .. } => {
-                    supervisor::commands::exit_requested(_app, code, &api);
+                    supervisor::commands::exit_requested(_app, *code, api);
                 }
                 // Windows ends a session with `Exit` and no `ExitRequested` first.
                 tauri::RunEvent::Exit => supervisor::commands::shutdown(_app),
@@ -168,6 +187,8 @@ fn main() {
                 tauri::RunEvent::Reopen { .. } => supervisor::commands::relaunched(_app),
                 _ => {}
             }
+            #[cfg(target_os = "macos")]
+            relaunch.handle(_app, &_event);
         });
 }
 
@@ -179,7 +200,9 @@ async fn core_certificate(
     host: String,
     port: u16,
     accepted: Option<String>,
+    openssl: State<'_, Background<()>>,
 ) -> Result<certificate::Verdict, String> {
+    openssl.get().await.map_err(|e| e.to_string())?;
     let accepted = accepted
         .map(|ca| ca.parse::<certificate::Fingerprint>())
         .transpose()
@@ -189,11 +212,24 @@ async fn core_certificate(
         .map_err(|e| e.to_string())
 }
 
+/// The TLS of the proxy, or None when the proxy did not start.
+struct ProxyTls(Option<Background<TlsConnector>>);
+
+/// Returns why the TLS of a proxy that started failed, or None when it works. Waits
+/// while it starts. A page asks for it, since it can open before the answer is known.
+#[tauri::command]
+async fn tls_proxy_failure(tls: State<'_, ProxyTls>) -> Result<Option<serde_json::Value>, ()> {
+    match &tls.0 {
+        Some(tls) => Ok(tls_proxy::failure(tls).await),
+        None => Ok(None),
+    }
+}
+
 /// Binds the TLS proxy and returns it with its base URL. Without it, only the
 /// connections that need it fail, so the Console starts anyway and shows why.
 fn open_tls_proxy<R: tauri::Runtime>(
     context: &tauri::Context<R>,
-) -> std::io::Result<(tls_proxy::Proxy, String)> {
+) -> io::Result<(tls_proxy::Proxy, String)> {
     let dev = tauri::is_dev()
         .then(|| context.config().build.dev_url.as_ref())
         .flatten()

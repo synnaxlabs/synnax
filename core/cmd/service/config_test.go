@@ -89,10 +89,14 @@ var _ = Describe("WriteConfig", func() {
 		Entry("the background disk rate", cmdstart.FlagBackgroundDiskRate),
 	)
 
-	It("Should leave out the service-only settings", func() {
-		viper.Set("auto-start", true)
-		Expect(install()).ToNot(HaveKey("auto-start"))
-	})
+	DescribeTable("Should leave out the settings of the install", func(key string) {
+		viper.Set(key, "value")
+		Expect(install()).ToNot(HaveKey(key))
+	},
+		Entry("the start with the computer", "auto-start"),
+		Entry("the config file that the install read", "config"),
+		Entry("the copy of the data", "copy-data"),
+	)
 
 	It("Should keep a config file that exists", func() {
 		Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())

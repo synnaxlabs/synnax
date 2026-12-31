@@ -1139,8 +1139,12 @@ func withoutConnectionEnv(env []string) []string {
 }
 
 // binaryPrefix starts the name of every Driver binary in BinaryDirname. The rest of
-// the name is a hash of the binary's content.
-const binaryPrefix = "driver-"
+// the name is a hash of the binary's content. macOS and Linux show the name in their
+// lists of processes.
+const binaryPrefix = "synnax-driver-"
+
+// oldBinaryPrefix is the prefix that a Core up to 0.62 uses.
+const oldBinaryPrefix = "driver-"
 
 // binaryHashLen is the number of hex characters of the content hash in a binary name.
 const binaryHashLen = 16
@@ -1215,10 +1219,13 @@ func (d *Driver) removeOldBinaries(binFS xfs.FS, keep string) {
 	ext := filepath.Ext(driverName)
 	for _, info := range infos {
 		name := info.Name()
-		if name == keep ||
-			!strings.HasPrefix(name, binaryPrefix) ||
-			!strings.HasSuffix(name, ext) ||
-			len(name) != len(binaryPrefix)+binaryHashLen+len(ext) {
+		hash, found := strings.CutPrefix(name, binaryPrefix)
+		if !found {
+			hash, found = strings.CutPrefix(name, oldBinaryPrefix)
+		}
+		if name == keep || !found ||
+			!strings.HasSuffix(hash, ext) ||
+			len(hash) != binaryHashLen+len(ext) {
 			continue
 		}
 		// A binary that another Core runs cannot be removed on Windows.

@@ -11,6 +11,7 @@ import "@/feature/range/toolbar/Content.css";
 
 import { ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { context } from "@synnaxlabs/lyra/context";
 import { Header } from "@synnaxlabs/lyra/header";
 import { useNow, useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -22,6 +23,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Tree as BaseTree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import { color, location, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
@@ -151,24 +153,23 @@ const Line = ({
         style={rangeStyle(depth, resolve(range.color))}
         onClick={() => open(range.key)}
       >
-        <span className={CSS.BE(B, "indent")} />
+        <span className={CSS.BE(B, "indent")}>
+          <BaseTree.Rules depth={depth} />
+        </span>
         <span className={CSS.BE(B, "gutter")}>
           {caret != null && (
             <Button.Button
               variant="text"
               size="tiny"
-              textColor={8}
-              className={CSS.cls(
-                CSS.BE(B, "caret"),
-                caret.expanded && CSS.BEM(B, "caret", "expanded"),
-              )}
+              className={CSS.BE(B, "caret")}
               aria-label={caret.expanded ? "Collapse" : "Expand"}
+              aria-expanded={caret.expanded}
               onClick={(e) => {
                 e.stopPropagation();
                 caret.onToggle();
               }}
             >
-              <Icon.Caret.Right />
+              <Caret.Disclosure open={caret.expanded} />
             </Button.Button>
           )}
         </span>
@@ -330,7 +331,9 @@ const Draft = ({
       )}
       style={{ "--console-range-depth": depth } as CSSProperties}
     >
-      <span className={CSS.BE(B, "indent")} />
+      <span className={CSS.BE(B, "indent")}>
+        <BaseTree.Rules depth={depth} />
+      </span>
       <span className={CSS.BE(B, "gutter")} />
       <Color.Swatch
         variant="text"
@@ -664,7 +667,11 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
       />
       <Tree.DropProvider>
         <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
-          <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
+          <div
+            className={CSS.cls(CSS.B(B), BaseTree.RULED_CLASS)}
+            role="list"
+            aria-busy={groups.reading}
+          >
             {(running.roots.length > 0 || draft != null) && (
               <Group
                 id="running"

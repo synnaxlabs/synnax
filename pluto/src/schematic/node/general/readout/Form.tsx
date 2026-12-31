@@ -19,7 +19,7 @@ import type { ReactElement } from "react";
 import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
-import type { FormProps } from "@/schematic/node/spec";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
@@ -30,6 +30,11 @@ import { Value } from "@/vis/value";
 export const NAME = "Readout";
 
 const path = deep.path<schematic.ReadoutNodeConfig>();
+
+export const colorFallbacks = {
+  // The quiet border of the box.
+  strokeColor: (t) => t.colors.gray.l6,
+} satisfies ColorFallbacks;
 
 const TelemForm = (): ReactElement => {
   const draftName = Label.useDraftName(NAME);
@@ -90,7 +95,11 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
             <TextFields />
           </Base.Section>
           <Base.Section title="Appearance">
-            <Form.ColorField path={path.strokeColor} label="Stroke" />
+            <Form.ColorField
+              path={path.strokeColor}
+              label="Stroke"
+              fallback={colorFallbacks.strokeColor}
+            />
             <Form.FillField />
             <WidthField />
           </Base.Section>

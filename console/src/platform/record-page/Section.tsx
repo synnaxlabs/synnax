@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -46,10 +47,7 @@ export const Section = ({
       aria-label={title}
       y
       empty
-      className={CSS.cls(
-        !open && CSS.BEM("record-page", "section", "collapsed"),
-        className,
-      )}
+      className={className}
     >
       <PlatformSection.Header level="small" bordered={open}>
         <Button.Button
@@ -61,14 +59,12 @@ export const Section = ({
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
         >
+          <Caret.Disclosure open={open} />
           <Text.Text el="span" color={9}>
             {icon}
           </Text.Text>
           <Text.Text el="span" weight={500} color={10}>
             {title}
-          </Text.Text>
-          <Text.Text el="span" color={8} className={CSS.BE("record-page", "caret")}>
-            <Icon.Caret.Down />
           </Text.Text>
         </Button.Button>
         {actions != null && (
