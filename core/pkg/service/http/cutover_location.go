@@ -294,8 +294,8 @@ func queryNames(params []icd.HTTPParameter) set.Set[string] {
 	return names
 }
 
-// addQuery returns params with the first parameter of each name of query that params
-// lacks. It adds to kept each name that params holds.
+// addQuery returns params with each parameter of query whose name params lacks, in
+// order. It adds to kept each name that params holds.
 func addQuery(
 	params []icd.HTTPParameter,
 	query []xhttp.QueryParam,
@@ -303,7 +303,7 @@ func addQuery(
 ) []icd.HTTPParameter {
 	names := queryNames(params)
 	params = slices.Clone(params)
-	for _, q := range lo.UniqBy(query, parameterOf) {
+	for _, q := range query {
 		if names.Contains(q.Parameter) {
 			kept.Add(q.Parameter)
 			continue
@@ -317,8 +317,6 @@ func addQuery(
 	}
 	return params
 }
-
-func parameterOf(q xhttp.QueryParam) string { return q.Parameter }
 
 func parameterAt(q xhttp.QueryParam, _ int) string { return q.Parameter }
 
@@ -418,11 +416,6 @@ func (m *move) moveQuery(
 				))
 			}
 		}
-	}
-	for _, q := range lo.FindDuplicatesBy(query, parameterOf) {
-		notes = append(notes, fmt.Sprintf(
-			"The host repeated `%s`, and only its first value stays.", q.Parameter,
-		))
 	}
 	slices.Sort(notes)
 	return append([]string{
