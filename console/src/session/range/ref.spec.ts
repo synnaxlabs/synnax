@@ -138,9 +138,9 @@ describe("range ref", () => {
   });
 
   describe("useResolveRanges", () => {
-    const RED = color.construct("#ff0000");
-    const BLUE = color.construct("#0000ff");
-    const GREEN = color.construct("#00ff00");
+    const RED = { color: color.construct("#ff0000") };
+    const BLUE = { color: color.construct("#0000ff") };
+    const GREEN = { color: color.construct("#00ff00") };
 
     it("should zero a saved range at its start, or at its T0", async () => {
       const range = await createTestRange(client);
@@ -160,8 +160,8 @@ describe("range ref", () => {
       };
       await waitFor(() =>
         expect(result.current).toEqual([
-          { ...spec, color: RED, zero: range.timeRange.start, customZero: false },
-          { ...spec, color: BLUE, zero: t0, customZero: true },
+          { ...spec, ...RED, zero: range.timeRange.start, customZero: false },
+          { ...spec, ...BLUE, zero: t0, customZero: true },
         ]),
       );
     });
@@ -176,7 +176,7 @@ describe("range ref", () => {
       expect(result.current).toEqual([
         expect.objectContaining({
           key: "window:1000:2000",
-          color: RED,
+          ...RED,
           zero: new TimeStamp(1000),
           label: expect.stringContaining(`, ${new TimeStamp(1000).localYear} `),
         }),
@@ -184,19 +184,20 @@ describe("range ref", () => {
           key: `window:${span}`,
           window: dynamicWindow(span),
           label: "Rolling 5min",
-          color: BLUE,
+          ...BLUE,
           zero: undefined,
         },
       ]);
     });
 
-    it("should pass a crude color through", async () => {
+    it("should pass the stored color through", async () => {
       const { wrapper } = await createConsoleWrapper({ client: null });
+      const named = { ...RED, pickedColor: { type: "named", key: "red" } } as const;
       const { result } = renderHook(
-        () => Range.useResolveRanges([staticRef(1000, 2000)], ["#ff0000"]),
+        () => Range.useResolveRanges([staticRef(1000, 2000)], [named]),
         { wrapper },
       );
-      expect(result.current).toEqual([expect.objectContaining({ color: "#ff0000" })]);
+      expect(result.current).toEqual([expect.objectContaining(named)]);
     });
 
     it("should leave out a saved range the Core does not hold", async () => {
@@ -206,7 +207,7 @@ describe("range ref", () => {
         wrapper,
       });
       await waitFor(() =>
-        expect(result.current).toEqual([expect.objectContaining({ color: GREEN })]),
+        expect(result.current).toEqual([expect.objectContaining(GREEN)]),
       );
     });
   });

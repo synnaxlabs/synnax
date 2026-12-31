@@ -16,7 +16,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
 import { createTestRange } from "@/platform/range/testutil";
-import { getIconButton } from "@/testutil";
+import { getIconButton, pickOption } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -46,12 +46,8 @@ describe("Video toolbar", () => {
     });
     const { key } = await renderVideo(Toolbar);
     fireEvent.click(await screen.findByText("Select channel"));
-    fireEvent.change(await screen.findByPlaceholderText(/Search/), {
-      target: { value: name },
-    });
-    const option = await screen.findByText(camera.name);
-    expect(screen.queryByText(`${name}_pressure`)).toBeNull();
-    fireEvent.click(option);
+    // Fails if the list also offers the pressure channel.
+    await pickOption(name, "Search channels...");
     await waitFor(async () =>
       expect((await client.videos.retrieve(key)).channel).toBe(camera.key),
     );
@@ -70,10 +66,8 @@ describe("Video toolbar", () => {
     const range = await createTestRange(client);
     const { key } = await renderVideo(Toolbar);
     fireEvent.click(await screen.findByText("Live"));
-    fireEvent.change(await screen.findByPlaceholderText(/Search/), {
-      target: { value: range.name },
-    });
-    fireEvent.click(await screen.findByText(range.name));
+    const dialog = await screen.findByRole("dialog");
+    await pickOption(range.name, "Search ranges...", dialog);
     const reader = createTestClient();
     await waitFor(async () =>
       expect((await reader.videos.retrieve(key)).range).toBe(range.key),
