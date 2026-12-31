@@ -41,6 +41,9 @@ export const ZERO_DIAGRAM_STATE: DiagramState = {
   activeNode: "",
 };
 
+// Visitors run Synnax 0.62, so the code must compile there until 0.63 ships. Then each
+// `sequence main` and the `=> main` call become `main()`. The `true =>` in the routing
+// entries of the alarm example can go too.
 export const EXAMPLES: Example[] = [
   {
     id: "pressure",
