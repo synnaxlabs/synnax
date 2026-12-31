@@ -54,16 +54,33 @@ struct Value {
 class State;
 
 /// @brief multiplies v by up, or divides it by down. A whole factor keeps an integer
-/// exact.
+/// exact. An integer that does not fit T stops at the bounds of T.
+/// @returns the value, and whether it fits.
 template<typename T>
-T scale_input(const T v, const double up, const double down) {
-    const auto whole = [](const double factor) {
-        return std::trunc(factor) == factor &&
-               factor <= static_cast<double>(std::numeric_limits<T>::max());
+std::pair<T, bool> scale_input(const T v, const double up, const double down) {
+    using Limits = std::numeric_limits<T>;
+    constexpr bool integral = std::is_integral_v<T>;
+    // The first power of two above an integer T, which a double holds exactly.
+    const double limit = integral ? std::ldexp(1.0, Limits::digits)
+                                  : std::numeric_limits<double>::infinity();
+    const auto whole = [limit](const double factor) {
+        return std::trunc(factor) == factor && factor < limit;
     };
-    if (whole(up)) return v * static_cast<T>(up);
-    if (whole(down)) return v / static_cast<T>(down);
-    return static_cast<T>(static_cast<double>(v) * up);
+    if (whole(up)) {
+        const auto factor = static_cast<T>(up);
+        if constexpr (integral) {
+            if (v > Limits::max() / factor) return {Limits::max(), false};
+            if (v < Limits::min() / factor) return {Limits::min(), false};
+        }
+        return {static_cast<T>(v * factor), true};
+    }
+    if (whole(down)) return {static_cast<T>(v / static_cast<T>(down)), true};
+    const double product = static_cast<double>(v) * up;
+    if constexpr (integral) {
+        if (product >= limit) return {Limits::max(), false};
+        if (product < static_cast<double>(Limits::min())) return {Limits::min(), false};
+    }
+    return {static_cast<T>(product), true};
 }
 
 /// @brief returns the period of the rate v, which an integer rounds, or 0 for 0.
@@ -76,10 +93,11 @@ T period_input(const T v, const double factor) {
 }
 
 /// @brief converts v, the value of a variable, to the unit of the input that reads it.
+/// @returns the value, and whether it fits.
 template<typename T>
-T convert_input(const T v, const types::Type &type) {
+std::pair<T, bool> convert_input(const T v, const types::Type &type) {
     if (const double factor = types::input_period(type); factor != 0)
-        return period_input(v, factor);
+        return {period_input(v, factor), true};
     const auto [up, down] = types::input_scale(type);
     return scale_input(v, up, down);
 }
@@ -282,6 +300,10 @@ public:
     /// else the configured value.
     [[nodiscard]] std::string string_input(const std::string &name) const;
 
+    /// @brief records that the value of an input stopped at the bounds of its type in
+    /// the unit of the input.
+    void set_unit_overflow() const;
+
     /// @brief returns the named input's current value: the referenced
     /// variable's value when var-bound (its declared initial until first written),
     /// else the configured value.
@@ -290,8 +312,11 @@ public:
         const auto [i, err] = this->resolve_input(name);
         if (err) return 0;
         const auto &p = this->params[i];
-        if (const auto s = this->ref_input(i); s != nullptr && !s->empty())
-            return convert_input(s->at<T>(-1), p.type);
+        if (const auto s = this->ref_input(i); s != nullptr && !s->empty()) {
+            const auto [value, fits] = convert_input(s->at<T>(-1), p.type);
+            if (!fits) this->set_unit_overflow();
+            return value;
+        }
         if (const auto v = types::to_sample_value(p.value, p.type))
             return x::telem::cast<T>(*v);
         return 0;

@@ -2798,6 +2798,37 @@ var _ = Describe("ProgramState", func() {
 					To(Equal(int64(9_007_199_255_000_000_000)))
 			})
 
+			DescribeTable("Should stop at the bounds of the type",
+				func(elem types.Type, from *types.Unit, v, want int64, overflows bool) {
+					s := build(elem, from, unit("ns", 1), int64(0))
+					*s.Node("v").Output(0) = telem.NewSeriesV(v)
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+					Expect(s.TakeUnitOverflow()).To(Equal(overflows))
+					Expect(s.TakeUnitOverflow()).To(BeFalse())
+				},
+				Entry("the largest value that fits", types.I64(), unit("s", 1e9),
+					int64(9_223_372_036), int64(9_223_372_036_000_000_000), false),
+				Entry("a value above the maximum", types.I64(), unit("s", 1e9),
+					int64(9_223_372_037), int64(math.MaxInt64), true),
+				Entry("a value below the minimum", types.I64(), unit("s", 1e9),
+					int64(-9_223_372_037), int64(math.MinInt64), true),
+				Entry("a value just below the minimum", types.I64(), unit("us", 1e3),
+					int64(-9_223_372_036_854_776), int64(math.MinInt64), true),
+				Entry("a value above the maximum by a factor that is not whole",
+					types.I64(), unit("tick", 2.5),
+					int64(4_000_000_000_000_000_000), int64(math.MaxInt64), true),
+				Entry("a value that fits by a factor that is not whole",
+					types.I64(), unit("tick", 2.5), int64(10), int64(25), false),
+			)
+
+			It("Should stop at the bounds for a factor above them", func() {
+				s := build(types.I32(), unit("day", 86400e9), unit("ns", 1), int32(0))
+				*s.Node("v").Output(0) = telem.NewSeriesV[int32](1)
+				Expect(s.Node("c").NumericInput[int32]("span")).
+					To(Equal(int32(math.MaxInt32)))
+				Expect(s.TakeUnitOverflow()).To(BeTrue())
+			})
+
 			It("Should convert to a larger unit", func() {
 				s := build(types.I64(), unit("ns", 1), unit("s", 1e9), int64(0))
 				*s.Node("v").Output(0) = telem.NewSeriesV[int64](3_000_000_000)

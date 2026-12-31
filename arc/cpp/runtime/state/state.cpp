@@ -290,6 +290,10 @@ std::vector<AuthorityChange> State::flush_authority_changes() {
     return result;
 }
 
+void Node::set_unit_overflow() const {
+    this->state.series->set_unit_overflow();
+}
+
 void Node::init_input(size_t param_index, const Series &data, const Series &time) {
     if (param_index >= this->inputs.size()) return;
     auto &in = this->inputs[param_index];

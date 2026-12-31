@@ -6846,6 +6846,43 @@ var _ = Describe("Task", func() {
 			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
 		})
 
+		It("Should warn when the period of an interval stops at its bounds", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "period_input", telem.Int64T)
+			output := createVirtualCh(ctx, "period_output", telem.Uint8T)
+			svcTask := startText(ctx, arc.Text{
+				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+					Replace(`
+					import time
+					func seconds() i64 s {
+						return i64 s(IN)
+					}
+					d := 1s
+					IN -> seconds() -> d
+					time.interval(period=d) -> OUT
+				`),
+			}, "test-period-overflow")
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{input.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(
+				input.Key(), telem.NewSeriesV(int64(telem.TimeSpanMax)),
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("A value does not fit in its unit"))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}).WithTimeout(5 * time.Second).Should(Succeed())
+		})
+
 		Describe("Units", func() {
 			var (
 				input, output *channel.Channel

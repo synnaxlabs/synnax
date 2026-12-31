@@ -1531,6 +1531,60 @@ TEST(NumericInputTest, KeepsALargeIntegerExact) {
     EXPECT_EQ(c.numeric_input<int64_t>("span"), 9007199255000000000);
 }
 
+struct BoundsCase {
+    double scale;
+    int64_t value;
+    int64_t expected;
+    bool overflows;
+};
+
+class NumericInputBoundsTest : public testing::TestWithParam<BoundsCase> {};
+
+/// @brief numeric_input should stop at the bounds of the type.
+TEST_P(NumericInputBoundsTest, StopsAtTheBoundsOfTheType) {
+    const auto &[scale, value, expected, overflows] = GetParam();
+    const auto s = new_unit_input_state(
+        types::Kind::I64,
+        time_unit("larger", scale),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int64_t>{value});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), expected);
+    EXPECT_EQ(s->take_unit_overflow(), overflows);
+    EXPECT_FALSE(s->take_unit_overflow());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WholeAndOtherFactors,
+    NumericInputBoundsTest,
+    testing::Values(
+        BoundsCase{1e9, 9223372036, 9223372036000000000, false},
+        BoundsCase{1e9, 9223372037, std::numeric_limits<int64_t>::max(), true},
+        BoundsCase{1e9, -9223372037, std::numeric_limits<int64_t>::min(), true},
+        BoundsCase{1e3, -9223372036854776, std::numeric_limits<int64_t>::min(), true},
+        BoundsCase{2.5, 4000000000000000000, std::numeric_limits<int64_t>::max(), true},
+        BoundsCase{2.5, 10, 25, false}
+    )
+);
+
+/// @brief numeric_input should stop at the bounds for a factor above them.
+TEST(NumericInputTest, StopsAtTheBoundsForAFactorAboveThem) {
+    const auto s = new_unit_input_state(
+        types::Kind::I32,
+        time_unit("day", 86400e9),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<int32_t>{1});
+    EXPECT_EQ(c.numeric_input<int32_t>("span"), std::numeric_limits<int32_t>::max());
+    EXPECT_TRUE(s->take_unit_overflow());
+}
+
 /// @brief numeric_input should convert to a larger unit.
 TEST(NumericInputTest, ConvertsToALargerUnit) {
     const auto s = new_unit_input_state(

@@ -1235,6 +1235,9 @@ func (d *dataRuntime) next(
 	for _, skip := range d.state.channel.TakeSkips() {
 		d.warnSkipped(ctx, skip)
 	}
+	if d.state.nodes.TakeUnitOverflow() {
+		d.state.series.SetUnitOverflow()
+	}
 	if d.state.series.TakeUnitOverflow() {
 		d.warnUnitOverflow(ctx)
 	}

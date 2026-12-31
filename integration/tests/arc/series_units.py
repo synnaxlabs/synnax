@@ -248,10 +248,32 @@ TYPE_CASES = [
 
 CASES = WRITE_CASES + CALCULATION_CASES + OPERATOR_CASES + TYPE_CASES
 
+# The message of the warning for a value that stopped at the bounds of its type.
+OVERFLOW_MESSAGE = "A value does not fit in its unit"
+
+# An interval whose period, in seconds, comes from a channel.
+PERIOD_CHANNEL = "series_unit_period"
+TICK_CHANNEL = "series_unit_tick"
+TIMER_SOURCE = f"""
+import time
+func seconds() i64 s {{
+    return i64 s({PERIOD_CHANNEL})
+}}
+every := 1s
+{PERIOD_CHANNEL} -> seconds() -> every
+time.interval(period=every) -> {TICK_CHANNEL}
+"""
+
+CALC_INPUT = "series_unit_calc_input"
+CALC_OUTPUT = "series_unit_calc_output"
+CALC_EXPRESSION = f"m := i8 min({CALC_INPUT})\ns i8 s := m\nreturn i64(s)"
+
 
 class SeriesUnits(ArcCase):
     """Check that a series converts between two units, element by element, in each kind
-    of write and calculation, and for each number type.
+    of write and calculation, and for each number type. A value that does not fit stops
+    at the bounds of its type with a warning, also in a number, in the period of an
+    interval, and in a calculated channel.
     """
 
     arc_source = """
@@ -266,14 +288,54 @@ func made() series i64 ms {
     arc_name_prefix = "ArcSeriesUnits"
     start_cmd_channel = "start_series_units_cmd"
     subscribe_channels = [case.channel for case in CASES]
+    collect_task_status = True
 
     def setup(self) -> None:
         create_virtual_channels(
-            self.client, [(case.channel, case.data_type) for case in CASES]
+            self.client,
+            [(case.channel, case.data_type) for case in CASES]
+            + [
+                (PERIOD_CHANNEL, sy.DataType.INT64),
+                (TICK_CHANNEL, sy.DataType.UINT8),
+                (CALC_INPUT, sy.DataType.INT64),
+            ],
         )
+        self.client.calculations.create(name=CALC_OUTPUT, expression=CALC_EXPRESSION)
         super().setup()
+        self.subscribe([TICK_CHANNEL, CALC_OUTPUT])
 
     def verify_sequence_execution(self) -> None:
         for case in CASES:
             self.log(f"[{case.name}] Expecting {case.expected}")
             self.wait_for_eq(case.channel, case.expected)
+        self._expect_overflow_warning(self.arc_name)
+        self._verify_period()
+        self._verify_calculated_channel()
+
+    def _expect_overflow_warning(self, arc: str) -> None:
+        key = self.task_key(arc)
+        if not self.wait_for_task_status(key, OVERFLOW_MESSAGE):
+            self.fail(f"[{arc}] no warning for a value past the bounds of its type")
+        if not self.task_is_running(key):
+            self.fail(f"[{arc}] the task stopped")
+
+    def _verify_period(self) -> None:
+        self.log("[period] Expecting ticks, then a warning for a period past i64 ns")
+        arc = self.load_arc(TIMER_SOURCE, name_prefix="ArcUnitPeriod")
+        self.wait_for_eq(TICK_CHANNEL, 1)
+        self.writer.write(PERIOD_CHANNEL, 2**63 - 1)
+        self._expect_overflow_warning(arc)
+
+    def _verify_calculated_channel(self) -> None:
+        self.log("[calculated] Expecting 120, then 127 and a warning")
+        self.writer.write(CALC_INPUT, 2)
+        self.wait_for_eq(CALC_OUTPUT, 120)
+        self.writer.write(CALC_INPUT, 3)
+        self.wait_for_eq(CALC_OUTPUT, 127)
+
+        def warned() -> bool | None:
+            statuses = self.client.statuses.retrieve(search_term=CALC_OUTPUT)
+            return any(s.message == OVERFLOW_MESSAGE for s in statuses) or None
+
+        if sy.poll(warned, timeout=5, interval=0.05) is None:
+            self.fail("[calculated] no warning for a value past the bounds of i8")

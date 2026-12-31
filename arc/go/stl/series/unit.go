@@ -131,7 +131,7 @@ func bindBounded[T integer](
 				out[i], allFit = converted, allFit && fits
 			}
 			if !allFit {
-				s.setUnitOverflow()
+				s.SetUnitOverflow()
 			}
 			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
 		}).Export("convert_" + suffix)
