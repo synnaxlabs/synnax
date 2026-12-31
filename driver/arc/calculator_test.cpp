@@ -1676,7 +1676,7 @@ TEST(CalculatorJoinTest, WarnsOfAStoredSampleWithoutItsTime) {
     ASSERT_EQ(heard->warnings.size(), 1U);
     EXPECT_EQ(
         heard->warnings[0].description,
-        "joined holds no stored sample of b until its first live sample. The Core sent "
+        "Channel joined holds no stored sample of b until its first live sample. The Core sent "
         "stored samples of b without their time."
     );
 }
@@ -2006,7 +2006,7 @@ TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
     EXPECT_EQ(heard->warnings[0].message, "Failed to load calculation inputs");
     EXPECT_EQ(
         heard->warnings[0].description,
-        "joined holds no stored sample of b until its first live sample. the Core is "
+        "Channel joined holds no stored sample of b until its first live sample. the Core is "
         "away."
     );
 }

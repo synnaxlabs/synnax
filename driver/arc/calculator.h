@@ -448,7 +448,7 @@ private:
             }
             // The samples and the stamps of one channel are two inputs.
             if (!warn || !warned.insert(names[input]).second) return;
-            auto description = calculated + " holds no stored sample of " +
+            auto description = "Channel " + calculated + " holds no stored sample of " +
                                names[input] + " until its first live sample.";
             if (!err.data().empty()) description += " " + err.data();
             warn({"Failed to load calculation inputs", description});

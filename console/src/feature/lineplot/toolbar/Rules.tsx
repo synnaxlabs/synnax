@@ -50,7 +50,7 @@ const ListItem = (props: ListItemProps): ReactElement | null => {
   return (
     <Select.Item
       {...props}
-      className={CSS.BE("line-plot", "toolbar", "annotations-item")}
+      className={CSS.BE("line-plot", "toolbar", "rules-item")}
       align="center"
       full="x"
       square={false}
@@ -71,7 +71,7 @@ interface ListProps {
   selected: string[];
   onChange: (keys: string[]) => void;
   onCreate: () => void;
-  onRemoveAnnotations: (keys: string[]) => void;
+  onRemove: (keys: string[]) => void;
 }
 
 const List = ({
@@ -79,7 +79,7 @@ const List = ({
   onChange,
   rules,
   onCreate,
-  onRemoveAnnotations,
+  onRemove,
 }: ListProps): ReactElement => {
   const menuProps = Menu.useContextMenu();
   const { data } = PList.useStaticData<string, LinePlot.DerivedRule>({ data: rules });
@@ -87,10 +87,10 @@ const List = ({
     <Flex.Box
       x
       pack
-      className={CSS.BE("line-plot", "toolbar", "annotations-list")}
+      className={CSS.BE("line-plot", "toolbar", "rules-list")}
       align="start"
     >
-      <Flex.Box className={CSS.BE("line-plot", "toolbar", "annotations-add")}>
+      <Flex.Box className={CSS.BE("line-plot", "toolbar", "rules-add")}>
         <Button.Button
           tooltip="Create rule"
           onClick={onCreate}
@@ -112,7 +112,7 @@ const List = ({
         <Menu.ContextMenu
           menu={({ keys }) => (
             <ContextMenu.Menu>
-              <ContextMenu.DeleteItem onClick={() => onRemoveAnnotations(keys)} />
+              <ContextMenu.DeleteItem onClick={() => onRemove(keys)} />
               <Menu.Divider />
               <ContextMenu.ReloadConsoleItem />
             </ContextMenu.Menu>
@@ -176,7 +176,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
     dispatch(lineplot.setRuleLineDash({ key: ruleKey, lineDash }));
 
   return (
-    <Flex.Box y grow className={CSS.BE("line-plot", "toolbar", "annotations-details")}>
+    <Flex.Box y grow className={CSS.BE("line-plot", "toolbar", "rules-details")}>
       <Flex.Box x wrap>
         <Input.Item label="Label" grow>
           <Input.Text onChange={handleChangeLabel} value={rule.label} />
@@ -186,7 +186,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
             <Input.Text
               onChange={handleChangeUnits}
               value={rule.units}
-              className={CSS.BE("line-plot", "toolbar", "annotations-units")}
+              className={CSS.BE("line-plot", "toolbar", "rules-units")}
             />
           </Input.Item>
         )}
@@ -195,7 +195,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
             onChange={handleChangePosition}
             value={Number(LinePlot.Rule.formatPosition(rule.position))}
             endContent={units === "" ? undefined : units}
-            className={CSS.BE("line-plot", "toolbar", "annotations-position")}
+            className={CSS.BE("line-plot", "toolbar", "rules-position")}
           />
         </Input.Item>
         <Input.Item label="Axis">
@@ -231,7 +231,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
   );
 };
 
-export const Annotations = (): ReactElement => {
+export const Rules = (): ReactElement => {
   const key = LinePlot.useKey();
   const axes = LinePlot.useAxes();
   const rules = LinePlot.useRules();
@@ -272,13 +272,13 @@ export const Annotations = (): ReactElement => {
     ? selectedRuleKeys
     : [shownRuleKey];
   return (
-    <Flex.Box x className={CSS.BE("line-plot", "toolbar", "annotations")} empty>
+    <Flex.Box x className={CSS.BE("line-plot", "toolbar", "rules")} empty>
       <List
         selected={selected}
         onChange={setSelectedRuleKeys}
         rules={rules}
         onCreate={handleCreateRule}
-        onRemoveAnnotations={handleRemoveRules}
+        onRemove={handleRemoveRules}
       />
       <Divider.Divider y />
       <Details ruleKey={shownRuleKey} />
