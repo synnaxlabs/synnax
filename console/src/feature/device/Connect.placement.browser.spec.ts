@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { scheduler } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -21,8 +22,7 @@ const client = createTestClient();
 const FORMS = Device.INTEGRATIONS.filter((i) => "Connect" in i).map(({ key }) => key);
 
 const nextFrames = async (): Promise<void> => {
-  for (let i = 0; i < 2; i++)
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+  for (let i = 0; i < 2; i++) await scheduler.nextFrame();
 };
 
 // These two sit at the resting place of a small modal until a choice adds fields, but
