@@ -310,19 +310,20 @@ with its own data type.
   changes how its new samples convert. It does not light Redeploy for those, since their
   program stays the same. It leaves out symbols, cells, and axes: each shows its new
   unit itself. A fix back is one more fix, so it also changes a symbol that named the
-  other unit on purpose.
+  other unit on purpose. It lists each output task whose commands now convert in another
+  way, or no longer convert.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
 change of a stored channel while such a writer has it open, as it refuses a delete
 (`core/pkg/distribution/framer/writer/claims.go`). It also refuses it while a task that
 feeds the channel and states no unit runs by its last status, because the Driver of that
-task can be offline. The error names the writer or the task, and the person stops it,
-sets the unit, and starts it. Phase 2 checks the open writers, and phase 7 adds the
-running tasks. A virtual channel stores nothing, and no person can stop the writer of a
-calculated one, so its unit changes at any time. A label has no such limit, because it
-changes no key. Neither has a deploy: until the task restarts, its old writer does send
-the old unit.
+task can be offline. A change to no unit goes on, since it converts no sample. The error
+names the writer or the task, and the person stops it, sets the unit, and starts it.
+Phase 2 checks the open writers, and phase 7 adds the running tasks. A virtual channel
+stores nothing, and no person can stop the writer of a calculated one, so its unit
+changes at any time. A label has no such limit, because it changes no key. Neither has a
+deploy: until the task restarts, its old writer does send the old unit.
 
 **A calculation**: A new unit on its output says that the calculation now gives that
 unit. When the expression has a unit of its own, such as psi from its inputs, the result
@@ -338,9 +339,9 @@ do not convert to. It also refuses one that gives a calculation of whole numbers
 fraction, since its channel does not hold it, until the expression gives an `f64`.
 
 **A first unit** on a channel with none converts nothing. The old data stays unlabeled,
-and the channel page offers to label it. From phase 8 on, it makes the list of §3.5 too,
-which lists each output task that states another unit, since its commands had no unit
-before and would now convert.
+and the channel page offers to label it. It makes the list of §3.5 too, which names each
+output task that states another unit, since its commands had no unit before and would
+now convert.
 
 ### 3.5 What happens to the numbers people wrote
 
@@ -382,9 +383,10 @@ named is no such change: it gives the channel its first unit (§3.4).
   a whole number that goes to another unit and back can come out one too low.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
-  change while the config of an output task names the channel and states no unit,
-  whether or not the task runs, and it names the task. It checks this in the transaction
-  of the change.
+  change while the config of an output task names the channel and states no unit that
+  the new one converts to, whether or not the task runs, and it names the task. It
+  checks this in the transaction of the change. The Driver skips a command whose unit
+  does not convert, with a warning.
 - **Records that come in later**: A file, a commit of a project, and a copy on a linked
   Core can hold numbers from before the change. An export writes the text of the unit
   that each number is in, and an import writes it into `units` when the channel is in
@@ -432,19 +434,24 @@ named is no such change: it gives the channel its first unit (§3.4).
 
 - **A deploy**: Each input and output states its unit, on its slot beside its data type.
   That is the `scaled_unit` of its scale, else the unit of its sensor type or ICD field,
-  else empty. An empty unit changes nothing, because a person can have labeled the
-  channel by hand. So when a person removes a scale and the input has no unit of its
-  own, such as a Modbus register, the form offers to take the unit off the channel. A
-  script takes it off itself, and the docs say so. A raw channel takes the raw unit,
-  never the one of the slot it copies. PR #14221 brings the slots for LabJack, and the
-  other devices follow it. The form and the task menu ask for the list of §3.5 before
-  the deploy, once for all the tasks of it, and only when a program would not start
-  again. The scaled unit joins the hash of the task config
-  (`core/pkg/service/scale/use.go`), so an edit to it alone shows the task as changed.
-- **A new text on the same scale**: When a deploy changes only the text of the unit, the
-  numbers stay as they were, so the old text was wrong or the sensor is another one. The
-  plan offers both: new samples are in bar, which is the default, or all of them were,
-  which is a label fix. A script gets the default.
+  else empty. The Core works it out each time that it reads the slots, and stores none.
+  An output converts its commands, so a deploy gives a command channel only its first
+  unit, and refuses one whose unit does not convert. Two inputs of one task that write
+  one channel in two units state none. An empty unit changes nothing, because a person
+  can have labeled the channel by hand. So when a person removes a scale and the input
+  has no unit of its own, such as a Modbus register, the form offers to take the unit
+  off the channel. A script takes it off itself, and the docs say so. A raw channel
+  takes the unit of its port, else the raw unit of the scale, and never the scaled one.
+  The form and the task menu ask for the list of §3.5 before the deploy, once for all
+  the tasks of it, and only when a channel gets another unit or the list is not empty.
+  The scaled unit joins the hash of the task config (`core/pkg/service/scale/use.go`),
+  and so does the unit of each channel after its first. So a change of either shows the
+  task as changed, and a first unit or a label fix does not.
+- **Another unit at a deploy**: The sensor is another one, or the old text was wrong.
+  The question before the deploy offers both: new samples are in bar, which is the
+  default, or all of them were, which is a label fix. One choice covers all the channels
+  of the deploy. It goes with the deploy, so the list, the units, and the config are one
+  transaction. A script gets the default, and can fix the label first.
 - **A person**, on the channel page, when no task states one. When a task does, the page
   names the task, since its next deploy sets the unit again.
 - **A calculation output** has the unit a person gives it.

@@ -293,8 +293,8 @@ such as `next`. For example, `'PT-01'`.
   }
 >
   <Problem.Cause>
-    A running task sends its samples in the unit that the channel had when the task
-    started.
+    A running task that does not say the unit of its values, such as a Modbus read with
+    no scale, sends its samples in the unit that the channel had when the task started.
   </Problem.Cause>
   <Problem.Fix>
     Stop each task in the message, change the unit, and start the tasks again. A
@@ -309,8 +309,10 @@ such as `next`. For example, `'PT-01'`.
   }
 >
   <Problem.Cause>
-    A write task sends the numbers of the channel to a device. After the change, the
-    device would get bar where it takes psi.
+    A write task that does not say the unit of its output, such as a Modbus write, sends
+    the numbers of the channel as they are. After the change, the device would get bar
+    where it takes psi. The message also names a task whose output takes a unit that the
+    new one does not convert to.
   </Problem.Cause>
   <Problem.Fix>
     Remove the channel from each task in the message, or create a channel in the new
