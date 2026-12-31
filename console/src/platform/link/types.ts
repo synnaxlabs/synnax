@@ -46,8 +46,8 @@ const createWeb = (base: string, id?: resource.ID, core?: string): string => {
 
 /**
  * Returns the link to the cluster, or to the resource in it, for this runtime.
- * @param core - The cluster key of the linked Core that has the resource. The link still
- * opens through the cluster, which the person receiving it can reach.
+ * @param core - The cluster key of the linked Core that has the resource. The link
+ * still opens through the cluster, which the person receiving it can reach.
  */
 export const create = (clusterKey: string, id?: resource.ID, core?: string): string =>
   Session.Runtime.ENGINE === "tauri"

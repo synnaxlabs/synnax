@@ -21,25 +21,27 @@ import { Link } from "@/platform/link";
 import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
+// A folder on several Cores keeps one name, so the other Cores take it first.
+const useRenameOthers = (): ((params: Tree.BeforeRenameParams) => Promise<void>) => {
+  const partsOf = Tree.useParts();
+  return async ({ id, name, previous, rollbacks }) => {
+    const others = partsOf(id).filter((part) => !resource.idsEqual(part.id, id));
+    for (const { client, id: other } of others) {
+      const rename = async (to: string) =>
+        await client.batch.send([client.groups.renameRequest(other.key, to)]);
+      await rename(name);
+      rollbacks.push(() => {
+        rename(previous).catch(console.error);
+      });
+    }
+  };
+};
+
 const useRenameInPlace = Tree.createUseRename({
   useUpdate: Group.useRename,
   resourceID: group.resourceID,
   convertKey: String,
-  // A folder on several Cores keeps one name, so the other Cores take it first.
-  useBefore: () => {
-    const partsOf = Tree.useParts();
-    return async ({ id, name, previous, rollbacks }) => {
-      const others = partsOf(id).filter((part) => !resource.idsEqual(part.id, id));
-      for (const { client, id: other } of others) {
-        const rename = async (to: string) =>
-          await client.batch.send([client.groups.renameRequest(other.key, to)]);
-        await rename(name);
-        rollbacks.push(() => {
-          rename(previous).catch(console.error);
-        });
-      }
-    };
-  },
+  useBefore: useRenameOthers,
 });
 
 // A channel group's name is part of each channel path in it, so its rename and its
@@ -149,7 +151,7 @@ export const createTreeItems = (
   };
 
   interface UngroupParams extends Tree.ContextMenuProps {
-    others: Tree.Part[];
+    others: Tree.CorePart[];
   }
 
   const ungroup = Flux.createUpdate<UngroupParams>({

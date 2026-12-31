@@ -27,6 +27,9 @@ const TAB_TYPE = lineplot.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
+const useGroup = (key: string) =>
+  LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const TAB = {
   title: "Line plot",
   Content: Panel.lazyComponent(() => import("@/feature/lineplot/LinePlot"), "LinePlot"),
@@ -39,7 +42,7 @@ const TAB = {
       useEnsure: LinePlot.useEnsure,
       useName: LinePlot.useName,
       useRename: LinePlot.useRename,
-      useGroup: (key) => LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+      useGroup,
     },
     <Icon.LinePlot />,
   ),

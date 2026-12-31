@@ -83,8 +83,8 @@ export interface NameFolderProps extends Pick<FolderProps, "className"> {
 export interface NameLineProps extends PropsWithChildren, NameFolderProps {}
 
 /**
- * Holds the name of the current tab. When another open tab has the same name, the folder
- * follows it, and a tooltip shows both in full.
+ * Holds the name of the current tab. When another open tab has the same name, the
+ * folder follows it, and a tooltip shows both in full.
  */
 export const NameLine = ({ name, group, children }: NameLineProps): ReactElement => {
   const isRepeated = useIsNameRepeated(Panel.useTabKey(), name);

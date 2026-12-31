@@ -139,7 +139,7 @@ const readLinked = async (
   }
   let entry = clients.get(key);
   if (entry == null) {
-    entry = { client: await here.links.open(key), at: 0 };
+    entry = { client: here.links.open(key), at: 0 };
     clients.set(key, entry);
   }
   const [content, statuses] = await Promise.all([

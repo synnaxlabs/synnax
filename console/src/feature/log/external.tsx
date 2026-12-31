@@ -26,6 +26,9 @@ const TAB_TYPE = log.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
+const useGroup = (key: string) =>
+  Log.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const TAB = {
   title: "Log",
   Content: Panel.lazyComponent(() => import("@/feature/log/Log"), "Log"),
@@ -38,7 +41,7 @@ const TAB = {
       useEnsure: Log.useEnsure,
       useName: Log.useName,
       useRename: Log.useRename,
-      useGroup: (key) => Log.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+      useGroup,
     },
     <Icon.Log />,
   ),

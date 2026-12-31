@@ -26,6 +26,9 @@ const TAB_TYPE = video.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
+const useGroup = (key: string) =>
+  Video.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const TAB = {
   title: "Video",
   Content: Panel.lazyComponent(() => import("@/feature/video/Video"), "Video"),
@@ -38,7 +41,7 @@ const TAB = {
       useEnsure: Video.useEnsure,
       useName: Video.useName,
       useRename: Video.useRename,
-      useGroup: (key) => Video.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+      useGroup,
     },
     <Icon.Video />,
   ),

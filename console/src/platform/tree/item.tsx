@@ -22,7 +22,6 @@ import { CoreScope } from "@/platform/core-scope";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import { Store } from "@/platform/tree/store";
 import type { ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its

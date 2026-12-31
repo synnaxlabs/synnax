@@ -46,11 +46,14 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   );
 };
 
+const useGroup = (key: string) =>
+  Log.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Log",
   useRename: Log.useRename,
-  useGroup: (key) => Log.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+  useGroup,
   Fields,
   ContextMenu,
 });

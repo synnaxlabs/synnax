@@ -50,11 +50,14 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   );
 };
 
+const useGroup = (key: string) =>
+  Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Schematic",
   useRename: Schematic.useRename,
-  useGroup: (key) => Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+  useGroup,
   Fields,
   ContextMenu,
 });

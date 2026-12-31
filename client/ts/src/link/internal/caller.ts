@@ -37,7 +37,7 @@ export interface UpdateCaller {
     }) => Promise<
       (Named<Key> & { status?: { details: { cluster?: string; version?: string } } })[]
     >;
-    open: (key: Key) => Promise<LinkedCaller>;
+    open: (key: Key) => LinkedCaller | Promise<LinkedCaller>;
   };
 }
 

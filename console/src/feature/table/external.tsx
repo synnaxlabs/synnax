@@ -26,6 +26,9 @@ const TAB_TYPE = table.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
+const useGroup = (key: string) =>
+  Table.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const TAB = {
   title: "Table",
   Content: Panel.lazyComponent(() => import("@/feature/table/Table"), "Table"),
@@ -38,7 +41,7 @@ const TAB = {
       useEnsure: Table.useEnsure,
       useName: Table.useName,
       useRename: Table.useRename,
-      useGroup: (key) => Table.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+      useGroup,
     },
     <Icon.Table />,
   ),

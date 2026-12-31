@@ -36,11 +36,14 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   );
 };
 
+const useGroup = (key: string) =>
+  Video.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Video",
   useRename: Video.useRename,
-  useGroup: (key) => Video.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+  useGroup,
   Fields,
   ContextMenu,
 });

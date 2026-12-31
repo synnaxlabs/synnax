@@ -16,8 +16,8 @@ import type { FC, ReactElement } from "react";
 import { useStore } from "react-redux";
 
 import { ContextMenu } from "@/platform/context-menu";
-import { Errors } from "@/platform/errors";
 import { CoreScope } from "@/platform/core-scope";
+import { Errors } from "@/platform/errors";
 import { Panel } from "@/platform/panel";
 import { CopyContextMenuItem } from "@/platform/tree/CopyContextMenuItem";
 import type { Item } from "@/platform/tree/item";

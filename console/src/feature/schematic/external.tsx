@@ -28,6 +28,9 @@ const TAB_TYPE = schematic.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
+const useGroup = (key: string) =>
+  Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const TAB = {
   title: "Schematic",
   Content: Panel.lazyComponent(
@@ -46,7 +49,7 @@ const TAB = {
       useEnsure: Schematic.useEnsure,
       useName: Schematic.useName,
       useRename: Schematic.useRename,
-      useGroup: (key) => Schematic.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+      useGroup,
     },
     <Icon.Schematic />,
   ),

@@ -442,7 +442,9 @@ export const PageProvider = ({ client, children }: PageProviderProps): ReactElem
 export const useLinked = (links: link.Key[]): ReadonlyMap<link.Key, Synnax> => {
   const pool = usePoolContext();
   const keys = useMemoDeepEqual(links);
-  const [clients, setClients] = useState<ReadonlyMap<link.Key, Synnax>>(new Map());
+  const [clients, setClients] = useState<ReadonlyMap<link.Key, Synnax>>(
+    () => new Map(),
+  );
   useEffect(() => {
     if (pool == null) return;
     setClients(new Map(keys.map((key) => [key, pool.acquire(key)])));

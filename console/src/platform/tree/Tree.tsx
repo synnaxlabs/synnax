@@ -95,7 +95,7 @@ export interface Partner {
 }
 
 /** A folder on one of the Cores that have it. */
-export interface Part {
+export interface CorePart {
   /** The cluster key of the linked Core, or null for the Core of the window. */
   core: string | null;
   client: Client;
@@ -112,7 +112,7 @@ interface ContextValue extends DragAndDrop {
   store: Store.Store;
   root: resource.ID;
   partners: Partner[];
-  partsOf: (id: resource.ID) => Part[];
+  partsOf: (id: resource.ID) => CorePart[];
   /** Returns the node that takes a drop on the node of the key. */
   targetOf: (key: string) => DropTarget | null;
 }
@@ -126,7 +126,7 @@ const [Context, useContext] = context.create<ContextValue>({
 export const useRoot = (): resource.ID => useContext("Tree.useRoot").root;
 
 /** Returns a function that returns a folder on each Core that has it, its own first. */
-export const useParts = (): ((id: resource.ID) => Part[]) =>
+export const useParts = (): ((id: resource.ID) => CorePart[]) =>
   useContext("Tree.useParts").partsOf;
 
 // Loads the next page of its folder on a click, or on Enter, which double-clicks it.
@@ -521,8 +521,8 @@ const Internal = ({
     contract,
   };
 
-  const partsOf = (id: resource.ID): Part[] =>
-    store.getParts(resource.idToString(id)).flatMap((key): Part[] => {
+  const partsOf = (id: resource.ID): CorePart[] =>
+    store.getParts(resource.idToString(id)).flatMap((key): CorePart[] => {
       const core = CoreScope.coreOf(key);
       const at =
         core == null ? { client, root } : partners.find((p) => p.core === core);

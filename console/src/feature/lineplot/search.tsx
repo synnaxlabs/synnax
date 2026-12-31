@@ -55,11 +55,14 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   );
 };
 
+const useGroup = (key: string) =>
+  LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group;
+
 const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Line plot",
   useRename: LinePlot.useRename,
-  useGroup: (key) => LinePlot.useResultMultiple({ keys: [key] }).data?.[0]?.group,
+  useGroup,
   Fields,
   ContextMenu,
 });
