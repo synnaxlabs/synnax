@@ -91,6 +91,10 @@
       "types": "./dist/installation/internal/index.d.ts",
       "default": "./dist/installation/internal/index.js"
     },
+    "./link/internal": {
+      "types": "./dist/link/internal/index.d.ts",
+      "default": "./dist/link/internal/index.js"
+    },
     "./package.json": "./package.json",
     "./testutil": {
       "types": "./dist/testutil/index.d.ts",
