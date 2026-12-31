@@ -821,6 +821,17 @@ describe("Diagram", () => {
       );
     };
 
+    it("should keep the box that lays out the nodes when the pane changes height", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      const viewport = flowRoot().querySelector<HTMLElement>(".react-flow__viewport");
+      if (viewport == null) throw new Error("the diagram has no viewport");
+      const height = viewport.offsetHeight;
+      await resizeAndSettle({ height: "300px" });
+      expect(container().offsetHeight).toBe(300);
+      expect(viewport.offsetHeight).toBe(height);
+    });
+
     it("should fit again in view mode while the view is still a fit", async () => {
       const { onViewportChange } = await renderDiagram(undefined, { editable: false });
       await waitForFit(onViewportChange);

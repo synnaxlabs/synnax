@@ -225,7 +225,6 @@ article table th p {
 
 @media (width <= 600px) and (hover: none) {
     .lyra-dialog__dialog {
-        top: 5rem;
-        transform: none;
+        --pluto-dialog-top: 5rem;
     }
 }

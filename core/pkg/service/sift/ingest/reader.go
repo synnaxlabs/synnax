@@ -32,6 +32,8 @@ type checkpoint struct {
 	always bool
 	// filled holds, by the id of each fill, the time before which all of it is sent.
 	filled map[uint64]telem.TimeStamp
+	// back holds the id of each move back that comes before the checkpoint.
+	back map[channel.Key]uint64
 }
 
 // reader reads samples for one attempt and hands them to the sender of the attempt. It
@@ -55,6 +57,8 @@ type reader struct {
 	fills []queuedFill
 	// filled is the filled of the next checkpoint.
 	filled map[uint64]telem.TimeStamp
+	// back is the back of the next checkpoint.
+	back map[channel.Key]uint64
 }
 
 // liveEnd is the alignment after a sample of a channel, on its clock.
@@ -77,6 +81,7 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		ends:     make(map[channel.Key]liveEnd),
 		last:     time.Now(),
 		filled:   make(map[uint64]telem.TimeStamp),
+		back:     make(map[channel.Key]uint64),
 	}
 }
 
@@ -218,6 +223,9 @@ func (r *reader) catchUpUntilShort(ctx context.Context) error {
 // catchUp sends the stored samples of every flow from the positions of its channels,
 // and queues the fills that precede those positions for the next checkpoint.
 func (r *reader) catchUp(ctx context.Context) error {
+	if err := r.moveBack(ctx); err != nil {
+		return err
+	}
 	ahead := r.takeFills()
 	for _, f := range r.engine.flows {
 		if err := r.sendStored(ctx, f, telem.TimeStampMax); err != nil {
@@ -277,8 +285,11 @@ func (r *reader) checkpoint(ctx context.Context, always bool) error {
 	if err != nil {
 		return err
 	}
+	back := r.back
+	r.back = make(map[channel.Key]uint64)
 	return r.emit(ctx, batch{checkpoint: &checkpoint{
 		filled: filled,
+		back:   back,
 		idle:   r.idle,
 		always: always,
 	}})

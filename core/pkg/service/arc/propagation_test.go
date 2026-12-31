@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -36,7 +36,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 		moduleV2 = "export func f() {t u8} i64 { return 2 }"
 		importer = "import pt_m\n\npt_trig -> pt_m.f() -> pt_out"
 	)
-	var root directory.Key
+	var root folder.Key
 	// resynced waits for actual to reach a state that a debounced resync writes. A
 	// loaded CI runner can take over a second to compile.
 	resynced := func(actual any) AsyncAssertion {
@@ -85,24 +85,24 @@ var _ = Describe("Change propagation", Ordered, func() {
 		})).To(Succeed())
 		return tsk.Key
 	}
-	createDirectory := func(
+	createFolder := func(
 		ctx SpecContext,
 		name string,
-		parent directory.Key,
-	) directory.Directory {
+		parent folder.Key,
+	) folder.Folder {
 		GinkgoHelper()
-		d := directory.Directory{Name: name}
+		d := folder.Folder{Name: name}
 		Expect(write(ctx, func(w arc.Writer) error {
-			return w.CreateDirectory(ctx, &d, parent)
+			return w.CreateFolder(ctx, &d, parent)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.DeleteDirectory(ctx, d.Key)
+				return w.DeleteFolder(ctx, d.Key)
 			})).To(Succeed())
 		})
 		return d
 	}
-	move := func(ctx SpecContext, a arc.Arc, to directory.Key) {
+	move := func(ctx SpecContext, a arc.Arc, to folder.Key) {
 		GinkgoHelper()
 		Expect(write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, to, a.ResourceID())
@@ -130,7 +130,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			root = rootDirectory(ctx, tx).Key
+			root = rootFolder(ctx, tx).Key
 			return nil
 		})).To(Succeed())
 	})
@@ -396,7 +396,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 		It("Should drift the importer when the module is moved", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "pt_lib", root)
+			d := createFolder(ctx, "pt_lib", root)
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			move(ctx, m, d.Key)
@@ -404,24 +404,24 @@ var _ = Describe("Change propagation", Ordered, func() {
 		})
 
 		It(
-			"Should drift the importer when a dispatch sets the module's directory",
+			"Should drift the importer when a dispatch sets the module's folder",
 			func(ctx SpecContext) {
-				d := createDirectory(ctx, "pt_lib", root)
+				d := createFolder(ctx, "pt_lib", root)
 				m, key := setup(ctx)
 				before := settledHash(ctx, key)
 				Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
-					arc.NewSetDirectoryAction(
-						arc.SetDirectoryPayload{Directory: d.Key},
+					arc.NewSetFolderAction(
+						arc.SetFolderPayload{Folder: d.Key},
 					),
 				})).To(Succeed())
 				resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 			},
 		)
 
-		It("Should drift the importer when the module's directory is renamed", func(
+		It("Should drift the importer when the module's folder is renamed", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "pt_lib", root)
+			d := createFolder(ctx, "pt_lib", root)
 			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
 			move(ctx, m, d.Key)
 			a := createArc(
@@ -433,7 +433,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameDirectory(ctx, d.Key, "pt_lib2")
+				return renameFolder(ctx, w, d.Key, "pt_lib2")
 			})).To(Succeed())
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
@@ -536,11 +536,11 @@ var _ = Describe("Change propagation", Ordered, func() {
 			}).Should(Equal(status.VariantError))
 		})
 
-		It("Should update the status of an importer in a directory", func(
+		It("Should update the status of an importer in a folder", func(
 			ctx SpecContext,
 		) {
-			lib := createDirectory(ctx, "pt_lib", root)
-			sub := createDirectory(ctx, "pt_sub", lib.Key)
+			lib := createFolder(ctx, "pt_lib", root)
+			sub := createFolder(ctx, "pt_sub", lib.Key)
 			inner := createArc(ctx, arc.TypeModule, "pt_inner", moduleV1)
 			move(ctx, inner, sub.Key)
 			m := createArc(
@@ -561,9 +561,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 		It("Should fail every module above a renamed export in a chain", func(
 			ctx SpecContext,
 		) {
-			l1 := createDirectory(ctx, "pt_l1", root)
-			l2 := createDirectory(ctx, "pt_l2", l1.Key)
-			l3 := createDirectory(ctx, "pt_l3", l2.Key)
+			l1 := createFolder(ctx, "pt_l1", root)
+			l2 := createFolder(ctx, "pt_l2", l1.Key)
+			l3 := createFolder(ctx, "pt_l3", l2.Key)
 			c := createArc(
 				ctx,
 				arc.TypeModule,
@@ -903,10 +903,10 @@ var _ = Describe("Change propagation", Ordered, func() {
 			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
 		})
 
-		It("Should republish an importer's diagnostics on a directory rename", func(
+		It("Should republish an importer's diagnostics on a folder rename", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "pt_lib", root)
+			d := createFolder(ctx, "pt_lib", root)
 			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
 			move(ctx, m, d.Key)
 			server := MustSucceed(svc.NewLSP(lspConfig))
@@ -921,7 +921,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			)
 			Expect(client.Diagnostics()).To(BeEmpty())
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameDirectory(ctx, d.Key, "pt_core")
+				return renameFolder(ctx, w, d.Key, "pt_core")
 			})).To(Succeed())
 			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
 		})

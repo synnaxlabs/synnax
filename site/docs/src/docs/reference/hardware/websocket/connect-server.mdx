@@ -69,7 +69,7 @@ task on the server starts, and closes the connection when the last task stops.
 from synnax import tls, websocket
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("websocket")
+rack = client.racks.retrieve_embedded("websocket")
 server = client.websocket.servers.create(
     websocket.server.Server(
         name="Telemetry feed",
@@ -87,7 +87,7 @@ The client does not test the connection.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("websocket");
 const server = await client.websocket.servers.create({
   name: "Telemetry feed",
   rack: rack.key,
