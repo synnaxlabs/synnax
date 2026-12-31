@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import fcntl
 import os
 import re
 import shutil
@@ -167,12 +168,38 @@ class TestStart:
         assert "'launch.py'" in script
 
 
+# A uv that installs one package and Python.
+SMALL_UV = """#!/bin/sh
+mkdir -p "$UV_PROJECT_ENVIRONMENT/bin" "$UV_PROJECT_ENVIRONMENT/lib"
+touch "$UV_PROJECT_ENVIRONMENT/bin/python" "$UV_PROJECT_ENVIRONMENT/lib/package"
+"""
+# Builds the environment, and dies as by a SIGKILL before the file operation with the
+# given number.
+KILLED_LAUNCH = """
+import os, sys
+from pathlib import Path
+import launch
+OPERATIONS = "open os.mkdir os.remove os.rmdir os.utime subprocess.Popen".split()
+home, left = Path(sys.argv[1]), int(sys.argv[2])
+def count(event, args):
+    global left
+    if event in OPERATIONS:
+        left -= 1
+        if left < 0:
+            os._exit(9)
+sys.addaudithook(count)
+launch.environment(home)
+"""
+
+
 class Uv:
-    """Stands in for uv and Python: records each command and the folder it syncs."""
+    """Stands in for uv and Python: records each command and the folder it syncs. A
+    sync raises fault when it is set."""
 
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
         self.synced: list[Path] = []
+        self.fault: BaseException | None = None
 
     def run(
         self, command: list[str], *, check: bool, env: dict[str, str] | None = None
@@ -180,6 +207,8 @@ class Uv:
         self.commands.append(command)
         if env is not None:
             self.synced.append(Path(env["UV_PROJECT_ENVIRONMENT"]))
+            if self.fault is not None:
+                raise self.fault
         return SimpleNamespace(returncode=3)
 
 
@@ -208,13 +237,112 @@ class TestEnvironment:
         assert len(uv.synced) == 2
 
     def test_should_keep_the_newest_environments(self, uv: Uv, tmp_path: Path) -> None:
-        for i in range(KEPT + 1):
+        for i in range(KEPT):
             (tmp_path / "uv.lock").write_text(str(i))
-            env = environment(tmp_path)
-            os.utime(env, (i, i))
+            os.utime(environment(tmp_path) / COMPLETE, (i, i))
+        # A start uses the oldest one again, so the second one is the oldest now.
+        (tmp_path / "uv.lock").write_text("0")
+        environment(tmp_path)
         (tmp_path / "uv.lock").write_text("new")
-        newest = environment(tmp_path)
-        assert set((tmp_path / "envs").iterdir()) == {newest, *uv.synced[-KEPT:]}
+        environment(tmp_path)
+        assert set((tmp_path / "envs").iterdir()) == {uv.synced[0], *uv.synced[2:]}
+
+    def test_should_not_mark_an_environment_that_a_cleanup_removes(
+        self, tmp_path: Path
+    ) -> None:
+        marker = tmp_path / "old" / COMPLETE
+        marker.parent.mkdir()
+
+        class Envs(type(tmp_path)):  # type: ignore[misc]
+            """Lists the marker just before the cleanup removes it."""
+
+            def glob(self, pattern: str) -> list[Path]:
+                return [marker]
+
+        assert launch.find(Envs(tmp_path), "old") is None
+        assert not marker.exists()
+
+    def test_should_leave_no_folder_when_uv_fails(self, uv: Uv, tmp_path: Path) -> None:
+        uv.fault = subprocess.CalledProcessError(2, "uv")
+        for _ in range(3):
+            with pytest.raises(subprocess.CalledProcessError):
+                environment(tmp_path)
+        assert len(uv.synced) == 3
+        assert list((tmp_path / "envs").iterdir()) == []
+
+    def test_should_remove_the_folders_of_killed_installs(
+        self, uv: Uv, tmp_path: Path
+    ) -> None:
+        for name in ("1-killed", "2-killed"):
+            (tmp_path / "envs" / name / "lib").mkdir(parents=True)
+        env = environment(tmp_path)
+        assert list((tmp_path / "envs").iterdir()) == [env]
+
+    def test_should_use_the_environment_that_another_start_built_meanwhile(
+        self, uv: Uv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        env = environment(tmp_path)
+        (env / COMPLETE).unlink()
+
+        def wait(file: object, operation: int) -> None:
+            assert operation == fcntl.LOCK_EX
+            (env / COMPLETE).touch()
+
+        monkeypatch.setattr(launch.fcntl, "flock", wait)
+        assert environment(tmp_path) == env
+        assert len(uv.synced) == 1
+
+    def test_should_hold_the_lock_during_an_install(
+        self, uv: Uv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        held = []
+
+        def run(*args: object, **kwargs: object) -> None:
+            with (tmp_path / "envs.lock").open("a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(True)
+
+        monkeypatch.setattr(launch.subprocess, "run", run)
+        environment(tmp_path)
+        assert held == [True]
+
+    def test_should_recover_from_a_kill_before_each_file_operation(
+        self, tmp_path: Path
+    ) -> None:
+        start = tmp_path / "start"
+        start.mkdir()
+        (start / "pyproject.toml").write_text("project")
+        (start / "uv").write_text(SMALL_UV)
+        (start / "uv").chmod(0o755)
+        locks = [str(i) for i in range(KEPT + 1)]
+        for i, lock in enumerate(locks[:-1]):
+            (start / "uv.lock").write_text(lock)
+            os.utime(environment(start) / COMPLETE, (i, i))
+        (start / "envs/killed/lib").mkdir(parents=True)
+        (start / "uv.lock").write_text(locks[-1])
+        operation = 0
+        while True:
+            home = tmp_path / str(operation)
+            shutil.copytree(start, home)
+            killed = subprocess.run(
+                [sys.executable, "-c", KILLED_LAUNCH, str(home), str(operation)],
+                env={**os.environ, "PYTHONPATH": str(FOLDER)},
+                check=False,
+            )
+            # Every version, since the undo of a deploy goes back to an older one.
+            for lock in reversed(locks):
+                (home / "uv.lock").write_text(lock)
+                env = environment(home)
+                assert (env / "bin/python").exists(), operation
+                assert (env / "lib/package").exists(), operation
+            assert all((e / COMPLETE).exists() for e in (home / "envs").iterdir())
+            if killed.returncode == 0:
+                break
+            assert killed.returncode == 9
+            operation += 1
+        assert operation > 10
 
 
 class TestMain:
@@ -226,9 +354,20 @@ class TestMain:
         argv = ["launch.py", "agent.py", "--secure"]
         windows = SimpleNamespace(platform="win32", argv=argv, exit=sys.exit)
         monkeypatch.setattr(launch, "sys", windows)
+        tries = []
+
+        def lock(descriptor: int, mode: int, size: int) -> None:
+            tries.append((mode, size))
+            if len(tries) == 1:
+                raise OSError("Resource deadlock avoided")
+
+        msvcrt = SimpleNamespace(LK_LOCK=1, locking=lock)
+        monkeypatch.setattr(launch, "msvcrt", msvcrt, raising=False)
         with pytest.raises(SystemExit) as exited:
             launch.main()
         assert exited.value.code == 3
+        # The first try ended while another start held the lock.
+        assert tries == [(1, 1), (1, 1)]
         assert uv.commands[0][0] == str(tmp_path / "uv.exe")
         python = str(uv.synced[0] / "Scripts" / "python.exe")
         assert uv.commands[1] == [python, "agent.py", "--secure"]

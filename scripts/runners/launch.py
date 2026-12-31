@@ -24,18 +24,54 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 # The file that marks an environment as complete.
 COMPLETE = "complete"
-# The newest environments that stay. Another service can still run in the last one, or
-# build the same one.
+# The complete environments that stay, those used last. Another service can still run in
+# the one before the newest.
 KEPT = 3
+
+
+@contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Holds the lock on path, which the system releases when this process dies."""
+    with path.open("a") as f:
+        if sys.platform == "win32":
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    # LK_LOCK waits for 10 seconds only.
+                    continue
+        else:
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def find(envs: Path, prefix: str) -> Path | None:
+    """A complete environment whose name starts with prefix, now the last one used."""
+    for marker in envs.glob(f"{prefix}*/{COMPLETE}"):
+        try:
+            # Not touch, which would mark an environment that a cleanup removes now.
+            os.utime(marker)
+        except FileNotFoundError:
+            continue
+        return marker.parent
+    return None
 
 
 def environment(directory: Path) -> Path:
     """The environment for the project files in directory, built first when no complete
-    one exists.
+    one exists. A stop at any point leaves a state that the next call repairs.
 
     :raises subprocess.CalledProcessError: when uv cannot build it.
     """
@@ -45,9 +81,32 @@ def environment(directory: Path) -> Path:
     prefix = hashlib.sha256(project).hexdigest()[:16] + "-"
     envs = directory / "envs"
     envs.mkdir(exist_ok=True)
-    for marker in envs.glob(f"{prefix}*/{COMPLETE}"):
-        return marker.parent
-    env = Path(tempfile.mkdtemp(prefix=prefix, dir=envs))
+    if env := find(envs, prefix):
+        return env
+    with locked(directory / "envs.lock"):
+        # Another service can have built it during the wait.
+        if env := find(envs, prefix):
+            return env
+        # Under the lock, nothing builds an environment that is not complete.
+        for partial in envs.iterdir():
+            if not (partial / COMPLETE).exists():
+                shutil.rmtree(partial, ignore_errors=True)
+        env = Path(tempfile.mkdtemp(prefix=prefix, dir=envs))
+        try:
+            build(directory, env)
+        except BaseException:
+            shutil.rmtree(env, ignore_errors=True)
+            raise
+        used = sorted(envs.glob(f"*/{COMPLETE}"), key=lambda m: m.stat().st_mtime)
+        for marker in used[:-KEPT]:
+            # First, so a stop during the removal leaves no complete environment.
+            marker.unlink()
+            shutil.rmtree(marker.parent, ignore_errors=True)
+        return env
+
+
+def build(directory: Path, env: Path) -> None:
+    """Installs the packages of the project in directory into env and marks it."""
     uv = directory / ("uv.exe" if sys.platform == "win32" else "uv")
     subprocess.run(
         [str(uv), "sync", "--project", str(directory), "--frozen", "--no-dev"],
@@ -58,11 +117,10 @@ def environment(directory: Path) -> Path:
         },
         check=True,
     )
+    if sys.platform != "win32":
+        # A power loss must not keep the marker and lose the packages.
+        os.sync()
     (env / COMPLETE).touch()
-    newest = sorted(envs.iterdir(), key=lambda e: e.stat().st_mtime, reverse=True)
-    for old in newest[KEPT:]:
-        shutil.rmtree(old, ignore_errors=True)
-    return env
 
 
 def main() -> None:
