@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, query, resource, type Synnax } from "@synnaxlabs/client";
+import { type access, query, type resource, type Synnax } from "@synnaxlabs/client";
 import type { destructor } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
@@ -177,14 +177,14 @@ export const useCreatable = (ids: resource.ID[]): resource.ID[] =>
   useResultFilter({ objects: ids, action: "create" }).data ?? [];
 
 /**
- * @returns the resources among the given ones that the user may not create, kept live
- * as the grants change. Empty until the grants load.
+ * @returns the resources among the given ones that the user can create, kept live as
+ * the grants change. Undefined while the grants load, and null when they cannot load.
  */
-export const useCreateDenied = (ids: resource.ID[]): resource.ID[] => {
-  const { data } = useResultFilter({ objects: ids, action: "create" });
-  if (data == null) return [];
-  const granted = new Set(data.map((id) => resource.idToString(id)));
-  return ids.filter((id) => !granted.has(resource.idToString(id)));
+export const useCreatableResult = (
+  ids: resource.ID[],
+): resource.ID[] | null | undefined => {
+  const { variant, data } = useResultFilter({ objects: ids, action: "create" });
+  return data ?? (variant === "loading" ? undefined : null);
 };
 
 export interface GrantedParams extends Omit<IsGrantedParams, "query"> {

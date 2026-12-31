@@ -9,6 +9,7 @@
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
 import {
+  AccessDeniedError,
   channel,
   control,
   DisconnectedError,
@@ -43,6 +44,12 @@ import { telem } from "@/telem/aether";
 export const statusZ = z.enum(["acquired", "released", "overridden", "failed"]);
 export type Status = z.infer<typeof statusZ>;
 
+export const rightsZ = z.object({
+  granted: channel.keyZ.array(),
+  denied: channel.keyZ.array(),
+});
+export interface Rights extends z.infer<typeof rightsZ> {}
+
 export const controllerStateZ = z.object({
   name: z.string(),
   authority: z.number().default(0),
@@ -50,9 +57,11 @@ export const controllerStateZ = z.object({
   source: xcontrol.referenceZ.optional(),
   status: statusZ.optional(),
   needsControlOf: channel.keyZ.array().default([]),
-  // The channels of needsControlOf that the user may not write. The Core refuses a
-  // whole writer for one of them, so the controller never opens a writer on them.
-  denied: channel.keyZ.array().default([]),
+  // Which channels of needsControlOf the user may write. The Core refuses a whole
+  // writer for one denied channel, so the controller opens none on it. A channel in
+  // neither list has no answer yet, and a request for it waits. Absent leaves each
+  // answer to the Core.
+  rights: rightsZ.optional(),
   // Bars the controller from writing or taking control on its own. It gives up any
   // control it holds. An explicit acquire is still honored, so a caller that sets this
   // owns what taking control means for its own state.
@@ -74,19 +83,10 @@ const ACQUIRE_FAILED = "Failed to acquire control";
 const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
-const COMMAND_FAILED = "Failed to command channel";
 
-const DENIED = "Your role cannot write to this channel. Ask an admin for access.";
-
-/** @returns the status for a command to a channel that the user may not write. */
-export const deniedStatus = (
-  name: string,
-): Pick<cstatus.Status, "variant" | "name" | "message" | "description"> => ({
-  variant: "warning",
-  name,
-  message: COMMAND_FAILED,
-  description: DENIED,
-});
+/** Why a request for a channel that the user may not write fails. */
+export const DENIED =
+  "Your role cannot write to this channel. Ask an admin for access.";
 
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
@@ -183,6 +183,8 @@ export class Controller
   private readonly commands = new Set<Promise<void>>();
   /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
   private readonly holdsObs = new observe.Observer<void>();
+  /** Notifies when the rights can have changed. */
+  private readonly rightsObs = new observe.Observer<void>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
 
@@ -211,6 +213,7 @@ export class Controller
     i.runAsync = status.useErrorHandler(ctx);
     i.telemCtx = telem.useChildContext(ctx, this, i.telemCtx);
     i.client = synnax.use(ctx);
+    this.rightsObs.notify();
     if (this.state.disabled && this.state.status === "acquired") this.release();
   }
 
@@ -220,6 +223,7 @@ export class Controller
   }
 
   override afterDelete(): void {
+    this.rightsObs.notify();
     this.release();
   }
 
@@ -285,8 +289,46 @@ export class Controller
 
   /** The channels that a writer of this controller opens on. */
   private get writable(): channel.Key[] {
-    const { needsControlOf, denied } = this.state;
-    return needsControlOf.filter((key) => !denied.includes(key));
+    return this.state.needsControlOf.filter((key) => !this.isDenied(key));
+  }
+
+  private isDenied(key: channel.Key): boolean {
+    return this.state.rights?.denied.includes(key) === true;
+  }
+
+  /**
+   * Waits until the view answers whether the user may write the channels. No answer
+   * comes for a channel that the controller does not need, or after it is deleted.
+   */
+  private async awaitRights(keys: channel.Key[]): Promise<void> {
+    const isUnknown = (): boolean => {
+      const { rights, needsControlOf } = this.state;
+      if (rights == null || this.deleted) return false;
+      return keys.some(
+        (key) =>
+          needsControlOf.includes(key) &&
+          !rights.granted.includes(key) &&
+          !rights.denied.includes(key),
+      );
+    };
+    if (!isUnknown()) return;
+    await new Promise<void>((resolve) => {
+      const stop = this.rightsObs.onChange(() => {
+        if (isUnknown()) return;
+        stop();
+        resolve();
+      });
+    });
+  }
+
+  /** @throws {AccessDeniedError} if the user may not write the channel. */
+  private async checkRight(key: channel.Key): Promise<void> {
+    const { rights, needsControlOf } = this.state;
+    // A command can come before the lookup that asks the view for the right.
+    if (rights != null && !needsControlOf.includes(key))
+      await this.doUpdateNeedsControlOf();
+    await this.awaitRights([key]);
+    if (this.isDenied(key)) throw new AccessDeniedError(DENIED);
   }
 
   /** Takes every channel that no writer holds with more authority. */
@@ -386,7 +428,10 @@ export class Controller
     if (client == null) throw new DisconnectedError("No Core connected");
     if (this.state.disabled) return;
     if (this.acquirePromise != null) await this.acquirePromise;
-    const keys = await existingKeys(client, channels);
+    const existing = await existingKeys(client, channels);
+    await this.awaitRights(existing);
+    const keys = existing.filter((key) => !this.isDenied(key));
+    if (keys.length === 0) throw new AccessDeniedError(DENIED);
     const [top] = (await this.othersOn(client, keys)).sort(
       (a, b) => b.authority - a.authority,
     );
@@ -460,8 +505,6 @@ export class Controller
     values: CommandValue[],
     units: string = "",
   ): Promise<void> {
-    if (this.state.denied.includes(key))
-      return this.internal.addStatus(deniedStatus(this.state.name));
     const command = this.claim(key).then(
       async () =>
         await this.withRetry(
@@ -483,6 +526,7 @@ export class Controller
    */
   private async claim(key: channel.Key): Promise<void> {
     const { client } = this.internal;
+    if (!this.state.disabled) await this.checkRight(key);
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
@@ -570,7 +614,10 @@ export class Controller
             ...missing.map((e) => e.message),
           ].join("\n"),
         });
+      await this.awaitRights(this.state.needsControlOf);
       const { writable } = this;
+      if (writable.length === 0 && this.state.needsControlOf.length > 0)
+        throw new AccessDeniedError(DENIED);
       if (writable.length === 0)
         return addStatus({
           variant: "warning",
@@ -786,7 +833,7 @@ export class SetChannelValue
       if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
       await this.controller.command(this.channel, values, this.props.units);
-    }, COMMAND_FAILED);
+    }, "Failed to command channel");
   }
 }
 

@@ -13,11 +13,14 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, screen, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PartItems } from "@/telem/control/menu/PartItems";
+import { Icon } from "@/telem/control/parts/Icon";
 import {
+  click,
   createControl,
   type TestControl,
   TestProvider,
@@ -34,7 +37,7 @@ describe("a role that may write one channel", () => {
   });
 
   /** Mounts a valve on channel 1, which the role may write, and a pump on channel 2. */
-  const mount = async () => {
+  const mount = async (ui?: ReactElement) => {
     const as = await createTestClientWithPolicy(client, [
       {
         name: "read",
@@ -49,7 +52,10 @@ describe("a role that may write one channel", () => {
     });
     const wrapper = ({ children }: PropsWithChildren): ReactElement => (
       <Synnax>
-        <TestProvider>{children}</TestProvider>
+        <TestProvider>
+          {children}
+          {ui}
+        </TestProvider>
       </Synnax>
     );
     const { result } = renderHook(
@@ -85,12 +91,45 @@ describe("a role that may write one channel", () => {
     expect(send).not.toHaveBeenCalled();
     expect(result.current.statuses).toContainEqual(
       expect.objectContaining({
-        variant: "warning",
+        variant: "error",
         name: "P-1",
         message: "Failed to command channel",
         description: "Your role cannot write to this channel. Ask an admin for access.",
       }),
     );
+  });
+
+  it("should say who has control of a part that it may not command, and offer no take", async () => {
+    await mount(
+      <>
+        <Icon part="valve" />
+        <Icon part="pump" />
+      </>,
+    );
+    await control.hold(
+      { channel: 1, key: "purge", name: "Purge" },
+      { channel: 2, key: "purge", name: "Purge" },
+    );
+    expect(
+      screen.getByRole("button", { name: "Purge has control. Click to take control." }),
+    ).toBeDefined();
+    await click(screen.getByRole("button", { name: "Purge has control." }));
+    expect(control.takes).toEqual([]);
+  });
+
+  it("should show the control items of only the part that it may command", async () => {
+    await mount(
+      <>
+        <div data-testid="valve">
+          <PartItems part="valve" />
+        </div>
+        <div data-testid="pump">
+          <PartItems part="pump" />
+        </div>
+      </>,
+    );
+    expect(within(screen.getByTestId("valve")).getByText("Take control")).toBeDefined();
+    expect(screen.getByTestId("pump").childElementCount).toBe(0);
   });
 
   it("should take control of only the channel it may write", async () => {

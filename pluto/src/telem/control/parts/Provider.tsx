@@ -117,10 +117,10 @@ export interface UseActionsReturn {
 /** @returns what takes and returns control of parts of the view. */
 export const useActions = (): UseActionsReturn => {
   const store = use(Context);
-  const { disabled, denied, takeChannels, returnChannels } = useContext();
+  const { disabled, rights, takeChannels, returnChannels } = useContext();
   const channelsOf = (parts: string[]): channel.Key[] => store?.channelsOf(parts) ?? [];
   const writable = (parts: string[]): channel.Key[] =>
-    channelsOf(parts).filter((key) => !denied.includes(key));
+    channelsOf(parts).filter((key) => !rights.denied.includes(key));
   return {
     disabled: disabled || store == null,
     isDenied: (parts) => channelsOf(parts).length > 0 && writable(parts).length === 0,
@@ -164,7 +164,12 @@ export const usePart = (
     (send) =>
     (...args) => {
       if (isDenied([key])) {
-        addStatus(control.deniedStatus(name));
+        addStatus({
+          variant: "error",
+          name,
+          message: "Failed to command channel",
+          description: control.DENIED,
+        });
         return false;
       }
       if (store?.isBlocked(key) === true) {

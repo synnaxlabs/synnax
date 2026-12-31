@@ -1185,7 +1185,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       const command = commandOn(controller, ch.key);
       const deniedCommand = commandOn(controller, other.key);
       await expect.poll(() => controller.state.needsControlOf).toHaveLength(2);
-      setState({ denied: [other.key] });
+      setState({ rights: { granted: [ch.key], denied: [other.key] } });
       return { ...mounted, ch, other, command, deniedCommand };
     };
 
@@ -1199,16 +1199,41 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     it("should say why it sends no command to the other channel", async () => {
       const { other, deniedCommand, status, statuses } = await setupRole();
       deniedCommand.set(1);
-      await expect
-        .poll(statuses)
-        .toContainEqual(
-          text(
-            "Failed to command channel",
-            "Your role cannot write to this channel. Ask an admin for access.",
-          ),
-        );
+      await expect.poll(statuses).toContainEqual(
+        expect.objectContaining({
+          message: "Failed to command channel",
+          description: control.DENIED,
+        }),
+      );
       expect(await valuesOf(other.key)).toEqual([]);
       expect(status()).not.toEqual("acquired");
+    });
+
+    it("should refuse to take only a channel that the user may not write", async () => {
+      const { other, controller, status, statuses } = await setupRole();
+      controller.takeChannels({ channels: [other.key] });
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Failed to take control", control.DENIED));
+      expect(status()).not.toEqual("acquired");
+    });
+
+    it("should refuse to acquire when the user may write no channel", async () => {
+      const { ch, other, controller, setState, status, statuses } = await setupRole();
+      setState({ rights: { granted: [], denied: [ch.key, other.key] } });
+      controller.acquire();
+      await expect
+        .poll(statuses)
+        .toContainEqual(text("Failed to acquire control", control.DENIED));
+      expect(status()).toEqual("failed");
+    });
+
+    it("should stop waiting for the rights when it is deleted", async () => {
+      const { ch, other, command, handle, setState } = await setupRole();
+      setState({ rights: { granted: [], denied: [other.key] } });
+      command.set(1);
+      handle.deleteChild(CONTROLLER_KEY);
+      await expect.poll(async () => await valuesOf(ch.key)).toEqual([1]);
     });
 
     it("should close the writer with the last channel that the user may write", async () => {
