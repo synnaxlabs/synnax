@@ -24,7 +24,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
-import { z } from "zod";
+import * as z from "zod";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
@@ -157,6 +157,35 @@ const pickType = async (from: string, to: string): Promise<void> => {
 
 const RUNNING_NOTE =
   "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
+
+/**
+ * Creates a copy of a channel of another Core. Only a linked Core makes copies, so the
+ * client has no call for it.
+ */
+const createCopy = async (
+  client: Synnax,
+  field: "transport" = "transport",
+): Promise<channel.Key> => {
+  const { channels } = await client[field].unary.send(
+    "/channel/create",
+    {
+      channels: [
+        {
+          name: uniqueName("copy"),
+          dataType: DataType.FLOAT32,
+          origin: { core: crypto.randomUUID(), channel: 7 },
+        },
+      ],
+      retrieveIfNameExists: false,
+    },
+    z.object({
+      channels: z.record(z.string(), z.unknown()).array(),
+      retrieveIfNameExists: z.boolean(),
+    }),
+    z.object({ channels: z.object({ key: channel.keyZ }).array() }),
+  );
+  return channels[0].key;
+};
 
 describe("Channel.Overview", () => {
   describe("sources", () => {
@@ -751,26 +780,7 @@ describe("Channel.Overview", () => {
     });
 
     it("should only label the samples of a copy, whose origin sets its unit", async () => {
-      // Only a linked Core makes copies, so the client has no call for it.
-      const { channels } = await client.transport.unary.send(
-        "/channel/create",
-        {
-          channels: [
-            {
-              name: uniqueName("copy"),
-              dataType: DataType.FLOAT32,
-              origin: { core: crypto.randomUUID(), channel: 7 },
-            },
-          ],
-          retrieveIfNameExists: false,
-        },
-        z.object({
-          channels: z.record(z.string(), z.unknown()).array(),
-          retrieveIfNameExists: z.boolean(),
-        }),
-        z.object({ channels: z.object({ key: channel.keyZ }).array() }),
-      );
-      const [{ key }] = channels;
+      const key = await createCopy(client);
       await renderOverview(key);
       await fill(await findUnit(), "psi");
       await screen.findByText(
