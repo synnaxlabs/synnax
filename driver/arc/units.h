@@ -90,7 +90,8 @@ inline void name_units(
         const auto unit = common::written_unit_of(ch);
         // The entry of key 0 stays when it loses its text. A channel that never had one
         // is not named, so that the Core refuses a first unit while the writer is open.
-        const bool lost = !unit.first_text.empty() && ch.units->contains(0);
+        const bool lost = !unit.first_text.empty() && ch.units.has_value() &&
+                          ch.units->contains(0);
         if (unit.key != 0 || lost) cfg.units.try_emplace(ch.key, unit);
     }
     common::name_units(cfg, channels);

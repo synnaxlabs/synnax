@@ -7039,7 +7039,8 @@ TEST_F(OutageTest, KeepsWholeNumbersBesideTheUnitOfTheProgram) {
                    *x::unit::find("bar"),
                    *x::unit::find("psi")
         )
-                   ->series(sent);
+                   .value()
+                   .series(sent);
     sent.unit_key = streamed.key;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {

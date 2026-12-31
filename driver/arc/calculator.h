@@ -783,9 +783,10 @@ private:
     void convert_results(x::telem::Frame &frame) const {
         for (const auto &m: this->modules) {
             if (!m.read_in.has_value()) continue;
+            const auto &read_in = m.read_in.value();
             for (size_t i = 0; i < frame.size(); i++)
                 if (frame.channels->at(i) == m.channel)
-                    (void) m.read_in->convert_unit(frame.series->at(i));
+                    (void) read_in.convert_unit(frame.series->at(i));
         }
     }
 
