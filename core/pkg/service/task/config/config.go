@@ -166,10 +166,10 @@ type Hooks struct {
 	// OnRewrite runs in the transaction of each delete or retarget that rewrites a
 	// record. An error from it fails the delete or retarget.
 	OnRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
-	// OnTargetSet runs in the transaction of each write that sets a record of one of
-	// HashedTables that a record depends on, as the OnTargetSet of gorp.TableConfig
-	// defines it. It runs once for each record that the write sets, so it can run more
-	// than once in one write. An error from it fails the write.
+	// OnTargetSet runs in the transaction of each write that sets a channel, or a
+	// record of one of HashedTables, that a record depends on, as the OnTargetSet of
+	// gorp.TableConfig defines it. It runs once for each record that the write sets, so
+	// it can run more than once in one write. An error from it fails the write.
 	OnTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 }
 
@@ -508,11 +508,13 @@ func OpenService[T any, E entry[T]](
 	}
 	onTargetSet := make(
 		map[string]func(context.Context, gorp.Tx, E) error,
-		len(cfg.HashedTables),
+		len(cfg.HashedTables)+1,
 	)
 	for _, table := range cfg.HashedTables {
 		onTargetSet[table] = s.targetSet
 	}
+	// The hash of a task covers the data type of each channel that its config uses.
+	onTargetSet[string(resource.TypeChannel)] = s.targetSet
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, E]{
 		DB:   cfg.DB,
 		Name: TableName(cfg.Type),

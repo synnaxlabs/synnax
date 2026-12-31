@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
@@ -42,6 +43,7 @@ type Writer struct {
 	racks      rack.Writer
 	guardRack  gorp.GuardFunc[rack.Key, *rack.Rack]
 	rackOf     func(context.Context, gorp.Tx, gorp.Target) (rack.Key, bool, error)
+	channels   *channel.Service
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -327,7 +329,7 @@ func (w Writer) editConfig(
 	if err = rec.Write(ctx, w.tx); err != nil {
 		return nil, configError(err)
 	}
-	if t.ConfigHash, err = store.Hash(ctx, w.tx, t.Key); err != nil {
+	if t.ConfigHash, err = w.hashConfig(ctx, store, *t); err != nil {
 		return nil, err
 	}
 	if _, err = w.reportFit(ctx, *t, store); err != nil {
@@ -426,7 +428,7 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	if err != nil {
 		return err
 	}
-	if t.ConfigHash, err = store.Hash(ctx, w.tx, key); err != nil {
+	if t.ConfigHash, err = w.hashConfig(ctx, store, t); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
@@ -596,12 +598,57 @@ func (w Writer) storeHash(
 	store config.Store,
 	t *Task,
 ) (bool, error) {
-	hash, err := store.Hash(ctx, w.tx, t.Key)
+	hash, err := w.hashConfig(ctx, store, *t)
 	if err != nil || hash == t.ConfigHash {
 		return false, err
 	}
 	t.ConfigHash = hash
 	return true, w.writeRow(ctx, *t)
+}
+
+// hashConfig returns the hash of the stored config of t: the hash of store, and the
+// data type of each channel that the config uses. The Driver reads the data types when
+// it starts a task, so the task needs a deploy after one of them changes.
+func (w Writer) hashConfig(
+	ctx context.Context,
+	store config.Store,
+	t Task,
+) (string, error) {
+	base, err := store.Hash(ctx, w.tx, t.Key)
+	if err != nil || w.channels == nil {
+		return base, err
+	}
+	links, err := gorp.LinksOf(ctx, w.tx, gorp.Target{
+		Table: config.TableName(t.Type),
+		Key:   gorp.FormatKey(t.Key),
+	})
+	if err != nil {
+		return "", err
+	}
+	used := make(set.Set[channel.Key])
+	for _, l := range links {
+		if l.Kind != gorp.Use || l.Target.Table != string(resource.TypeChannel) {
+			continue
+		}
+		key, err := channel.ParseKey(l.Target.Key)
+		if err != nil {
+			return "", err
+		}
+		used.Add(key)
+	}
+	if len(used) == 0 {
+		return base, nil
+	}
+	types, err := config.ChannelTypes(ctx, w.tx, w.channels, used)
+	if err != nil {
+		return "", err
+	}
+	h := content.NewHash()
+	h.String(base)
+	for _, key := range slices.Sorted(maps.Keys(types)) {
+		h.String(string(types[key]))
+	}
+	return h.Sum(), nil
 }
 
 func (w Writer) writeRow(ctx context.Context, row Task) error {
