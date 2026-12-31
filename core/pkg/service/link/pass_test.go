@@ -415,7 +415,7 @@ var _ = Describe("Pass", func() {
 			res := MustSucceed(http.DefaultTransport.RoundTrip(
 				newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"),
 			))
-			DeferCleanup(res.Body.Close)
+			defer func() { Expect(res.Body.Close()).To(Succeed()) }()
 			first := make([]byte, len("first "))
 			MustSucceed(io.ReadFull(res.Body, first))
 			close(release)
