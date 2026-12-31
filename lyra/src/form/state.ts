@@ -20,7 +20,7 @@ import type { z } from "zod";
 import { $ZodAsyncError } from "zod/v4/core";
 
 import type { Entry, Store } from "@/form/store";
-import type { Status } from "@/status";
+import { Status } from "@/status";
 
 /**
  * @returns parse params that word each issue whose schema gives no message as a
@@ -37,7 +37,7 @@ const PARSE_PARAMS = wordIssues();
 
 export interface FieldState<V = unknown> {
   value: V;
-  status: Status.Crude;
+  status: Status.Status;
   touched: boolean;
   /** Whether the schema refuses the field emptied: "" for text, [] for a list. */
   required: boolean;
@@ -121,7 +121,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
   private store: Store<z.infer<Z>>;
   initialValues: z.infer<Z>;
 
-  private readonly statuses: Map<string, Status.Crude>;
+  private readonly statuses: Map<string, Status.Status>;
   /** Paths whose status came from `setStatus`, which validation never removes. */
   private readonly external: Set<string>;
   private readonly touched: Set<string>;
@@ -387,7 +387,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
    */
   setStatus(path: string, status: Status.Crude) {
     this.catchUp();
-    this.statuses.set(path, { ...status, key: path });
+    this.statuses.set(path, Status.create({ ...status, key: path }));
     this.external.add(path);
     this.markStale(path);
   }
@@ -561,7 +561,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       this.external.delete(path);
       const prev = this.statuses.get(path);
       if (prev?.variant === status.variant && prev.message === status.message) return;
-      this.statuses.set(path, status);
+      this.statuses.set(path, Status.create(status));
       this.markStale(path);
     });
     return success;
@@ -579,7 +579,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     return this.touched.size > 0;
   }
 
-  getStatuses(): Status.Crude[] {
+  getStatuses(): Status.Status[] {
     this.catchUp();
     return Array.from(this.statuses.values()).filter(
       (status) => status.variant !== "success",
@@ -620,11 +620,9 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       if (optional) return null;
       throw new Error(`Field ${path} is not in the form`);
     }
-    const status = map.getOrInsert(this.statuses, path, (): Status.Crude => ({
-      key: path,
-      variant: "success",
-      message: "",
-    }));
+    const status = map.getOrInsert(this.statuses, path, () =>
+      Status.create({ key: path, variant: "success", message: "" }),
+    );
     const touched = this.touched.has(path);
     const draft = this.draftOf(path, value);
     // A field whose state did not change keeps its object, so it does not re-render.

@@ -845,7 +845,7 @@ describe("Form", () => {
         });
         result.current.ctx.setStatus(path.name, { variant: "error", message: "Taken" });
       });
-      expect(result.current.statuses).toEqual([
+      expect(result.current.statuses).toMatchObject([
         { key: "nested.ssn", variant: "error", message: "SSN is taken" },
       ]);
     });
@@ -863,7 +863,7 @@ describe("Form", () => {
         });
       });
       act(() => result.current.ctx.clearStatus(path.nested.ssn));
-      expect(result.current.statuses).toEqual([
+      expect(result.current.statuses).toMatchObject([
         { key: "nested.ein", variant: "error", message: "B" },
       ]);
     });
