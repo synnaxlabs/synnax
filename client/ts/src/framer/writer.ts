@@ -31,6 +31,7 @@ import {
 import { WSWriterCodec } from "@/framer/codec";
 import { type CrudeFrame, frameZ } from "@/framer/frame";
 import { WriterCommand } from "@/framer/types.gen";
+import { util } from "@/util";
 
 /** Whether a writer persists its samples, streams them to subscribers, or both. */
 export enum WriterMode {
@@ -207,7 +208,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
-      channel.payloadZ.transform((p) => p.key),
+      channel.payloadZ.transform((p) => util.keyOf("channel", p)),
       z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,

@@ -35,8 +35,6 @@ type BranchContext struct {
 	// PlainLoopback is true when Lis accepts the connections that a Core that serves
 	// TLS takes without it: see the PlainLoopback of Listener.
 	PlainLoopback bool
-	// Debug is a flag to enable debugging endpoints and utilities.
-	Debug bool
 	// FaultGuard checks each panic that the branch recovers from a request handler.
 	FaultGuard fault.Guard
 }

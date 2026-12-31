@@ -754,7 +754,7 @@ class Client:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
-            rack = self._racks.retrieve_embedded_rack(prefix).key
+            rack = self._racks.retrieve_embedded(prefix).key
         pld.rack = rack
         return pld
 
