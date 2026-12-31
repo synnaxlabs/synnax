@@ -1376,6 +1376,13 @@ func open(
 	release := context.AfterFunc(ctx, func() { time.AfterFunc(stateTimeout, end) })
 	disconnect = func() {
 		release()
+		select {
+		case <-client.ended:
+			// The last message may not have left, and the broker drops the last will of
+			// a client that leaves cleanly.
+			nc.close()
+		default:
+		}
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
 		client.end()

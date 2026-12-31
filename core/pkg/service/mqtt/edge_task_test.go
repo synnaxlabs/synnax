@@ -280,6 +280,7 @@ var _ = Describe("Edge task", func() {
 				block(ctx)
 				editBroker(ctx, dev, "keep_alive", 20*telem.Second)
 				Eventually(host.births, 5*time.Second).Should(HaveLen(2))
+				Expect(host.deaths()).To(HaveLen(1))
 				Expect(stall.stalled.Load()).To(BeTrue())
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},
@@ -294,6 +295,7 @@ var _ = Describe("Edge task", func() {
 				stopped := make(chan error, 1)
 				go func() { stopped <- configured.Stop(ctx) }()
 				Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+				Eventually(host.deaths).Should(HaveLen(1))
 				Expect(stall.stalled.Load()).To(BeTrue())
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},

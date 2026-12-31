@@ -142,6 +142,9 @@ var _ = Describe("Sparkplug B host session", func() {
 				stopped := make(chan error, 1)
 				go func() { stopped <- configured.Stop(ctx) }()
 				Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+				// The last will carries the message that the client blocked.
+				Eventually(func() bool { return retainedState().Online }).
+					Should(BeFalse())
 				Expect(stall.stalled.Load()).To(BeTrue())
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},
