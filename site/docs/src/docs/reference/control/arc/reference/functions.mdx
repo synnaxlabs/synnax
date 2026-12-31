@@ -96,7 +96,7 @@ A function with an unnamed output must return on all paths. A `return` at the en
 body counts, and so does an `if` with an `else` in which each branch returns. A `return`
 in a `for` does not count:
 
-```arc
+```arc error="E3007"
 func is_high() {v f64} u8 {
     if v > 500.0 {
         return 1

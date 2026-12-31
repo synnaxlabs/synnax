@@ -158,10 +158,12 @@ arc_go_module: &arc_go_module
   - arc/go/**
   - scripts/install_antlr4.sh
 
-# The Arc tests compile every .arc file in the repository.
+# The Arc tests compile every .arc file in the repository, and the Arc examples of the
+# docs pages.
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  - site/docs/src/docs/**/*.mdx
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
   # The host function specs share a list with arc_cpp.
