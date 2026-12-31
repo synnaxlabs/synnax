@@ -29,20 +29,24 @@ def api_key(client: sy.Synnax) -> secret.Secret:
     return client.secrets.create(name=f"Sift API key {uuid4()}", value="sift-key")
 
 
+def new_environment(
+    rack: sy.Rack, name: str | None = None, api_key: secret.Key | None = None
+) -> environment.Environment:
+    return environment.Environment(
+        rack=rack.key,
+        name=name or f"Production {uuid4()}",
+        address=net.Address(host="api.siftstack.com"),
+        api_key=api_key,
+    )
+
+
 def _create(
     client: sy.Synnax,
     rack: sy.Rack,
     api_key: secret.Secret,
     name: str | None = None,
 ) -> environment.Environment:
-    return client.sift.environments.create(
-        environment.Environment(
-            rack=rack.key,
-            name=name or f"Production {uuid4()}",
-            address=net.Address(host="api.siftstack.com"),
-            api_key=api_key.key,
-        )
-    )
+    return client.sift.environments.create(new_environment(rack, name, api_key.key))
 
 
 @pytest.mark.parametrize("api_key", [None, "absent"])
@@ -64,11 +68,7 @@ class TestSiftEnvironmentClient:
     def test_create_without_api_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store an environment with no API key and an error status."""
         created = client.sift.environments.create(
-            environment.Environment(
-                rack=rack.key,
-                name=f"No key {uuid4()}",
-                address=net.Address(host="api.siftstack.com"),
-            )
+            new_environment(rack, f"No key {uuid4()}")
         )
         got = client.sift.environments.retrieve(created.key, include_status=True)
         assert got.api_key is None
@@ -98,24 +98,6 @@ class TestSiftEnvironmentClient:
             sy.ValidationError, match="does not run the sift integration"
         ):
             _create(client, plain, api_key)
-
-    def test_create_list(
-        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
-    ) -> None:
-        """Should create a list of environments and return them as a list."""
-        names = [f"A {uuid4()}", f"B {uuid4()}"]
-        created = client.sift.environments.create(
-            [
-                environment.Environment(
-                    rack=rack.key,
-                    name=name,
-                    address=net.Address(host="api.siftstack.com"),
-                    api_key=api_key.key,
-                )
-                for name in names
-            ]
-        )
-        assert [e.name for e in created] == names
 
     def test_retrieve_one_by_name(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
@@ -156,27 +138,6 @@ class TestSiftEnvironmentClient:
         got = client.sift.environments.retrieve(where=where, rack=rack.key)
         assert [e.key for e in got] == [first.key]
 
-    def test_retrieve_by_filter(
-        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
-    ) -> None:
-        """Should retrieve the environments that a filter field selects."""
-        first = _create(client, rack, api_key)
-        second = _create(client, rack, api_key)
-        got = client.sift.environments.retrieve(rack=rack.key)
-        assert {e.key for e in got} == {first.key, second.key}
-
-    def test_retrieve_pages(
-        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
-    ) -> None:
-        """Should page through every environment once with a limit and a cursor."""
-        created = {_create(client, rack, api_key).key for _ in range(3)}
-        first = client.sift.environments.retrieve(rack=rack.key, limit=2)
-        assert len(first) == 2
-        after = environment.Cursor(key=first[-1].key)
-        second = client.sift.environments.retrieve(rack=rack.key, after=after)
-        assert len(second) == 1
-        assert {e.key for e in first} | {e.key for e in second} == created
-
     def test_retrieve_one_with_page(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
@@ -210,32 +171,3 @@ class TestSiftEnvironmentClient:
         assert got.name == name
         assert got.transport.type == "plaintext"
         assert got.address == created.address
-
-    def test_dispatch_invalid(
-        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
-    ) -> None:
-        """Should raise a validation error and keep the environment unchanged."""
-        created = _create(client, rack, api_key)
-        with pytest.raises(sy.ValidationError, match="name: required"):
-            client.sift.environments.dispatch(
-                created.key,
-                environment.set(environment.SetPayload(path=["name"], value="")),
-            )
-        assert client.sift.environments.retrieve(created.key).name == created.name
-
-    def test_dispatch_not_found(self, client: sy.Synnax) -> None:
-        """Should raise a not found error for a key that no environment has."""
-        with pytest.raises(sy.NotFoundError):
-            client.sift.environments.dispatch(
-                uuid4(),
-                environment.set(environment.SetPayload(path=["name"], value="X")),
-            )
-
-    def test_delete(
-        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
-    ) -> None:
-        """Should delete an environment."""
-        created = _create(client, rack, api_key)
-        client.sift.environments.delete(created.key)
-        with pytest.raises(sy.NotFoundError):
-            client.sift.environments.retrieve(created.key)

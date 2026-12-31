@@ -46,7 +46,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		op, ok := cat.For(dataType)
 		if !ok {
 			return nil, errors.Newf(
-				"%s does not support data type %s",
+				"the operator %s does not support data type %s",
 				cfg.Node.Type,
 				dataType,
 			)

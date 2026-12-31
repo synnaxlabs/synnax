@@ -36,6 +36,12 @@
             border-radius: var(--pluto-border-radius);
         }
 
+        /* Each symbol is laid out inside the viewport. A height that follows the pane
+           lays out every symbol again in each frame of a resize. */
+        .react-flow__viewport {
+            height: 0;
+        }
+
         /* React Flow focuses the pane on Escape; suppress the default focus ring. */
         .react-flow__pane:focus,
         .react-flow__pane:focus-visible {

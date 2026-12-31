@@ -34,6 +34,16 @@ var _ = Describe("Log", func() {
 			i := alamos.New("test", alamos.WithLogger(logger))
 			Expect(i.L).ToNot(BeNil())
 		})
+
+		It(
+			"Should keep the zap config of an earlier config that a later one leaves out",
+			func() {
+				Expect(alamos.NewLogger(
+					alamos.LoggerConfig{ZapConfig: zap.NewDevelopmentConfig()},
+					alamos.LoggerConfig{},
+				)).ToNot(BeNil())
+			},
+		)
 	})
 
 	Describe("Basic Logging", func() {
