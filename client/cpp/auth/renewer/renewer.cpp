@@ -22,7 +22,7 @@ x::telem::TimeSpan until_due(
     const x::telem::Timestamp now,
     const x::telem::TimeSpan clock_skew
 ) {
-    const auto lifetime = key.expires - key.created;
+    const auto lifetime = key.expires - key.rotated;
     return key.expires - lifetime * lead - (now - clock_skew);
 }
 

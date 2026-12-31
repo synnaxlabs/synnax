@@ -175,17 +175,29 @@ x::errors::Error log_in(const std::string &token) {
 /// @brief it should wait until the lead by the clock of the Core, also when the clock
 /// of this host differs.
 TEST(RenewerTest, WaitsByTheClockOfTheCore) {
-    const auto created = x::telem::Timestamp(1700000000 * x::telem::SECOND);
+    const auto rotated = x::telem::Timestamp(1700000000 * x::telem::SECOND);
     const apikey::APIKey key{
-        .created = created,
-        .expires = created + 100 * x::telem::SECOND,
+        .expires = rotated + 100 * x::telem::SECOND,
+        .rotated = rotated,
     };
     const auto wait = [&](const x::telem::TimeSpan &skew) {
-        return until_due(key, 0.2, created + 10 * x::telem::SECOND + skew, skew);
+        return until_due(key, 0.2, rotated + 10 * x::telem::SECOND + skew, skew);
     };
     ASSERT_EQ(wait(x::telem::TimeSpan(0)), 70 * x::telem::SECOND);
     ASSERT_EQ(wait(x::telem::HOUR), 70 * x::telem::SECOND);
     ASSERT_EQ(wait(x::telem::TimeSpan(0) - x::telem::HOUR), 70 * x::telem::SECOND);
+}
+
+/// @brief it should measure the lifetime from the last rotation, not from the creation.
+TEST(RenewerTest, MeasuresLifetimeFromTheRotation) {
+    const auto rotated = x::telem::Timestamp(1700000000 * x::telem::SECOND);
+    const apikey::APIKey key{
+        .created = rotated - 1000 * x::telem::SECOND,
+        .expires = rotated + 100 * x::telem::SECOND,
+        .rotated = rotated,
+    };
+    const auto wait = until_due(key, 0.2, rotated, x::telem::TimeSpan(0));
+    ASSERT_EQ(wait, 80 * x::telem::SECOND);
 }
 
 /// @brief it should refuse settings that would make it retry or rotate with no wait.
