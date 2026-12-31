@@ -72,6 +72,12 @@ Tombstone struct {
             a channel deleted from a group or from the top of the Global tier.
         """
     }
+    labeled bool         {
+        @doc value """
+            is true when the deleted channel had a unit. The unit on a display that
+            holds the channel is then a real one, not only text.
+        """
+    }
 
     @cpp omit
     @doc value  """

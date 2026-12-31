@@ -834,6 +834,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return svc.NewWriter(tx).SyncKinds(ctx, key)
 			})
 		},
+		// No writer with units, no heal, and no API call runs before the schematics,
+		// the tables, and the line plots are open.
+		UnitsLabeled: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			labels map[channel.Key]channel.UnitLabel,
+			keep func(holder gorp.Target) bool,
+		) error {
+			return gorp.Derive(tx, func() error {
+				return adoptUnits(
+					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot,
+				)
+			})
+		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
@@ -1494,6 +1508,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1575,6 +1590,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}
@@ -2137,6 +2153,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newUnitMigration(l.Channel, l.Schematic, l.Table),
 			newDuplicateNameMigration(
 				l.Status,
 				l.Project,

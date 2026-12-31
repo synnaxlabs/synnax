@@ -340,7 +340,8 @@ error in it, which the links of its last good compile can miss.
 - **A plot axis** gets the unit that it draws in, which is that of its first channel
   (§3.7). A change of another channel of the axis writes nothing, and that line
   converts. An axis also gets its unit when a person types a limit or adds a rule, so
-  the limit means the same after its first channel is removed.
+  the limit means the same after its first channel is removed. A limit from before its
+  channel had a unit takes the first one here, in phase 7.
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
@@ -375,7 +376,9 @@ error in it, which the links of its last good compile can miss.
   many records keep psi.
 - **Access**: The person needs update on the channel and on each record that gets a
   unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
-  change and names the record.
+  change and names the record. A label (§3.7) follows the same rule. A writer that names
+  the first unit of a channel needs only the right to write, since a screen must never
+  stop data, and the Core then changes only the text beside each number.
 - **Scripts**: The Core cannot see a number in a Python script. An open stream keeps its
   unit, and the next open gets the new one unless the script names a unit. The docs say
   this.
@@ -409,30 +412,37 @@ can edit it can change it. A pick changes only that readout, cell, or axis.
 
 - **Schematics and tables**: The unit changes in edit mode, in the properties or the
   context menu. In view mode it is plain text. A setpoint follows the same rule, and
-  sends its command in the unit that its writer named at its open. It sends nothing when
-  its unit cannot convert to that one, and says why. Open: a readout in another unit
-  than its channel always shows its unit, also in a cell or beside a sparkline where a
-  narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default it does.
+  sends its command in the unit that its writer named at its open. When its own unit
+  cannot convert to that one, it shows and sends in that one. Open: a readout in another
+  unit than its channel always shows its unit, also in a cell or beside a sparkline
+  where a narrow readout leaves it out today (`docs/agents/ux/symbols.md`); by default
+  it does.
 - **Plots**: A plot has no edit mode, so a person who can edit it clicks the unit on the
   axis.
 - **Two units on one axis**: The lines draw in the axis unit, which starts as the unit
   of its first channel. A line of another kind or with no unit draws its own number, and
   the axis says so.
 - **What a screen converts from**: The unit that its stream or read opened in, never the
-  one on the channel record. The record can change first, and 50 psi would show as 50
-  bar until the new stream answers.
+  current one of the channel. The record can change first, and 50 psi would show as 50
+  bar until the new stream answers. The key of that unit comes with the samples, and its
+  text comes from the record. So a corrected label (§3.4) converts nothing, also on a
+  virtual channel, whose samples no read brings again.
 
 A symbol can say bar today on a channel that a person then labels psi. Its typed unit is
 only a suffix, so its number, its redline, and the command of a setpoint are all in psi.
-A conversion to bar would move the redline and the command. So when a channel gets a
-unit and no entry of `units` had text before, the Core writes that unit into each symbol
-and cell whose typed unit would convert. After psi, no unit, and then bar, it does not:
-the psi of a symbol is then a unit, and its redline at 800 stays 800 psi. No number,
-redline, or command changes, and a label fix (§3.4) corrects both when the channel had
-the wrong label. `Rule.units` of a plot is the same kind of suffix, beside a position
-that is in the unit of its axis. It gets the unit of the axis in the same way, and
-follows it from then on. Phase 5 does this once for each channel that has a unit by
-then, and an import does it for a file from before phase 5.
+A conversion to bar would move the redline and the command, and a typed V would refuse
+both, because V does not convert to psi. So when a channel gets a unit while no entry of
+`units` has text, the Core writes that unit into each symbol and cell whose typed unit
+would convert or refuse the numbers. It keeps a typed unit in which each number stays
+the same, such as psi for psig or hPa for mbar, and text that names no unit. A control
+follows its command channel before its state channel, since a wrong command is worse
+than a wrong number. After psi, no unit, and then bar, the Core writes nothing: the psi
+of a symbol is then a unit, and its redline at 800 stays 800 psi. No number, redline, or
+command changes, and a label fix (§3.4) corrects both when the channel had the wrong
+label. Phase 5 does this once for each channel that has a unit by then, and an import
+does it for a file from before phase 5. `Rule.units` of a plot is the same kind of
+suffix, beside a position that is in the unit of its axis. The Core writes nothing
+there: a plot shows the unit of the axis in place of that text while the axis has one.
 
 ### 3.8 Arc
 

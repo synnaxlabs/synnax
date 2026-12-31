@@ -371,6 +371,11 @@ No number changes.
 - **A wrong unit**: The correction covers every sample that the channel has in that
   unit.
 
+A symbol, a table cell, or a plot axis can already name another unit, such as bar on a
+channel that you label psi. Its text then changes to psi, so it shows the same number as
+before, and a setpoint sends the same command. You need the right to edit each
+schematic, table, and plot that the label changes.
+
 You cannot give a channel that has a unit another one for its new samples. When a script
 writes samples in another unit of the same kind, name the unit in the
 [writer](/reference/client/write-data#writer-options), and each read converts them.

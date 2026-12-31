@@ -28,7 +28,7 @@ interface Points {
 }
 
 // The series a pair draws. Its span moves as a live series closes, so it never caches.
-type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch">;
+type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch" | "conversion">;
 
 const SAMPLE_INDEX_MASK = 0xffffffffn;
 
@@ -514,11 +514,13 @@ class Pair {
 }
 
 // Returns true when b continues a: the two touch in time and hold one x and one y data
-// type, so the ops of each pair of types reduce in those types.
+// type, so the ops of each pair of types reduce in those types. The samples of a group
+// convert alike, because it reduces the recorded numbers.
 const continues = (a: DrawOperation, b: DrawOperation): boolean =>
   touching(a, b) &&
   a.x.dataType.equals(b.x.dataType) &&
-  a.y.dataType.equals(b.y.dataType);
+  a.y.dataType.equals(b.y.dataType) &&
+  a.conversion === b.conversion;
 
 // Returns the op, then the ops that continue it, until they hold groupSize samples past
 // its end. The chain stops at the first op that does not continue the one before it,
@@ -617,9 +619,9 @@ export class Reducer {
       drawn.add(pair);
       const reduced = pair.update(chainOf(op, after, groupSize), preceded);
       const last = out.at(-1);
-      const { span, clock, stretch } = op;
+      const { span, clock, stretch, conversion } = op;
       if (reduced.length > 0)
-        reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
+        reduced.forEach((r) => out.push({ ...r, span, clock, stretch, conversion }));
       else if (last != null && touching(last, op))
         out[out.length - 1] = {
           ...last,
