@@ -9,10 +9,12 @@
 
 import json
 import os
+import ssl
 import subprocess
 import sys
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, override
@@ -87,31 +89,78 @@ def ca_cert(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.fixture
-def tls_core() -> Iterator[tuple[str, int]]:
-    """Answers each plain HTTP request as a Core with TLS does: with a redirect to HTTPS
-    on the same port, where no TLS handshake succeeds."""
+class _QuietHandler(BaseHTTPRequestHandler):
+    @override
+    def log_message(self, format: str, *args: object) -> None:
+        pass
 
-    class Handler(BaseHTTPRequestHandler):
+
+@contextmanager
+def _serving(
+    handler: type[BaseHTTPRequestHandler], ctx: ssl.SSLContext | None = None
+) -> Iterator[tuple[str, int]]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    if ctx is not None:
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+    thread.start()
+    try:
+        yield "127.0.0.1", int(server.server_address[1])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(10)
+
+
+def _redirecting(port: int | None = None) -> type[BaseHTTPRequestHandler]:
+    """Answers plain HTTP as a Core with TLS does: with a redirect to HTTPS, on port or
+    else on the port of the server itself."""
+
+    class Handler(_QuietHandler):
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(301)
-            host, port = server.server_address[:2]
-            self.send_header("Location", f"https://{host!s}:{port}{self.path}")
+            assert isinstance(self.server, ThreadingHTTPServer)
+            to = port or self.server.server_address[1]
+            self.send_header("Location", f"https://127.0.0.1:{to}{self.path}")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        @override
-        def log_message(self, format: str, *args: object) -> None:
-            pass
+    return Handler
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
-    thread.start()
-    yield "127.0.0.1", int(server.server_address[1])
-    server.shutdown()
-    server.server_close()
-    thread.join(10)
+
+@pytest.fixture
+def tls_core() -> Iterator[tuple[str, int]]:
+    """Redirects plain HTTP to an HTTPS server with a certificate that this computer
+    does not trust."""
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    trustme.CA().issue_cert("127.0.0.1").configure_cert(ctx)
+    with (
+        _serving(_QuietHandler, ctx) as (_, port),
+        _serving(_redirecting(port)) as core,
+    ):
+        yield core
+
+
+def _save_as_desktop(
+    opts: Options, home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saves opts as Synnax Desktop does, in a home with no saved login."""
+    for k, v in {
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+    }.items():
+        monkeypatch.setenv(k, v)
+    path = config_dirs(local=True)[0] / "desktop.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({"host": opts.host, "port": opts.port, "secure": not opts.insecure})
+    )
+    empty = Clusters(File(config_dir=home / "logins"), MemoryKeyring())
+    monkeypatch.setattr(config, "default_clusters", lambda: empty)
+    monkeypatch.setattr(config, "load_desktop_options", lambda *_: opts)
 
 
 class TestRequiresTLS:
@@ -149,6 +198,20 @@ class TestRequiresTLS:
         )
         assert fix == "leave insecure out"
 
+    def test_plaintext_after_the_redirect(self) -> None:
+        """Should not say that the Core has no TLS when the reply to the TLS handshake
+        after the redirect is plain text."""
+        with _serving(_redirecting()) as (host, port):
+            fix = self._fix(
+                (host, port),
+                host=host,
+                port=port,
+                api_key="syk_k",
+                insecure=True,
+                max_retries=3,
+            )
+        assert fix == "leave insecure out"
+
     def test_deprecated_argument(self, tls_core: tuple[str, int]) -> None:
         """Should name secure when it turned TLS off."""
         host, port = tls_core
@@ -184,6 +247,20 @@ class TestRequiresTLS:
         clusters.set(Cluster(options=options))
         monkeypatch.setattr(config, "default_clusters", lambda: clusters)
         assert self._fix(tls_core) == "run `sy login` again without --insecure"
+
+    def test_synnax_desktop(
+        self,
+        tls_core: tuple[str, int],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should suggest a restart of Synnax Desktop when its file turned TLS off."""
+        host, port = tls_core
+        opts = Options(host=host, port=port, api_key="unused", insecure=True)
+        _save_as_desktop(opts, tmp_path, monkeypatch)
+        assert self._fix(tls_core) == (
+            "restart Synnax Desktop, which saves the options of its Core again"
+        )
 
 
 class TestTLS:
@@ -289,23 +366,8 @@ class TestTLS:
     ) -> None:
         """Should suggest a restart of Synnax Desktop when its file sets TLS."""
         host, port, _, _ = login_info
-        for k, v in {
-            "HOME": str(tmp_path),
-            "USERPROFILE": str(tmp_path),
-            "LOCALAPPDATA": str(tmp_path / "AppData" / "Local"),
-            "XDG_CONFIG_HOME": str(tmp_path / ".config"),
-        }.items():
-            monkeypatch.setenv(k, v)
-        path = config_dirs(local=True)[0] / "desktop.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"host": host, "port": port, "secure": True}))
-        empty = Clusters(File(config_dir=tmp_path / "logins"), MemoryKeyring())
-        monkeypatch.setattr(config, "default_clusters", lambda: empty)
-        monkeypatch.setattr(
-            config,
-            "load_desktop_options",
-            lambda *_: Options(host=host, port=port, api_key="unused"),
-        )
+        opts = Options(host=host, port=port, api_key="unused")
+        _save_as_desktop(opts, tmp_path, monkeypatch)
         assert self._fix((host, port)) == (
             "restart Synnax Desktop, which saves the options of its Core again."
         )

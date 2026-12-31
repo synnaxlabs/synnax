@@ -132,7 +132,8 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     except RequiresTLS:
         prompt.error(
             f"The Core at {host_port(opts.host, opts.port)} uses TLS. Run `sy login` "
-            "again without --insecure."
+            "again with TLS. If this computer does not trust the certificate of the "
+            "Core, give its CA certificate with --ca-cert."
         )
         return None
     except Unreachable as e:

@@ -287,6 +287,31 @@ class TestRedirect:
                 self._send(url, retry)
         assert str(exc.value) == f"{url.host}:{url.port} uses TLS"
 
+    def test_https_proxy(
+        self, closed_url: URL, retry: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should raise Unreachable, not RequiresTLS, when an HTTPS proxy is down."""
+        monkeypatch.setattr(
+            "freighter.http.resolve",
+            lambda *_, **__: f"https://{closed_url.host}:{closed_url.port}",
+        )
+        with pytest.raises(freighter.Unreachable) as exc:
+            self._send(URL(host="core.invalid", port=9090), retry)
+        assert type(exc.value) is freighter.Unreachable
+
+    def test_upload(
+        self, host: str, closed_url: URL, tmp_path: Path, retry: bool
+    ) -> None:
+        """Should raise RequiresTLS for an upload too."""
+        path = tmp_path / "file.json"
+        path.write_text("{}")
+        location = closed_url.replace(protocol="https").child("/echo").stringify()
+        with _answering(host, _redirect(location)) as (url, _):
+            client = create_http_client(url)
+            client = client if retry else client.no_retry()
+            with pytest.raises(freighter.RequiresTLS):
+                client.upload("/echo", path, Message)
+
     def test_to_http(self, host: str, retry: bool) -> None:
         """Should raise Unreachable, not RequiresTLS, for redirects to HTTP."""
         with _answering(host, _redirect("/echo")) as (url, _):

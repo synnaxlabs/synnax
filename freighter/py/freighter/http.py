@@ -232,7 +232,7 @@ class HTTPClient(MiddlewareCollector):
                 body=f,
                 content_type=content_type,
                 res_t=res_t,
-                retries=Retry(total=0),
+                retries=Retry(total=0, raise_on_redirect=False),
                 params={"params": json.dumps(all_params)},
             )
 
@@ -354,7 +354,8 @@ class HTTPClient(MiddlewareCollector):
         the decoded server error on a non-2xx status. When stream is True, the body of a
         success is unread and returned empty, and the caller owns release_conn. A
         retries value of None defers to the client, then to
-        the pool default; pass Retry(total=0) to disable retries. Never pass False:
+        the pool default; pass Retry(total=0, raise_on_redirect=False) to disable
+        retries. Never pass False:
         urllib3 then raises the raw connection error instead of MaxRetryError.
         """
         size = _body_size(body)
@@ -379,8 +380,13 @@ class HTTPClient(MiddlewareCollector):
             ok = 200 <= http_res.status < 300
             data = b"" if ok and stream else self._read(http_res, url)
         except MaxRetryError as e:
-            # The pool that failed is the one of the last redirect.
-            if not self._secure and e.pool.scheme == "https":
+            # The pool that failed is the one of the last redirect. A pool to an HTTPS
+            # proxy also has this scheme, but there the URL still names the http target.
+            if (
+                not self._secure
+                and e.pool.scheme == "https"
+                and not (e.url or "").startswith("http:")
+            ):
                 raise self._requires_tls(url) from e
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
         # urllib3 never retries a read error on a POST, so it raises it unwrapped.

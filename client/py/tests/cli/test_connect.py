@@ -145,12 +145,13 @@ class TestPromptedConnection:
         assert clusters.get() is None
 
     def test_core_with_tls(self, clusters: Clusters, tls_port: int) -> None:
-        """Should say to leave --insecure out when the Core uses TLS."""
+        """Should say to use TLS, and how to trust the Core, when the Core uses TLS."""
         user = Scripted("127.0.0.1", tls_port, "admin", "secret", "y")
         assert not connect.log_in(user.prompt, clusters)
         assert user.err.getvalue().splitlines()[-1] == (
-            f"The Core at 127.0.0.1:{tls_port} uses TLS. Run `sy login` again without "
-            "--insecure."
+            f"The Core at 127.0.0.1:{tls_port} uses TLS. Run `sy login` again with "
+            "TLS. If this computer does not trust the certificate of the Core, give "
+            "its CA certificate with --ca-cert."
         )
 
     def test_defaults(self, clusters: Clusters) -> None:
