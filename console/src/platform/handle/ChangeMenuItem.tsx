@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
 
-const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_directory"];
+const ARC_TYPES: resource.ID["type"][] = ["arc", "arc_folder"];
 
 export interface ChangeMenuItemProps {
   id: resource.ID;
