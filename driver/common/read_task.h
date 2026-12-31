@@ -126,6 +126,9 @@ const Warning SKEW_WARNING{
 struct ReadResult {
     x::errors::Error error;
     Warning warning;
+    /// @brief a fact that needs no action, which shows in the status of a task with no
+    /// warning. Empty when there is none.
+    std::string note;
 };
 
 /// @brief a source that can be used to read data from a hardware device.
@@ -269,7 +272,7 @@ class ReadTask final : public driver::task::Task {
                 this->waiting_warned = false;
                 this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
-            auto [err, warning] = this->internal->read(breaker, fr);
+            auto [err, warning, note] = this->internal->read(breaker, fr);
             // Three cases.
             // 1. We have an error, but it's temporary, so we trigger the breaker
             // by returning the error and  send a warning to start retrying at
@@ -302,6 +305,7 @@ class ReadTask final : public driver::task::Task {
                 this->forget_warning();
                 this->p.state.clear_warning();
             }
+            this->p.state.set_note(note);
             this->process(fr);
             return x::errors::NIL;
         }

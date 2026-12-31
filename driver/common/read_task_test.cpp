@@ -221,6 +221,7 @@ const Warning SECOND_WARNING{.message = "Bad read", .description = "second warni
 
 /// @brief a read task that runs a scripted source.
 struct ScriptedRead {
+    std::shared_ptr<task::MockContext> ctx = create_context();
     ScriptedSource *source;
     std::unique_ptr<ReadTask> task;
 
@@ -231,7 +232,7 @@ struct ScriptedRead {
         breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
-            create_context(),
+            this->ctx,
             breaker_config,
             std::move(scripted),
             std::make_shared<pipeline::testutil::WriterFactory>()
@@ -1443,6 +1444,19 @@ TEST(TestCommonReadTask, testWarningLogsOnceEachRun) {
     EXPECT_EQ(sink.count(FIRST_WARNING.description), 1);
     read.run(3);
     EXPECT_EQ(sink.count(FIRST_WARNING.description), 2);
+}
+
+/// @brief it should show the note of a read in the status with no warning, and log
+/// none.
+TEST(TestCommonReadTask, testShowsNoteOfRead) {
+    WarningSink sink;
+    const ScriptedRead read({{.note = "No value yet"}});
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "No value yet");
+    EXPECT_EQ(read.ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(sink.count("No value yet"), 0);
 }
 
 /// @brief it should parse valid base read task configuration.

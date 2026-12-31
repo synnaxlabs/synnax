@@ -1525,4 +1525,44 @@ TEST(TestSendRunning, KeepsTheDataThroughAWarningAndDropsItOnAnError) {
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     EXPECT_FALSE(ctx->snapshot()[4].details.data.has_value());
 }
+
+/// @brief it should show a note as the description of a running task, with no warning,
+/// and clear it on a stop.
+TEST(TestSetNote, ShowsWhileTheTaskRunsWell) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "http_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_start("start");
+    handler.set_note("No valid value yet for /a");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    const auto noted = ctx->snapshot()[1];
+    EXPECT_EQ(noted.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(noted.message, "Started task");
+    EXPECT_EQ(noted.description, "No valid value yet for /a");
+    handler.set_note("");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[2].description, "");
+    handler.set_note("No valid value yet for /b");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    handler.send_stop("stop");
+    ASSERT_EQ(ctx->snapshot().size(), 5);
+    EXPECT_EQ(ctx->snapshot()[4].description, "");
+}
+
+/// @brief it should keep the text of a warning over a note, and show the note once the
+/// warning clears.
+TEST(TestSetNote, HidesBehindAWarning) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "http_read"};
+    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    handler.send_start("start");
+    handler.send_warning("Bad read", "why");
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    handler.set_note("No valid value yet for /a");
+    handler.clear_warning();
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    EXPECT_EQ(ctx->snapshot()[1].description, "why");
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].description, "No valid value yet for /a");
+}
 }
