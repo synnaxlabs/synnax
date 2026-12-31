@@ -167,6 +167,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
     <Device.ConnectForm
+      fullHeight={FULL_HEIGHT}
       {...result}
       icon={<Icon.Logo.Kafka />}
       header={HEADER}
@@ -199,5 +200,8 @@ export const NETWORK: Device.Network = {
   location: { shape: "list" },
   Connect,
 };
+
+/** The height with every choice shown, in pixels. */
+const FULL_HEIGHT = 608;
 
 const HEADER = ["Kafka cluster", "Connect"];

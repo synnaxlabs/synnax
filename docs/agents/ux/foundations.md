@@ -133,6 +133,8 @@ in a color picker has no "+".
 - A button label at the p or small level is weight 450. Inputs, switches, list items,
   menu items, tabs, and select triggers keep the weight of their text. Do not change any
   other weight, and do not change font smoothing.
+- A message that can take three or more lines is left-aligned, over the full width of
+  its column. A shorter one can be centered. Never justify text.
 - DOM text is Inter, and its `Text` variant sets the treatment. Canvas text has its own
   rules.
 

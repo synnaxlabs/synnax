@@ -62,12 +62,19 @@ const isMarked = (variant?: Status.Variant): boolean =>
 
 /**
  * Resolves the status props of a control in an {@link Item}. The control's own props
- * win, except its tooltip. When the item has no help text, the control takes the item's
- * error or warning as its own status. When no other text shows the message either, it
- * shows in the tooltip. That tooltip stays mounted while it is empty, so a status that
- * comes or goes never remounts the control.
+ * win, except its tooltip. When neither help text nor another text shows the message of
+ * the item's error or warning, it shows in the tooltip. That tooltip stays mounted while
+ * it is empty, so a status that comes or goes never remounts the control.
+ *
+ * @param props - The status props of the control.
+ * @param bordered - Whether the control has a border at rest. A bordered control takes
+ * the item's error or warning as its own status. A control with no border takes it only
+ * when the item has no help text.
  */
-export const useItemStatus = (props: ItemStatusProps): ItemStatusProps => {
+export const useItemStatus = (
+  props: ItemStatusProps,
+  bordered: boolean = false,
+): ItemStatusProps => {
   const item = useItemContext();
   if (item == null) return props;
   const { status, message, messageID, helpTextHidden } = item;
@@ -75,14 +82,13 @@ export const useItemStatus = (props: ItemStatusProps): ItemStatusProps => {
     ...props,
     "aria-invalid": props["aria-invalid"] ?? (status === "error" ? true : undefined),
   };
+  const marked = isMarked(status);
+  if (marked && (bordered || helpTextHidden)) resolved.status = props.status ?? status;
   if (messageID != null)
     resolved["aria-describedby"] =
       props["aria-describedby"] ??
       (primitive.isNonZero(message) ? messageID : undefined);
-  if (!helpTextHidden) return resolved;
-  const marked = isMarked(status);
-  resolved.status = props.status ?? (marked ? status : undefined);
-  if (messageID != null) return resolved;
+  if (!helpTextHidden || messageID != null) return resolved;
   const tip = marked && primitive.isNonZero(message) ? message : undefined;
   if (tip == null && props.tooltip != null) return resolved;
   // A text element tip, unlike a string, never names an icon-only control.
@@ -127,9 +133,10 @@ const maybeDefaultAlignment = (
 };
 
 /**
- * A control with its label and help text, which shows the status message. With no
- * help text, the control shows the status itself. The layout follows the props, never
- * the message, so a message that comes or goes never remounts the control.
+ * A control with its label and help text, which shows the status message. The border of
+ * the control shows an error or a warning too. With no help text, a control with no
+ * border shows the status itself. The layout follows the props, never the message, so a
+ * message that comes or goes never remounts the control.
  */
 export const Item = ({
   label,
