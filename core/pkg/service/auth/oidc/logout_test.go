@@ -54,9 +54,12 @@ var _ = Describe("LogOut", func() {
 				})),
 			)),
 			DB: DeferClose(gorp.Wrap(memkv.New())),
-			Providers: []oidc.Provider{
-				{Name: "idp", Issuer: issuer, ClientID: testutil.ClientID},
-			},
+			Providers: []oidc.Provider{{
+				Name:                "idp",
+				Issuer:              issuer,
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
+			}},
 		}
 		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
 		return run(MustOpen(oidc.OpenService(ctx, cfg)))
