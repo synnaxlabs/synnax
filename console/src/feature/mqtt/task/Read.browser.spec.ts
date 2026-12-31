@@ -4748,7 +4748,11 @@ describe("MQTT read form", () => {
       const count = createField("count", "integer");
       const entry = await createEntry({ fields: [count] });
       const [read] = entry.messages;
-      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      const binding = icd.readBindingZ.parse({
+        field: count.key,
+        channel: 0,
+        dataType: "int64",
+      });
       await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
@@ -4780,7 +4784,11 @@ describe("MQTT read form", () => {
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
-      const binding = { field: count.key, channel: ch.key, dataType: "int64" };
+      const binding = icd.readBindingZ.parse({
+        field: count.key,
+        channel: ch.key,
+        dataType: "int64",
+      });
       const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
