@@ -34,8 +34,7 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
     });
     await client.tasks.dispatch(key, set);
     if (!wasRunning) return data;
-    // The start sends the cached config hash, which changes only on the Core's echo.
-    await client.tasks.settled(key);
+    await client.tasks.provision(key);
     try {
       await client.tasks.executeCommand({ task: key, type: "start" });
     } catch (e) {

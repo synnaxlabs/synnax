@@ -95,6 +95,37 @@ describe("DataSaving.useSet", () => {
     }
   });
 
+  it("should deploy a running task before it restarts", async () => {
+    const device = await client.labjack.devices.create({
+      rack: rack.key,
+      name: `LabJack ${id.create()}`,
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      identifier: `lj_${id.create().slice(0, 8)}`,
+    });
+    const t = await rack.createTask({
+      name: `edited-read-task ${id.create()}`,
+      type: "labjack_read",
+      config: {
+        device: device.key,
+        dataSavingDisabled: true,
+        channels: [{ type: "analog", key: "a", port: "AIN0" }],
+      },
+    });
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(t.key),
+        details: { running: true, configHash: t.configHash, rack: t.rack },
+      }),
+    );
+    const updated = await setDataSaving(t.key, true);
+    expect(updated.config).toMatchObject({
+      dataSavingDisabled: false,
+      channels: [{ port: "AIN0", channel: expect.toSatisfy((key) => key !== 0) }],
+    });
+  });
+
   it("should save the setting when a stop replaces the restart", async () => {
     const t = await rack.createTask({
       name: `replaced-read-task ${id.create()}`,
