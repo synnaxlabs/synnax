@@ -128,6 +128,37 @@ var _ = Describe("UnitChanges", func() {
 			}}))
 	})
 
+	It("Should return the Arcs and the calculations that a new unit changes", func(
+		ctx SpecContext,
+	) {
+		a := program(ctx, "unit_changes_move")
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       newName(),
+			Expression: "return " + pressure.Name + " + 50psi",
+		}))
+		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
+			resource.ID{Type: resource.TypeCalculation})
+		to := func(text string) (apiarc.UnitChangesResponse, error) {
+			return apiSvc.UnitChanges(AuthedCtx(ctx, reader), apiarc.UnitChangesRequest{
+				Channel: pressure.Key(), Unit: &text,
+			})
+		}
+		skips := []channel.UnitChange{
+			{Message: "skips each new sample, since V does not convert to psi"},
+		}
+		Expect(to("V")).
+			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{
+				{
+					Record: a.ResourceID(), Name: "unit_changes_move", Changes: skips,
+				},
+				{Record: out.ResourceID(), Name: out.Name, Changes: skips},
+			}}))
+		Expect(to("bar")).
+			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{}}))
+		Expect(to("p\nsi")).Error().To(MatchError(validate.ErrValidation))
+	})
+
 	It("Should only count the records that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
@@ -232,6 +263,14 @@ var _ = Describe("UnitChanges", func() {
 				Arc: uuid.New(), Labels: []channel.LabelUnitPayload{{Unit: "bar"}},
 			}
 		}, "must be empty for an Arc"),
+		Entry("an Arc with a unit", func() apiarc.UnitChangesRequest {
+			return apiarc.UnitChangesRequest{Arc: uuid.New(), Unit: new("bar")}
+		}, "must be empty for an Arc"),
+		Entry("labels and a unit", func() apiarc.UnitChangesRequest {
+			req := label("bar")
+			req.Unit = new("bar")
+			return req
+		}, "must be empty with labels"),
 		Entry("a label of two lines", func() apiarc.UnitChangesRequest {
 			return label("p\nsi")
 		}, "must be one line of text"),

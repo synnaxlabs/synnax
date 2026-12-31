@@ -126,6 +126,54 @@ var _ = Describe("Units of a program", func() {
 			}, channel.UnitKey(0), telem.TimestampT),
 	)
 
+	Describe("Samples in a new unit", func() {
+		const later = channel.UnitKey(40_000)
+		// in returns a channel of whole numbers that was in psi, and is now in the unit
+		// that text names.
+		in := func(text string) channel.Channel {
+			ch := channel.Channel{
+				RawKey:   a,
+				DataType: telem.Int16T,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}
+			if text != "psi" {
+				ch.Unit, ch.Units[later] = later, text
+			}
+			return ch
+		}
+		psi, follows := []channel.UnitUse{{Channel: a}}, []channel.UnitUse(nil)
+
+		DescribeTable("TypeOf",
+			func(text string, uses []channel.UnitUse, want telem.DataType) {
+				Expect(channel.TypeOf(in(text), uses)).To(Equal(want))
+			},
+			Entry("a program that follows the unit", "bar", follows, telem.Int16T),
+			Entry("a program in another unit", "bar", psi, telem.Float64T),
+			Entry("a program in the same unit", "psi", psi, telem.Int16T),
+		)
+
+		DescribeTable("SkippedSamples",
+			func(prev, next string, before, after []channel.UnitUse, want string) {
+				var changes []channel.UnitChange
+				if want != "" {
+					changes = []channel.UnitChange{{Message: want}}
+				}
+				Expect(channel.SkippedSamples(in(prev), in(next), before, after)).
+					To(Equal(changes))
+			},
+			Entry("a unit that does not convert", "psi", "V", follows, psi,
+				"skips each new sample, since V does not convert to psi"),
+			Entry("a unit that converts", "psi", "bar", follows, psi, ""),
+			Entry("no unit", "psi", "", follows, psi, ""),
+			Entry("a program that follows the unit", "psi", "V", follows, follows, ""),
+			Entry("a program that skipped the samples before", "A", "V", psi, psi, ""),
+			Entry("a program from before the unit", "psi", "V",
+				[]channel.UnitUse{{Channel: a, Unit: ignored}},
+				[]channel.UnitUse{{Channel: a, Unit: ignored}},
+				"skips each new sample, since V does not convert to psi"),
+		)
+	})
+
 	Describe("FirstUnits", func() {
 		It("Should return the labels with a new unit and no old one", func() {
 			labels := map[channel.Key]channel.UnitLabel{

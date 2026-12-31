@@ -932,6 +932,70 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
+		Describe("MoveChanges", func() {
+			var whole channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				whole = createChannel(ctx, channel.Channel{
+					Name:     "whole",
+					DataType: telem.Int16T,
+					Virtual:  true,
+					Units:    map[channel.UnitKey]string{0: "psi"},
+				})
+			})
+			// changes returns the changes of each calculation once the new samples of
+			// whole are in the unit that text names.
+			changes := func(
+				ctx SpecContext, text string, allowed bool,
+			) (map[string][]channel.UnitChange, int) {
+				GinkgoHelper()
+				effects, hidden := MustSucceed2(svc.MoveChanges(
+					ctx, node.DB, whole, text,
+					func(resource.ID) bool { return allowed },
+				))
+				byName := make(map[string][]channel.UnitChange, len(effects))
+				for _, e := range effects {
+					byName[e.Name] = e.Changes
+				}
+				return byName, hidden
+			}
+
+			It("Should name a calculation that skips the samples", func(
+				ctx SpecContext,
+			) {
+				c := MustSucceed(output(ctx, "skips", "return whole + whole"))
+				byName, _ := changes(ctx, "V", true)
+				Expect(byName).To(Equal(map[string][]channel.UnitChange{"skips": {
+					{Message: "skips each new sample, since V does not convert to psi"},
+				}}))
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
+			It("Should name a calculation that takes only whole numbers", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "decimals", "return whole * whole"))
+				MustSucceed(output(ctx, "refused", "return whole % i16(2)"))
+				byName, hidden := changes(ctx, "bar", true)
+				Expect(byName).To(HaveLen(1))
+				Expect(byName["refused"]).
+					To(ConsistOf(HaveField("Refused", BeTrue())))
+				Expect(hidden).To(BeZero())
+				By("Counting it for a person who cannot open it")
+				byName, hidden = changes(ctx, "bar", false)
+				Expect(byName).To(BeEmpty())
+				Expect(hidden).To(Equal(1))
+			})
+
+			It("Should return nothing for the unit that the channel has", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "same", "return whole % i16(2)"))
+				byName, hidden := changes(ctx, "psi", true)
+				Expect(byName).To(BeEmpty())
+				Expect(hidden).To(BeZero())
+			})
+		})
+
 		It("Should read a channel in its unit", func(ctx SpecContext) {
 			label(ctx, in, "", "K", nil)
 			MustSucceed(output(ctx, "fits", "return in + 5K"))

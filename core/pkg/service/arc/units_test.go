@@ -1137,4 +1137,111 @@ var _ = Describe("Units", func() {
 			Expect(svc.LabelChanges(ctx, labeled(ch, "kPa"))).To(BeEmpty())
 		})
 	})
+
+	Describe("MoveChanges", func() {
+		// input creates a channel of dt in psi.
+		input := func(
+			ctx SpecContext, name string, dt telem.DataType,
+		) channel.Channel {
+			GinkgoHelper()
+			chs := []channel.Channel{{
+				Name:     name,
+				Virtual:  true,
+				DataType: dt,
+				Units:    map[channel.UnitKey]string{0: "psi"},
+			}}
+			createChannels(ctx, chs)
+			return chs[0]
+		}
+		changes := func(matchers ...any) types.GomegaMatcher {
+			return ConsistOf(HaveField("Changes", ConsistOf(matchers...)))
+		}
+		skips := channel.UnitChange{
+			Message: "skips each new sample, since V does not convert to psi",
+		}
+
+		DescribeTable("Should name what the program loses",
+			func(
+				ctx SpecContext,
+				dt telem.DataType,
+				source, text string,
+				matcher types.GomegaMatcher,
+			) {
+				ch := input(ctx, "mc_input", dt)
+				key := create(ctx, arc.TypeAutomation, "mc_arc", source)
+				used(ctx, key, ch.Key())
+				Expect(svc.MoveChanges(ctx, ch, text)).To(matcher)
+				By("Changing nothing")
+				Expect(units(ctx, key)).To(BeEmpty())
+			},
+			Entry("samples that convert", telem.Float64T,
+				"mc_input > 50psi -> au_out", "bar", BeEmpty()),
+			Entry("samples that do not convert", telem.Float64T,
+				"mc_input > 50psi -> au_out", "V", changes(skips)),
+			Entry("samples with no unit", telem.Float64T,
+				"mc_input > 50psi -> au_out", "", BeEmpty()),
+			Entry("whole numbers in another unit", telem.Int16T,
+				"mc_input > 50 -> au_out", "bar", changes(channel.UnitChange{
+					Message: "cuts the fraction of each converted sample until its " +
+						"next deploy",
+				})),
+			Entry("a program that takes only whole numbers", telem.Int16T,
+				"import time\n\n"+
+					"func odd() bool { return mc_input % i16(2) == i16(1) }\n"+
+					"time.interval(1s) -> odd() -> au_out",
+				"bar", ConsistOf(HaveField("Changes", HaveEach(SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Line", BeEquivalentTo(3)),
+				))))),
+			Entry("the unit that the channel has", telem.Int16T,
+				"mc_input > 50 -> au_out", "psi", BeEmpty()),
+		)
+
+		It("Should leave out an Arc that skipped the samples before", func(
+			ctx SpecContext,
+		) {
+			ch := input(ctx, "mc_skipped", telem.Float64T)
+			key := create(
+				ctx, arc.TypeAutomation, "mc_skipping", "mc_skipped > 50psi -> au_out",
+			)
+			used(ctx, key, ch.Key())
+			next, move := MustSucceed2(channel.MoveUnit(ch, "V"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, ch.Key(), move, nil)
+			})).To(Succeed())
+			Expect(svc.MoveChanges(ctx, next, "A")).To(BeEmpty())
+		})
+
+		It("Should compile a module and its importer in the unit that each keeps", func(
+			ctx SpecContext,
+		) {
+			ch := input(ctx, "mc_shared", telem.Int16T)
+			module := create(ctx, arc.TypeModule, "mc_module",
+				"export func hot() bool { return mc_shared > 50 }")
+			used(ctx, module, ch.Key())
+			key := create(ctx, arc.TypeAutomation, "mc_importer",
+				"import time\nimport mc_module\n\n"+
+					"time.interval(1s) -> mc_module.hot() -> au_out")
+			used(ctx, key, ch.Key())
+			Expect(svc.MoveChanges(ctx, ch, "bar")).To(ConsistOf(SatisfyAll(
+				HaveField("Record", arc.ResourceID(key)),
+				HaveField("Changes", ConsistOf(HaveField("Refused", BeFalse()))),
+			)))
+		})
+
+		It("Should return nothing for the first unit", func(ctx SpecContext) {
+			ch := late(ctx, "mc_first")
+			key := create(
+				ctx, arc.TypeAutomation, "mc_before", "mc_first > 50 -> au_out",
+			)
+			used(ctx, key, ch.Key())
+			Expect(svc.MoveChanges(ctx, ch, "bar")).To(BeEmpty())
+		})
+
+		It("Should refuse a unit of two lines", func(ctx SpecContext) {
+			ch := input(ctx, "mc_lines", telem.Float64T)
+			Expect(svc.MoveChanges(ctx, ch, "p\nsi")).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
 })
