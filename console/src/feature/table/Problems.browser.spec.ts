@@ -10,7 +10,7 @@
 import { connection, DataType, table } from "@synnaxlabs/client";
 import { box, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -105,6 +105,16 @@ describe("Table problems", () => {
 
   const findCount = async (): Promise<HTMLElement> =>
     await screen.findByRole("button", { name: COUNT }, TIMEOUT);
+
+  /**
+   * Shows another table until its count comes, then removes it. It starts after the
+   * table of the spec, which has then found each problem that it can find.
+   */
+  const awaitLaterCount = async (): Promise<void> => {
+    const { result } = await setup(2);
+    await within(result.container).findByRole("button", { name: COUNT }, TIMEOUT);
+    result.unmount();
+  };
 
   /** @returns whether a person sees the count. */
   const isSeen = (): boolean => {
@@ -221,9 +231,9 @@ describe("Table problems", () => {
         );
       });
     select(uuid.create());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await awaitLaterCount();
     select(tabKey);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await awaitLaterCount();
     // The same element, so it never left.
     expect(count.isConnected).toBe(true);
     await expectSeen(true);
@@ -237,6 +247,12 @@ describe("Table problems", () => {
       store.dispatch(Session.Table.setEditable({ key, editable: true }));
     });
     await expect.poll(() => count.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
+  });
+
+  it("should show no count in a table that opens for edits", async () => {
+    await setup(2, { editable: true });
+    await awaitLaterCount();
     expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
   });
 });
