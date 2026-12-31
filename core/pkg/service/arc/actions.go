@@ -359,14 +359,6 @@ func containsTextEdit(actions []Action) bool {
 	return false
 }
 
-// Handle removes the unit that the Arc names for the channel.
-func (p FollowUnitPayload) Handle(state Arc) (Arc, error) {
-	b := state.Base()
-	b.Units = channel.DropUnit(b.Units, p.Channel)
-	state.SetBase(b)
-	return state, nil
-}
-
 // Handle applies the set to the Arc's name or project, or the graph's node inputs.
 func (p SetPayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Set(p))
@@ -422,4 +414,12 @@ func edit(state Arc, a patch.Action) (Arc, error) {
 		return Arc{}, err
 	}
 	return state, editErr
+}
+
+// Handle removes the unit that the Arc names for the channel.
+func (p FollowUnitPayload) Handle(state Arc) (Arc, error) {
+	b := state.Base()
+	b.Units = channel.DropUnit(b.Units, p.Channel)
+	state.SetBase(b)
+	return state, nil
 }
