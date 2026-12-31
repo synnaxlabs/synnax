@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 
 import type { Frozen } from "@/table/frozen";
 import type { RowLayout } from "@/table/layout";
-import { MARGIN } from "@/table/surface";
+import { MARGIN, STEP } from "@/table/surface";
 import type { Lane, Lanes } from "@/table/window";
 
 /** How many new cells get their content in one frame. */
@@ -51,9 +51,14 @@ interface State {
 const NOTHING: State = { page: null, used: 0 };
 const NONE: Late = new Map();
 
+// A cell fills after the ones of a lower rank: 0 in view at the last step of the zone, 1
+// where a scroll shorter than a step can bring it into view, and 2 further out.
+type Rank = 0 | 1 | 2;
+const RANKS: Rank[] = [0, 1, 2];
+
 interface Place {
   index: number;
-  isInView: boolean;
+  rank: Rank;
 }
 
 const placesOf = (
@@ -66,8 +71,9 @@ const placesOf = (
     const at = start;
     start += size;
     if (kind !== "shown") return [];
-    const isInView = stays?.[index] != null || (at < to && at + size > from);
-    return [{ index, isInView }];
+    const isWithin = (by: number) => at < to + by && at + size > from - by;
+    const rank = stays?.[index] != null || isWithin(0) ? 0 : isWithin(STEP) ? 1 : 2;
+    return [{ index, rank }];
   });
 };
 
@@ -80,8 +86,8 @@ interface Plan {
   added: boolean;
 }
 
-// planOf picks the cells that have their content now. The ones in view come first, from
-// the top, and then the ones in the margin.
+// planOf picks the cells that have their content now. The lowest rank comes first,
+// from the top.
 const planOf = (
   { rows, zone, lefts, tops, kept, pinned }: UseLateArgs,
   lanes: Lanes,
@@ -102,10 +108,10 @@ const planOf = (
   );
   const waits = (x: number, y: number): boolean =>
     kept.get(y)?.has(x) !== true && !pinned.some((p) => p.x === x && p.y === y);
-  for (const inView of [true, false])
+  for (const rank of RANKS)
     for (const y of ys)
       for (const x of xs) {
-        if ((y.isInView && x.isInView) !== inView) continue;
+        if (Math.max(y.rank, x.rank) !== rank) continue;
         const key = rows[y.index].cells[x.index];
         if (before?.has(key) === true) {
           plan.page.add(key);

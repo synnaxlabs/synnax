@@ -104,6 +104,16 @@ describe("useLate", () => {
     expect(late.has("b0-0")).toBe(true);
   });
 
+  it("should fill the cells that a short scroll can show before the others", () => {
+    const { rerender, keys } = render(argsOf(ROWS, [0, COUNT]));
+    rerender(argsOf(rowsOf(200, "b"), [0, COUNT]));
+    // The view holds 8 rows, and a step of the zone 8 more on each side.
+    for (let i = 0; i < 4; i++) nextFrame();
+    const late = new Set(keys());
+    expect(["b9-8", "b9-31"].filter((key) => late.has(key))).toEqual([]);
+    expect(["b0-1", "b0-32"].filter((key) => !late.has(key))).toEqual([]);
+  });
+
   it("should give no more than one wave in a frame, however often it renders", () => {
     const { rerender, keys } = render(argsOf(ROWS, [0, COUNT]));
     const next = rowsOf(200, "b");
