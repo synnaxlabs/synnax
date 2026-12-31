@@ -290,6 +290,46 @@ func benchWriteStored(b *testing.B, channels int, contended bool) {
 	}
 }
 
+// BenchmarkCommitStored writes a frame of stored channels and commits it by hand. The
+// commits of old samples are late, and the others are not.
+func BenchmarkCommitStored(b *testing.B) {
+	for _, old := range []bool{false, true} {
+		for _, channels := range []int{1, 100, 500} {
+			b.Run(fmt.Sprintf("old=%t/channels=%d", old, channels), func(b *testing.B) {
+				dist, keys := openStored(b, channels)
+				start := 10 * telem.SecondTS
+				if !old {
+					start = telem.Now().Add(telem.Hour)
+				}
+				w := xtestutil.MustSucceed(dist.Framer.OpenWriter(
+					b.Context(),
+					writer.Config{
+						ControlSubject:   testSubject,
+						Keys:             keys,
+						Start:            start,
+						EnableAutoCommit: new(false),
+					},
+				))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := range b.N {
+					at := start.Add(telem.TimeSpan(i) * telem.Second)
+					if _, err := w.Write(storedFrame(w, keys, at)); err != nil {
+						b.Fatal(err)
+					}
+					if _, _, err := w.Commit(); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.StopTimer()
+				if err := w.Close(); err != nil {
+					b.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
 // BenchmarkTakeover times a takeover of virtual channels, the first write of the new
 // holder, and the return of control. With contended set, the old holder writes in a
 // loop meanwhile, so a takeover can land while its write is in progress, and the new

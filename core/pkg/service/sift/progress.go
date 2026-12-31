@@ -124,6 +124,11 @@ func (r *progressRegistry) onHistoryChange(
 	_ context.Context,
 	c framer.HistoryChange,
 ) {
+	// A commit of samples before the position also arrives as HistoryAdded, and a task
+	// reads the ones after it in order.
+	if c.Kind == framer.HistoryCommitted {
+		return
+	}
 	end := telem.TimeStampMax
 	if c.Kind != framer.HistoryAdded {
 		end = r.cfg.Channel.End(c.Key)

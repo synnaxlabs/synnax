@@ -230,11 +230,13 @@ static window with exact timestamps before Pluto gets it, so Pluto knows only ti
   the last, and every commit to a domain that is not the last, with its channel and time
   range, through an `OnHistoryChange` handler shaped like `OnControlUpdate`
   (`cesium/control.go:37`). Writes at the end are not reported: the stream carries them,
-  and a signal would drop the open block on every new writer. The framer service merges
-  the changes per channel and publishes them through the signals service on
-  `sy_history_change`, as the control service publishes `sy_control`
-  (`core/pkg/service/control/service.go:79`). Only the node that stores a channel
-  publishes its changes.
+  and a signal would drop the open block on every new writer. The one exception is a
+  commit by a writer without auto commit of samples more than a second old: a reader
+  that opened between the write and the commit has no other way to find them, so the
+  framer writer reports it. The framer service merges the changes per channel and
+  publishes them through the signals service on `sy_history_change`, as the control
+  service publishes `sy_control` (`core/pkg/service/control/service.go:79`). Only the
+  node that stores a channel publishes its changes.
 
 ### 3.7 Performance
 

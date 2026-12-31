@@ -295,8 +295,9 @@ export class Feed {
 
   /**
    * Calls handler when stored samples of the channel changed: a delete, a write before
-   * its newest samples, or a reconnect that can have missed one of them. New samples at
-   * the end do not call it.
+   * its newest samples, a late commit, or a reconnect that can have missed one of them.
+   * A late commit is one that a writer without auto commit makes more than a second
+   * after its first sample. Other new samples at the end do not call handler.
    * @returns a destructor that removes the handler.
    * @throws {UnexpectedError} if the feed has been closed.
    */

@@ -76,10 +76,11 @@ HistoryChange struct {
 
     @cpp omit
     @doc value """
-        names a time range of a channel's history that changed: by a delete or a write
-        before the channel's newest data, by a change to a calculation or a stored
-        channel that the channel depends on, or by a change of its unit. The Core
-        publishes lists of history changes on the sy_history_change channel.
+        names a time range of a channel's history that changed: by a delete, by a write
+        before the channel's newest data, by a commit without auto commit of samples
+        more than a second old, by a change to a calculation or a stored channel that
+        the channel depends on, or by a change of its unit. The Core publishes lists of
+        history changes on the sy_history_change channel.
     """
     @go hand
     @go output "core/pkg/service/framer"

@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -29,33 +30,56 @@ type HistoryChange struct {
 	TimeRange telem.TimeRange `json:"time_range"`
 	// Kind is how the stored data changed. The signal to clients leaves it out, because
 	// it merges the changes of a channel and also names changes to calculations.
-	Kind cesium.HistoryKind `json:"-"`
+	Kind HistoryKind `json:"-"`
 	// UnitChanged is true when the channel got another unit, or a unit of it got
 	// another label. A reader then asks for the unit of the channel again.
 	UnitChanged bool `json:"unit_changed"`
 }
 
+// HistoryKind is how a HistoryChange changed the stored data.
+type HistoryKind uint8
+
 const (
 	// HistoryAdded is a write of samples before the newest data of the channel.
-	HistoryAdded = cesium.HistoryAdded
+	HistoryAdded = HistoryKind(cesium.HistoryAdded)
 	// HistoryDeleted is a delete that a client asked for.
-	HistoryDeleted = cesium.HistoryDeleted
+	HistoryDeleted = HistoryKind(cesium.HistoryDeleted)
 	// HistoryLost is a loss of samples that no client asked for, such as a failed sync
 	// of a file.
-	HistoryLost = cesium.HistoryLost
+	HistoryLost = HistoryKind(cesium.HistoryLost)
+	// HistoryCommitted is a commit, by a writer that does not auto commit, of samples
+	// that start more than a second before it. They can be the newest samples of the
+	// channel. A commit that is also a HistoryAdded reports both.
+	HistoryCommitted = HistoryLost + 1
 )
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
 // on this Core. Changes to channels stored on other Cores never arrive. Storage calls
-// handlers after it releases its locks. The returned function unregisters the handler.
+// handlers after it releases its locks, and a commit waits for them. The returned
+// function unregisters the handler.
 func (s *Service) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {
-	return s.cfg.TS.OnHistoryChange(func(ctx context.Context, c cesium.HistoryChange) {
-		handler(ctx, HistoryChange{
-			Key:       channel.Key(c.Key),
-			TimeRange: c.TimeRange,
-			Kind:      c.Kind,
-		})
-	})
+	stopStored := s.cfg.TS.OnHistoryChange(
+		func(ctx context.Context, c cesium.HistoryChange) {
+			handler(ctx, HistoryChange{
+				Key:       channel.Key(c.Key),
+				TimeRange: c.TimeRange,
+				Kind:      HistoryKind(c.Kind),
+			})
+		},
+	)
+	stopCommits := s.writer.OnLateCommit(
+		func(ctx context.Context, c writer.LateCommit) {
+			handler(ctx, HistoryChange{
+				Key:       c.Key,
+				TimeRange: c.TimeRange,
+				Kind:      HistoryCommitted,
+			})
+		},
+	)
+	return func() {
+		stopStored()
+		stopCommits()
+	}
 }

@@ -93,7 +93,7 @@ var _ = Describe("Samples after a change", func() {
 
 	It("Should count samples across series and domains", func(ctx SpecContext) {
 		calc := calculate(ctx, nil)
-		w := openWriter(ctx, input, 100*telem.SecondTS)
+		w := openWriter(ctx, input, 100*telem.SecondTS, true)
 		writeAndCommit(w, input, 100, 101, 102, 103, 104)
 		writeAndCommit(w, input, 105, 106, 107, 108, 109)
 		Expect(w.Close()).To(Succeed())

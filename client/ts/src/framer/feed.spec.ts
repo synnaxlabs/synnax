@@ -127,6 +127,39 @@ const loaded = async (
 const holdsWritten = (values: number[], count: number): boolean =>
   values.length === count && [...values].sort((a, b) => a - b).every((v, i) => v === i);
 
+// The time of the first sample of newInput.
+const INPUT_START = TimeStamp.seconds(1000);
+
+const newInput = async (): Promise<channel.Channel> => {
+  const data = await newStoredChannel(client, DataType.FLOAT32);
+  await client.write(INPUT_START, {
+    time: [0, 1, 2].map((i) => INPUT_START.add(TimeSpan.seconds(i))),
+    [data.key]: [1, 2, 3],
+  });
+  return data;
+};
+
+/** Waits until the feed streams history changes, so a write into the past shows. */
+const historyStreamed = async (): Promise<void> => {
+  const data = await newInput();
+  const sub = feed.subscribe(
+    raw([data.key], staticWindow(new TimeRange(TimeStamp.ZERO, INPUT_START))),
+  );
+  let next = INPUT_START;
+  try {
+    await loaded(sub, data.key);
+    await expect
+      .poll(async () => {
+        next = next.sub(TimeSpan.SECOND);
+        await client.write(next, { time: [next], [data.key]: [0] });
+        return valuesOf(sub, data.key).length;
+      }, POLL)
+      .toBeGreaterThan(0);
+  } finally {
+    sub.close();
+  }
+};
+
 describe("Feed", () => {
   it("should serve the written samples of a static window", async () => {
     const data = await newStoredChannel(client, DataType.FLOAT32);
@@ -543,17 +576,8 @@ describe("Feed", () => {
 
   describe("change of a calculation or its input", () => {
     const remote = createTestClient();
-    const start = TimeStamp.seconds(1000);
+    const start = INPUT_START;
     const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
-
-    const newInput = async (): Promise<channel.Channel> => {
-      const data = await newStoredChannel(client, DataType.FLOAT32);
-      await client.write(start, {
-        time: [0, 1, 2].map((i) => start.add(TimeSpan.seconds(i))),
-        [data.key]: [1, 2, 3],
-      });
-      return data;
-    };
 
     const setExpression = async (
       output: channel.Key,
@@ -561,27 +585,6 @@ describe("Feed", () => {
     ): Promise<void> => {
       const [{ key }] = await remote.calculations.retrieve({ output });
       await remote.calculations.setExpression(key, expression);
-    };
-
-    /** Waits until the feed streams history changes, so a write into the past shows. */
-    const historyStreamed = async (): Promise<void> => {
-      const data = await newInput();
-      const sub = feed.subscribe(
-        raw([data.key], staticWindow(new TimeRange(TimeStamp.ZERO, start))),
-      );
-      let next = start;
-      try {
-        await loaded(sub, data.key);
-        await expect
-          .poll(async () => {
-            next = next.sub(TimeSpan.SECOND);
-            await client.write(next, { time: [next], [data.key]: [0] });
-            return valuesOf(sub, data.key).length;
-          }, POLL)
-          .toBeGreaterThan(0);
-      } finally {
-        sub.close();
-      }
     };
 
     it.each<[string, framer.SubscribeRequest["limit"]]>([
@@ -765,6 +768,80 @@ describe("Feed", () => {
         sub.close();
       }
     });
+  });
+
+  describe("late commit", () => {
+    const COUNT = 5;
+    const WINDOWS: [string, (start: TimeStamp) => Window][] = [
+      ["live", () => dynamicWindow(TimeSpan.minutes(1))],
+      [
+        "fixed",
+        (start) => staticWindow(new TimeRange(start, start.add(TimeSpan.seconds(8)))),
+      ],
+    ];
+
+    // Opens a writer without auto commit, and returns it with a write of COUNT samples
+    // that end 5 s ago.
+    const openManual = async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now().sub(TimeSpan.seconds(10));
+      const writer = await client.openWriter({
+        start,
+        channels: [data.key],
+        enableAutoCommit: false,
+      });
+      const write = async (): Promise<void> => {
+        await writer.write({
+          time: Array.from({ length: COUNT }, (_, i) =>
+            start.add(TimeSpan.seconds(i + 1)),
+          ),
+          [data.key]: Array.from({ length: COUNT }, (_, i) => i),
+        });
+        // The acknowledged command orders the write before the next step.
+        await writer.setAuthority(255);
+      };
+      return { key: data.key, start, writer, write };
+    };
+
+    it.each(WINDOWS)(
+      "should draw the samples in a %s plot that opened before the write",
+      async (_, windowAt) => {
+        await historyStreamed();
+        const { key, start, writer, write } = await openManual();
+        await using _writer = writer;
+        const sub = feed.subscribe(raw([key], windowAt(start)));
+        try {
+          expect(await loaded(sub, key)).toEqual([]);
+          await write();
+          await writer.commit();
+          await expect
+            .poll(() => holdsWritten(valuesOf(sub, key), COUNT), POLL)
+            .toBe(true);
+        } finally {
+          sub.close();
+        }
+      },
+    );
+
+    it.each(WINDOWS)(
+      "should draw the samples in a %s plot that opened between the write and the commit",
+      async (_, windowAt) => {
+        await historyStreamed();
+        const { key, start, writer, write } = await openManual();
+        await using _writer = writer;
+        await write();
+        const sub = feed.subscribe(raw([key], windowAt(start)));
+        try {
+          expect(await loaded(sub, key)).toEqual([]);
+          await writer.commit();
+          await expect
+            .poll(() => holdsWritten(valuesOf(sub, key), COUNT), POLL)
+            .toBe(true);
+        } finally {
+          sub.close();
+        }
+      },
+    );
   });
 
   describe("new label of a unit", () => {
