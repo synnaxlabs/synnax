@@ -2709,9 +2709,10 @@ var _ = Describe("Auth methods", func() {
 			ctx,
 			node,
 			service.LayerConfig{OIDCProviders: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   idp.Issuer(),
-				ClientID: oidctestutil.ClientID,
+				Name:                "idp",
+				Issuer:              idp.Issuer(),
+				ClientID:            oidctestutil.ClientID,
+				UserCreationEnabled: true,
 			}}},
 		))
 		StartRun(layer.Run)

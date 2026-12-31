@@ -613,7 +613,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
 					return err
-				})).To(MatchError(ContainSubstring("newer than this Core supports")))
+				})).To(MatchError(ContainSubstring("and the file has version")))
 			},
 		)
 

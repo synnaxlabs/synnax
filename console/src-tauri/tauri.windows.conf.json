@@ -1,0 +1,14 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Synnax Console",
+  "bundle": {
+    "windows": {
+      "nsis": { "installerHooks": "windows/hooks.nsh" },
+      "wix": {
+        "upgradeCode": "0b34e031-4c5b-5ec5-9e73-89e725ba745f",
+        "fragmentPaths": ["windows/upgrade.wxs"],
+        "componentRefs": ["OldShortcuts"]
+      }
+    }
+  }
+}

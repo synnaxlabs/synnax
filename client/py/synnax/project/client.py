@@ -113,15 +113,15 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project, or a list of created projects when ``projects``
-            is a list.
+            is a list. Each project passed in names the created one from then on.
         """
         is_single = not isinstance(projects, list)
-        if projects is None:
-            projects = [Project(name=name)]
-        req = _CreateRequest(
-            projects=normalize(projects), rename_if_taken=rename_if_taken
-        )
+        records = normalize(Project(name=name) if projects is None else projects)
+        req = _CreateRequest(projects=records, rename_if_taken=rename_if_taken)
         res = self._client.send("/project/create", req, _CreateResponse)
+        # The Core keeps the key that each project made for itself.
+        for p in records:
+            p.model_fields_set.add("key")
         return res.projects[0] if is_single else res.projects
 
     def delete(self, keys: Key | list[Key]) -> None:

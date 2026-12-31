@@ -359,13 +359,13 @@ var _ = Describe("Files of an older version", func() {
 			"nodes.0.config.channel: a file of type schematic has no such field"),
 		Entry("a newer version", "logs/events.json",
 			`{"version":99,"type":"log","name":"Events"}`,
-			"version: log version 99 is newer than this Core supports"),
+			"version: and the file has version 99"),
 		Entry("a field of another type", "logs/events.json",
 			`{"version":6,"type":"log","name":"Events","channels":"pressure"}`,
 			`decode envelope body: failed to decode v6.Log: field "channels"`),
 		Entry("a newer project file", "project.json",
 			`{"version":99,"type":"project","name":"Stand 3"}`,
-			"version: project version 99 is newer than this Core supports"),
+			"version: and the file has version 99"),
 	)
 
 	// The files of a release from before trees, as that release exported them.

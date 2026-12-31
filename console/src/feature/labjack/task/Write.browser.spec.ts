@@ -29,6 +29,7 @@ import {
   expectRedeployTooltip,
   findChannelListItem,
   getAddChannelButton,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -469,12 +470,8 @@ describe("Write", () => {
       createConfig(dev.key, [createDigitalWriteChannel("DIO4")]),
     );
     const { container } = await renderWrite({ client, taskKey: draft.key });
-    const pick = async (label: string, name: string): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: label }));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: name } });
-      fireEvent.click(await screen.findByRole("option", { name: new RegExp(name) }));
-    };
+    const pick = async (label: string, name: string): Promise<void> =>
+      await pickChannel(await screen.findByRole("button", { name: label }), name);
     await pick("Command channel", cmd.name);
     // A pick of one never changes the other.
     await waitFor(async () => {
