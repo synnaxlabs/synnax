@@ -196,6 +196,9 @@ type Result struct {
 	AllOff []task.Key `json:"all_off"`
 	// Adjusted holds what channels lose, one for each kind of loss.
 	Adjusted []Adjusted `json:"adjusted"`
+	// ClearedTares holds the channels whose tare ends, because another port, range, or
+	// device changes what they read.
+	ClearedTares channel.Keys `json:"cleared_tares"`
 	// Needs holds the channels to check.
 	Needs []Need `json:"needs"`
 	// Stop holds the running tasks of Emptied and AllOff, and those that give an

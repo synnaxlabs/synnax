@@ -121,10 +121,10 @@ func fitRange(fit *config.Fit, s spot, rng float64) {
 		largest = ranges[0]
 		fit.Edits = append(fit.Edits, setField("range", largest))
 	} else if s.number > t4LastHighVoltage {
-		note := fmt.Sprintf("%s of a T4 reads 0 to %v V", s.port, t4LowVoltage)
-		fit.Notes = append(fit.Notes, note)
+		reads := fmt.Sprintf("0 to %v V", t4LowVoltage)
+		fit.Notes = append(fit.Notes, reads+" only")
 		if rng > t4LowVoltage {
-			fit.Confirm = note
+			fit.Confirm = fmt.Sprintf("%s of a T4 reads %s", s.port, reads)
 		}
 		return
 	}

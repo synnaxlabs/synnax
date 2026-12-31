@@ -242,6 +242,19 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		It("Should name the channels whose tare ends", func(ctx SpecContext) {
+			key := readOn(ctx, dev,
+				input("a", "AIN0", keys[0]),
+				input("b", "AIN1", keys[1]),
+				input("c", "AIN2", keys[2]),
+			)
+			tare(ctx, key, keys[0], keys[2])
+			res := MustSucceed(apply(ctx, false,
+				to(keys[0], dev, "AIN8"), to(keys[1], dev, "AIN9"),
+			))
+			Expect(res.ClearedTares).To(Equal(channel.Keys{keys[0]}))
+		})
+
 		It("Should return nothing for a channel that is there already", func(
 			ctx SpecContext,
 		) {
@@ -680,9 +693,11 @@ var _ = Describe("Writer", func() {
 				from := readOn(ctx, dev, input("a", "AIN0", keys[0]))
 				into := readOn(ctx, other, input("a", "AIN1", keys[1]))
 				writeOn(ctx, other, output("a", "DAC1", keys[2], 0))
+				tare(ctx, from, keys[0])
 				res := MustSucceed(apply(ctx, false, to(keys[0], other, "AIN0")))
 				Expect(res.Created).To(BeEmpty())
 				Expect(res.Emptied).To(Equal([]task.Key{from}))
+				Expect(res.ClearedTares).To(Equal(channel.Keys{keys[0]}))
 				Expect(at(ctx, into, keys[0])).To(Equal(there("AIN0")))
 				Expect(at(ctx, into, keys[1])).To(Equal(there("AIN1")))
 				entries := retrieve(ctx, into).Config["channels"]

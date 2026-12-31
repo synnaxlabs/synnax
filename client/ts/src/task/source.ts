@@ -102,6 +102,8 @@ export const sourceChangesZ = z.object({
   allOff: keyZ.array(),
   /** What channels lose at their new source, one for each kind of loss. */
   adjusted: sourceNoteZ.array(),
+  /** The channels whose tare ends, because they read another way now. */
+  clearedTares: channel.keyZ.array(),
   needs: sourceNeedZ.array(),
   stop: keyZ.array(),
   deploy: keyZ.array(),

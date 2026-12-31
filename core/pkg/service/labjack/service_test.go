@@ -1573,11 +1573,11 @@ var _ = Describe("Service", func() {
 						}),
 					Entry("a small range on a low voltage input of a T4",
 						"T7", "T4", "AIN5", volts(1), config.Fit{
-							Notes: []string{"AIN5 of a T4 reads 0 to 2.5 V", bits},
+							Notes: []string{"0 to 2.5 V only", bits},
 						}),
 					Entry("a large range on a low voltage input, which needs a pick",
 						"T7", "T4", "AIN11", volts(10), config.Fit{
-							Notes:   []string{"AIN11 of a T4 reads 0 to 2.5 V", bits},
+							Notes:   []string{"0 to 2.5 V only", bits},
 							Confirm: "AIN11 of a T4 reads 0 to 2.5 V",
 						}),
 					Entry("the pair, which a T8 has on one input", "T7", "T8", "AIN2",

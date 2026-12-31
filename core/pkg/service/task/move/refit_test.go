@@ -12,6 +12,7 @@ package move_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -44,6 +45,17 @@ func run(ctx SpecContext, keys ...task.Key) {
 			}
 		}
 		return nil
+	})).To(Succeed())
+}
+
+// tare stores a tare of each of channels on the task with key.
+func tare(ctx SpecContext, key task.Key, channels ...channel.Key) {
+	GinkgoHelper()
+	tares := lo.Map(channels, func(ch channel.Key, _ int) task.Tare {
+		return task.Tare{Channel: ch, Offset: 1, Input: "input", Time: telem.Now()}
+	})
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return tasks.NewWriter(tx).Tare(ctx, key, tares, nil)
 	})).To(Succeed())
 }
 
@@ -197,6 +209,21 @@ var _ = Describe("Refit", func() {
 		Expect(disabled(ctx, key)).To(Equal(set.New("c")))
 	})
 
+	It("Should name the channels whose tare ends", func(ctx SpecContext) {
+		key := readOn(ctx, dev,
+			input("a", "AIN0", keys[0]),
+			input("b", "AIN1", keys[1], fields{"range": 1}),
+			input("c", "AIN12", keys[2]),
+			input("d", "AIN13", keys[3]),
+		)
+		tare(ctx, key, keys[:4]...)
+		res := MustSucceed(refit(ctx, move.Refit{
+			Changes: []move.Change{{Channel: keys[2], To: "AIN2"}},
+			Disable: channel.Keys{keys[3]},
+		}))
+		Expect(res.ClearedTares).To(ConsistOf(keys[1], keys[2]))
+	})
+
 	It("Should let a person keep an input at its port", func(ctx SpecContext) {
 		key := readOn(ctx, dev, input("a", "AIN5", keys[0], fields{"range": 10}))
 		res := MustSucceed(refit(ctx, move.Refit{
@@ -204,7 +231,7 @@ var _ = Describe("Refit", func() {
 		}))
 		Expect(res.Unfit).To(HaveLen(1))
 		Expect(res.Adjusted).To(Equal([]move.Adjusted{
-			{Channels: keys[:1], Note: lowAIN5},
+			{Channels: keys[:1], Note: "0 to 2.5 V only"},
 			{Channels: keys[:1], Note: bits12},
 		}))
 		Expect(disabled(ctx, key)).To(BeEmpty())

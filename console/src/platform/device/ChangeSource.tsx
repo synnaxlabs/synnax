@@ -340,7 +340,6 @@ export const createChangeSourceProvider = (
             picked,
             nameAt,
             labelAt,
-            tared: new Set(tasks?.flatMap(({ tares }) => tares.map((t) => t.channel))),
           });
     const ready = !busy && plan?.changes != null;
     const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;

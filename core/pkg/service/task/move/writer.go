@@ -106,6 +106,15 @@ func (l *loaded) entry(key string) (map[string]any, error) {
 	return nil, config.EntryNotFound(key)
 }
 
+// tared returns the ones of channels that have a tare.
+func (l *loaded) tared(channels channel.Keys) channel.Keys {
+	return lo.Filter(channels, func(key channel.Key, _ int) bool {
+		return slices.ContainsFunc(l.Tares, func(t task.Tare) bool {
+			return t.Channel == key
+		})
+	})
+}
+
 // at returns the points of the entry with key.
 func (l *loaded) at(key string) []config.Point {
 	return lo.Filter(l.points, func(p config.Point, _ int) bool {
@@ -142,6 +151,8 @@ type entry struct {
 	off bool
 	// notes say what the entry loses at its target.
 	notes []string
+	// tared are the channels whose tare ends.
+	tared channel.Keys
 }
 
 // fail returns err at field of the change of the entry.
@@ -580,6 +591,9 @@ func (m *mover) stay(ctx context.Context, l *loaded, e *entry, out *edits) error
 	}
 	e.notes = fit.Notes
 	e.still = len(fit.Edits) == 0 && e.from.Device == e.to.Device
+	if !e.off && !e.still {
+		e.tared = l.tared(e.channels)
+	}
 	for _, s := range fit.Edits {
 		out.add(l.Key, task.NewSetAction(task.SetPayload{
 			Path: slices.Concat(
@@ -628,7 +642,7 @@ func (m *mover) leave(ctx context.Context, g *group, out *edits) error {
 			errs = append(errs, err)
 			continue
 		}
-		e.notes = fit.Notes
+		e.notes, e.tared = fit.Notes, g.from.tared(e.channels)
 		value, err := g.from.entry(e.key)
 		if err != nil {
 			return err
@@ -1053,6 +1067,7 @@ func (r *Result) adjust(e *entry) {
 		}
 		r.Adjusted[i].Channels = append(r.Adjusted[i].Channels, e.channels...)
 	}
+	r.ClearedTares = append(r.ClearedTares, e.tared...)
 }
 
 // needs adds to res the channels to check after the move of e: its own when it is on

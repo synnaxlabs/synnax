@@ -179,6 +179,7 @@ describe("sourceLines", () => {
       emptied: [],
       allOff: [],
       adjusted: [],
+      clearedTares: [],
       needs: [],
       stop: [],
       deploy: [],
@@ -186,7 +187,6 @@ describe("sourceLines", () => {
     const lines = Device.sourceLinesOf([ch(1, "pt", usedBy("a", "AIN0"))]);
     const describeChanges = (
       changes: Partial<task.SourceChanges>,
-      tared: number[] = [],
       pickedKeys: number[] = [1],
     ) =>
       Device.describeChanges({
@@ -195,7 +195,6 @@ describe("sourceLines", () => {
         picked: new Set(pickedKeys),
         nameAt: ({ address }) => (address === "AIN1" ? "tc" : undefined),
         labelAt: ({ address }) => address.replace("DIO", "FIO"),
-        tared: new Set(tared),
       });
     const picked = { channels: [1], from: at("a", "AIN0"), to: at("a", "AIN1") };
 
@@ -222,7 +221,7 @@ describe("sourceLines", () => {
     it("should name a channel of the dialog that another one moves", () => {
       const swap = { channels: [1], from: at("a", "AIN1"), to: at("a", "AIN0") };
       const moved = [{ ...picked, channels: [2] }, swap];
-      expect(describeChanges({ moved }, [], [2])).toEqual(["tc goes to AIN0."]);
+      expect(describeChanges({ moved }, [2])).toEqual(["tc goes to AIN0."]);
     });
 
     it("should name the device when a swap crosses devices", () => {
@@ -290,11 +289,18 @@ describe("sourceLines", () => {
 
     it("should ask for a check of a channel that still uses a port, and say that a tare goes", () => {
       expect(
-        describeChanges(
-          { moved: [picked], needs: [{ channel: 1, address: "AIN14" }] },
-          [1],
-        ),
+        describeChanges({
+          moved: [picked],
+          needs: [{ channel: 1, address: "AIN14" }],
+          clearedTares: [1],
+        }),
       ).toEqual(["Check pt, which still uses AIN14.", "Clears the tare of pt."]);
+    });
+
+    it("should count the channels when many lose their tare", () => {
+      expect(describeChanges({ clearedTares: [1, 2, 3, 4] })).toEqual([
+        "Clears the tare of 4 channels.",
+      ]);
     });
   });
 });

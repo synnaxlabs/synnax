@@ -14,7 +14,7 @@ import type { ReplaceParams } from "@/platform/device/adapter";
 import type { DeviceAddress, SourceConfig } from "@/platform/device/sourceConfig";
 import {
   describeAllOff,
-  describeNotes,
+  describeLosses,
   nameOfLine,
   sourceLinesOf,
 } from "@/platform/device/sourceLines";
@@ -107,12 +107,12 @@ export interface DescribeRefitArgs extends Pick<Fit, "names" | "tasks"> {
 
 /** Says what a replace with another model changes in the tasks of the device. */
 export const describeRefit = ({
-  plan: { adjusted, allOff },
+  plan: { allOff, ...losses },
   off,
   names,
   tasks,
 }: DescribeRefitArgs): string[] => {
-  const sentences = describeNotes(adjusted, names);
+  const sentences = describeLosses(losses, names);
   if (off.length === 1)
     sentences.push(`${off[0].name} stays in its task, switched off.`);
   else if (off.length > 1)
