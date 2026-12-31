@@ -293,7 +293,7 @@ export class Plot {
       memo == null ||
       memo.epoch !== this.props.store.epoch(this.key) ||
       now.valueOf() >= memo.validUntil ||
-      this.windowEnd(now).valueOf() >= memo.slidesAt
+      this.slid(memo.slidesAt, now)
     )
       return this.rebuild(now);
     const status = this.status();
@@ -496,6 +496,17 @@ export class Plot {
     if (!this.dynamic || this.limit.view != null) return now;
     const newest = TimeStamp.max(this.newest.end ?? TimeStamp.MIN, this.streamedTo);
     return newest.equals(TimeStamp.MIN) ? now : TimeStamp.min(newest, now);
+  }
+
+  // Returns true once the window ends at or after the time. Every draw asks, so it
+  // compares without a new time stamp.
+  private slid(at: bigint, now: TimeStamp): boolean {
+    if (now.valueOf() < at) return false;
+    if (!this.dynamic || this.limit.view != null) return true;
+    const stored = this.newest.end?.valueOf() ?? TimeStamp.MIN.valueOf();
+    const streamed = this.streamedTo.valueOf();
+    if (stored >= at || streamed >= at) return true;
+    return stored === TimeStamp.MIN.valueOf() && streamed === stored;
   }
 
   // Returns the view of the limit, or the home view when it has none. Tiles stop at
