@@ -689,7 +689,7 @@ describe("Channel.Overview", () => {
         "psi",
         "psi: Pounds per square inch. The numbers stay the same. Are the stored samples in psi too?",
         "Only new samples",
-        { unit: "psi", units: { 1: "psi" } },
+        { unit: "psi", units: { [PSI]: "psi" } },
       ],
       [
         "a correction",

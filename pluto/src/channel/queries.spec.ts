@@ -344,7 +344,9 @@ describe("queries", () => {
       const set = await edit(ch, { unit: "psi" });
       expect(set.variant).toEqual("success");
       expect(set.stored.unit).toEqual("psi");
-      const { stored } = await edit(ch, { unitLabels: [{ key: 1, unit: "bar" }] });
+      const { stored } = await edit(ch, {
+        unitLabels: [{ key: set.stored.unitKey, unit: "bar" }],
+      });
       expect(stored.unit).toEqual("bar");
       expect(stored.description).toEqual("Old text");
     });
