@@ -17,6 +17,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -30,10 +31,10 @@ const twiceTolerance = 0.01
 // reportedDigits is the number of digits of a number in a report.
 const reportedDigits = 6
 
-// reportConversion adds a warning that value, of type from, converts to the unit of to.
+// ReportConversion adds a warning that value, of type from, converts to the unit of to.
 // It adds none when the value does not convert, or when the root of ctx does not report
 // conversions (symbol.WithConversionsReported).
-func reportConversion[T antlr.ParserRuleContext](
+func ReportConversion[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	value antlr.ParserRuleContext,
 	from, to types.Type,
@@ -70,7 +71,7 @@ func reportConversion[T antlr.ParserRuleContext](
 // reportWrite reports the conversion of the value of w to the unit of its target.
 func reportWrite[T antlr.ParserRuleContext](ctx acontext.Context[T], w Write) {
 	if value := valueOf(w); value != nil {
-		reportConversion(ctx, value, w.Source, w.Target)
+		ReportConversion(ctx, value, w.Source, w.Target)
 		return
 	}
 	if ctx.Scope.ConversionsReported() {
@@ -93,10 +94,32 @@ func reportOperands[T, O antlr.ParserRuleContext](
 	warnConvertedTwice(ctx, first, from, to)
 	warnConvertedTwice(ctx, second, to, from)
 	if parser.GetLiteralNode(first) != nil && parser.GetLiteralNode(second) == nil {
-		reportConversion(ctx, first, firstType, secondType)
+		ReportConversion(ctx, first, firstType, secondType)
 		return
 	}
-	reportConversion(ctx, second, secondType, firstType)
+	ReportConversion(ctx, second, secondType, firstType)
+}
+
+// reportElements reports the conversion of each of elements, the values of a series
+// literal, to the one unit of the series.
+func reportElements(
+	ctx acontext.Context[parser.IPrimaryExpressionContext],
+	elements []parser.IExpressionContext,
+) {
+	if !ctx.Scope.ConversionsReported() {
+		return
+	}
+	var (
+		unit  *types.Unit
+		found = make([]types.Type, len(elements))
+	)
+	for i, element := range elements {
+		found[i] = atypes.InferFromExpression(ctx.Child(element)).UnwrapChan()
+		unit = types.CommonUnit(unit, found[i].Unit)
+	}
+	for i, element := range elements {
+		ReportConversion(ctx, element, found[i], types.WithUnit(found[i], unit))
+	}
 }
 
 // numberIn returns the number of the literal value in the unit target, rounded. It

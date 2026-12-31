@@ -1883,9 +1883,11 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	source, target types.Type,
 ) bool {
-	if (op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil) &&
-		!expression.CheckOperandUnits(ctx, target, source) {
-		return false
+	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
+		if !expression.CheckOperandUnits(ctx, target, source) {
+			return false
+		}
+		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
 		ctx,

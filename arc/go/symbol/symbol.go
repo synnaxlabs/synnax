@@ -985,8 +985,8 @@ func (s *Symbol) resolvePath(
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
-		if module != nil && holder == "" {
-			return s.importedName(ctx, member)
+		if module != nil {
+			return s.importedName(ctx, member, opts)
 		}
 		return member, nil
 	case channel != nil:
@@ -1000,8 +1000,12 @@ func (s *Symbol) resolvePath(
 // importedName returns member, a member of an imported module. When member is a name
 // for a channel, it has the type that the resolver of s gives the channel, since a
 // module and a program that imports it can read one channel in two units.
-func (s *Symbol) importedName(ctx context.Context, member *Symbol) (*Symbol, error) {
-	if member.Type.Kind != types.KindChan || member.SourceID == nil {
+func (s *Symbol) importedName(
+	ctx context.Context,
+	member *Symbol,
+	opts resolveOpts,
+) (*Symbol, error) {
+	if !member.namesChannel() {
 		return member, nil
 	}
 	root := s.Root()
@@ -1023,11 +1027,35 @@ func (s *Symbol) importedName(ctx context.Context, member *Symbol) (*Symbol, err
 		own.Type.ChanDirection = member.Type.ChanDirection
 		name = &own
 	}
+	// Such a lookup comes from an editor request, and two of them can run at once.
+	if opts.suppressUsage {
+		return name, nil
+	}
 	if root.importedNames == nil {
 		root.importedNames = make(map[*Symbol]*Symbol)
 	}
 	root.importedNames[member] = name
 	return name, nil
+}
+
+// namesChannel reports whether s is a name that a declaration gives a channel, and no
+// field of a struct.
+func (s *Symbol) namesChannel() bool {
+	return s.Type.Kind == types.KindChan && s.SourceID != nil && !s.IsField()
+}
+
+// SameExports reports whether a program that imports a module reads each name that the
+// module exports in the same type from a and from b, the roots of two analyses of the
+// module. A name for a channel is the same in both, because the program reads the
+// channel in its own unit.
+func SameExports(a, b *Symbol) bool {
+	return !slices.ContainsFunc(a.Children(), func(s *Symbol) bool {
+		if !s.Exported || s.namesChannel() {
+			return false
+		}
+		other := b.FindChild(s.Name)
+		return other == nil || !types.Equal(s.Type, other.Type)
+	})
 }
 
 // undefinedPathError returns the error for the dotted name n, which names no symbol and

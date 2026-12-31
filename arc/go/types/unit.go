@@ -85,13 +85,17 @@ func WithRuntimeUnits(t Type) Type {
 	return t
 }
 
-// ParamsWithRuntimeUnits returns a copy of p with WithRuntimeUnits of each type.
+// ParamsWithRuntimeUnits returns a copy of p with WithRuntimeUnits of each type, and
+// with each time span as its number.
 func ParamsWithRuntimeUnits(p Params) Params {
 	if len(p) == 0 {
 		return p
 	}
 	return lo.Map(p, func(p Param, _ int) Param {
 		p.Type = WithRuntimeUnits(p.Type)
+		if span, ok := p.Value.(telem.TimeSpan); ok {
+			p.Value = int64(span)
+		}
 		return p
 	})
 }

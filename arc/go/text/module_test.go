@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -418,6 +420,28 @@ export waiter := starter(` + argument + `)
 			"incompatible dimensions",
 		),
 	)
+
+	It("Should let editor requests resolve a module's name for a channel at once", func(
+		ctx SpecContext,
+	) {
+		sources["m"] = "export limit := trig"
+		i, _ := analyzeIR(ctx, "import m\nfunc f() f64 { return 1.0 }")
+		var requests sync.WaitGroup
+		for range 8 {
+			requests.Go(func() {
+				defer GinkgoRecover()
+				for range 100 {
+					limit := MustSucceed(i.Symbols.ResolveName(
+						ctx,
+						parser.Name{Head: "m", Tail: "limit"},
+						symbol.WithoutUsageTracking,
+					))
+					Expect(limit.Name).To(Equal("limit"))
+				}
+			})
+		}
+		requests.Wait()
+	})
 
 	DescribeTable("Should give the hint of a member that a module does not hold",
 		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {

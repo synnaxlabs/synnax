@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("UnitsAssignable", func() {
@@ -402,6 +403,19 @@ var _ = Describe("ParamsWithRuntimeUnits", func() {
 		Expect(types.ParamsWithRuntimeUnits(p)).
 			To(Equal(types.Params{{Name: "a", Type: types.F64(), Value: 5.0}}))
 		Expect(p[0].Type.Unit).To(Equal(psi))
+	})
+
+	It("Should give the number of a time span", func() {
+		ms := &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
+		p := types.Params{
+			{
+				Name:  "a",
+				Type:  types.WithUnit(types.I64(), ms),
+				Value: telem.TimeSpan(5),
+			},
+		}
+		Expect(types.ParamsWithRuntimeUnits(p)).
+			To(Equal(types.Params{{Name: "a", Type: types.I64(), Value: int64(5)}}))
 	})
 })
 

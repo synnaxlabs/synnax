@@ -970,6 +970,7 @@ func analyzeLiteral(
 		for _, element := range series.ExpressionList().AllExpression() {
 			Analyze(ctx.Child(element))
 		}
+		reportElements(ctx, series.ExpressionList().AllExpression())
 	}
 }
 
@@ -1007,7 +1008,7 @@ func analyzeTypeCast(
 		)
 		return
 	}
-	reportConversion(ctx, expr, sourceType, targetType)
+	ReportConversion(ctx, expr, sourceType, targetType)
 	if _, ok := ctx.FloatConstant(expr); ok && targetType.IsInteger() {
 		ctx.Diagnostics.Add(codes.InvalidCast.Atf(
 			ctx.AST,

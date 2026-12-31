@@ -128,8 +128,6 @@ func GetMultiplicative(node antlr.ParserRuleContext) IMultiplicativeExpressionCo
 			return product
 		}
 		switch ctx := node.(type) {
-		case IExpressionContext:
-			node = ctx.LogicalOrExpression()
 		case IPrimaryExpressionContext:
 			if ctx.LPAREN() == nil || ctx.Expression() == nil {
 				return nil
@@ -147,6 +145,8 @@ func GetMultiplicative(node antlr.ParserRuleContext) IMultiplicativeExpressionCo
 // Returns nil when node applies any other operator.
 func literalOperand(node antlr.ParserRuleContext) antlr.ParserRuleContext {
 	switch ctx := node.(type) {
+	case IExpressionContext:
+		return ctx.LogicalOrExpression()
 	case ILogicalOrExpressionContext:
 		return soleOperand(ctx.AllLogicalAndExpression())
 	case ILogicalAndExpressionContext:
