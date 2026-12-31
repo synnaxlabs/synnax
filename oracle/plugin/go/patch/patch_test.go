@@ -56,19 +56,12 @@ var _ = Describe("Go Patch Plugin", func() {
 		p = patch.New(patch.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/patch"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		patch.New(patch.DefaultOptions()),
+		"go/patch",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		const document = `

@@ -12,7 +12,6 @@
 package json
 
 import (
-	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -236,11 +235,7 @@ func (p *Plugin) generateFile(
 		data.Unions = append(data.Unions, dispatch)
 	}
 
-	var buf bytes.Buffer
-	if err := jsonTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(jsonTemplate, data)
 }
 
 func (p *Plugin) processArrayWrapper(

@@ -9,11 +9,12 @@
 
 import { installation, status } from "@synnaxlabs/client";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { semver, url } from "@synnaxlabs/x";
+import { semver } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { Update } from "@tauri-apps/plugin-updater";
 
+import { Address } from "@/platform/address";
 import { isDev, isDevBuild } from "@/platform/version/build";
 import { format } from "@/platform/version/format";
 import { Session } from "@/session";
@@ -74,9 +75,8 @@ export const useTarget = (): Target | null => {
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   const latestGranted = Access.useUpdateGranted(installation.RESOURCE_ID);
   if (core == null || nodeVersion == null) return null;
-  const scheme = core.insecure ? "http" : "https";
   return {
-    endpoint: `${scheme}://${url.formatAddress(core.host, core.port)}${MANIFEST_PATH}`,
+    endpoint: `${Address.toURL(core)}${MANIFEST_PATH}`,
     version: nodeVersion,
     secure: !core.insecure,
     cnsa2: core.cnsa2,

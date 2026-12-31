@@ -361,7 +361,9 @@ describe("Command.Keyboard", () => {
   it.each([
     ["cut", "Cut", "Show keyboard shortcuts"],
     ["bradley", "Connect Allen-Bradley controller", "Cut"],
-  ])("should match %s with the start of a word", async (term, found, other) => {
+    ["mirror", "Flip horizontal", "Cut"],
+    ["mirror horizontal", "Flip horizontal", "Flip vertical"],
+  ])("should find a command by %s", async (term, found, other) => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
       target: { value: term },
@@ -413,6 +415,17 @@ describe("Command.Keyboard", () => {
       reset.parentElement.getBoundingClientRect().right,
       1,
     );
+  });
+
+  it("should draw the warning of a taken key as large as its text", async () => {
+    await renderKeyboard();
+    record("Undo");
+    press({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    const text = screen.getByText(/runs Redo/);
+    const icon = text.parentElement?.querySelector("svg");
+    if (icon == null) throw new Error("no icon");
+    const size = parseFloat(getComputedStyle(text).fontSize);
+    expect(icon.getBoundingClientRect().height).toBeGreaterThanOrEqual(size);
   });
 
   it("should keep the space above a heading when the group above closes", async () => {
