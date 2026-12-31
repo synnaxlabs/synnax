@@ -72,7 +72,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
     }
   };
   return (
-    <Flex.Box x align="center" gap="small">
+    <Flex.Box x align="start" gap="small">
       <Form.Form<typeof createPaletteFormSchema> {...form}>
         <Form.Field
           path={createPaletteFormPath.name}
@@ -82,7 +82,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
         >
           {(p) => (
             <Input.Text
-              placeholder="Palette name"
+              placeholder="Name"
               aria-label="Palette name"
               autoFocus
               full="x"

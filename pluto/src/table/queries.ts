@@ -80,7 +80,7 @@ export interface CopyParams extends KeyParams {
 
 export interface CopyRead extends Pick<
   table.ReadoutCellConfig,
-  "channel" | "precision" | "notation" | "enumeration"
+  "channel" | "precision" | "notation" | "units" | "enumeration"
 > {
   key: string;
   /** The cells that show the value. */
@@ -111,7 +111,9 @@ const copySourcesIn = (
         continue;
       }
       const { channel, precision, notation, enumeration } = config;
-      const key = [channel, precision, notation, enumeration].join(" ");
+      // The name of a value goes by the number that was recorded.
+      const units = enumeration == null ? config.units : "";
+      const key = [channel, precision, notation, enumeration, units].join(" ");
       const read = reads.get(key);
       if (read != null) read.cells.push(cell);
       else
@@ -120,6 +122,7 @@ const copySourcesIn = (
           channel,
           precision,
           notation,
+          units,
           enumeration,
           cells: [cell],
         });
@@ -350,23 +353,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
     return data;
   },
 });
-
-export const {
-  useDispatch,
-  useUndo: useUndoBase,
-  useRedo: useRedoBase,
-  useSingleDispatch: useSingleDispatchBase,
-} = Flux.createDispatch<table.Key, table.Table, table.Action>({
-  domain: (client) => client.tables,
-  tooLarge: {
-    message: "Too many cells to change at once",
-    description: "Add or change fewer rows or columns at once.",
-  },
-});
-
-export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
-export const useUndo = Scope.bindHook(useUndoBase);
-export const useRedo = Scope.bindHook(useRedoBase);
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });

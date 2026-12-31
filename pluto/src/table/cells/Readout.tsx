@@ -157,7 +157,7 @@ const Frame = ({
         received={received}
         unmatched={unmatched}
         unreadable={unreadable}
-        deleted={deleted}
+        deleted={deleted ? [channel] : []}
         side={isCovered ? "right" : "left"}
       />
       {children}
@@ -211,15 +211,15 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   } = props;
   const t = Theming.use();
   const unitsProps = PText.usePageProps(value.unitsLook(look.size));
-  const source = telem.streamChannelValue({ channel, rollingAverage });
+  const source = telem.streamChannelValue({ channel, rollingAverage, units });
+  const { unit, mismatched } = BaseReadout.useUnit(channel, units);
   const hasRedline = redline.bands.length > 0;
-  // A number with a sparkline has no fixed place to put its units beside.
-  const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
     received,
     groupWidth,
     width: unitsLeft,
+    units: shown = unit,
   } = Value.use({
     look,
     fill,
@@ -231,17 +231,23 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     notation,
     location: place,
     side: sideOf(t, place),
-    group: showUnits ? { width: box.width(b), units } : undefined,
+    // A sparkline leaves little room, so the units show beside one only when a person
+    // could take the number for one in the unit of the channel.
+    group:
+      unit === ""
+        ? undefined
+        : { width: box.width(b), units: unit, optional: sparkline.visible },
     sparkline: sparkline.visible
       ? {
           ...Value.sparklineSources({
             channel,
             others: sparkline.channels,
             timeSpan: sparkline.timeSpan,
+            units: unit,
           }),
           overlaid: sparkline.overlaid,
           filled: sparkline.style === "area",
-          redline: sparkline.redlineVisible ? redline : undefined,
+          redline: sparkline.redlineVisible && !mismatched ? redline : undefined,
         }
       : undefined,
     clip: true,
@@ -270,14 +276,14 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         ) : undefined
       }
     >
-      {showUnits && groupWidth != null && !loading && !deleted && (
+      {groupWidth != null && !loading && !deleted && (
         <Text.Text
           {...unitsProps}
           color={theme.mutedTextOn(t, fill)}
           className={CSS.BE("table", "units")}
           style={{ ...unitsProps.style, left: unitsLeft }}
         >
-          {units}
+          {shown}
         </Text.Text>
       )}
     </Frame>

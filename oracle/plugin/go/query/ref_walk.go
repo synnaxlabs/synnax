@@ -1476,43 +1476,11 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var optional [][]refStep
-	var defaulted []defaultedUnions
-	for _, head := range heads {
-		holder := head[len(head)-2]
-		if holder.kind == stepField && holder.optional {
-			optional = append(optional, head)
-			continue
-		}
-		if !holder.defaulted {
-			return "", nil
-		}
-		d := rd.defaultedUnion(head)
-		i := slices.IndexFunc(defaulted, func(o defaultedUnions) bool {
-			return slices.EqualFunc(o.prefix, d.prefix, func(a, b refStep) bool {
-				return a.id() == b.id()
-			})
-		})
-		if i < 0 {
-			defaulted = append(defaulted, d)
-			continue
-		}
-		defaulted[i].selectors = append(defaulted[i].selectors, d.selectors...)
+	optional, defaulted, ok := rd.groupUnions(heads)
+	if !ok {
+		return "", nil
 	}
 	var b strings.Builder
-	// holds opens the block of code for a union at expr that holds t.
-	holds := func(b *strings.Builder, expr string, l variantLeaf) {
-		v := rd.nextVar("v")
-		fmt.Fprintf(
-			b,
-			"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n",
-			v,
-			expr,
-			l.variant,
-			v,
-			l.field,
-		)
-	}
 	rd.walk(
 		&b,
 		buildTree(optional),
@@ -1521,7 +1489,7 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 		nil,
 		func(b *strings.Builder, expr string, _ []string) {
 			for _, l := range leaves {
-				holds(b, expr, l)
+				rd.openHolder(b, expr, l)
 				fmt.Fprintf(b, "%s = nil\n}\n", expr)
 			}
 		},
@@ -1536,7 +1504,7 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 			func(b *strings.Builder, expr string, _ []string) {
 				for _, selector := range d.selectors {
 					for _, l := range leaves {
-						holds(b, expr+selector, l)
+						rd.openHolder(b, expr+selector, l)
 						def := rd.nextVar("d")
 						fmt.Fprintf(
 							b,
@@ -1555,6 +1523,51 @@ func (rd *renderer) inlineDetachBody(ref *walkedRef) (string, error) {
 		)
 	}
 	return b.String(), nil
+}
+
+// groupUnions splits the unions at the ends of heads into the optional ones and the
+// required ones, which it groups by the value that holds them. ok is false when a
+// required union has no default.
+func (rd *renderer) groupUnions(
+	heads [][]refStep,
+) (optional [][]refStep, defaulted []defaultedUnions, ok bool) {
+	for _, head := range heads {
+		holder := head[len(head)-2]
+		if holder.kind == stepField && holder.optional {
+			optional = append(optional, head)
+			continue
+		}
+		if !holder.defaulted {
+			return nil, nil, false
+		}
+		d := rd.defaultedUnion(head)
+		i := slices.IndexFunc(defaulted, func(o defaultedUnions) bool {
+			return slices.EqualFunc(o.prefix, d.prefix, func(a, b refStep) bool {
+				return a.id() == b.id()
+			})
+		})
+		if i < 0 {
+			defaulted = append(defaulted, d)
+			continue
+		}
+		defaulted[i].selectors = append(defaulted[i].selectors, d.selectors...)
+	}
+	return optional, defaulted, true
+}
+
+// openHolder opens the block of code that runs when leaf l of the union at expr holds
+// the target t.
+func (rd *renderer) openHolder(b *strings.Builder, expr string, l variantLeaf) {
+	v := rd.nextVar("v")
+	fmt.Fprintf(
+		b,
+		"if %s, ok := %s.Variant.(%s); ok && %s.%s == t {\n",
+		v,
+		expr,
+		l.variant,
+		v,
+		l.field,
+	)
 }
 
 // sameReference reports whether a and b declare the same reference.
@@ -1579,7 +1592,7 @@ func renderNestedRefs(
 	walked []*walkedRef,
 	ownTable, keyType string,
 	entry entryForm,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1587,13 +1600,13 @@ func renderNestedRefs(
 	out := make([]nestedRef, 0, len(walked))
 	for _, ref := range walked {
 		mode := ref.sites[0].mode
-		info, split, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
+		info, split, err := walkedRefInfo(typ, ref, ownTable, targets, table, r, ctx)
 		if err != nil {
 			return nil, err
 		}
 		if split {
 			parts, err := renderNestedRefs(
-				typ, ref.byVariant(), ownTable, keyType, entry, rt, table, r, ctx,
+				typ, ref.byVariant(), ownTable, keyType, entry, targets, table, r, ctx,
 			)
 			if err != nil {
 				return nil, err
@@ -1644,7 +1657,7 @@ func walkedRefInfo(
 	typ resolution.Type,
 	ref *walkedRef,
 	ownTable string,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1666,7 +1679,7 @@ func walkedRefInfo(
 	extract := func(s refSite) (refInfo, error) {
 		named := s.field
 		named.Name = ref.path
-		info, err := extractRef(typ, named, ownTable, inElem, rt, table, r, ctx)
+		info, err := extractRef(typ, named, ownTable, inElem, targets, table, r, ctx)
 		if s.direction != refdomain.None {
 			info.Direction = s.direction
 		}
@@ -1741,7 +1754,7 @@ func (r referencesInfo) needsErrors() bool {
 func extractReferencesInfo(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (referencesInfo, error) {
@@ -1778,9 +1791,9 @@ func extractReferencesInfo(
 	goName := naming.GetGoName(typ)
 	entry := entryForm{name: goName}
 	keyType := r.ResolveTypeRef(keyField.Type, ctx)
-	ownTable := plugindomain.GetStringFromType(typ, resourceDomain, "type")
+	ownTable := plugindomain.GetStringFromType(typ, "resource", "type")
 	refs, err := renderNestedRefs(
-		typ, walked, ownTable, keyType, entry, rt, table, r, ctx,
+		typ, walked, ownTable, keyType, entry, targets, table, r, ctx,
 	)
 	if err != nil {
 		return referencesInfo{}, err

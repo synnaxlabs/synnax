@@ -11,10 +11,10 @@ import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { direction } from "@synnaxlabs/x";
 
+import { useDispatch } from "@/table/dispatch";
 import { useFit } from "@/table/fit";
 import type { Indicator } from "@/table/indicator";
 import { coverageOf, type RowLayout } from "@/table/layout";
-import { useDispatch } from "@/table/queries";
 import { Scope } from "@/table/scope";
 import { grow, keysAt, type Sized } from "@/table/sizing";
 

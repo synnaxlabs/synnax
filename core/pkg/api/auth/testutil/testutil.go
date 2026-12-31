@@ -99,6 +99,7 @@ func (s Services) OpenAuth(ctx context.Context, oidc auth.Authenticator) *auth.S
 			APIKey:   s.APIKey,
 			OIDC:     oidc,
 		},
+		Disabled: s.User.Disabled,
 	}))
 }
 
@@ -112,6 +113,7 @@ func (s Services) NewBinder() *bind.Service {
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
 		Credentials:       apiauth.CredentialTables(),
+		Mirrors:           apiauth.MirrorTables(),
 	}))
 }
 

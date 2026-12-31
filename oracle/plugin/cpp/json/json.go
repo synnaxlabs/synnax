@@ -12,7 +12,6 @@
 package json
 
 import (
-	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -236,11 +235,7 @@ func (p *Plugin) generateFile(
 		data.Unions = append(data.Unions, dispatch)
 	}
 
-	var buf bytes.Buffer
-	if err := jsonTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(jsonTemplate, data)
 }
 
 func (p *Plugin) processArrayWrapper(
@@ -348,6 +343,8 @@ func (p *Plugin) processStruct(
 		lessThans(lessThanFields, record, bases),
 		ruleChecks(checked, data)...,
 	)
+	serializer.Checks = append(serializer.Checks, fitDefaults(s, data.table)...)
+	serializer.SaveChecks = saveChecks(s, serializer.HasExtends, data.table)
 	if check, ok := samplesPerReadCheck(s, data); ok {
 		serializer.Checks = append(serializer.Checks, check)
 	}
@@ -439,6 +436,65 @@ func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	checks = append(checks, lengthChecks(fields, data)...)
 	checks = append(checks, listChecks(fields, data)...)
 	return append(checks, itemChecks(fields, data)...)
+}
+
+// fitDefaults returns the steps of the lte rules on the fields of s, inherited fields
+// included. Each moves the default of an absent field to the value of the other field
+// when the pair would break the rule. A struct that extends another runs them again,
+// since it parses its own defaults after its parent's parse. A step skips s when either
+// field failed to parse or failed a rule.
+func fitDefaults(s resolution.Type, table *resolution.Table) []checkData {
+	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.FlatMap(
+		validation.AtMosts(s, table),
+		func(a validation.AtMost, _ int) []checkData {
+			field, bound := byName[a.Field], byName[a.Max]
+			_, fieldGuard := checkTarget(field)
+			_, boundGuard := checkTarget(bound)
+			fit := func(absent, given resolution.Field) checkData {
+				return checkData{
+					Invalid: fmt.Sprintf(
+						"!parser.has(%q) && %s%s > %s",
+						casing.FieldSnake(absent.Name),
+						fieldGuard+boundGuard,
+						"result."+memberName(field),
+						"result."+memberName(bound),
+					),
+					Call: fmt.Sprintf(
+						"result.%s = result.%s", memberName(absent), memberName(given),
+					),
+				}
+			}
+			return []checkData{fit(field, bound), fit(bound, field)}
+		},
+	)
+}
+
+// saveChecks returns the checks of the validate_save method of s, one for each lte rule
+// on its fields. When extends is true, the parents of s check their own rules.
+func saveChecks(
+	s resolution.Type,
+	extends bool,
+	table *resolution.Table,
+) []checkData {
+	rules := validation.AtMosts(s, table)
+	if extends {
+		rules = validation.OwnAtMosts(s, table)
+	}
+	fields, _ := resolution.RecordFields(s, table)
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	return lo.Map(rules, func(a validation.AtMost, _ int) checkData {
+		return checkData{
+			Invalid: fmt.Sprintf(
+				"this->%s > this->%s",
+				memberName(byName[a.Field]),
+				memberName(byName[a.Max]),
+			),
+			Key:     casing.FieldSnake(a.Field),
+			Message: literal.CppString(a.Message()),
+		}
+	})
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on fields, which compare
@@ -1886,6 +1942,9 @@ type serializerData struct {
 	IsGeneric      bool
 	// Checks holds the checks that parse runs on the parsed value.
 	Checks []checkData
+	// SaveChecks holds the checks of the validate_save method, which parse does not run
+	// because a stored value can break them.
+	SaveChecks []checkData
 }
 
 // checkData is a parse check that reports Message on the JSON key Key when the C++

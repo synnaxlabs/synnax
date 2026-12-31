@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,12 +35,12 @@ var _ = Describe("Resources", func() {
 			To(Equal([]resource.Resource{{ID: a.ResourceID(), Name: a.Base().Name}}))
 	})
 
-	It("Should name each Arc directory by its name", func(ctx SpecContext) {
+	It("Should name each Arc folder by its name", func(ctx SpecContext) {
 		tx := DeferClose(db.OpenTx())
-		d := directory.Directory{Name: "resource_dir"}
-		Expect(svc.NewWriter(tx).CreateDirectory(ctx, &d, rootDirectory(ctx, tx).Key)).
+		d := folder.Folder{Name: "resource_dir"}
+		Expect(svc.NewWriter(tx).CreateFolder(ctx, &d, rootFolder(ctx, tx).Key)).
 			To(Succeed())
-		Expect(svc.DirectoryResources().Retrieve(
+		Expect(svc.FolderResources().Retrieve(
 			ctx,
 			tx,
 			[]resource.ID{d.ResourceID()},

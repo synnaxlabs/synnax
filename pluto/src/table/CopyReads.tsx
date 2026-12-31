@@ -31,11 +31,12 @@ const Group = ({ reads, receiveReads }: GroupProps): null => {
     schema: table.Reads.stateZ,
     methods: table.Reads.methodsZ,
     state: {
-      reads: reads.map(({ key, channel, precision, notation }) => ({
+      reads: reads.map(({ key, channel, precision, notation, units }) => ({
         key,
         channel,
         precision,
         notation,
+        units,
       })),
       names: enumeration == null ? undefined : loading ? null : names,
     },
