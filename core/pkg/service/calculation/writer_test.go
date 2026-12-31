@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -1088,7 +1089,7 @@ var _ = Describe("Writer", func() {
 					))))
 				})
 
-			It("Should leave out a calculation that only writes the channel", func(
+			It("Should name the calculation that refuses the change", func(
 				ctx SpecContext,
 			) {
 				c := MustSucceed(output(ctx, "written", "return whole + whole"))
@@ -1098,11 +1099,34 @@ var _ = Describe("Writer", func() {
 				label(ctx, out, "", "psi", nil)
 				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
 				Expect(out.UnitText()).To(Equal("psi"))
-				effects, _ := MustSucceed2(svc.ChannelChanges(
-					ctx, node.DB, to(out, "V"),
-					func(resource.ID) bool { return true },
-				))
-				Expect(effects).To(BeEmpty())
+				changesTo := func(text string) []channel.UnitChange {
+					GinkgoHelper()
+					effects, _ := MustSucceed2(svc.ChannelChanges(
+						ctx, node.DB, to(out, text),
+						func(resource.ID) bool { return true },
+					))
+					return lo.FlatMap(effects, func(
+						e channel.UnitEffect, _ int,
+					) []channel.UnitChange {
+						return e.Changes
+					})
+				}
+				Expect(changesTo("V")).To(ConsistOf(channel.UnitChange{
+					Message: `the calculation of channel "written" gives its results in ` +
+						"psi, which does not convert to V. Change the calculation, or " +
+						"correct the unit",
+					Refused: true,
+				}))
+				Expect(changesTo("bar")).To(ConsistOf(SatisfyAll(
+					HaveField("Message", ContainSubstring(
+						"gives whole numbers in psi, and in bar they have a fraction",
+					)),
+					HaveField("Refused", BeTrue()),
+				)))
+				By("Leaving out a calculation whose results convert")
+				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(changesTo("bar")).To(BeEmpty())
 			})
 
 			It("Should name a calculation that takes only whole numbers", func(

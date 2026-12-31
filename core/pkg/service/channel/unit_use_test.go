@@ -176,6 +176,23 @@ var _ = Describe("Units of a program", func() {
 				"skips each new sample, since V does not convert to psi"),
 		)
 
+		DescribeTable("WriteChanges",
+			func(prev, next string, before, after []channel.UnitUse, want string) {
+				var changes []channel.UnitChange
+				if want != "" {
+					changes = []channel.UnitChange{{Message: want}}
+				}
+				Expect(channel.WriteChanges(in(prev), in(next), before, after)).
+					To(Equal(changes))
+			},
+			Entry("a unit that does not convert", "psi", "V", follows, psi,
+				"writes each sample in psi, which does not convert to V"),
+			Entry("a unit that converts", "psi", "bar", follows, psi, ""),
+			Entry("no unit", "psi", "", follows, psi, ""),
+			Entry("a program that follows the unit", "psi", "V", follows, follows, ""),
+			Entry("a program that did not convert before", "A", "V", psi, psi, ""),
+		)
+
 		DescribeTable("SampleChanges with a corrected unit",
 			func(has, corrected [2]string, uses []channel.UnitUse, want string) {
 				// The channel had the first text, and has the second one now.

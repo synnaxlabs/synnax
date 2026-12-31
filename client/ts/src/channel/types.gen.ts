@@ -63,7 +63,10 @@ const unitChangeZSchema = z.object({
   line: z.uint32().default(0),
   /** message is what changes, such as that 50psi is 3.44738 bar. */
   message: z.string(),
-  /** refused is true when the program does not compile with the change. */
+  /**
+   * refused is true when the program does not compile with the change, or when the Core
+   * refuses the change because of the program.
+   */
   refused: z.boolean().default(false),
 });
 type UnitChangeZSchema = typeof unitChangeZSchema;

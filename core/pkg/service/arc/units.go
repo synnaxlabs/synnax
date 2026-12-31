@@ -381,9 +381,11 @@ func (s *Service) channelChanges(
 	prev, next channel.Channel,
 ) ([]channel.UnitChange, error) {
 	var (
-		base    = a.Base()
-		held    = heldChannels{params: s.params}
-		reads   = slices.Contains(held.reads(&a), next.Key())
+		base   = a.Base()
+		held   = heldChannels{params: s.params}
+		reads  = slices.Contains(held.reads(&a), next.Key())
+		writes = slices.Contains(held.writes(&a), next.Key()) ||
+			slices.Contains(held.writeInputs(&a), next.Key())
 		move, _ = channel.UnitMoveOf(prev, next)
 		uses    = move.Uses(base.Units, next.Key())
 		view    = unitView{relabeled: &next, move: move}
@@ -391,6 +393,11 @@ func (s *Service) channelChanges(
 	)
 	if reads {
 		changes = channel.SampleChanges(prev, next, base.Units, uses)
+	}
+	if writes {
+		changes = append(
+			changes, channel.WriteChanges(prev, next, base.Units, uses)...,
+		)
 	}
 	if prev.Unit == next.Unit {
 		effect, err := s.changesOf(ctx, base.Key, view)

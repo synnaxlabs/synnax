@@ -103,12 +103,7 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       state.unit = unit;
       state.unitKey = key;
       state.units = { ...units, [key]: unit };
-      // The undo of a first unit empties its label, so its samples have no unit again.
-      const inverse =
-        found == null && prev === ""
-          ? labelUnit({ key, unit: prev })
-          : setUnit({ unit: prev });
-      return { inverse: [inverse], targets: ["unit"] };
+      return { inverse: [setUnit({ unit: prev })], targets: ["unit"] };
     }
     case "label_unit": {
       const { unitKey, units = {} } = state;

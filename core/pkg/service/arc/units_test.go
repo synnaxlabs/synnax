@@ -1489,16 +1489,21 @@ var _ = Describe("Units", func() {
 		skips := channel.UnitChange{
 			Message: "skips each new sample, since V does not convert to psi",
 		}
+		writes := channel.UnitChange{
+			Message: "writes each sample in psi, which does not convert to V",
+		}
 
-		It("Should name a graph whose node reads the channel", func(ctx SpecContext) {
+		It("Should name a graph whose node takes the channel", func(ctx SpecContext) {
 			ch := input(ctx, "mc_input", telem.Float64T)
+			sink := input(ctx, "mc_sink", telem.Float64T)
 			createDeleted(ctx, newAutomation(
-				pipeBase("mc_graph", ch.Key(), plain.Key()),
+				pipeBase("mc_graph", ch.Key(), sink.Key()),
 			))
 			Expect(svc.ChannelChanges(ctx, to(ch, "V"))).To(changes(skips))
 			Expect(svc.ChannelChanges(ctx, to(ch, "bar"))).To(BeEmpty())
-			By("Leaving out the graph whose node only writes the channel")
-			Expect(svc.ChannelChanges(ctx, to(plain, "V"))).To(BeEmpty())
+			By("Naming the graph whose node writes the channel")
+			Expect(svc.ChannelChanges(ctx, to(sink, "V"))).To(changes(writes))
+			Expect(svc.ChannelChanges(ctx, to(sink, "bar"))).To(BeEmpty())
 		})
 
 		DescribeTable("Should name what the program loses",
@@ -1540,7 +1545,9 @@ var _ = Describe("Units", func() {
 			Entry("the unit that the channel has", telem.Int16T,
 				"mc_input > 50 -> au_out", "psi", BeEmpty()),
 			Entry("a program that writes a unit that does not convert", telem.Float64T,
-				"au_plain * 2 -> mc_input", "V", BeEmpty()),
+				"au_plain * 2 -> mc_input", "V", changes(writes)),
+			Entry("a program that writes a unit that converts", telem.Float64T,
+				"au_plain * 2 -> mc_input", "bar", BeEmpty()),
 			Entry("a program that writes only whole numbers", telem.Int16T,
 				"import time\n\nfunc three() i16 { return 3 }\n"+
 					"time.interval(1s) -> three() -> mc_input",

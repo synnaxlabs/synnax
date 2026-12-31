@@ -412,11 +412,13 @@ named is no such change: it gives the channel its first unit (§3.4).
   on screen.
 - **The list**: The unit field of the channel page shows, before the person saves, each
   automation and calculation that needs attention: one that will skip the new samples,
-  since they do not convert, one that will not compile, because converted whole numbers
-  become an `f64`, and one that cuts the fraction of each converted sample until its
-  next deploy. The clients read the same list (`/arc/unit-changes`). It uses the check
-  of §3.7, and no dialog opens. `Open:` a rename that also changes the unit, and a check
-  that the list is still current, stay out. Default: out.
+  since they do not convert, one whose own samples do not convert to the new unit, one
+  that will not compile, because converted whole numbers become an `f64`, and one that
+  cuts the fraction of each converted sample until its next deploy. It also names the
+  calculation for which the Core refuses the change. The clients read the same list
+  (`/arc/unit-changes`). It uses the check of §3.7, and no dialog opens. `Open:` a
+  rename that also changes the unit, and a check that the list is still current, stay
+  out. Default: out.
 - **Access**: The person needs update on the channel and on each record that gets a
   unit, as for every write (`core/pkg/api/bind/write.go`). Else the Core refuses the
   change and names the record. A label (§3.7) follows the same rule. A writer that names

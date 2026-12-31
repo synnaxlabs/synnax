@@ -100,6 +100,20 @@ func SampleChanges(prev, next Channel, before, after []UnitUse) []UnitChange {
 	}
 }
 
+// WriteChanges returns what changes in the samples that a program writes when its
+// channel changes from prev to next, and the units of the program from before to after.
+// The program can start to write samples that no longer convert to the unit of the
+// channel. Samples that convert are no change, since each reader converts them.
+func WriteChanges(prev, next Channel, before, after []UnitUse) []UnitChange {
+	has, gives, lost := skipped(next, after)
+	if _, _, wasLost := skipped(prev, before); !lost || wasLost {
+		return nil
+	}
+	return []UnitChange{{Message: fmt.Sprintf(
+		"writes each sample in %s, which does not convert to %s", gives, has,
+	)}}
+}
+
 // conversionOf returns the conversion of the new samples of c for a program with uses,
 // and false when the program takes them as they are or skips them.
 func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
@@ -124,7 +138,7 @@ func describeConversion(c Channel, uses []UnitUse) string {
 }
 
 // skipped returns the unit of the new samples of c, the unit that a program with uses
-// reads c in, and whether the first does not convert to the second.
+// takes c in, and whether the first does not convert to the second.
 func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
 	key, _ := UnitOf(c, uses)
 	gives, takes = c.UnitText(), c.Units[key]

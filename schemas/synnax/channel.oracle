@@ -73,7 +73,10 @@ UnitChange struct {
         @doc value "is what changes, such as that 50psi is 3.44738 bar."
     }
     refused bool = false {
-        @doc value "is true when the program does not compile with the change."
+        @doc value """
+            is true when the program does not compile with the change, or when the Core
+            refuses the change because of the program.
+        """
     }
 
     @cpp omit

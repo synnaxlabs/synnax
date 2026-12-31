@@ -107,9 +107,7 @@ func (s *Service) KeepUnits(
 			if err != nil {
 				return err
 			}
-			if err = errors.Combine(
-				checkUnit(output, units), checkWhole(output, units),
-			); err != nil {
+			if err = checkOutput(output, units); err != nil {
 				return validate.PathedError(err, "unit")
 			}
 		}
@@ -121,6 +119,24 @@ func (s *Service) KeepUnits(
 		}
 	}
 	return nil
+}
+
+// checkOutput returns an error wrapping validate.ErrValidation when output, a channel
+// with a new unit, cannot hold the results of its calculation, which uses units.
+func checkOutput(output channel.Channel, units []channel.UnitUse) error {
+	return errors.Combine(checkUnit(output, units), checkWhole(output, units))
+}
+
+// outputRefusal returns the error of checkOutput as a change, or none for no error.
+func outputRefusal(
+	output channel.Channel,
+	units []channel.UnitUse,
+) []channel.UnitChange {
+	err := checkOutput(output, units)
+	if err == nil {
+		return nil
+	}
+	return []channel.UnitChange{{Message: err.Error(), Refused: true}}
 }
 
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a
@@ -185,9 +201,10 @@ const valuesChange = "the calculation gives other numbers"
 // gives the channel of next, in place of the one in snap, the units that next holds.
 // Those are calculations that read the channel, and the one that writes it. With
 // another unit for its new samples, it returns the calculations that cannot take the
-// channel as they did. The others convert those samples, or keep the unit that they
-// had. It only counts the ones that Denied refuses with allowed. It compiles each
-// calculation, so snap must not be an open snapshot, which blocks every write.
+// channel as they did, and the one for which KeepUnits refuses the change. The others
+// convert those samples, or keep the unit that they had. It only counts the ones that
+// Denied refuses with allowed. It compiles each calculation, so snap must not be an
+// open snapshot, which blocks every write.
 func (s *Service) ChannelChanges(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -210,6 +227,11 @@ func (s *Service) ChannelChanges(
 		uses := move.Uses(c.Units, next.Key())
 		if reads {
 			changes = channel.SampleChanges(prev, next, c.Units, uses)
+		}
+		if c.Output == next.Key() {
+			if refused := outputRefusal(next, uses); len(refused) > 0 {
+				return append(changes, refused...), nil
+			}
 		}
 		retyped := channel.TypeOf(prev, c.Units) != channel.TypeOf(next, uses)
 		if !corrects && (!reads || !retyped) {
