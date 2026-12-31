@@ -24,10 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -107,7 +109,7 @@ var _ = Describe("Restrict", func() {
 				ctx,
 				caller.ResourceID(),
 				creds.Username,
-				MustSucceed(svc.Password.Hash(creds.Password)),
+				MustSucceed(svc.Password.Hash(ctx, creds.Password)),
 			)
 		})).To(Succeed())
 		MustSucceed(rbactestutil.Grant(
@@ -234,6 +236,46 @@ var _ = Describe("Restrict", func() {
 			)))
 		})
 
+		It("Should name both records of a refused move to another tier", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{
+				Name:  channeltestutil.UniqueChannelName(),
+				Scope: resource.TypeChannel,
+			}
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "return " + g.Name + "." + ch.Name + " * 2",
+					},
+					channel.Channel{Name: channeltestutil.UniqueChannelName()},
+				)
+				return err
+			})).To(Succeed())
+			Expect(post(rootToken, "/api/v1/impact/apply", apiimpact.ApplyRequest{
+				Change: apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+					Groups:  []group.Key{g.Key},
+					Project: &stand3.Key,
+				}},
+			}, nil)).To(MatchError(MatchRegexp(
+				"calculation .* is in Global, so it cannot use channel .*" + ch.Name +
+					" of project " + stand3.Name,
+			)))
+		})
+
 		It("Should name the holder of a refused edit", func(ctx SpecContext) {
 			stored := []enumeration.Enumeration{inStand3(open(color.FixedRef{}))}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -298,7 +340,7 @@ var _ = Describe("Restrict", func() {
 				channel.ResourceID(ch.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
-			hash := MustSucceed(svc.Password.Hash(creds.Password))
+			hash := MustSucceed(svc.Password.Hash(ctx, creds.Password))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)

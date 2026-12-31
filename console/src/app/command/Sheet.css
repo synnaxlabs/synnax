@@ -11,52 +11,97 @@
 
 .console-shortcut-sheet__dialog {
     --pluto-dialog-min-width: 0;
-    --pluto-dialog-max-width: 880px;
-    --pluto-dialog-overflow: visible;
 
-    width: 92vw;
-    border-color: var(--pluto-gray-l8);
+    /* The default width is too narrow for two columns and a scrollbar in the smallest
+       window. */
+    --pluto-dialog-max-width: calc(100vw - 8rem);
+
+    /* The dialog is as wide as its columns of 46rem. One column alone is wider, so the
+       search field shows its whole placeholder beside the button. */
+    width: calc(
+        max(
+                58rem,
+                var(--pluto-shortcut-sheet-columns) * 46rem +
+                    (var(--pluto-shortcut-sheet-columns) - 1) * 8rem
+            ) +
+            2 * var(--pluto-modal-body-inset)
+    );
 }
 
-.console-shortcut-sheet__header {
-    padding: 0 1rem;
-    border-bottom: var(--pluto-border-width) solid var(--pluto-gray-l6);
+.console-shortcut-sheet__bar {
+    flex-shrink: 0;
+    padding: 0.5rem var(--pluto-modal-body-inset) 2.5rem;
+
+    & > * {
+        flex-shrink: 0;
+    }
+
+    /* The field is as wide as a column, and it gives way before the button. */
+    & > .console-shortcut-sheet__search {
+        flex: 0 1 46rem;
+        min-width: 0;
+    }
+}
+
+/* The message lies over the list, not in it, so it shows wherever the list is
+   scrolled. */
+.console-shortcut-sheet__list {
+    position: relative;
+    min-height: 0;
 }
 
 .console-shortcut-sheet__body {
-    overflow-y: auto;
-    height: min(60dvh, 640px);
-    padding: 1.25rem 1.5rem 0.5rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
+    min-height: 0;
+    padding: 0.5rem calc(var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width))
+        0.5rem var(--pluto-modal-body-inset);
+}
+
+.console-shortcut-sheet__requirement {
+    padding-bottom: 1.5rem;
 }
 
 .console-shortcut-sheet__columns {
-    column-gap: 2.5rem;
-    columns: 2 300px;
+    columns: var(--pluto-shortcut-sheet-columns) 38rem;
+    column-gap: 8rem;
+}
+
+.console-shortcut-sheet__columns--hidden {
+    visibility: hidden;
+}
+
+/* Each lies over the hidden columns, so the dialog keeps its size. */
+.console-shortcut-sheet__body--unavailable,
+.console-shortcut-sheet__empty {
+    position: absolute;
+    inset: 0;
 }
 
 .console-shortcut-sheet__section {
-    margin-bottom: 1.25rem;
-}
-
-.console-shortcut-sheet__heading {
-    break-after: avoid;
-    padding-bottom: 0.25rem;
-}
-
-.console-shortcut-sheet__entry {
     break-inside: avoid;
-    min-height: var(--pluto-height-small);
+    padding-bottom: 4rem;
+}
+
+.console-shortcut-sheet__heading,
+.console-shortcut-sheet__entry {
+    min-height: round(4.3333rem, 1px);
+    transition: opacity 0.1s ease-in-out;
+}
+
+.console-shortcut-sheet__heading--faded,
+.console-shortcut-sheet__entry--faded {
+    opacity: 0.25;
 }
 
 .console-shortcut-sheet__name {
     min-width: 0;
 }
 
+/* A person can give a command several long shortcuts, which wrap before they push the
+   name out. */
 .console-shortcut-sheet__keys {
+    flex-flow: row wrap;
     flex-shrink: 0;
-}
-
-.console-shortcut-sheet__footer {
-    padding: 0.5rem 1rem;
-    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    justify-content: flex-end;
+    max-width: 70%;
 }

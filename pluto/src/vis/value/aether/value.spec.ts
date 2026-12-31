@@ -94,7 +94,10 @@ const fillStyles = (recorder: canvasTest.Recorder): string[] =>
 
 const { GLYPH_WIDTH, TEXT_HEIGHT } = canvasTest;
 const BASE = THEME.sizes.base;
-const FONT_HEIGHT = THEME.typography.p.size * BASE;
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
+const LARGE = { size: 27, weight: 600 };
+const FONT_HEIGHT = LOOK.size;
 
 const fillTextAt = (
   recorder: canvasTest.Recorder,
@@ -115,7 +118,7 @@ describe("value/aether/Value", () => {
       expect(parsed.stalenessTimeout).toBe(TimeSpan.seconds(30).nanoseconds);
       expect(parsed.minWidth).toBe(60);
       expect(parsed.notation).toBe("standard");
-      expect(parsed.level).toBe("p");
+      expect(parsed.look).toEqual({ size: 14, weight: 400 });
       expect(parsed.location).toEqual({ x: "left", y: "center" });
       expect(parsed.clip).toBe(false);
     });
@@ -125,12 +128,12 @@ describe("value/aether/Value", () => {
         box: BOX,
         telem: TELEM,
         precision: 4,
-        level: "h2",
+        look: { size: 27, weight: 600 },
         clip: true,
         notation: "scientific",
       });
       expect(parsed.precision).toBe(4);
-      expect(parsed.level).toBe("h2");
+      expect(parsed.look).toEqual({ size: 27, weight: 600 });
       expect(parsed.clip).toBe(true);
       expect(parsed.notation).toBe("scientific");
     });
@@ -158,12 +161,12 @@ describe("value/aether/Value", () => {
       expect(fillTexts(recorder)).toEqual([text]);
     });
 
-    it("should draw the value with tabular digits at the configured level", () => {
-      const { recorder, draw } = setup({ value: 42.5, state: { level: "h2" } });
+    it("should draw the value with tabular digits in the configured look", () => {
+      const { recorder, draw } = setup({ value: 42.5, state: { look: LARGE } });
       recorder.clear();
       draw();
       expect(drawCalls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...LARGE, variant: "numeric" }),
       );
     });
 
@@ -590,7 +593,10 @@ describe("value/aether/Value", () => {
 
     it("should honor a legible custom color", () => {
       const custom = color.construct("#ffffff");
-      const { recorder, draw } = setup({ value: 1, state: { color: custom } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: custom } },
+      });
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(custom));
@@ -600,7 +606,7 @@ describe("value/aether/Value", () => {
       const illegible = THEME.colors.gray.l0;
       const { recorder, draw } = setup({
         value: 1,
-        state: { color: illegible },
+        state: { look: { ...LOOK, color: illegible } },
       });
       recorder.clear();
       draw();
@@ -612,7 +618,10 @@ describe("value/aether/Value", () => {
     it("should swap a custom color below a 1.5 contrast ratio", () => {
       const low = THEME.colors.gray.l4;
       expect(color.contrast(THEME.colors.gray.l0, low)).toBeLessThan(1.5);
-      const { recorder, draw } = setup({ value: 1, state: { color: low } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: low } },
+      });
       recorder.clear();
       draw();
       const styles = fillStyles(recorder);
@@ -623,7 +632,10 @@ describe("value/aether/Value", () => {
     it("should honor a custom color above a 1.5 contrast ratio", () => {
       const high = THEME.colors.gray.l6;
       expect(color.contrast(THEME.colors.gray.l0, high)).toBeGreaterThan(1.5);
-      const { recorder, draw } = setup({ value: 1, state: { color: high } });
+      const { recorder, draw } = setup({
+        value: 1,
+        state: { look: { ...LOOK, color: high } },
+      });
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(high));
@@ -641,7 +653,7 @@ describe("value/aether/Value", () => {
     ])("should %s", (_, textColor, fill, expected) => {
       const { recorder, draw } = setup({
         value: 1,
-        state: { color: textColor, fill },
+        state: { look: { ...LOOK, color: textColor }, fill },
       });
       recorder.clear();
       draw();
@@ -834,6 +846,48 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillTextAt(recorder, "--")?.x).toBe(100 - GLYPH_WIDTH);
+    });
+
+    describe("units", () => {
+      it("should report the unit of its source, and when it must show", () => {
+        const { frame, source } = show(1.5, { width: 200, units: "bar" });
+        expect(frame().state).toMatchObject({ unitsRequired: false });
+        expect(frame().state.units).toBeUndefined();
+        source.setShown({ unit: "psi", converted: true, mismatched: false });
+        expect(frame().state).toMatchObject({ units: "psi", unitsRequired: true });
+        source.setShown({ unit: "°C", converted: false, mismatched: true });
+        expect(frame().state).toMatchObject({ units: "°C", unitsRequired: true });
+        source.setShown({ unit: "bar", converted: false, mismatched: false });
+        expect(frame().state).toMatchObject({ units: "bar", unitsRequired: false });
+      });
+
+      it("should keep room for the unit of its source, not for the one it was given", () => {
+        const { frame, source } = show(1.5, { width: 200, units: "m" });
+        const { x } = frame();
+        source.setShown({ unit: "psi", converted: true });
+        expect(frame().x).toBe(x - GLYPH_WIDTH);
+      });
+
+      it("should center again at once when the unit changes", () => {
+        const { set, frame, source } = show(1000, { width: 200, units: "psi" });
+        source.setShown({ unit: "psi" });
+        frame();
+        source.setShown({ unit: "bar", converted: true });
+        const fresh = show(68.95, { width: 200, units: "bar" }).frame();
+        expect(set(68.95).x).toBe(fresh.x);
+      });
+
+      it("should draw an optional group only while its units must show", () => {
+        const group = { width: 200, units: "psi", optional: true };
+        const { frame, source } = show(1.5, group);
+        const alone = show(1.5, undefined).frame();
+        expect(frame().state.groupWidth).toBeUndefined();
+        source.setShown({ unit: "psi", converted: true });
+        expect(frame().state.groupWidth).toBe(200);
+        expect(frame().x).toBeLessThan(alone.x);
+        source.setShown({ unit: "psi", converted: false });
+        expect(frame().state.groupWidth).toBeUndefined();
+      });
     });
 
     describe("at a side", () => {

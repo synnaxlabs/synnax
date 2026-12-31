@@ -240,6 +240,10 @@ func (s *System) unifyTypesWithVisited(
 	if source.Kind == kindCompatible && t1.IsNumeric() && t2.IsNumeric() {
 		return nil
 	}
+	if t1.Kind == t2.Kind && t1.IsNumeric() &&
+		types.UnitsAssignable(t1.Unit, t2.Unit) {
+		return nil
+	}
 
 	return errors.Wrapf(errUnresolvable, "%v and %v", t1, t2)
 }
@@ -329,7 +333,8 @@ func (s *System) unifyTypeVariableWithVisited(
 
 // unifySubstituted unifies other with the existing substitution of tv. In a compatible
 // context, two different concrete numeric types promote, and the promoted type replaces
-// the substitution. A type variable on either side never promotes.
+// the substitution. A type variable on either side never promotes. A substitution with
+// no unit takes the unit of other, so a later type in another unit does not fit.
 func (s *System) unifySubstituted(
 	tv, existing, other types.Type,
 	source Constraint,
@@ -342,6 +347,11 @@ func (s *System) unifySubstituted(
 		promoted := promoteNumericTypes(existing, other)
 		s.Substitutions[tv.Name] = promoted
 		return s.unifyTypesWithVisited(promoted, other, source, visiting)
+	}
+	if unit := other.Unwrap().Unit; unit != nil && existing.Unwrap().Unit == nil &&
+		existing.Kind != types.KindVariable && other.Kind != types.KindVariable {
+		existing = types.WithUnit(existing, unit)
+		s.Substitutions[tv.Name] = existing
 	}
 	return s.unifyTypesWithVisited(existing, other, source, visiting)
 }

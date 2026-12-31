@@ -26,8 +26,9 @@
   is pinned under the list and stays there during a search. The list offers only a
   channel that fits: its data type suits the input, and no calculation, other task, or
   other entry of the task writes it. With a new channel, a **Name** field shows below,
-  with the default name as its placeholder. For a taken name it says "Saves as tank_2".
-  A rename of an existing channel stays in the task's list.
+  with the name that the Core plans as its placeholder, or "Channel name" until the Core
+  knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
+  stays in the task's list.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.
@@ -36,6 +37,17 @@
   NI digital.
 - A port or device change keeps the channel of an entry. A pick of another channel gives
   its raw readings a new channel too.
+- The command that moves a channel to another place says **Change source**, or **Change
+  output** for the command channel of an output, after the sections of the channel page.
+  The field for the place has the word of the task form: Port (LabJack, NI), Entry
+  (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
+  rejected: a register is not a port.
+- **Replace device** lists the same model first, then the other models of the kind, each
+  with its model in gray. When channels do not fit the new model, the dialog lists only
+  those, each with its reason and a port select on "No port". Synnax never picks a port
+  by itself, and a channel left on "No port" stays in its task, switched off. When no
+  port helps, the line says "No port fits". What else changes is one gray line per
+  change, and the only button is Replace.
 - **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
   channels that a deploy creates. It moves nothing that exists. A folder of another
   project names that project and is disabled. A global folder says "Global".
@@ -128,11 +140,11 @@
   drag of the channel tree. The port and the value are gray l9, so in a long list only
   the names stand out. Bright values and bold device names were rejected. The ports of a
   device share one column, 7.5 rem wide, or 12 rem once a port such as `port0/line31`
-  needs it, so the names line up. A channel on several ports shows a count ("2 ports"),
-  and a disabled port is dim. An address longer than a port, such as a node ID, sits
-  after the name and shows only when 12 rem of it fits. A narrow line gives up the
-  address, then the value, then the end of the name. A tooltip gives only what the line
-  leaves out: each port of a count, a long address, or that the port is disabled.
+  needs it, so the names line up. A channel at several addresses shows a count ("2
+  addresses"), and a disabled port is dim. An address longer than a port, such as a node
+  ID, sits after the name and shows only when 12 rem of it fits. A narrow line gives up
+  the address, then the value, then the end of the name. A tooltip gives only what the
+  line leaves out: each port of a count, a long address, or that the port is disabled.
 - An open device whose ports are known shows how many its tasks use, such as "4/16",
   before its location, which stays in place when the device opens. A port counts once,
   and a disabled entry still holds its port. A port that a channel needs beside its own

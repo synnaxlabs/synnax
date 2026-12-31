@@ -79,7 +79,7 @@ const blankCell = (): Cell =>
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
-const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align"]);
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align", "merge"]);
 
 // A path into the rows goes into the config or format of one cell. The result targets
 // the cell.
@@ -358,21 +358,21 @@ const handlers: Handlers = {
     const fullRowIdx: number[] = [];
     for (const [rowIdx, tally] of rowTally)
       if (tally === state.rows[rowIdx].cells.length) fullRowIdx.push(rowIdx);
-    fullRowIdx.sort((a, b) => a - b);
+    fullRowIdx.sort((a, b) => b - a);
     const fullColIdx: number[] = [];
     for (const [colIdx, tally] of colTally)
       if (tally === state.rows.length) fullColIdx.push(colIdx);
-    fullColIdx.sort((a, b) => a - b);
+    fullColIdx.sort((a, b) => b - a);
     const inverse: Action[] = [];
     const targets: string[] = [];
     // Iterate highest-first so earlier removals don't shift later indices;
     // unshift the inverse so undo replays it in ascending order.
-    for (const index of fullRowIdx.reverse()) {
+    for (const index of fullRowIdx) {
       const removed = removeRowAt(state, index);
       inverse.unshift(addRow(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
-    for (const index of fullColIdx.reverse()) {
+    for (const index of fullColIdx) {
       const removed = removeColAt(state, index);
       inverse.unshift(addCol(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));

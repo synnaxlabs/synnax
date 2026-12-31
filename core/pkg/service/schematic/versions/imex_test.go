@@ -19,13 +19,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -56,7 +56,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 
 	defaultValve := versions.SymbolNodeConfig{
 		Label: versions.LabelConfig{
-			Level:         "h5",
+			TextStyle:     texttestutil.Fixed(14, 450),
 			Direction:     "x",
 			MaxInlineSize: 150,
 			Align:         "center",
@@ -95,7 +95,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 					},
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
-					Label:       versions.EdgeLabel{Level: text.LevelSmall},
+					Label: versions.EdgeLabel{
+						TextStyle: texttestutil.Builtin("Note"),
+					},
 				},
 			},
 		}))
@@ -337,8 +339,10 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("schematic version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(
+				ContainSubstring(`this Core supports "schematic" up to version`),
+			),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

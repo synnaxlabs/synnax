@@ -214,12 +214,7 @@ var _ = Describe("A full log", func() {
 			})
 			db := mustOpenDBOnFS(ctx, disk)
 			key := GenerateChannelKey()
-			live := MustSucceed(mem.Stat(log.Name(1)))
-			Eventually(func(g Gomega) {
-				info, err := mem.Stat(next)
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(info.Size()).To(Equal(live.Size()))
-			}).Should(Succeed())
+			awaitNextLog(mem, 1)
 			held.Store(true)
 			w := DeferCloseContext(MustSucceed(open(ctx, db, key, 1)))
 			var i int
@@ -270,12 +265,7 @@ var _ = Describe("A full log", func() {
 		})
 		db := mustOpenDBOnFS(ctx, disk)
 		key := GenerateChannelKey()
-		live := MustSucceed(mem.Stat(log.Name(1)))
-		Eventually(func(g Gomega) {
-			info, err := mem.Stat(next)
-			g.Expect(err).ToNot(HaveOccurred())
-			g.Expect(info.Size()).To(Equal(live.Size()))
-		}).Should(Succeed())
+		awaitNextLog(mem, 1)
 		full.Store(true)
 		fill(ctx, db, key)
 		Expect(copied).To(Receive(BeNil()))
@@ -379,16 +369,7 @@ var _ = Describe("A full log", func() {
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(stamps)), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
-		files := func() []string {
-			GinkgoHelper()
-			var out []string
-			for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					out = append(out, info.Name())
-				}
-			}
-			return out
-		}
+		files := func() []string { return segments(mem, idx) }
 		old := files()
 		Expect(old).To(HaveLen(1))
 		refused := fill(ctx, db, filler)

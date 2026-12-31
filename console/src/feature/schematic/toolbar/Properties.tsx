@@ -15,7 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
+import { Project, Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
@@ -33,11 +33,13 @@ import { Session } from "@/session";
 
 const path = deep.path<{ variant: Schematic.ElementConfig["variant"] }>();
 
-const Ports = ({ children }: PropsWithChildren): ReactElement => {
+/** Gives the fields of the elements what they read from the schematic. */
+const Providers = ({ children }: PropsWithChildren): ReactElement => {
   const occupied = Schematic.useOccupiedPorts(Schematic.useAllEdges());
+  const project = Schematic.useProject();
   return (
     <Schematic.Node.Handle.OccupiedProvider value={occupied}>
-      {children}
+      <Project.DocumentProvider value={project}>{children}</Project.DocumentProvider>
     </Schematic.Node.Handle.OccupiedProvider>
   );
 };
@@ -48,9 +50,9 @@ export const Properties = (): ReactElement => {
   if (selected.length === 0) return <SchematicConfig />;
   if (selected.length > 1)
     return (
-      <Ports>
+      <Providers>
         <MultiConfig selected={selected} configByKey={configByKey} />
-      </Ports>
+      </Providers>
     );
   const elKey = selected[0];
   const config = configByKey.get(elKey);
@@ -60,9 +62,9 @@ export const Properties = (): ReactElement => {
       : "";
   // A symbol's form holds that symbol's config, so a change remounts it.
   return (
-    <Ports>
+    <Providers>
       <IndividualConfig key={`${elKey}:${symbolKey}`} elKey={elKey} />
-    </Ports>
+    </Providers>
   );
 };
 Properties.displayName = "PropertiesControls";

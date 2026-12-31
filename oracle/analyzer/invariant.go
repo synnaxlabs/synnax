@@ -11,6 +11,7 @@ package analyzer
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -192,19 +193,27 @@ func variantFields(
 // constructible reports whether a default value can leave f unset.
 func constructible(f resolution.Field) bool { return f.Default != nil || f.Optional }
 
-// checkLiteralDefaults enforces that an array or struct literal in a field's own
-// default fits the field's type. A struct literal sets only fields that the type
-// declares, each once, and leaves out none that is required and has no default, except
-// that {} is the empty value of any struct. A union variant that the literal names
-// alone has no such field. A fixed-size array has all its elements. Each value has the
-// kind of its type. The generators do not report a literal that does not fit: Go drops
-// the default, and TypeScript writes it as it stands. The check does not read the
-// entries of a map or a record, a value whose type is a type parameter or bytes, or a
-// default that a struct inherits.
+// uuidPattern matches the text of a UUID as the Core writes it.
+var uuidPattern = regexp.MustCompile(
+	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+)
+
+// checkLiteralDefaults enforces that an array literal, a struct literal, or the text of
+// a UUID in a field's own default fits the field's type. A struct literal sets only
+// fields that the type declares, each once, and leaves out none that is required and
+// has no default, except that {} is the empty value of any struct. A union variant that
+// the literal names alone has no such field. A fixed-size array has all its elements.
+// Each value has the kind of its type. The generators do not report a literal that does
+// not fit: Go drops the default, and TypeScript writes it as it stands. The check does
+// not read the entries of a map or a record, a value whose type is a type parameter or
+// bytes, or a default that a struct inherits.
 func checkLiteralDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		if k := f.Default.Kind; k != resolution.ValueKindArray &&
-			k != resolution.ValueKindStruct {
+		k := f.Default.Kind
+		isUUIDText := k == resolution.ValueKindString &&
+			resolution.PrimitiveBase(f.Type, c.table) == "uuid"
+		if k != resolution.ValueKindArray && k != resolution.ValueKindStruct &&
+			!isUUIDText {
 			return
 		}
 		literal{
@@ -214,7 +223,7 @@ func checkLiteralDefaults(c *analysisCtx) {
 	})
 }
 
-// literal checks an array or struct literal against the type it must fit.
+// literal checks a literal against the type it must fit.
 type literal struct {
 	c *analysisCtx
 	// subject names what holds the literal, for the reports.
@@ -384,6 +393,9 @@ func (l literal) mismatch(
 	case primitive == "uuid" && val.Kind == resolution.ValueKindInt:
 		// 0 is the zero UUID.
 		return primitive, val.IntValue != 0
+	case primitive == "uuid" && val.Kind == resolution.ValueKindString:
+		// The generated Go and Python parse the text when they make the default.
+		return primitive, !uuidPattern.MatchString(val.StringValue)
 	case resolution.IsStringPrimitive(primitive):
 		return primitive, val.Kind != resolution.ValueKindString
 	case primitive == "bool":

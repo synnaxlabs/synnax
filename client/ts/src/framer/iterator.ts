@@ -27,12 +27,18 @@ import {
   type ChannelRetriever,
   inProject,
   ReadAdapter,
+  type ReadUnitOptions,
   scopeAlignments,
+  unitParamsZ,
 } from "@/framer/adapter";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
-import { IteratorCommand, IteratorResponseVariant } from "@/framer/types.gen";
+import {
+  IteratorCommand,
+  IteratorResponseVariant,
+  unitSelectionZ,
+} from "@/framer/types.gen";
 
 /** Span that makes an iterator step by its chunk size instead of a fixed duration. */
 export const AUTO_SPAN = new TimeSpan(-1);
@@ -46,6 +52,7 @@ export const iteratorReqZ = z.object({
   chunkSize: z.number().optional(),
   contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
+  units: unitSelectionZ.optional(),
 });
 
 export interface IteratorRequest extends z.infer<typeof iteratorReqZ> {}
@@ -73,10 +80,13 @@ export const iteratorConfigZ = channel.projectOptionsZ.extend({
    * Each reduced series carries its alignment multiple.
    */
   reduction: reductionZ.optional(),
+  /** unit is the unit to get the samples in. See {@link ReadUnitOptions}. */
+  unit: unitParamsZ.optional(),
 });
 
 /** Config for an iterator. Pass it to `client.openIterator`. */
-export interface IteratorConfig extends z.input<typeof iteratorConfigZ> {}
+export interface IteratorConfig
+  extends z.input<typeof iteratorConfigZ>, ReadUnitOptions {}
 
 /**
  * Iterates over a cluster's telemetry in time order. Open one with
@@ -124,6 +134,7 @@ export class Iterator {
     const adapter = await ReadAdapter.open(
       inProject(retrieveChannels, cfg.project),
       channels,
+      cfg.unit,
     );
     client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
@@ -135,6 +146,7 @@ export class Iterator {
       chunkSize: cfg.chunkSize,
       contiguous: true,
       reduction: cfg.reduction,
+      units: adapter.takeUnits(),
     });
     return iter;
   }
@@ -257,7 +269,9 @@ export class Iterator {
       const { keys } = res.frame;
       const series = res.frame.series.map(seriesFromPayload);
       scopeAlignments(series);
-      this.value.push(this.adapter.adapt(new Frame(keys, series)));
+      const frame = new Frame(keys, series);
+      await this.adapter.learnUnits(frame);
+      this.value.push(this.adapter.adapt(frame));
     }
   }
 }

@@ -128,13 +128,12 @@ func (w writer) typeName(ref resolution.TypeRef) string {
 	if !ok {
 		panic("unresolved type " + ref.Name)
 	}
-	primitive, ok := typ.Form.(resolution.PrimitiveForm)
-	if !ok {
-		name := domain.GetName(typ, "ts")
-		w.AddImport(w.types, name)
-		return name
+	if primitive, ok := typ.Form.(resolution.PrimitiveForm); ok {
+		return types.Primitive(primitive.Name)
 	}
-	return types.Primitive(primitive.Name)
+	name := domain.GetName(typ, "ts")
+	w.AddImport(w.types, name)
+	return name
 }
 
 // literal renders v as a TypeScript expression of the type of ref.

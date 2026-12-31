@@ -344,7 +344,10 @@ describe("problems of a table", () => {
             stateChannel: state.key,
           },
         },
-        { held: [{ channel: command.key, key: "purge", name: "Purge sequence" }] },
+        {
+          held: [{ channel: command.key, key: "purge", name: "Purge sequence" }],
+          size: Cell.minWidthOf(Cell.defaultConfig("setpoint")),
+        },
       );
       await s.waitForCauses(1);
       await userEvent.hover(s.cell("valve"), { position: { x: 5, y: 35 } });
@@ -409,7 +412,7 @@ describe("problems of a table", () => {
   });
 
   describe("focus", () => {
-    const createCells = async () => {
+    const createCells = async (options: Pick<Options, "viewer"> = {}) => {
       const [a, b, c, command] = await Promise.all(
         Array.from({ length: 4 }, async () => await createChannel()),
       );
@@ -442,6 +445,7 @@ describe("problems of a table", () => {
           values: { [a.key]: 1, [b.key]: 1, [c.key]: 1 },
           fills: { b: RED },
           size: 160,
+          ...options,
         },
       );
     };
@@ -483,15 +487,29 @@ describe("problems of a table", () => {
       const contents = (["readout", "switch", "text"] as const).map((variant) =>
         vi.spyOn(Cell.REGISTRY[variant], "Content"),
       );
-      const s = await createCells();
+      const draws = () => contents.flatMap((spy) => spy.mock.calls);
+      // Waits until no cell draws from one poll to the next.
+      const settle = async (): Promise<void> => {
+        let last = -1;
+        const isSettled = (): boolean => {
+          const previous = last;
+          last = draws().length;
+          return last === previous;
+        };
+        await expect.poll(isSettled, TIMEOUT).toBe(true);
+      };
+      const viewer = createTestClient();
+      const s = await createCells({ viewer });
       await expect.poll(() => s.fadedValues.size).toBe(2);
-      await rest();
+      // A color that another spec file saves draws each cell that can take its color.
+      // With the client closed, no such change comes from the Core.
+      await viewer.close();
+      await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
         contents.forEach((spy) => spy.mockClear());
         await s.focus(...keys);
-        await rest(50);
-        const calls = contents.flatMap((spy) => spy.mock.calls);
-        return [...new Set(calls.map(([{ cellKey }]) => cellKey))].sort();
+        await settle();
+        return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();
       };
       expect(await drawnFor("a")).toEqual(["b"]);
       expect(await drawnFor("a", "b")).toEqual(["b"]);
@@ -523,8 +541,9 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const plain = await setup(cells, { explains: false, size: 180 });
-    const explained = await setup(cells, { size: 180 });
+    const size = Cell.minWidthOf(Cell.defaultConfig("setpoint"));
+    const plain = await setup(cells, { explains: false, size });
+    const explained = await setup(cells, { size });
     // The causes name a cell only after it started its reads. The plain table mounted
     // before, so its reads are complete too.
     await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);

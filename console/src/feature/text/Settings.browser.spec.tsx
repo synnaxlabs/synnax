@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, type Synnax, text } from "@synnaxlabs/client";
+import { type lineplot, NotFoundError, type Synnax, text } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -24,6 +24,7 @@ import { server, userEvent } from "vitest/browser";
 
 import { Text } from "@/feature/text";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import {
   awaitGranted,
   awaitTextEditingElement,
@@ -31,6 +32,7 @@ import {
   commitTextEdit,
   createConsoleWrapper,
   createTestClientWithGrants,
+  getBySelector,
   openContextMenu,
   searchList,
 } from "@/testutil";
@@ -58,12 +60,26 @@ const retrieveBuiltin = async (index: number): Promise<text.Style> => {
   return shipped;
 };
 
+/** Creates a line plot whose title takes the style. */
+const createUser = async ({ key }: text.Style): Promise<lineplot.LinePlot> => {
+  const { key: project } = await client.projects.create({
+    name: uniqueName("project"),
+  });
+  return await client.linePlots.create({
+    name: uniqueName("plot"),
+    project,
+    title: { textStyle: { type: "named", key } },
+  });
+};
+
 const renderStyles = async (as: Synnax = client): Promise<void> => {
   const { wrapper: Console } = await createConsoleWrapper({ client: as });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      {children}
-      <Modals.Stack />
+      <Tree.Provider items={{}}>
+        {children}
+        <Modals.Stack />
+      </Tree.Provider>
     </Console>
   );
   await act(async () => {
@@ -87,7 +103,7 @@ describe("Text.Settings", () => {
     await renderStyles();
     await clickAndSettle("Create text style");
     const name = uniqueName("style");
-    const field = await screen.findByPlaceholderText("Text style name");
+    const field = await screen.findByLabelText("Text style name");
     fireEvent.change(field, { target: { value: name } });
     const size = screen.getAllByRole("textbox", { name: "Size" })[0];
     fireEvent.change(size, { target: { value: "32" } });
@@ -135,17 +151,42 @@ describe("Text.Settings", () => {
     expect(fontWeight).toBe("300");
   });
 
-  it("should show the whole size and every weight", async () => {
-    // The longest value: a weight with no name gets a button of its own.
-    const style = await createStyle({ size: 120, weight: 1000 });
+  it("should show the whole size, every weight, and the color", async () => {
+    // The longest values: a weight with no name gets a button of its own, and a color
+    // that is not opaque has eight digits.
+    const style = await createStyle({
+      size: 120,
+      weight: 1000,
+      color: { type: "fixed", value: "#FF000080" },
+    });
     await renderStyles();
-    const item = within(await findStyle(style.name));
+    const option = await findStyle(style.name);
+    const item = within(option);
     const size = item.getByRole("textbox", { name: "Size" });
     expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth);
     const weight = item.getByRole("button", { name: "1000", pressed: true });
-    expect(weight.getBoundingClientRect().right).toBeLessThanOrEqual(
-      screen.getByText("Color").getBoundingClientRect().left,
+    const color = option.querySelector(".lyra-color-input");
+    if (color == null) throw new Error("expected a color field");
+    const rightOf = (el: Element): number => el.getBoundingClientRect().right;
+    const leftOf = (heading: string): number =>
+      screen.getByText(heading).getBoundingClientRect().left;
+    expect(rightOf(weight)).toBeLessThanOrEqual(leftOf("Color"));
+    expect(rightOf(color)).toBeLessThanOrEqual(leftOf("Used by"));
+  });
+
+  it("should offer a global style no color of a project", async () => {
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const [shared, owned] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: project.key },
+    ]);
+    const { name } = await createStyle();
+    await renderStyles();
+    fireEvent.click(
+      getBySelector<HTMLElement>(await findStyle(name), ".lyra-color-swatch"),
     );
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
   });
 
   it("should save an edit of the size, and move on to the weight with Tab", async () => {
@@ -229,6 +270,47 @@ describe("Text.Settings", () => {
       })
       .toBe(true);
     expect((await readStored(shipped.key)).key).toBe(shipped.key);
+  });
+
+  it("should say on delete that text loses the color of the style", async () => {
+    const plain = await createStyle();
+    const colored = await createStyle({ color: { type: "fixed", value: "#FF0000" } });
+    await renderStyles();
+    const openDelete = async ({ name }: text.Style): Promise<void> => {
+      await openContextMenu(name);
+      await clickAndSettle("Delete");
+      await screen.findByText(`Are you sure you want to delete ${name}?`);
+    };
+    await openDelete(plain);
+    expect(screen.queryByText(/but not its color/)).toBeNull();
+    await clickAndSettle("Cancel");
+    await openDelete(colored);
+    expect(screen.getByText(/but not its color/)).toBeTruthy();
+  });
+
+  it("should count the documents that use a style as they change", async () => {
+    const style = await createStyle();
+    const user = await createUser(style);
+    await renderStyles();
+    const item = within(await findStyle(style.name));
+    expect(await item.findByText("Used by 1")).toBeTruthy();
+    await createUser(style);
+    expect(await item.findByText("Used by 2")).toBeTruthy();
+    await client.linePlots.delete(user.key);
+    expect(await item.findByText("Used by 1")).toBeTruthy();
+  });
+
+  it("should list the documents that use a style from its menu", async () => {
+    const style = await createStyle();
+    const user = await createUser(style);
+    await renderStyles();
+    await within(await findStyle(style.name)).findByText("Used by 1");
+    await openContextMenu(style.name);
+    const usedBy = await screen.findByRole("menuitem", { name: "Used by" });
+    await act(async () => {
+      fireEvent.click(usedBy);
+    });
+    expect(await screen.findByText(user.name)).toBeTruthy();
   });
 
   it("should not offer to delete a built-in", async () => {

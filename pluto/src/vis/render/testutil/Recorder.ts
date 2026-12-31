@@ -183,8 +183,8 @@ export interface LoopCall {
  * recorded data is available on the recorder for assertion afterward. */
 export class Recorder {
   /** Measures each character as {@link GLYPH_WIDTH} wide, and text as
-   * {@link TEXT_HEIGHT} tall. */
-  readonly text = new text.Service(createMeasureContext);
+   * {@link TEXT_HEIGHT} tall, unless the constructor took another measure context. */
+  readonly text: text.Service;
   readonly upper2d: RecordingCanvas;
   readonly lower2d: RecordingCanvas;
   readonly gl: RecordedContext;
@@ -247,7 +247,9 @@ export class Recorder {
     return this as unknown as render.Context;
   }
 
-  constructor() {
+  /** @param newMeasureContext - Makes the context that {@link text} measures with. */
+  constructor(newMeasureContext: () => text.MeasureContext = createMeasureContext) {
+    this.text = new text.Service(newMeasureContext);
     this.upper2d = new RecordingCanvas(this.text);
     this.lower2d = new RecordingCanvas(this.text);
     this.gl = recordContext();

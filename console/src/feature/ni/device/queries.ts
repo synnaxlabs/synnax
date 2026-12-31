@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type Synnax } from "@synnaxlabs/client";
+import { ni, type Synnax, type task } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -160,6 +160,20 @@ export const { useUpdate: useChangeIdentifier } =
       return data;
     },
   });
+
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement, ports }) =>
+    await client.ni.devices.replace(key, replacement, { ports }),
+  affected: (_, key) => [ni.device.resourceID(key)],
+});
+
+/** Returns what a replace of the device would change in its tasks. */
+export const planReplace = async (
+  client: Synnax,
+  { key, replacement, ports }: Device.ReplaceParams,
+): Promise<task.Refit> =>
+  await client.ni.devices.replace(key, replacement, { ports, dryRun: true });
 
 export type DeleteParams = ni.device.Key | ni.device.Key[];
 

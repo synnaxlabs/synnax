@@ -31,6 +31,7 @@ import {
   retrieveResponseZ,
   type Style,
   styleZ,
+  TYPE_RESOURCE_ID,
 } from "@/text/types.gen";
 import {
   compareCursors,
@@ -59,7 +60,11 @@ const emptyZ = z.object({});
 const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one text style. */
-export type RetrieveSingleParams = { key: Key };
+export type RetrieveSingleParams = {
+  key: Key;
+  /** Fills `uses` with the records that use the style and that the caller can read. */
+  includeUses?: boolean;
+};
 /** Everything a retrieval of many text styles can filter on. */
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 /** Params for a retrieval of one or many text styles. */
@@ -75,18 +80,39 @@ export interface ClientConfig {
  * Creates, reads, changes, and deletes text styles on a Core. Reach it through
  * `client.textStyles`.
  */
-export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Style> {
+export class Client extends query.Retriever<
+  typeof retrieveMultiParamsZ,
+  Key,
+  Style,
+  Style,
+  RetrieveSingleParams,
+  RetrieveSingleParams
+> {
   readonly type: string = "text_style";
   /** The text style table. */
   readonly store: query.Table<Key, Style>;
   private readonly unary: UnaryClient;
   private readonly dispatcher: actions.Controller<Key, Style, Action>;
+  private readonly uses: query.Uses<Key, Style, RetrieveRequest>;
 
   constructor({ unary, cache }: ClientConfig) {
     const store = cache.createTable<Key, Style>({
       name: "text styles",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+      inline: ({ size, weight, project }) => ({
+        value: { type: "fixed", size, weight },
+        project,
+      }),
+    });
+    const uses = new query.Uses<Key, Style, RetrieveRequest>({
+      name: "text style",
+      cache,
+      table: store,
+      key: keyZ,
+      retrieve: async (req) => await this.execRetrieve(req),
+      request: (key) => ({ where: { key }, includeUses: true }),
+      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to a text style reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Style, Action>({
@@ -95,7 +121,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, St
       ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/text/style/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -106,14 +132,19 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, St
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => await this.execRetrieve(req),
-        matches: (style, req) => matches(project.MEMBER_LINES, style, req.where),
+        fetch: async (req) => await uses.fetch(req),
+        matches: (style, req) =>
+          uses.match(style, req, matches(project.MEMBER_LINES, style, req.where)),
         serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
+        triggers: [uses.trigger],
       },
+      compose: (record, q) => uses.compose(record, q),
+      single: uses.single,
     });
     this.unary = unary;
     this.store = store;
     this.dispatcher = dispatcher;
+    this.uses = uses;
   }
 
   async create(style: New, opts?: query.CreateOptions<Style[]>): Promise<Style>;
@@ -126,6 +157,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, St
     const optimistic = array
       .toArray(styles)
       .map((s) => zod.parse(styleZ, s, { label: "text style" }));
+    const keys = optimistic.map(({ key }) => key);
     const created = await this.dispatcher.createDocs(
       optimistic,
       opts,
@@ -138,6 +170,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, St
             createResZ,
           )
         ).textStyles,
+      // The uses land first, so a query that asks for them lists each new record.
+      [this.uses.created(keys)],
     );
     return isMany ? created : created[0];
   }

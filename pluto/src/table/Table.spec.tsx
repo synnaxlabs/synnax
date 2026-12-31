@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { color as clientColor, DataType, table } from "@synnaxlabs/client";
-import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  dispatchesTo,
+  holdChanges,
+  spyOnSend,
+  trackRequests,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -34,6 +41,7 @@ import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
@@ -51,7 +59,7 @@ const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
   variant: "readout",
-  level: "h5",
+  textStyle: { type: "fixed", size: 14, weight: 400 },
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
@@ -104,12 +112,9 @@ describe("Table", () => {
   let key: table.Key;
   let recorder: canvasTest.Recorder;
 
-  beforeEach(async () => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    recorder = canvasTest.record();
-    wrapper = await createAsyncSynnaxWrapper({
-      client,
+  const createWrapper = async (viewer = client) =>
+    await createAsyncSynnaxWrapper({
+      client: viewer,
       additionalRegistry: {
         ...aetherTable.REGISTRY,
         ...value.REGISTRY,
@@ -122,6 +127,12 @@ describe("Table", () => {
       telemFactories: [new ValueFactory()],
       controlled: true,
     });
+
+  beforeEach(async () => {
+    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
+    recorder = canvasTest.record();
+    wrapper = await createWrapper();
     const project = await client.projects.create({ name: `center ${id.create()}` });
     // A value cell, not a text cell: value is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
@@ -155,7 +166,6 @@ describe("Table", () => {
     return {
       frame: query(".pluto-table-frame"),
       scroller: query(".pluto-table-surface__scroll"),
-      probe: query(".pluto-table-surface__canvas"),
     };
   };
 
@@ -284,11 +294,6 @@ describe("Table", () => {
         pumpRender();
         expect(drawnAt()).toEqual(expected);
       });
-
-    it("measures the region from outside the scroll container", () => {
-      const { scroller, probe } = renderTable(false);
-      expect(scroller().contains(probe())).toBe(false);
-    });
 
     it("shifts drawn values by the scroll offset", async () => {
       const { scroller } = renderTable(false);
@@ -797,6 +802,12 @@ describe("Table", () => {
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
+      // A color that another spec file saves in the Core renders every text cell. The
+      // table hears of no change once it is loaded, so no such render counts.
+      const viewer = createTestClient();
+      const changes = holdChanges(viewer);
+      const requests = trackRequests(viewer);
+      const wrapper = await createWrapper(viewer);
       await loadTable(wrapper, tableKey);
       const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
@@ -810,6 +821,14 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      await waitForCacheCurrent(viewer);
+      changes.engage();
+      // The last change can still start a request, so one idle look is not enough.
+      let idle = 0;
+      await waitFor(() => {
+        idle = requests.idle() ? idle + 1 : 0;
+        expect(idle).toBeGreaterThan(1);
+      });
       const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
@@ -820,7 +839,7 @@ describe("Table", () => {
         const config = { ...Cell.defaultConfig("text"), value: "edited" };
         await act(
           async () =>
-            await client.tables.dispatch(
+            await viewer.tables.dispatch(
               tableKey,
               table.setCell({ cell: { key, config } }),
             ),
@@ -961,6 +980,109 @@ describe("Table", () => {
         expect(document.querySelectorAll(".pluto-table-drop__target")).toHaveLength(1);
       });
       expect(cell).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("copying text", () => {
+    const PERIOD = 500;
+
+    // Only the interval that reads the values is under the control of the spec.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    // Renders one selected number, whose channel reads 12.5.
+    const renderNumber = async (props: Partial<Table.TableProps> = {}) => {
+      const channel = await client.channels.create({
+        name: `copied_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { factory, sources } = TelemTest.createChannels({ [channel.key]: 12.5 });
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: {
+          ...aetherTable.REGISTRY,
+          ...value.REGISTRY,
+          ...bandStrip.REGISTRY,
+        },
+        renderContext: recorder,
+        telemFactories: [factory],
+      });
+      const project = await client.projects.create({ name: `copied ${id.create()}` });
+      const config = { ...VALUE_CONFIG, channel: channel.key };
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "copied_table",
+        rows: [{ key: "r0", size: ROW_SIZE, cells: [{ key: "a", config }] }],
+        columns: [{ size: COL_SIZE }],
+      });
+      await loadTable(Wrapper, tableKey);
+      const content = vi.spyOn(Cell.REGISTRY.readout, "Content");
+      const texts = vi.spyOn(aetherTable.Table.prototype, "texts");
+      const createElement = (selected: string[]) => (
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} {...props} />
+        </Table.Suspended>
+      );
+      const { container, rerender } = render(createElement(["a"]), {
+        wrapper: Wrapper,
+      });
+      const copy = (): string | undefined => {
+        const data: Record<string, string> = {};
+        const el = container.querySelector(".pluto-table");
+        if (el == null) return undefined;
+        const setData = (type: string, text: string) => (data[type] = text);
+        fireEvent.copy(el, { clipboardData: { setData } });
+        return data["text/plain"];
+      };
+      return {
+        content,
+        texts,
+        copy,
+        select: (selected: string[]) => rerender(createElement(selected)),
+        copyLater: (): string | undefined => {
+          vi.advanceTimersByTime(PERIOD);
+          return copy();
+        },
+        send: async (sample: number) =>
+          await act(async () => sources.get(channel.key)?.setValue(sample)),
+      };
+    };
+
+    // A table can stop to be editable while the caller still holds a selection.
+    it.each([true, false])(
+      "should give the live number, and render no cell for it, with editable %s",
+      async (editable) => {
+        const { content, copyLater, send } = await renderNumber({ editable });
+        await expect.poll(copyLater).toBe("12.50");
+        content.mockClear();
+        await send(13);
+        await expect.poll(copyLater).toBe("13.00");
+        expect(content).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should give no old number for a cell that comes back in the selection", async () => {
+      const { copy, copyLater, select, send } = await renderNumber();
+      await expect.poll(copyLater).toBe("12.50");
+      select([]);
+      await send(13);
+      select(["a"]);
+      expect(copy()).toBe("");
+      await expect.poll(copyLater).toBe("13.00");
+    });
+
+    it("should read no value while the page or the table is hidden", async () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      const { texts, copyLater } = await renderNumber();
+      await expect.poll(copyLater).toBe("");
+      vi.advanceTimersByTime(10 * PERIOD);
+      expect(texts).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      await expect.poll(copyLater).toBe("12.50");
     });
   });
 
@@ -1322,8 +1444,7 @@ describe("Table", () => {
     });
 
     it("should blank the state of a setpoint cell that a move displaces", async () => {
-      // Wide enough for a setpoint to show its state.
-      const size = 160;
+      const size = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
       const keys = ["a", "b", "c"];
       const [command, state] = await client.channels.create(
         ["command", "state"].map((name) => ({

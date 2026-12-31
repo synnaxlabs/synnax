@@ -10,6 +10,7 @@
 import "@/platform/credential/useModal.css";
 
 import type { resource } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -32,31 +33,32 @@ export interface ModalParams {
   title?: string | string[];
 }
 
-interface PasswordInviteProps {
-  subject: resource.ID;
-  onMessage: (message: string | null) => void;
-}
+interface PasswordInviteProps extends OIDC.InviteProps {}
 
 // Without a provider, only a user with no password yet can redeem an invite.
 const PasswordInvite = ({
   subject,
-  onMessage,
+  ...rest
 }: PasswordInviteProps): ReactElement | null => {
   const passwords = Credential.Password.useResult({ subject });
   if (passwords.data == null || passwords.data.length > 0) return null;
-  return <OIDC.Invite subject={subject} onMessage={onMessage} />;
+  return <OIDC.Invite subject={subject} {...rest} />;
 };
 
 const Credentials = ({
   subject,
   title,
+  close,
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const client = Synnax.use();
   const { password, oidc } = Core.useAcceptedMethods(client?.params);
   const [message, setMessage] = useState<string | null>(null);
+  const [inviteIssued, setInviteIssued] = useState(false);
   return (
     <Modal.Frame className={CSS.B("credential")}>
-      <Modal.Header icon={<Icon.Lock />}>{title ?? "Sign-in"}</Modal.Header>
+      <Modal.Header icon={<Icon.Lock />} closeHidden={inviteIssued}>
+        {title ?? "Sign-in"}
+      </Modal.Header>
       <Modal.Body>
         <Flex.Box y gap="large">
           <Flex.Box y>
@@ -73,10 +75,18 @@ const Credentials = ({
             <OIDC.Section subject={subject} onMessage={setMessage} />
           )}
           {subject.type === "user" && oidc && (
-            <OIDC.Invite subject={subject} onMessage={setMessage} />
+            <OIDC.Invite
+              subject={subject}
+              onMessage={setMessage}
+              onIssuedChange={setInviteIssued}
+            />
           )}
           {subject.type === "user" && password && !oidc && (
-            <PasswordInvite subject={subject} onMessage={setMessage} />
+            <PasswordInvite
+              subject={subject}
+              onMessage={setMessage}
+              onIssuedChange={setInviteIssued}
+            />
           )}
         </Flex.Box>
       </Modal.Body>
@@ -84,6 +94,13 @@ const Credentials = ({
         <Nav.Bar.Start>
           {message != null && <Status.Summary variant="success" message={message} />}
         </Nav.Bar.Start>
+        {inviteIssued && (
+          <Nav.Bar.End>
+            <Button.Button variant="outlined" onClick={() => close()}>
+              Done
+            </Button.Button>
+          </Nav.Bar.End>
+        )}
       </Modal.Footer>
     </Modal.Frame>
   );

@@ -22,6 +22,7 @@ import (
 	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -51,6 +52,7 @@ var (
 		apitext.RetrieveResponse,
 	]
 	apiSvc *apitext.Service
+	proj   project.Project
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -67,6 +69,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
+	proj = project.Project{Name: "test-project"}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Project.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
 })
 
 // grant grants the action on the objects to the subject.

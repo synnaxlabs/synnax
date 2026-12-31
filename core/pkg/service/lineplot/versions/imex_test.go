@@ -18,9 +18,9 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/text"
 )
 
 // recentRef is the window reference a v6 "recent" range key migrates to.
@@ -38,7 +38,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		lp := decode(ctx, "testdata/import_v5.json")
 		Expect(lp.Channels.Y1).To(Equal([]channel.Key{1, 2}))
 		Expect(lp.Ranges).To(Equal([]ranger.Ref{recentRef}))
-		Expect(lp.Title.Level).To(Equal(text.Level("h4")))
+		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
 		// One line per bound channel; the first carries the envelope's styling.
 		Expect(lp.Lines).To(HaveLen(2))
 		Expect(lp.Lines[0].YChannel).To(BeEquivalentTo(1))
@@ -54,7 +54,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		lp := decode(ctx, path)
 		Expect(lp.Legend.Position.X).To(BeZero())
 		Expect(lp.Legend.Position.Y).To(BeZero())
-		Expect(lp.Title.Level).To(Equal(text.LevelH4))
+		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
 	},
 		Entry("older version", "testdata/import_v6_zeros.json"),
 		Entry("current version", "testdata/import_v8_zeros.json"),
@@ -105,7 +105,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		// The file holds plots, mode, toolbar, selection, and control, none of which
 		// survive into the stored shape.
 		lp := decode(ctx, "testdata/import_console_v2_extra_keys.json")
-		Expect(lp.Title.Level).To(Equal(text.Level("h4")))
+		Expect(lp.Title.TextStyle).To(Equal(texttestutil.Fixed(16, 500)))
 		Expect(lp.Channels.Y1).To(BeEmpty())
 		Expect(lp.Lines).To(BeEmpty())
 	})
@@ -146,8 +146,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("lineplot version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring(`this Core supports "lineplot" up to version`)),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

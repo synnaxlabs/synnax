@@ -69,7 +69,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
-	h, err := svc.Hash("synnax-password")
+	h, err := svc.Hash(ctx, "synnax-password")
 	if err != nil {
 		b.Fatal(err)
 	}

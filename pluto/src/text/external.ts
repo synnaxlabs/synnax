@@ -8,5 +8,10 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/text/Editor";
-export * from "@/text/Fields";
+export { ColorField, type FieldProps, SizeField, WeightField } from "@/text/Fields";
+export * from "@/text/FormFields";
+export * from "@/text/library";
+export * from "@/text/LookFields";
+export * from "@/text/Picker";
+export * from "@/text/Provider";
 export * from "@/text/queries";

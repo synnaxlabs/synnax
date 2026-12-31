@@ -9,6 +9,7 @@
 
 import "@/table/Table.css";
 
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -21,7 +22,7 @@ import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import type { ConfirmLosses } from "@/table/change";
+import type { ChooseList, ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
@@ -31,6 +32,7 @@ import {
   SELECT_ALL_COMMAND,
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
+import { useRedo, useUndo } from "@/table/dispatch";
 import { SCROLL_CLASS } from "@/table/drag";
 import { useDrawn } from "@/table/drawn";
 import { Drop } from "@/table/drop";
@@ -40,23 +42,24 @@ import { useFreeze } from "@/table/freeze";
 import { Frozen } from "@/table/frozen";
 import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
-import { coverageOf, findCellPosition } from "@/table/layout";
+import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
+import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 import {
   useColumns,
   useFormats,
   useGridlines,
-  useRedo,
+  useRead,
   useRows,
-  useUndo,
 } from "@/table/queries";
 import { useResize } from "@/table/resize";
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
 import { type Sized, type Sizes, totalOf } from "@/table/sizing";
-import { useShown, useSurface, type UseSurfaceProps } from "@/table/surface";
+import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
+import { useTexts } from "@/table/texts";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
 // so a row that changes size renders no other row.
@@ -66,6 +69,7 @@ const useSizes = (rows: Sized[], columns: Sized[]): Sizes => {
   const y = useSizesOf(rows);
   return { x, y };
 };
+const useKeysOf = (items: Sized[]): string[] => items.map(({ key }) => key);
 
 interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
   selected: string[];
@@ -78,6 +82,12 @@ const EditTextHandler = ({
 }: EditTextHandlerProps): ReactElement | null => {
   if (!useCanEditText(selected)) return null;
   return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
+};
+
+const presentIn = (rows: RowLayout[], keys: string[]): string[] => {
+  if (keys.length === 0) return keys;
+  const present = new Set(rows.flatMap(({ cells }) => cells));
+  return keys.filter((key) => present.has(key));
 };
 
 export interface TableProps
@@ -118,10 +128,15 @@ export interface TableProps
    */
   onChangeVariant?: (cells: string[], variant: Cell.Variant) => void;
   /**
-   * Asks before a drop of channels in edit mode removes content from cells. Without it,
-   * the table takes no channels.
+   * Asks before a drop or a paste of channels in edit mode removes content from cells.
+   * Without it, the table takes no dropped channels.
    */
   confirmLosses?: ConfirmLosses;
+  /**
+   * Asks whether a pasted list of channel names goes in as channels or as text. Without
+   * it, the names go in as text.
+   */
+  chooseList?: ChooseList;
 }
 
 export const Table = ({
@@ -134,29 +149,36 @@ export const Table = ({
   commands,
   onChangeVariant,
   confirmLosses,
+  chooseList,
   visible,
   onFreeSpaceChange,
   className,
+  ref,
   ...rest
 }: TableProps): ReactElement => {
   const rows = useRows();
   const columns = useColumns();
   const formats = useFormats();
+  const merges = Merge.use();
+  const getCurrent = useRead();
   const gridlines = useGridlines();
   const { base, border } = Theming.use().sizes;
   const { undo } = useUndo();
   const { redo } = useRedo();
   const inset = showIndicators ? Indicator.SIZE : 0;
   const sizes = useSizes(rows, columns);
+  const columnKeys = useKeysOf(columns);
   const total = totalOf(sizes);
   const {
     path,
-    canvasRef,
+    containerRef,
+    scrollRef,
     view,
     offset,
     scroll,
     scrolled,
     send,
+    requestTexts,
     onScroll,
     onPointerDown,
   } = useSurface({
@@ -168,17 +190,18 @@ export const Table = ({
     inset,
     onFreeSpaceChange,
   });
+  const combinedRef = useCombinedRefs(ref, containerRef);
   const { count: frozenCount } = useFreeze();
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
   // unless the person clears the selection first.
-  const present = new Set(rows.flatMap(({ cells }) => cells));
-  const selected = given.filter((key) => present.has(key));
+  const selected = presentIn(rows, given);
   const { touched, whole } = coverageOf(rows, selected);
 
   const tableElRef = useRef<HTMLTableElement>(null);
   const selection = useSelect({
     rows,
+    merges,
     columns,
     inset,
     frozen,
@@ -216,16 +239,28 @@ export const Table = ({
   });
   const drop = Drop.use({
     rows,
+    merges,
     selected,
     enabled: editable,
     onSelect: selection.select,
     onDropVariant: onChangeVariant,
     confirmLosses,
   });
+  const { publish, textOf } = useTexts({
+    cells: selected,
+    visible,
+    request: requestTexts,
+  });
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     selected,
+    textOf,
+    confirmLosses,
+    chooseList,
     onPaste: (overwritten) => {
-      if (overwritten.length > 0) selection.select(overwritten);
+      // Read after the paste, which can split a merged cell.
+      const current = getCurrent();
+      if (overwritten.length > 0 && current != null)
+        selection.select(Merge.allOf(Merge.mergesOf(current), overwritten));
     },
     onCut: editable ? erase : undefined,
     container: tableElRef,
@@ -234,11 +269,15 @@ export const Table = ({
   const drawn = useDrawn({
     sizes,
     formats,
+    columns: columnKeys,
+    merges,
     frozen,
     count: frozenCount,
     view,
     inset,
     scrolled,
+    scroll,
+    offset,
     gridlines: gridlines === "always" || (gridlines === "editing" && editable),
     indicators: showIndicators,
     radius: border.radius.small * base,
@@ -254,8 +293,8 @@ export const Table = ({
     : outline;
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
-  const hidden = Move.displaced(rows, movedRows?.shifts, movedColumns?.shifts);
-  useShown({ send, hidden, frozen: drawn.frozen.size });
+  const hidden = Move.displaced(rows, merges, movedRows?.shifts, movedColumns?.shifts);
+  useSyncShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
   const frameStyle = { marginLeft: offset.x, marginTop: offset.y };
@@ -300,7 +339,10 @@ export const Table = ({
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
-  const editText = (): void => Text.edit(Cell.textID(selected[0]), tableElRef.current);
+  const editText = (): void => {
+    const [cell] = Merge.shownOf(merges, selected);
+    Text.edit(Cell.textID(cell), tableElRef.current);
+  };
 
   // A method call would make the whole move object, new on each render, a dependency.
   const { consumeMoved: consumeRowMoved } = moves.rows;
@@ -325,11 +367,11 @@ export const Table = ({
 
   return (
     <div
+      ref={combinedRef}
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={handleContextMenu}
       {...rest}
     >
-      <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
       {!editable && <HoverReason tableRef={tableElRef} />}
       {editable && (
         <>
@@ -359,6 +401,7 @@ export const Table = ({
         </>
       )}
       <div
+        ref={scrollRef}
         className={SCROLL_CLASS}
         onScroll={onScroll}
         onPointerDownCapture={handlePress}
@@ -398,47 +441,50 @@ export const Table = ({
               <tbody>
                 <Aether.Composite path={path}>
                   <Cell.Editable value={editable}>
-                    <Selection.Context value={selected}>
-                      {showIndicators && (
-                        <Indicator.Columns
-                          columns={columns}
-                          selected={touched.columns}
-                          allSelected={
-                            rows.length > 0 && whole.rows.length === rows.length
-                          }
-                          editable={editable}
-                          onSelect={handleColSelect}
-                          onSelectAll={selection.selectAll}
-                          onResizeStart={resize.startColumn}
-                          onFit={resize.fitColumn}
-                          onMovePress={editable ? moves.columns.press : undefined}
-                          shifts={movedColumns?.shifts}
-                          lefts={lefts}
-                        />
-                      )}
-                      {rows.map((row, rowIndex) => (
-                        <Row
-                          key={row.key}
-                          index={rowIndex}
-                          itemKey={row.key}
-                          columns={columns}
-                          size={row.size}
-                          selected={touched.rows.includes(rowIndex)}
-                          editable={editable}
-                          last={rowIndex === rows.length - 1}
-                          corners={corners}
-                          bottomInsets={drawn.bottomInsets[rowIndex]}
-                          showIndicator={showIndicators}
-                          onSelect={handleRowSelect}
-                          onResizeStart={resize.startRow}
-                          onMovePress={editable ? moves.rows.press : undefined}
-                          shift={movedRows?.shifts[rowIndex]}
-                          colShifts={movedColumns?.shifts}
-                          top={tops?.[rowIndex]}
-                          lefts={lefts}
-                        />
-                      ))}
-                    </Selection.Context>
+                    <Cell.ShownText value={publish}>
+                      <Selection.Context value={selected}>
+                        {showIndicators && (
+                          <Indicator.Columns
+                            columns={columns}
+                            selected={touched.columns}
+                            allSelected={
+                              rows.length > 0 && whole.rows.length === rows.length
+                            }
+                            editable={editable}
+                            onSelect={handleColSelect}
+                            onSelectAll={selection.selectAll}
+                            onResizeStart={resize.startColumn}
+                            onFit={resize.fitColumn}
+                            onMovePress={editable ? moves.columns.press : undefined}
+                            shifts={movedColumns?.shifts}
+                            lefts={lefts}
+                          />
+                        )}
+                        {rows.map((row, rowIndex) => (
+                          <Row
+                            key={row.key}
+                            index={rowIndex}
+                            itemKey={row.key}
+                            columns={columns}
+                            size={row.size}
+                            selected={touched.rows.includes(rowIndex)}
+                            editable={editable}
+                            last={rowIndex === rows.length - 1}
+                            corners={corners}
+                            bottomInsets={drawn.bottomInsets[rowIndex]}
+                            showIndicator={showIndicators}
+                            onSelect={handleRowSelect}
+                            onResizeStart={resize.startRow}
+                            onMovePress={editable ? moves.rows.press : undefined}
+                            shift={movedRows?.shifts[rowIndex]}
+                            colShifts={movedColumns?.shifts}
+                            top={tops?.[rowIndex]}
+                            lefts={lefts}
+                            merged={drawn.merged[rowIndex]}
+                          />
+                        ))}
+                      </Selection.Context>
+                    </Cell.ShownText>
                   </Cell.Editable>
                 </Aether.Composite>
               </tbody>

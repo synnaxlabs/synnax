@@ -11,11 +11,14 @@ import { id, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
+import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 import { text } from "@/text";
@@ -25,6 +28,18 @@ const remote = createTestClient();
 
 const createStyle = async (c = client): Promise<text.Style> =>
   await c.textStyles.create({ name: `style-${id.create()}`, size: 33, weight: 600 });
+
+const createPlotUsing = async (
+  c: typeof client,
+  key: text.Key,
+): Promise<lineplot.LinePlot> => {
+  const project = await c.projects.create({ name: id.create() });
+  return await c.linePlots.create({
+    project: project.key,
+    name: id.create(),
+    title: { textStyle: { type: "named", key } },
+  });
+};
 
 describe("text.Client", () => {
   describe("create", () => {
@@ -195,6 +210,69 @@ describe("text.Client", () => {
       const stored = await createTestClient().textStyles.retrieve(keys);
       expect(stored.map(({ key }) => key).sort()).toEqual([...keys].sort());
     });
+  });
+
+  describe("uses", () => {
+    it("should retrieve empty uses for a text style that nothing uses", async () => {
+      const created = await createStyle();
+      const q = { key: created.key, includeUses: true };
+      expect((await client.textStyles.retrieve(q)).uses).toEqual([]);
+      expect((await client.textStyles.retrieve(created.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of a text style as a line plot uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createStyle(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.textStyles.watch(q).onChange(() => {});
+      try {
+        expect((await c.textStyles.retrieve(q)).uses).toEqual([]);
+        const plot = await createPlotUsing(c, created.key);
+        await expect
+          .poll(() => expectLive(c.textStyles.watch(q).getCached()).uses)
+          .toEqual([lineplot.resourceID(plot.key)]);
+        await c.linePlots.delete(plot.key);
+        await expect
+          .poll(() => expectLive(c.textStyles.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list the uses of a text style that a create adds to the list", async () => {
+      const list = client.textStyles.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        await waitForStreamLive(client.connection);
+        const { key } = await createStyle();
+        await expect
+          .poll(() => list.getCached()?.records.find((s) => s.key === key)?.uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign style it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [prefix, otherName] = [id.create(), id.create()];
+        const create = async (name: string) =>
+          (await remote.textStyles.create({ name, size: 12, weight: 400 })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/text/style/retrieve",
+          watchMatched: (c) =>
+            c.textStyles.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.textStyles.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
+        });
+      },
+    );
   });
 
   describe("store", () => {

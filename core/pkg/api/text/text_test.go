@@ -22,9 +22,11 @@ import (
 	apitext "github.com/synnaxlabs/synnax/pkg/api/text"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -182,6 +184,10 @@ var _ = Describe("Create", func() {
 })
 
 var _ = Describe("Retrieve", func() {
+	keysOf := func(styles []text.Style) []text.Key {
+		return lo.Map(styles, func(s text.Style, _ int) text.Key { return s.Key })
+	}
+
 	It("Should leave out the text styles that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
@@ -192,7 +198,20 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(
 			retrieve(AuthedCtx(ctx, u), apitext.RetrieveRequest{}),
 		)
-		Expect(res.TextStyles).To(Equal([]text.Style{granted}))
+		Expect(keysOf(res.TextStyles)).To(
+			ConsistOf(append(keysOf(text.Builtins()), granted.Key)),
+		)
+	})
+
+	It("Should return a built-in by key to a subject with no policy on it", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		keys := keysOf(text.Builtins())
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitext.RetrieveRequest{
+			Where: &text.Where{Key: &filter.Set[text.Key]{In: keys}},
+		}))
+		Expect(keysOf(res.TextStyles)).To(ConsistOf(keys))
 	})
 
 	It("Should refuse a key that the subject cannot retrieve", func(ctx SpecContext) {
@@ -235,6 +254,77 @@ var _ = Describe("Retrieve", func() {
 		Expect(lo.Map(res.TextStyles, func(s text.Style, _ int) string {
 			return s.Name
 		})).To(Equal([]string{"axis", "Banner", "Caption"}))
+	})
+})
+
+var _ = Describe("Retrieve uses", func() {
+	// createLog creates a log whose text has the style with the given key.
+	createLog := func(ctx SpecContext, name string, key text.Key) log.Log {
+		GinkgoHelper()
+		l := defaults.Fill(log.Log{
+			Project:   &proj.Key,
+			Name:      name,
+			TextStyle: text.Ref{Variant: text.NamedRef{Key: key}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Log.NewWriter(tx).Create(ctx, &l)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Log.NewWriter(tx).Delete(ctx, l.Key)
+			})).To(Succeed())
+		})
+		return l
+	}
+
+	// retrieveOne returns the text style with key as u sees it.
+	retrieveOne := func(
+		ctx SpecContext,
+		u user.User,
+		key text.Key,
+		uses bool,
+	) text.Style {
+		GinkgoHelper()
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitext.RetrieveRequest{
+			Where:       &text.Where{Key: &filter.Set[text.Key]{Eq: &key}},
+			IncludeUses: uses,
+		}))
+		Expect(res.TextStyles).To(HaveLen(1))
+		return res.TextStyles[0]
+	}
+
+	It("Should return the uses that the subject can retrieve", func(ctx SpecContext) {
+		u := CreateUser(ctx, db, svc)
+		s := createStyle(ctx, "Banner")
+		readable := createLog(ctx, "readable", s.Key)
+		createLog(ctx, "hidden", s.Key)
+		grant(
+			ctx,
+			access.ActionRetrieve,
+			u.ResourceID(),
+			s.ResourceID(),
+			readable.ResourceID(),
+		)
+		Expect(retrieveOne(ctx, u, s.Key, true).Uses).
+			To(Equal([]resource.ID{readable.ResourceID()}))
+	})
+
+	It("Should return empty uses for a text style that nothing uses", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		s := createStyle(ctx, "Banner")
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID())
+		Expect(retrieveOne(ctx, u, s.Key, true).Uses).To(Equal([]resource.ID{}))
+	})
+
+	It("Should leave out uses that the request does not ask for", func(
+		ctx SpecContext,
+	) {
+		u := CreateUser(ctx, db, svc)
+		s := createStyle(ctx, "Banner")
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), s.ResourceID())
+		Expect(retrieveOne(ctx, u, s.Key, false).Uses).To(BeNil())
 	})
 })
 

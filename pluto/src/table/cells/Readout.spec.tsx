@@ -241,10 +241,17 @@ describe("Cell.Readout", () => {
       },
     );
 
-    it("should leave no room for units while visible", async () => {
-      expect((await stateOf({}, { units: "psi" })).group?.units).toBe("psi");
-      const visible = await stateOf({ visible: true }, { units: "psi" });
-      expect(visible.group).toBeUndefined();
+    it("should show its units beside a sparkline only when they are required", async () => {
+      const alone = await stateOf({}, { units: "psi" });
+      expect(alone.group).toMatchObject({ units: "psi", optional: false });
+      const beside = await stateOf({ visible: true }, { units: "psi" });
+      expect(beside.group).toMatchObject({ units: "psi", optional: true });
+    });
+
+    it("should read its points in the units of the cell", async () => {
+      const line = (await stateOf({ visible: true }, { units: "psi" })).sparkline;
+      expect(line?.average.props).toMatchObject({ channel: 7, units: "psi" });
+      expect(line?.extremes.props).toMatchObject({ channel: 7, units: "psi" });
     });
 
     it("should send its look and time span", async () => {
@@ -328,7 +335,7 @@ describe("Cell.Readout", () => {
       expect(strip?.scale).toEqual(REDLINE);
       expect(strip?.stalenessTimeout).toBe(TimeSpan.seconds(2).nanoseconds);
       expect(strip?.source).toEqual(
-        telem.streamChannelValue({ channel: 7, rollingAverage: 4 }),
+        telem.streamChannelValue({ channel: 7, rollingAverage: 4, units: "" }),
       );
       expect(cell?.style.backgroundColor).toBe("");
     });
@@ -365,10 +372,10 @@ describe("Cell.Readout", () => {
       return parsed.success ? xcolor.hex(parsed.data) : undefined;
     };
     const sent = (): Array<string | undefined> => {
-      const state = CapturingValue.states.at(-1);
+      const { fill, look } = value.Value.z.parse(CapturingValue.states.at(-1));
       const background = container.querySelector("td")?.style.backgroundColor;
-      expect(hex(state?.fill)).toBe(hex(background));
-      return [hex(state?.color), hex(background)];
+      expect(hex(fill)).toBe(hex(background));
+      return [hex(look.color), hex(background)];
     };
     await waitFor(() => expect(sent()).toEqual(["#111111", "#222222"]));
     await client.colors.dispatch(

@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, project as project_
+from synnax import color as color_, project as project_, resource
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -51,6 +51,8 @@ class Style(BaseModel):
         weight: Is the font weight, as in CSS.
         color: Is the color of the text, a named color or a fixed color. When absent,
             the theme picks the color.
+        uses: Are the resources that use the text style and that the caller can read,
+            filled only when a retrieve request asks for them.
         project: Is the project that holds the text style. Absent when global.
     """
 
@@ -59,6 +61,7 @@ class Style(BaseModel):
     size: int = Field(ge=8, le=120)
     weight: int = Field(ge=1, le=1000)
     color: color_.Ref | None = None
+    uses: list[resource.ID] | None = None
     project: project_.Key | None = None
 
     @_override
@@ -122,6 +125,28 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
+class NamedRef(BaseModel):
+    """Is a reference to a text style."""
+
+    type: Literal["named"] = "named"
+    key: Key
+
+
+class FixedRef(BaseModel):
+    """Is a size and a weight with no name."""
+
+    type: Literal["fixed"] = "fixed"
+    size: int = Field(ge=8, le=120)
+    weight: int = Field(ge=1, le=1000)
+
+
+# Is the size and weight of an item's text: a text style or fixed values.
+Ref = Annotated[
+    NamedRef | FixedRef,
+    Field(discriminator="type"),
+]
+
+
 class RetrieveResponse(BaseModel):
     """Holds the text styles a RetrieveRequest selects.
 
@@ -144,6 +169,7 @@ class RetrieveRequest(BaseModel):
         order: Sorts the text styles. An absent order returns them in no set order.
         after: Starts the text styles strictly past this position in their order.
         limit: Is the most text styles to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -153,6 +179,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 Where.model_rebuild()

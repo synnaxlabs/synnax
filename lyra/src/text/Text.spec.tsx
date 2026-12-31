@@ -451,14 +451,15 @@ describe("Code", () => {
         Run <Text.Code>synnax start</Text.Code> now.
       </Text.Text>,
     );
-    const code = c.getByText("synnax start");
+    const code = c.getByRole("code");
     expect(code.tagName.toLowerCase()).toBe("code");
     expect(code.className).toContain("lyra-text__code");
+    expect(code.textContent).toBe("synnax start");
     expect(code.parentElement?.textContent).toBe("Run synnax start now.");
   });
 
   it("should keep a class it is given", () => {
     const c = render(<Text.Code className="extra">x</Text.Code>);
-    expect(c.getByText("x").className).toContain("extra");
+    expect(c.getByRole("code").className).toContain("extra");
   });
 });

@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot,
+  type Synnax,
+  type text,
+} from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -25,6 +31,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
@@ -295,6 +302,50 @@ describe("lineplot/toolbar/Toolbar", () => {
     });
   });
 
+  it("persists the text style that an axis label takes", async () => {
+    const { key } = await renderToolbar();
+    const heading = await client.textStyles.retrieve({ name: "Heading" });
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByRole("button", { name: "Label style Note" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Heading" }));
+    await waitFor(async () => {
+      const plot = await client.linePlots.retrieve(key);
+      expect(plot.axes.x1.labelStyle).toEqual({ type: "named", key: heading.key });
+    });
+  });
+
+  it("keeps the color of the style when the title takes a size of its own", async () => {
+    const color: NonNullable<text.Style["color"]> = {
+      type: "fixed",
+      value: [255, 0, 0, 255],
+    };
+    const style = await client.textStyles.create({
+      name: uniqueName("style"),
+      size: 18,
+      weight: 700,
+      color,
+    });
+    const named: text.Ref = { type: "named", key: style.key };
+    const { key } = await renderToolbar({ title: { textStyle: named } });
+    fireEvent.click(await screen.findByText("Properties"));
+    const trigger = await screen.findByRole("button", {
+      name: `Title style ${style.name}`,
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("Custom"));
+    const size = await screen.findByRole("textbox", { name: "Size" });
+    fireEvent.change(size, { target: { value: "22" } });
+    fireEvent.blur(size);
+    const title = async (): Promise<lineplot.Title> =>
+      (await client.linePlots.retrieve(key)).title;
+    await waitFor(async () =>
+      expect(await title()).toMatchObject({
+        textStyle: { type: "fixed", size: 22, weight: 700 },
+        textColor: color,
+      }),
+    );
+  });
+
   it("renames the plot from the properties tab", async () => {
     const { key, name } = await renderToolbar();
     fireEvent.click(await screen.findByText("Properties"));
@@ -325,6 +376,36 @@ describe("lineplot/toolbar/Toolbar", () => {
       expect(plot.title.visible).toBe(true);
     });
     expect(titleSwitch.checked).toBe(true);
+  });
+
+  it("converts the bounds and the rules of an axis to a picked unit", async () => {
+    const { key: bar } = await createChannelIn("bar");
+    const { key } = await renderToolbar({ channels: { y1: [bar] } });
+    await client.linePlots.dispatch(key, [
+      lineplot.setAxisBounds({
+        key: "y1",
+        bounds: { lower: 0, upper: 8 },
+        manualBounds: { lower: true, upper: true },
+      }),
+      lineplot.setRule({
+        rule: lineplot.ruleZ.parse({
+          key: "a",
+          label: "Limit",
+          axis: "y1",
+          position: 6,
+        }),
+      }),
+    ]);
+    fireEvent.click(await screen.findByText("Axes"));
+    fireEvent.click(await screen.findByText("Y1"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Unit / }));
+    fireEvent.click(await screen.findByRole("option", { name: /^kPa/ }));
+    await expect
+      .poll(async () => {
+        const { axes, rules } = await client.linePlots.retrieve(key);
+        return [axes.y1.units, axes.y1.bounds, rules[0].position];
+      })
+      .toEqual(["kPa", { lower: 0, upper: 800 }, 600]);
   });
 
   it("toggles legend visibility from the properties tab", async () => {

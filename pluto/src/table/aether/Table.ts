@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type direction, scale, xy } from "@synnaxlabs/x";
+import { box, dimensions, type direction, scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -18,6 +18,9 @@ import { render } from "@/vis/render";
 const sizedZ = z.object({ key: z.string(), size: z.number() });
 
 export const tableStateZ = z.object({
+  /** The size of the container with its scroll bars. Only the page reads it. */
+  container: dimensions.dimensionsZ.default(dimensions.ZERO),
+  /** The part of the container that its scroll bars leave, where the cells show. */
   region: box.box,
   /** The columns and rows in order, with their sizes in px. */
   columns: sizedZ.array().default([]),
@@ -58,6 +61,8 @@ type Part = render.Element<PartLayoutContext, render.BoxedLayout | null, unknown
   textStyle?: () => draw2d.TextStyle;
   /** Starts the stream that the part reports on, as its first layout does. */
   start?: () => void;
+  /** The value that the part draws, as text. */
+  text?: string;
 };
 
 const isPart = render.isElement<
@@ -78,6 +83,9 @@ export const cellStateZ = z.object({
   /** The keys of the row and the column that the cell is in. */
   row: z.string(),
   column: z.string(),
+  /** The keys of the last row and column of a merged cell. */
+  lastRow: z.string().optional(),
+  lastColumn: z.string().optional(),
 });
 
 interface CellInternalState {
@@ -111,6 +119,12 @@ export class Cell
   /** The text style of the first part that sets one. */
   get textStyle(): draw2d.TextStyle | undefined {
     return this.parts.find((part) => part.textStyle != null)?.textStyle?.();
+  }
+
+  /** The value that the cell draws, or an empty string when it draws none. */
+  get text(): string {
+    for (const { text } of this.parts) if (text != null) return text;
+    return "";
   }
 
   layout(ctx: CellLayoutContext): CellLayout | null {
@@ -155,6 +169,17 @@ export class Cell
   }
 }
 
+export const tableMethodsZ = {
+  /**
+   * Returns the value that each of the cells draws, by the key of the cell. A cell that
+   * draws none is absent.
+   */
+  texts: z.function({
+    input: z.tuple([z.array(z.string())]),
+    output: z.record(z.string(), z.string()),
+  }),
+};
+
 /** Where a row or a column is along its axis, in the table's own coordinates. */
 interface Span {
   start: number;
@@ -181,10 +206,20 @@ interface InternalState {
   view: render.DamageView<CellLayoutContext, CellLayout | null>;
 }
 
-export class Table extends aether.Composite<typeof tableStateZ, InternalState, Cell> {
+export class Table
+  extends aether.Composite<
+    typeof tableStateZ,
+    InternalState,
+    Cell,
+    typeof tableMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof tableMethodsZ>
+{
   static readonly TYPE = "Table";
   static readonly stateZ = tableStateZ;
+  static readonly methodsZ = tableMethodsZ;
   override schema = Table.stateZ;
+  override methods = Table.methodsZ;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
@@ -223,19 +258,29 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
       start < frozen[dir]
         ? { start: held[dir] + start, edge: held[dir] }
         : { start: origin[dir] + start, edge: held[dir] + frozen[dir] };
+    // A merged cell that starts in what stays in view never ends before it.
+    const endOf = (dir: direction.Direction, last: Span): number => {
+      const { start, edge } = place(dir, last);
+      return Math.max(start + last.size, edge);
+    };
     return {
       region,
       canvases: CANVASES,
       pointer: null,
       areaOf: (cell) => {
-        const column = columns.get(cell.state.column);
-        const row = rows.get(cell.state.row);
-        if (column == null || row == null || hidden.has(cell.key)) return null;
+        const { state } = cell;
+        const column = columns.get(state.column);
+        const row = rows.get(state.row);
+        const lastColumn = columns.get(state.lastColumn ?? state.column);
+        const lastRow = rows.get(state.lastRow ?? state.row);
+        if (column == null || row == null || lastColumn == null || lastRow == null)
+          return null;
+        if (hidden.has(cell.key)) return null;
         const x = place("x", column);
         const y = place("y", row);
         const area = box.construct(
           { x: x.start, y: y.start },
-          { width: column.size, height: row.size },
+          { x: endOf("x", lastColumn), y: endOf("y", lastRow) },
         );
         const isCut = x.start < x.edge || y.start < y.edge;
         const shown = isCut
@@ -247,6 +292,17 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
         return isCut ? { box: area, clip } : { box: area };
       },
     };
+  }
+
+  texts(cells: string[]): Record<string, string> {
+    const keys = new Set(cells);
+    const texts: Record<string, string> = {};
+    for (const cell of this.children) {
+      if (!keys.has(cell.key)) continue;
+      const { text } = cell;
+      if (text !== "") texts[cell.key] = text;
+    }
+    return texts;
   }
 
   /** The text style of the first cell that sets one. */

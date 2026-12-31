@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -42,6 +43,13 @@ func Builtins() []Style {
 		{Key: readoutKey, Name: "Readout", Size: 16, Weight: 500},
 		{Key: noteKey, Name: "Note", Size: 12, Weight: 400},
 	}
+}
+
+// BuiltinIDs returns the resource ID of each built-in text style.
+func BuiltinIDs() []resource.ID {
+	return lo.Map(Builtins(), func(s Style, _ int) resource.ID {
+		return ResourceID(s.Key)
+	})
 }
 
 // createBuiltins creates each built-in text style that is missing, with its shipped

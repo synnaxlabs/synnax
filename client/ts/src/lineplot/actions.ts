@@ -26,9 +26,11 @@ import {
   removeRule,
   setAxisBounds,
   setAxisLabel,
+  setAxisLabelColor,
   setAxisLabelDirection,
-  setAxisLabelLevel,
+  setAxisLabelStyle,
   setAxisTickSpacing,
+  setAxisUnits,
   setChannels,
   setLegendHidden,
   setLegendPosition,
@@ -48,7 +50,8 @@ import {
   setRuleLineWidth,
   setRulePosition,
   setRuleUnits,
-  setTitleLevel,
+  setTitleColor,
+  setTitleStyle,
   setTitleVisible,
   setXChannel,
 } from "@/lineplot/actions.gen";
@@ -182,11 +185,20 @@ const handlers: Handlers = {
     };
   },
 
-  setTitleLevel: (state, payload) => {
-    const oldLevel = state.title.level;
-    state.title.level = payload.level;
+  setTitleStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.title.textStyle);
+    state.title.textStyle = payload.textStyle;
     return {
-      inverse: [setTitleLevel({ level: oldLevel })],
+      inverse: [setTitleStyle({ textStyle: oldStyle })],
+      targets: [state.key],
+    };
+  },
+
+  setTitleColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.title.textColor);
+    state.title.textColor = payload.textColor;
+    return {
+      inverse: [setTitleColor({ textColor: oldColor })],
       targets: [state.key],
     };
   },
@@ -423,6 +435,13 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
+  setAxisUnits: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const inverse = [setAxisUnits({ key: payload.key, units: axis.units })];
+    axis.units = payload.units;
+    return { inverse, targets: [`axis:${payload.key}`] };
+  },
+
   setAxisLabelDirection: (state, payload) => {
     const axis = state.axes[payload.key];
     const inverse = [
@@ -432,13 +451,24 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
-  setAxisLabelLevel: (state, payload) => {
+  setAxisLabelStyle: (state, payload) => {
     const axis = state.axes[payload.key];
-    const inverse = [
-      setAxisLabelLevel({ key: payload.key, labelLevel: axis.labelLevel }),
-    ];
-    axis.labelLevel = payload.labelLevel;
-    return { inverse, targets: [`axis:${payload.key}`] };
+    const oldStyle = actions.snapshotDraft(axis.labelStyle);
+    axis.labelStyle = payload.labelStyle;
+    return {
+      inverse: [setAxisLabelStyle({ key: payload.key, labelStyle: oldStyle })],
+      targets: [`axis:${payload.key}`],
+    };
+  },
+
+  setAxisLabelColor: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const oldColor = actions.snapshotDraft(axis.labelColor);
+    axis.labelColor = payload.labelColor;
+    return {
+      inverse: [setAxisLabelColor({ key: payload.key, labelColor: oldColor })],
+      targets: [`axis:${payload.key}`],
+    };
   },
 
   setAxisBounds: (state, payload) => {
@@ -638,10 +668,14 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisLabel.key}`;
     case "set_axis_label_direction":
       return `axis:${a.setAxisLabelDirection.key}`;
-    case "set_axis_label_level":
-      return `axis:${a.setAxisLabelLevel.key}`;
+    case "set_axis_label_style":
+      return `axis:${a.setAxisLabelStyle.key}`;
+    case "set_axis_label_color":
+      return `axis:${a.setAxisLabelColor.key}`;
     case "set_axis_bounds":
       return `axis:${a.setAxisBounds.key}`;
+    case "set_axis_units":
+      return `axis:${a.setAxisUnits.key}`;
     case "set_axis_tick_spacing":
       return `axis:${a.setAxisTickSpacing.key}`;
     case "set_range_color":

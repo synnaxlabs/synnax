@@ -370,7 +370,7 @@ var _ = Describe("OIDC invites", func() {
 				}
 				sub := uuid.New().String()
 				Expect(authSvc.LogIn(ctx, oidcProof(closed(sub)))).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
+					To(MatchError(auth.ErrAccountUnlinked))
 				res := MustSucceed(redeem(ctx, create(ctx).Token, closed(sub)))
 				Expect(res.Session.Subject).To(Equal(carol.ResourceID()))
 				next := logIn(ctx, oidcProof(closed(sub)))

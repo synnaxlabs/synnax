@@ -51,7 +51,7 @@
 .pluto-editor {
     height: 100%;
     padding: 2rem 1px;
-    border-color: var(--pluto-gray-l6);
+    border-color: var(--pluto-editor-status-color, var(--pluto-gray-l6));
     -webkit-user-select: text;
     user-select: text;
 
@@ -62,6 +62,14 @@
         border-color: var(--pluto-primary-z);
         border-width: 1px;
         padding: calc(2rem - 1px + var(--pluto-border-width)) var(--pluto-border-width);
+    }
+
+    &.pluto-editor--error {
+        --pluto-editor-status-color: var(--pluto-error-z);
+    }
+
+    &.pluto-editor--warning {
+        --pluto-editor-status-color: var(--pluto-warning-z);
     }
 }
 

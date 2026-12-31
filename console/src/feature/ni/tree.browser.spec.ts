@@ -12,13 +12,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createTypedNIDevice } from "@/feature/ni/task/testutil";
+import { createHardware, createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { Device } from "@/platform/device";
+import { setTestDeviceStatus } from "@/platform/device/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -66,6 +67,115 @@ describe("NI device tree item", async () => {
     await renderRackTree();
     return name;
   };
+
+  const renderDeviceMenu = async ({ key, name }: ni.device.Device): Promise<void> => {
+    const { ContextMenu } = NI.TREE_ITEMS.ni_device;
+    if (ContextMenu == null) throw new Error("no device menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(ni.device.resourceID(key), name)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+  };
+
+  it("should replace the device from the context menu", async () => {
+    const name = await renderDeviceTree("dev1");
+    const next = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_new"),
+      resourceName: id.create(),
+      model: "PXIe-4300",
+    });
+    await setTestDeviceStatus(client, next);
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(next.name);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Replace/ }));
+    await waitFor(async () => {
+      const [dev] = await client.ni.devices.retrieve({ where: { name: { eq: name } } });
+      expect(dev.resourceName).toBe(next.resourceName);
+    });
+  });
+
+  it("should list the channels that do not fit another model", async () => {
+    const old = await createTypedNIDevice(client, rack.key);
+    const { analogInputs, ...hardware } = createHardware();
+    const next = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_new"),
+      resourceName: id.create(),
+      model: "SMALL",
+      hardware: { ...hardware, analogInputs: analogInputs.slice(0, 8) },
+    });
+    await setTestDeviceStatus(client, next);
+    const [fits, high] = await client.channels.create(
+      ["fits", "high"].map((name) => ({
+        name: uniqueName(name).replaceAll("-", "_"),
+        dataType: "float32",
+        virtual: true,
+      })),
+    );
+    const { key } = await rack.createTask({
+      name: uniqueName("read"),
+      type: "ni_analog_read",
+      config: {
+        channels: [
+          { key: "a", type: "ai_voltage", device: old.key, port: 0, channel: fits.key },
+          { key: "b", type: "ai_voltage", device: old.key, port: 9, channel: high.key },
+        ],
+      },
+    });
+    await renderDeviceMenu(old);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^New device/ }));
+    fireEvent.click(await screen.findByRole("option", { name: new RegExp(next.name) }));
+    await within(dialog).findByText("1 channel does not fit the SMALL");
+    within(dialog).getByText("The device has no port ai9");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: `Port of ${high.name}` }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "ai1" }));
+    const button = within(dialog).getByRole("button", { name: /^Replace/ });
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(button);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({ key });
+      expect(config).toMatchObject({
+        channels: [
+          { port: 0, disabled: false },
+          { port: 1, disabled: false },
+        ],
+      });
+    });
+    expect((await client.ni.devices.retrieve(old.key)).model).toBe("SMALL");
+  });
+
+  it("should refuse another model until its ports are known", async () => {
+    const old = await createTypedNIDevice(client, rack.key);
+    const next = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_unread"),
+      resourceName: id.create(),
+      model: "UNREAD",
+    });
+    await setTestDeviceStatus(client, next);
+    await renderDeviceMenu(old);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("button", { name: /^New device/ }));
+    fireEvent.click(await screen.findByRole("option", { name: new RegExp(next.name) }));
+    await within(dialog).findByText(
+      "The ports of the device are not known yet: try again after the next scan",
+    );
+    expect(
+      within(dialog)
+        .getByRole("button", { name: /^Replace/ })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
 
   it("should list the device on the rack", async () => {
     const name = await renderDeviceTree();
@@ -197,7 +307,7 @@ describe("NI device tree item", async () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to delete NI device",
-          description: `cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
+          description: `Cannot delete ni_device ${dev.name} because task ${tsk.name} uses it`,
         }),
       ),
     );

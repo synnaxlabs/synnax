@@ -35,30 +35,21 @@ func (s *Service) slotDevices(snap gorp.Snapshot) slotDevices {
 	return slotDevices{svc: s, snap: snap, found: make(map[device.Key]device.Device)}
 }
 
-// retrieve returns the device with key, which entry i of a config uses. It returns a
-// path error on the device of the entry when key is nil.
 func (d slotDevices) retrieve(
 	ctx context.Context,
-	i int,
-	key *device.Key,
+	key device.Key,
 ) (device.Device, error) {
-	if key == nil {
-		return device.Device{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"),
-			"channels", strconv.Itoa(i), "device",
-		)
-	}
-	if dev, ok := d.found[*key]; ok {
+	if dev, ok := d.found[key]; ok {
 		return dev, nil
 	}
 	var dev device.Device
 	if err := d.svc.Devices.NewRetrieve().
-		Where(device.MatchKeys(*key)).
+		Where(device.MatchKeys(key)).
 		Entry(&dev).
 		Exec(ctx, d.snap); err != nil {
 		return device.Device{}, err
 	}
-	d.found[*key] = dev
+	d.found[key] = dev
 	return dev, nil
 }
 
@@ -90,26 +81,15 @@ func (d slotDevices) slot(
 	ch channel.Key,
 	name, suffix string,
 ) (config.Slot, error) {
-	s := config.Slot{
-		Path:     []string{"channels", e.key, field},
-		Position: []string{"channels", strconv.Itoa(e.index), field},
-		Channel:  ch,
-		Name:     name,
-		NamePosition: []string{
-			"channels",
-			strconv.Itoa(e.index),
-			config.NameField(field),
-		},
-		DataType: e.dataType,
-		Accepts:  e.dataTypes,
-		Converts: true,
-		Disabled: e.disabled,
-	}
-	// A deploy makes nothing for a disabled entry, so its device can be missing.
-	if e.disabled {
+	s := config.EntrySlot(e.key, e.index, field, config.NameField(field))
+	s.Channel, s.Name, s.Disabled = ch, name, e.disabled
+	s.DataType, s.Accepts, s.Converts = e.dataType, e.dataTypes, true
+	s.Entry = e.address
+	if err := config.CheckChosen(e.device, "device"); err != nil {
+		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.index))
 		return s, nil
 	}
-	dev, err := d.retrieve(ctx, e.index, e.device)
+	dev, err := d.retrieve(ctx, *e.device)
 	if err != nil {
 		return config.Slot{}, err
 	}
@@ -141,11 +121,11 @@ func (d slotDevices) input(
 	if err != nil {
 		return nil, err
 	}
-	s.Exclusive = true
-	if e.scaled {
-		s = s.Scaled()
-	} else if !e.counts {
-		s = s.Decimals()
+	if e.counts && !e.scaled {
+		// The Driver sends whole numbers.
+		s.Exclusive = true
+	} else {
+		s = s.Input(e.scaled)
 	}
 	if raw == nil {
 		return []config.Slot{s}, nil
@@ -171,7 +151,7 @@ func (d slotDevices) output(
 	cmd.Exclusive, st.Exclusive = true, true
 	// The Driver skips a command that it cannot convert, and casts a state to the type
 	// of its channel.
-	cmd.AnyKind, st.AnyKind = true, true
+	cmd.Misfit, st.Misfit = config.MisfitKeep, config.MisfitKeep
 	return []config.Slot{cmd, st}, nil
 }
 

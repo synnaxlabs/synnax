@@ -73,8 +73,7 @@ const renderSection = async (
       <Scale.Section
         path={input0.scale}
         rawPath={input0.raw}
-        channel={channel}
-        defaultName="load"
+        channelPath={input0.channel}
         unit="kN"
         scales={[]}
         tareable={tareable}

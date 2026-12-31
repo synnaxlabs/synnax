@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { table } from "@synnaxlabs/client";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -80,7 +81,7 @@ describe("Frozen", () => {
       [
         "four parts with both, and the corner in front",
         { x: 1, y: 1 },
-        [body, { x: false, y: true }, { x: true, y: false }, { x: true, y: true }],
+        [body, { x: true, y: false }, { x: false, y: true }, { x: true, y: true }],
       ],
     ])("should give %s", (_, count, parts) => {
       expect(Frozen.partsOf(construct({ count }))).toEqual(parts);
@@ -109,6 +110,26 @@ describe("Frozen", () => {
     ])("should %s", (_, move, count) => {
       expect(Frozen.countAfter(2, [move])).toBe(count);
     });
+
+    const INDICES = [0, 1, 2, 3];
+    it.each([0, ...INDICES.map((i) => i + 1)])(
+      "should agree with a table that has %i frozen rows, for each move",
+      (count) => {
+        const t = table.tableZ.parse({
+          key: "00000000-0000-4000-8000-000000000001",
+          name: "t",
+          rows: INDICES.map((i) => ({ key: `r${i}` })),
+          frozenRow: count === 0 ? undefined : `r${count - 1}`,
+        });
+        const moves = INDICES.flatMap((from) => INDICES.map((to) => ({ from, to })));
+        const counts = moves.map(({ from, to }) => {
+          const move = table.moveRow({ key: `r${from}`, to });
+          const { rows, frozenRow } = table.reduceAll(t, [move]).next;
+          return rows.findIndex(({ key }) => key === frozenRow) + 1;
+        });
+        expect(moves.map((move) => Frozen.countAfter(count, [move]))).toEqual(counts);
+      },
+    );
 
     it("should count each move after the one before it", () => {
       const moves = [

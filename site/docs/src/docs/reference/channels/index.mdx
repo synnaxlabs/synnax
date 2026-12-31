@@ -5,9 +5,9 @@ description: "Learn what channels are, what they are for, and how to choose a ki
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Diagram } from "@/components/diagram";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A channel is a named stream of time-ordered values from one source. Each value is a
@@ -215,8 +215,8 @@ These rules give names that are easy to find:
 - Use lowercase letters and underscores.
 - Put the system first, then the measurement: `ox_tank_pressure`, not
   `pressure_ox_tank`. Channels of one system then sort together.
-- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Channels have no
-  unit field.
+- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Give the channel
+  its [unit](/reference/channels/reference) too, so that Synnax can convert it.
 - Keep test and run facts out of names. Put them in [ranges](/reference/ranges) and
   their metadata.
 
@@ -256,10 +256,11 @@ identifier cannot hold: `'Stand A.pt_01'`.
 ### Channels in a project
 
 A channel belongs to one [project](/reference/visualize/projects), or to Global, which
-every project can use. A channel in a folder is in the project of the folder. A channel
-that you make in the Console is global, unless you put it in a folder of a project. To
-put a channel or a folder at the top level of a project,
-[use a script](/reference/channels/create#in-a-project).
+every project can use. A channel in a folder is in the project of the folder. With no
+folder, a channel that you create in the Console goes in the open project. A channel
+that a task or a script creates is global, unless the script
+[names a project](/reference/channels/create#in-a-project). You can
+[move a channel or a folder](#move-channels-to-global-or-to-a-project) between them.
 
 Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
 level of Global is taken in every project, so a path never finds both a global channel
@@ -276,7 +277,7 @@ and a channel of the project.
 
 ## Channels that tasks create
 
-When you start a task in the Console, the Console creates its channels. The names start
+When you start a task in the Console, the Core creates its channels. The names start
 with the device identifier, such as `dev1`:
 
 | Task       | Channels                                            | Example names     |
@@ -293,11 +294,13 @@ from Python or TypeScript, you create its channels yourself.
 
 ## Channels in the Console
 
-The <Icon.Channel /> channels toolbar shows all of the channels in Synnax. To open it,
-click its icon or press **Alt+C** (**Option+C** on macOS).
+The <Icon.Channel /> channels toolbar shows the channels of the open project, and the
+global channels in the **Global** section at the bottom. To open the toolbar, click its
+icon or press **Alt+C** (**Option+C** on macOS).
 
-- Click <Icon.Search /> in the toolbar header and type part of a name to filter the
-  channels.
+- Click **Global** to open or close the section. The Console remembers your choice.
+- Click <Icon.Search /> in the toolbar header and type part of a name to find channels
+  of the open project and global channels.
 - Double-click a channel to add it to the focused
   [log](/reference/visualize/logs#create-a-log) if you can edit the log, or to the
   focused line plot if it can show the channel. Otherwise, the Console opens a new line
@@ -307,9 +310,9 @@ click its icon or press **Alt+C** (**Option+C** on macOS).
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
 - Right-click a channel to edit, rename, or delete it. To move channels into a folder,
   drag them onto the folder, or right-click them and select **Move to new folder** to
-  make a folder for them. To move channels to the top level, drag them onto the empty
-  space below the last row. A move changes the [path](#folders-and-paths) of the
-  channel.
+  make a folder for them. To move channels to the top level of the project or of Global,
+  drag them onto the empty space below the last row. A move changes the
+  [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -321,6 +324,24 @@ click its icon or press **Alt+C** (**Option+C** on macOS).
 The toolbar has buttons to open the channel explorer, to
 [create a channel](/reference/channels/create), and to
 [create a calculated channel](/reference/channels/calculated).
+
+### Move channels to Global or to a project
+
+Move a channel to Global to use it in every project. A move takes channels and folders
+from the top level only. A folder moves with everything in it.
+
+- To move channels to Global, drag them onto the **Global** section, or right-click them
+  and select **Move to Global**. A closed section opens when you hold the drag on it.
+- To move global channels to the open project, drag them onto the channels of the
+  project, or right-click them and select **Move to**, followed by the project name.
+
+When the move changes other records, a dialog lists them. Click **Move** to apply the
+change. The move does not happen when it breaks one of these rules:
+
+- A global record can use only global records. You cannot move a calculated channel to
+  Global while its inputs are in a project. Move the inputs with it.
+- A project cannot use another project's records. You cannot move a global channel to a
+  project while another project uses it.
 
 <Divider.Divider x />
 
@@ -338,6 +359,26 @@ A running Arc automation reads and writes the old type until you deploy or start
 again. It also takes the new type when the Driver or Core that runs it restarts. When an
 integer channel becomes a float, the automation drops the fraction of each sample until
 then, and its status shows a warning.
+
+### Can I change the unit of a channel?
+
+You can give a unit to a channel that has none, and correct a wrong unit. In the
+Console, right-click the channel, select **Open**, and enter the unit under **Details**.
+No number changes.
+
+- **The first unit**: If the channel stores samples, the Console asks if they are in
+  that unit too.
+- **A wrong unit**: The correction covers every sample that the channel has in that
+  unit. The Console first lists the automations and calculations that it changes.
+
+A symbol, a table cell, or a plot axis can already name another unit, such as bar on a
+channel that you label psi. Its text then changes to psi, so it shows the same number as
+before, and a setpoint sends the same command. You need the right to edit each
+schematic, table, and plot that the label changes.
+
+You cannot give a channel that has a unit another one for its new samples. When a script
+writes samples in another unit of the same kind, name the unit in the
+[writer](/reference/client/write-data#writer-options), and each read converts them.
 
 ### What happens when I rename a channel?
 

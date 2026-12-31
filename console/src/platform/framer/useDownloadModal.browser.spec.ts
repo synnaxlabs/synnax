@@ -36,7 +36,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
-import { searchChooser } from "@/platform/channel/testutil";
+import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
 import {
   chooseTime,
@@ -147,7 +147,7 @@ describe("useDownloadModal", () => {
       expect(
         await within(dialog).findByRole("button", { name: `Range ${range.name}` }),
       ).toBeTruthy();
-      expect(screen.getByText("Nothing selected")).toBeTruthy();
+      expect(await screen.findByText("Nothing selected")).toBeTruthy();
       expect(screen.getByText("Select channels to see their saved data")).toBeTruthy();
       expect(isEnabled()).toBe(false);
       await searchChooser(ch.name);
@@ -395,7 +395,7 @@ describe("useDownloadModal", () => {
         createTestRange(client, { timeRange: between(3, 6) }),
       ]);
       await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
-      expect(await screen.findByText("5s")).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "5s" })).toBeTruthy();
       expect(await screen.findByText("80 B of saved data")).toBeTruthy();
       expect(listedTimes()).toHaveLength(2);
       expect(await downloadSamples()).toEqual([1, 2, 3, 4, 5]);
@@ -475,9 +475,12 @@ describe("useDownloadModal", () => {
 
     it("should say that it cannot read the size of a time, and still download", async () => {
       const { ch, between } = await createTestSavedData(client);
+      const { name } = await createTestRange(client, { timeRange: between(7, 9) });
+      let fails = true;
       failRequests(
         client,
         (target, req) =>
+          fails &&
           target === "/frame/disk-usage" &&
           (req as framer.DiskUsageRequest).timeRanges.length > 0,
         new Error("the records are gone"),
@@ -486,6 +489,14 @@ describe("useDownloadModal", () => {
       // The timeline says so for its bars, and the outcome for the time.
       await waitFor(() =>
         expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
+      );
+      expect(screen.queryByText(name)).toBeNull();
+      fails = false;
+      screen.getAllByText("Try again").forEach((button) => fireEvent.click(button));
+      expect(await screen.findByText("48 B of saved data")).toBeTruthy();
+      expect(await screen.findByText(name)).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
       );
       expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
@@ -558,7 +569,7 @@ describe("useDownloadModal", () => {
         new Error("the records are gone"),
       );
       await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
-      expect(await screen.findByText("the records are gone")).toBeTruthy();
+      expect(await screen.findByText("The records are gone")).toBeTruthy();
       expect(isEnabled()).toBe(true);
       fails = false;
       fireEvent.click(findButton("Try again"));
@@ -574,6 +585,19 @@ describe("useDownloadModal", () => {
       });
       await open({ channels: [ch.key] }, { client: reader });
       await findSurface();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should start with a folder that is newer than the cached folders", async () => {
+      const viewer = createTestClient();
+      await cacheFolders(viewer);
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await createTestSavedData(client, { group: folder.key });
+      await open({ folders: [folder.key] }, { client: viewer });
+      expect(await screen.findByText("1 selected")).toBeTruthy();
       expect(await downloadSamples()).toEqual(ALL);
     });
 

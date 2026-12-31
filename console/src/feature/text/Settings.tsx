@@ -13,6 +13,7 @@ import { text } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Component } from "@synnaxlabs/lyra/component";
 import type { CSS as PCSS } from "@synnaxlabs/lyra/css";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -21,29 +22,26 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Color, Flux, Text as PText } from "@synnaxlabs/pluto";
-import { compare, deep, uuid } from "@synnaxlabs/x";
-import { createContext, type ReactElement, use } from "react";
+import { Access, Color, Flux, Project, Text as PText } from "@synnaxlabs/pluto";
+import { deep, uuid } from "@synnaxlabs/x";
+import { createContext, type ReactElement, use, useState } from "react";
 
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
+import { UsedBy } from "@/platform/used-by";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Size", width: "17rem", field: true },
   { name: "Weight", width: "52rem", field: true },
-  { name: "Color", width: "32rem" },
+  { name: "Color", width: "30rem" },
+  { name: "Used by", width: "14rem" },
 ];
 
-/** Puts the largest text first, and the bolder of two styles of one size. */
-const inOrder = compare.chain<text.Style>(
-  compare.reverse(compare.by((s) => s.size, compare.numbers)),
-  compare.reverse(compare.by((s) => s.weight, compare.numbers)),
-  compare.by((s) => s.name),
-);
+/** Every text style with its uses, read in one request. */
+const QUERY: PText.ListQuery = { includeUses: true };
 
 /** @returns whether a stored built-in differs from its shipped name or look. */
 const edited = (stored: text.Style, shipped: text.Style): boolean =>
@@ -85,9 +83,11 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(text.resourceID(itemKey));
   const [color] = Color.useValues([stored.color]);
   const itemClass = Collection.useItemClass(itemKey);
+  const [element, setElement] = useState<HTMLElement | null>(null);
   return (
     <Select.Item<text.Key>
       {...props}
+      ref={setElement}
       checkable
       align="center"
       aria-label={stored.name}
@@ -109,12 +109,7 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
             />
             {builtin != null && <Badge.Badge>Built-in</Badge.Badge>}
             {builtin != null && edited(stored, builtin) && (
-              <Tooltip.Dialog location="bottom">
-                <Text.Text level="small">
-                  This built-in text style differs from the one that Synnax ships.
-                </Text.Text>
-                <Badge.Badge status="warning">Edited</Badge.Badge>
-              </Tooltip.Dialog>
+              <Collection.EditedBadge kind="text style" />
             )}
           </Flex.Box>
         </List.Cell>
@@ -125,7 +120,17 @@ const ItemContent = ({ stored, ...props }: ItemContentProps): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <PText.ColorField showLabel={false} />
+          <Project.DocumentProvider value={stored.project}>
+            <PText.ColorField showLabel={false} />
+          </Project.DocumentProvider>
+        </List.Cell>
+        <List.Cell>
+          <UsedBy.Popover
+            itemKey={itemKey}
+            kind="text style"
+            uses={stored.uses?.map((id) => ({ id }))}
+            anchor={element}
+          />
         </List.Cell>
       </List.Cells>
     </Select.Item>
@@ -160,7 +165,7 @@ const CreateStyle = (): ReactElement => {
           <Form.Field path={path.name} showLabel={false} padHelpText={false}>
             {(p) => (
               <Input.Text
-                placeholder="Text style name"
+                placeholder="Name"
                 aria-label="Text style name"
                 autoFocus
                 full="x"
@@ -177,15 +182,20 @@ const CreateStyle = (): ReactElement => {
           <PText.WeightField showLabel={false} padHelpText={false} />
         </List.Cell>
         <List.Cell>
-          <Flex.Box x align="center" justify="between">
+          <Project.DocumentProvider value={undefined}>
             <PText.ColorField showLabel={false} />
-            <Collection.CreateActions onSave={handleSave} status={variant} />
-          </Flex.Box>
+          </Project.DocumentProvider>
+        </List.Cell>
+        <List.Cell>
+          <Collection.CreateActions onSave={handleSave} status={variant} />
         </List.Cell>
       </Collection.CreateFrame>
     </Form.Form>
   );
 };
+
+const COLOR_LOSS =
+  "Text keeps the size and weight of a deleted style, but not its color.";
 
 const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const { getItem } = List.useUtilContext<text.Key, text.Style>();
@@ -195,7 +205,12 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const deletable = styles.filter((s) => !shipped.has(s.key));
-  const confirm = Modals.useConfirmDelete({ type: "Text style", icon: "TextStyle" });
+  const losesColor = deletable.some((s) => s.color != null);
+  const confirm = Modals.useConfirmDelete({
+    type: "Text style",
+    icon: "TextStyle",
+    description: losesColor ? `${COLOR_LOSS} This action cannot be undone.` : undefined,
+  });
   const { update: remove } = PText.useDelete({
     beforeUpdate: async () => await confirm(deletable),
   });
@@ -207,19 +222,25 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   });
   return (
     <ContextMenu.Menu>
+      {single != null && (
+        <Menu.Item
+          itemKey="usedBy"
+          onClick={() => Dialog.open(UsedBy.dialogID(single.key))}
+        >
+          <Icon.Link />
+          Used by
+        </Menu.Item>
+      )}
+      <Menu.Divider />
       {single != null && canUpdate && (
         <ContextMenu.RenameItem
           onClick={() => Text.edit(List.itemNameID(single.key))}
         />
       )}
       {restorable.length > 0 && canUpdate && (
-        <Menu.Item
-          itemKey="restore"
+        <ContextMenu.RestoreItem
           onClick={() => restorable.forEach((s) => restore(s))}
-        >
-          <Icon.Reset />
-          Restore default
-        </Menu.Item>
+        />
       )}
       <Menu.Divider />
       {deletable.length > 0 && canDelete && (
@@ -234,16 +255,17 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
 const menu = Component.renderProp(SettingsMenu);
 
 /**
- * Every text style, largest first, with its name in its own look. Each line edits its
- * style in place, and the menu restores built-ins or deletes other styles.
+ * Every text style, largest first, with its name in its own look and its uses. Each
+ * line edits its style in place, and the menu restores built-ins or deletes other
+ * styles.
  */
 export const Settings = (): ReactElement => {
   const list = Flux.useList((client) => client.textStyles, {
     name: "text styles",
-    query: {},
+    query: QUERY,
     pageSize: 1000,
   });
-  const records = PText.useResultList({});
+  const records = PText.useResultList(QUERY);
   const builtins = PText.useResultBuiltins({});
   const canCreate = Access.useCreateGranted(text.TYPE_RESOURCE_ID);
   const byKey = new Map(
@@ -257,7 +279,7 @@ export const Settings = (): ReactElement => {
       const s = byKey.get(k);
       return s == null ? [] : [s];
     })
-    .sort(inOrder);
+    .sort(PText.inOrder);
   return (
     <ShippedContext value={shipped}>
       <Collection.Table<text.Key, text.Style>

@@ -141,7 +141,9 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, text.ResourceID)
 }
 
-// Retrieve returns the text styles that req selects and that the subject can retrieve.
+// Retrieve returns the text styles that req selects and that the subject can retrieve,
+// with their uses when the request asks for them. Every subject can retrieve the
+// built-in ones.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -155,7 +157,33 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, text.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.TextStyles); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each text style, leaving out the records that the subject
+// cannot retrieve. A text style with no readable uses gets empty uses, so the response
+// tells it apart from a text style whose uses were not asked for.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	styles []text.Style,
+) error {
+	for i := range styles {
+		uses, err := s.internal.Uses(ctx, snap, styles[i].Key)
+		if err != nil {
+			return err
+		}
+		styles[i].Uses = lo.Filter(
+			uses,
+			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
+		)
+	}
+	return nil
 }
 
 // RetrieveBuiltinsResponse holds the built-in text styles.

@@ -14,6 +14,8 @@ import { Access, Table } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Table as PlatformTable } from "@/platform/table";
 
+const CELL = "Edit a table and click a cell";
+
 const CreateCommand = Command.create({
   key: "table_create",
   name: "Create table",
@@ -30,6 +32,8 @@ const EraseCommand = Command.create({
   aliases: ["clear", "delete", "empty"],
   icon: <Icon.Eraser />,
   keys: ["Delete", "Backspace"],
+  job: "Edit",
+  requires: CELL,
 });
 
 const EditTextCommand = Command.create({
@@ -38,6 +42,8 @@ const EditTextCommand = Command.create({
   icon: <Icon.Rename />,
   useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
+  job: "Edit",
+  requires: "Edit a table and click a text cell",
 });
 
 const ClearSelectionCommand = Command.create({
@@ -46,6 +52,8 @@ const ClearSelectionCommand = Command.create({
   aliases: ["deselect", "unselect"],
   icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const SelectAllCommand = Command.create({
@@ -53,6 +61,8 @@ const SelectAllCommand = Command.create({
   name: "Select all cells",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const SelectVariantCommand = Command.create({
@@ -61,6 +71,8 @@ const SelectVariantCommand = Command.create({
   aliases: ["similar", "kind"],
   icon: <Icon.Selection />,
   keys: ["Mod+Alt+A"],
+  job: "Selection",
+  requires: CELL,
 });
 
 const BoldCommand = Command.create({
@@ -69,6 +81,8 @@ const BoldCommand = Command.create({
   aliases: ["format"],
   icon: <Icon.Text />,
   keys: ["Mod+B"],
+  job: "Edit",
+  requires: CELL,
 });
 
 /**
@@ -83,6 +97,8 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Copy />,
     keys: ["Mod+Alt+C"],
+    job: "Edit",
+    requires: CELL,
   }),
   paste: Command.create({
     key: "table_paste_properties",
@@ -90,6 +106,8 @@ export const PROPERTIES_COMMANDS = {
     aliases: ["style", "format"],
     icon: <Icon.Paste />,
     keys: ["Mod+Alt+V"],
+    job: "Edit",
+    requires: CELL,
   }),
 };
 

@@ -7,12 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Mapping
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_
+from synnax import channel, group as group_, project as project_
 from synnax.group import member as group_member
 from synnax.ni.device import actions_gen
 from synnax.ni.device.actions_gen import Action
@@ -25,7 +26,14 @@ from synnax.ni.device.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.task.source import Refit, to_refit_request
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ni_device_set"
@@ -45,9 +53,11 @@ class Client:
     """Creates, retrieves, updates, and deletes NI devices in a Core."""
 
     _client: UnaryClient
+    _channels: channel.Retriever
 
-    def __init__(self, *, client: UnaryClient) -> None:
+    def __init__(self, *, client: UnaryClient, channels: channel.Retriever) -> None:
         self._client = client
+        self._channels = channels
 
     @overload
     def create(self, devices: Device, *, rename_if_taken: bool = ...) -> Device: ...
@@ -192,6 +202,49 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/device/delete", req, Empty)
+
+    def replace(
+        self,
+        key: Key,
+        replacement: Key,
+        *,
+        ports: Mapping[channel.Key | str, int | str | None] | None = None,
+        project: project_.Lookup | None = None,
+        dry_run: bool = False,
+    ) -> Refit:
+        """Gives a device the hardware of another device, then deletes the other one.
+
+        Use it when a new unit takes the place of a broken one. The device keeps its
+        name, tasks, and channels. Start its tasks again to use the new hardware.
+
+        The new device can be another model. A channel that the model has a port for
+        stays at its port. Give each other channel a port in ports, or None to switch it
+        off. A dry run lists these channels in unfit.
+
+        :param key: The key of the device to keep.
+        :param replacement: The key of the device whose hardware moves to the first.
+        :param ports: The port of each channel that does not fit another model, such as
+            "ai9", by the key or the path of the channel. None switches it off.
+        :param project: The project to read each path in: its key, its name, or the
+            project.
+        :param dry_run: Whether to return what would change, and change nothing.
+        :returns: What changed in the tasks of the device. It is empty when the devices
+            have the same model.
+        :raises NotFoundError: If either device or a channel does not exist.
+        :raises ValidationError: If the devices differ in rack, a task uses the
+            replacement, or a channel that does not fit is not in ports.
+        """
+        return self._client.send(
+            "/ni/device/replace",
+            to_refit_request(
+                self._channels.in_project(project),
+                key,
+                replacement,
+                ports or {},
+                dry_run=dry_run,
+            ),
+            Refit,
+        )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves NI devices into a group, or out of their group when group is None.
