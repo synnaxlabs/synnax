@@ -112,7 +112,7 @@ class TestCertificate:
         server = client.opcua.servers.create(
             sy.opcua.server.Server(
                 name=f"Uses server {uuid4()}",
-                rack=client.racks.retrieve_embedded_rack().key,
+                rack=client.racks.retrieve_embedded().key,
                 connection=sy.opcua.server.Connection(
                     endpoint="opc.tcp://localhost:4840",
                     security=sy.opcua.server.SignSecurity(
