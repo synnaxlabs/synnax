@@ -19,8 +19,6 @@ import { prefersReducedMotion } from "@/util";
 export const STACK_CLASS = CSS.M("stack");
 const STACK = `.${STACK_CLASS}`;
 
-/** An attribute, since a render of the dialog writes its whole class again. */
-const RESIZING = "data-resizing";
 /** Room around a line that is uncovered, so its focus ring is not cut. */
 const RING = 6;
 /** Under this many pixels, a change is rounding and not a move. */
@@ -40,8 +38,19 @@ export interface ModalPlace {
 
 interface Layout extends ModalPlace {
   scroll: number;
+  /** Whether the body holds more than it shows. */
+  overflows: boolean;
   lines: Map<HTMLElement, Line>;
 }
+
+/**
+ * Holds the content of a body at its top, and draws no scroll bar. An animation wins
+ * over every stylesheet, in a layer or not.
+ */
+const HOLD: PropertyIndexedKeyframes = {
+  justifyContent: ["flex-start", "flex-start"],
+  "--pluto-scrollbar-thumb": ["transparent", "transparent"],
+};
 
 const findLines = (stack: Element): HTMLElement[] =>
   [...stack.children].flatMap((child) => {
@@ -78,25 +87,28 @@ const getShift = (el: Element): number => {
  */
 const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
   let moves: Animation[] = [];
+  const isMoving = (): boolean =>
+    moves.some(({ playState }) => playState !== "finished");
 
   const getBody = () => surface.querySelector<HTMLElement>(STACK);
 
   const measure = (): Layout => {
     const body = getBody();
-    const layout: Layout = { ...getPlace(surface), scroll: 0, lines: new Map() };
-    if (body == null) return layout;
+    const place = getPlace(surface);
+    const lines = new Map<HTMLElement, Line>();
+    if (body == null) return { ...place, scroll: 0, overflows: false, lines };
     // The entrance animation scales the modal.
-    const scale = surface.getBoundingClientRect().height / surface.offsetHeight;
-    const top = body.getBoundingClientRect().top;
-    layout.scroll = body.scrollTop;
+    const scale = surface.getBoundingClientRect().height / place.height;
+    const { top } = body.getBoundingClientRect();
+    const { scrollTop: scroll, scrollHeight, clientHeight } = body;
     findLines(body).forEach((el) => {
       const rect = el.getBoundingClientRect();
-      layout.lines.set(el, {
-        y: (rect.top - top) / scale + body.scrollTop,
+      lines.set(el, {
+        y: (rect.top - top) / scale + scroll,
         height: rect.height / scale,
       });
     });
-    return layout;
+    return { ...place, scroll, overflows: scrollHeight > clientHeight, lines };
   };
 
   let last = measure();
@@ -104,30 +116,32 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
   const settle = (): void => {
     moves.forEach((move) => move.cancel());
     moves = [];
-    surface.removeAttribute(RESIZING);
   };
 
-  const start = (next: Animation[]): void => {
-    if (next.length === 0) return;
-    moves = next;
-    surface.setAttribute(RESIZING, "");
-    Promise.all(next.map(async (move) => await move.finished))
-      .then(() => {
-        if (moves === next) settle();
-      })
-      // A later change cancels the moves and starts its own.
-      .catch(() => undefined);
+  const moveEdge = (height: number, options: KeyframeAnimationOptions): Animation[] => {
+    if (Math.abs(height - last.height) < MIN_MOVE) return [];
+    const edge = surface.animate(
+      { height: [`${height}px`, `${last.height}px`] },
+      options,
+    );
+    const body = getBody();
+    // The body is taller or shorter than its content only while the edge moves.
+    return body == null || last.overflows
+      ? [edge]
+      : [edge, body.animate(HOLD, options)];
   };
 
-  const moveEdge = (height: number, options: KeyframeAnimationOptions): Animation[] =>
-    Math.abs(height - last.height) >= MIN_MOVE
-      ? [surface.animate({ height: [`${height}px`, `${last.height}px`] }, options)]
-      : [];
+  // A change of size with no motion, such as of the window.
+  const refresh = (): void => {
+    if (!isMoving()) last = measure();
+  };
+  const resizes = new ResizeObserver(refresh);
+  resizes.observe(surface);
 
   const handleChange = (): void => {
     // Read before the old moves stop, so a change in the middle of one starts from what
     // is on the screen.
-    const moving = moves.length > 0;
+    const moving = isMoving();
     const before = new Map<HTMLElement, Line>();
     last.lines.forEach(({ y, height }, el) => {
       if (!el.isConnected) return;
@@ -138,15 +152,15 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
     last = measure();
     const duration = getDuration(surface);
     if (!(duration > 0)) return;
-    // A second change starts at speed, so the motion does not stop and start again.
-    const options = { duration, easing: moving ? "ease-out" : "ease-in-out" };
-    const next = moveEdge(height, options);
     const kept = [...last.lines]
       .flatMap(([el, { y }]) => {
         const old = before.get(el);
         return old == null ? [] : [{ y, shift: old.y - (y - last.scroll) }];
       })
       .sort((a, b) => a.y - b.y);
+    // A second change starts at speed, so the motion does not stop and start again.
+    const options = { duration, easing: moving ? "ease-out" : "ease-in-out" };
+    moves = moveEdge(height, options);
     last.lines.forEach((line, el) => {
       const old = before.get(el);
       // A new line moves with the line above it.
@@ -170,26 +184,19 @@ const animate = (surface: HTMLElement, from?: number): (() => ModalPlace) => {
         [bottom + shift - below.y - below.shift, bottom - below.y].forEach((cut, i) => {
           frames[i].clipPath = `inset(${-RING}px ${-RING}px ${cut}px ${-RING}px)`;
         });
-      if (moved || covered) next.push(el.animate(frames, options));
+      if (moved || covered) moves.push(el.animate(frames, options));
     });
-    start(next);
   };
 
-  // A change of size with no motion, such as of the window.
-  const refresh = (): void => {
-    if (moves.length === 0) last = measure();
-  };
   const handleScroll = (): void => {
     last.scroll = getBody()?.scrollTop ?? 0;
   };
   const mutations = new MutationObserver(handleChange);
   mutations.observe(surface, { childList: true, subtree: true });
-  const resizes = new ResizeObserver(refresh);
-  resizes.observe(surface);
   surface.addEventListener("scroll", handleScroll, { capture: true, passive: true });
   const duration = getDuration(surface);
   if (from != null && duration > 0)
-    start(moveEdge(from, { duration, easing: "ease-in-out" }));
+    moves = moveEdge(from, { duration, easing: "ease-in-out" });
   return () => {
     mutations.disconnect();
     resizes.disconnect();

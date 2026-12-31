@@ -16,7 +16,7 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Form } from "@/form";
 import { Modal } from "@/modal";
-import { renderThemed, withMotion, withMotionAsync } from "@/styletest";
+import { computed, renderThemed, withMotion, withMotionAsync } from "@/styletest";
 
 const LINE = { height: 40, flexShrink: 0 };
 const TALL = 3000;
@@ -73,6 +73,22 @@ const Sectioned = (): ReactElement => {
             <Line name="below" />
           </Form.Section>
         </Form.Sections>
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
+/** A modal of one height, with room around its lines. */
+const Roomy = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame style={{ height: 500 }}>
+      <Modal.Body grow>
+        <button style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <Line name="added" />}
+        <Line name="below" />
       </Modal.Body>
     </Modal.Frame>
   );
@@ -137,6 +153,21 @@ const Second = ({ height }: { height: number }): ReactElement => (
   </Modal.Frame>
 );
 
+/** A modal that grows until it fills the window and scrolls. */
+const Overflowing = (): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Modal.Frame>
+      <Modal.Body justify="start">
+        <button style={LINE} onClick={() => setOpen(!open)}>
+          Toggle
+        </button>
+        {open && <div style={{ height: TALL, flexShrink: 0 }} />}
+      </Modal.Body>
+    </Modal.Frame>
+  );
+};
+
 const Steps = ({ height }: { height: number }): ReactElement => {
   const [next, setNext] = useState(false);
   return next ? <Second height={height} /> : <First onNext={() => setNext(true)} />;
@@ -196,6 +227,22 @@ const clickCovered = (name: string): void =>
     .getByRole("button", { name })
     .element()
     .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+/**
+ * Colors the bar as the Console does (console/src/app/App.css): unlayered, and only
+ * under the pointer or the focus.
+ */
+const colorBar = (): void => {
+  const style = document.createElement("style");
+  style.textContent = `
+    * { --pluto-scrollbar-thumb: transparent; }
+    *:hover, *:focus-within { --pluto-scrollbar-thumb: red; }
+  `;
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+};
+
+const barColor = (): string => computed(bodyOf(), "--pluto-scrollbar-thumb");
 
 /** Opens a modal, waits until it entered, and calls fn with the motions it starts. */
 const withModal = async (
@@ -270,6 +317,19 @@ describe("useModalMotion", () => {
     });
   });
 
+  it("should move the lines of a modal that does not change size", async () => {
+    await withModal(<Roomy />, async (moves) => {
+      const before = topOf("below");
+      await click("Toggle");
+      await expect.poll(() => moves().length).toBeGreaterThan(0);
+      expect(topOf("below")).toBeCloseTo(before, 0);
+      seek(moves(), 1);
+      const after = topOf("below");
+      moves().forEach((move) => move.cancel());
+      expect(topOf("below")).toBeCloseTo(after, 0);
+    });
+  });
+
   describe("scroll", () => {
     it("should start each line from where it shows in a body that scrolled", async () => {
       await withModal(<Scrolling />, async (moves) => {
@@ -279,6 +339,36 @@ describe("useModalMotion", () => {
         await click("Toggle");
         await expect.poll(() => moves().length).toBeGreaterThan(0);
         expect(topOf("below")).toBeCloseTo(before, 0);
+      });
+    });
+
+    it("should hide the bar of a body that overflows only while it moves", async () => {
+      colorBar();
+      await withModal(<Expanding />, async (moves) => {
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(1);
+        expect(bodyOf().scrollHeight).toBeGreaterThan(bodyOf().clientHeight);
+        expect(barColor()).toBe("transparent");
+        moves().forEach((move) => move.finish());
+        await expect.poll(barColor).toBe("red");
+      });
+    });
+
+    it("should keep the bar of a body that scrolls", async () => {
+      colorBar();
+      await withModal(<Scrolling />, async (moves) => {
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(0);
+        expect(barColor()).toBe("red");
+      });
+    });
+
+    it("should keep the bar of a body that starts to scroll", async () => {
+      colorBar();
+      await withModal(<Overflowing />, async (moves) => {
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(0);
+        expect(barColor()).toBe("red");
       });
     });
   });

@@ -20,15 +20,6 @@
     justify-content: safe center;
 }
 
-/* While the modal changes size, its content is taller or shorter than the body for a
-   moment. */
-.lyra-dialog__dialog[data-resizing] .lyra-modal__body {
-    --pluto-scrollbar-thumb: transparent;
-
-    overflow-anchor: none;
-    justify-content: flex-start;
-}
-
 .lyra-modal__body.lyra--field-gap {
     gap: var(--pluto-field-gap);
 
