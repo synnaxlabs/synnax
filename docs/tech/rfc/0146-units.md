@@ -205,9 +205,9 @@ below the service layer. One function takes a series and the unit of its reader.
   average could hold volts and psi.
 - **The Driver**: Tasks of one Driver pass samples on a local bus, with no Core between
   them (`driver/bypass`). An abort in psi would get bar there. So each writer on the bus
-  states its units, and `Streamer::poll` converts, also into a new buffer, since the
-  readers of the bus share one. A spooled segment stores the units of its writer beside
-  the data types (`driver/spool`).
+  states its units, with the first unit of each channel, and `Streamer::poll` converts,
+  also into a new buffer, since the readers of the bus share one. A spooled segment
+  stores the units of its writer beside the data types (`driver/spool`).
 - **Cost**: A frame of 1,000 channels in the unit of its reader costs 6 µs, and 1 µs
   when no channel has a unit. A conversion costs 0.1 µs for each series and 1.4 ns for
   each sample, and readers that want the same one each do it. So 50 readers of 1,000
@@ -221,7 +221,9 @@ These rules hold for every reader and writer:
   in the ack of the open or, when the reader asks, in the first record of a one-shot
   read, and a reader that opens again by itself names that key. The Driver opens again
   after a restart of the Core, and would get bar without this. A key also survives a
-  label fix (§3.4): the reader keeps the numbers that it had. A reader in a unit that
+  label fix (§3.4): the reader keeps the numbers that it had. A reader from before the
+  channel had a unit reads in the first one that the channel gets, which says what its
+  numbers already were. So a later unit converts to that one. A reader in a unit that
   the channel never had names its text, and gets key 65534.
 - **The Console follows the channel**: When a unit or its label changes, the Core sends
   a `HistoryChange` for the whole channel, which drops its cached samples today. Its
@@ -355,13 +357,16 @@ error in it, which the links of its last good compile can miss.
   file, and an Arc with no task need it too. The hash of a program holds what the
   program does, and not the units that only guide the compiler. So a label fix marks an
   automation as out of date only when a number in its program changes. From phase 7 the
-  hash also holds the key of the unit that the program reads each channel in, so a
-  change that keeps psi does not mark it. An automation from before its channel had a
-  unit holds key 65535 for it (§3.8). The change replaces that key with the one of psi,
-  and lists the comparisons that change. An Arc that imports a name for a channel from a
-  module reads the channel in its own unit, not in the one of the module. The Driver
-  opens its stream in the unit that the program was compiled in, which the Core sends
-  beside the program.
+  hash also holds each unit of the program that is not the first one of its channel. So
+  neither a first label nor a change that keeps psi marks it. An automation from before
+  its channel had a unit holds key 65535 for it (§3.8). The change replaces that key
+  with the one of psi, and lists the comparisons that change. An Arc that imports a name
+  for a channel from a module reads the channel in its own unit, not in the one of the
+  module. An automation takes each channel in one unit, so one whose module takes a
+  channel in another unit does not compile, and the error names both units. The Core
+  sends the units of the program, and of each calculation that it reads, beside them.
+  The Driver opens one stream for all of them, and each program converts its own
+  samples.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,
