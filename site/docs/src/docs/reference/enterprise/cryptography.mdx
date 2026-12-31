@@ -221,7 +221,7 @@ Synnax does not yet meet these points. Each has a plan, but no date:
   plan is to make `hybrid` the default.
 - **FIPS 140-3** -> the Core and the Driver use no validated cryptographic module. The
   desktop Console uses the OpenSSL FIPS provider 3.5.9 for its own TLS and for the
-  ML-DSA-87 check of updates, but not for the TLS of the webview. `--fips` only refuses
+  signature check of updates, but not for the TLS of the webview. `--fips` only refuses
   Argon2id and bcrypt password hashes. The plan is a build of the Core and the Driver
   with validated modules.
 
