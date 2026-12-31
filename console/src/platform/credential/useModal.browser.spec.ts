@@ -1029,7 +1029,7 @@ describe("useModal", () => {
       await screen.findByText(/^syi_/);
       const [replaced, ...rest] = await stored();
       expect(rest).toEqual([]);
-      expect(replaced.expiry.after(invite.expiry)).toBe(true);
+      expect(replaced.expires.after(invite.expires)).toBe(true);
     });
 
     it.each([
