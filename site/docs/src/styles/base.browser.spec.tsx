@@ -70,6 +70,20 @@ describe("base styles", () => {
     );
   });
 
+  it("should draw a pair such as -> in code as two characters", async () => {
+    const { container } = await render(
+      <p>
+        <code>-&gt;</code> <code>ab</code>
+      </p>,
+    );
+    await document.fonts.load('1em "Geist Mono"', "->ab");
+    const [pair, plain] = [...container.querySelectorAll("code")];
+    expect(getComputedStyle(pair).fontFeatureSettings).toContain('"liga" 0');
+    expect(pair.getBoundingClientRect().width).toBeCloseTo(
+      plain.getBoundingClientRect().width,
+    );
+  });
+
   it("should keep a comment in code readable", async () => {
     const { container } = await render(
       <pre style={{ background: "var(--pluto-gray-l1)" }}>

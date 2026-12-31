@@ -203,7 +203,7 @@ func parsePicks(
 	if len(unparsed) > 0 {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a record",
+			"%q is not a record",
 			slices.Min(unparsed),
 		)
 	}
