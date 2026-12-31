@@ -234,7 +234,6 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       cells.push({ x, y, key: target.key, labels });
       // A column never grows past the one that it repeats, whose width a person set.
       const { size: like } = t.columns[at(lane, start[dir] + from).x];
-      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       copied.push({ mark: whole.get(source.key)?.mark, copy: cycle });
       copies.push({
         x,
@@ -246,7 +245,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
           { cell: target, index: start[dir] + to, count: sizeOf(grown) },
           dir,
         ),
-        width: Math.min(minWidth, like),
+        width: Math.min(Cell.minWidthOf(config), like),
       });
     }
   }

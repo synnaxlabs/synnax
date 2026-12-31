@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -30,15 +29,7 @@ var _ = Describe("Repair check of two parts whose segments touch", func() {
 			[]cesium.ChannelKey{1, 2},
 			[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV[int64](12)},
 		), partChannels...)).To(Succeed())
-		second := checkpoint.PartName(2)
-		for range 4 {
-			if MustSucceed(r.Exists(second)) {
-				break
-			}
-			r.switchLog(ctx)
-		}
-		Expect(r.Exists(second)).To(BeTrue())
-		Expect(r.Exists(partFile)).To(BeTrue())
+		r.switchToSecondPart(ctx)
 		Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12, 12}))
 		// The caller still holds the identity once the heads are lost, as a Core does.
 		held := r.db.Identity().DB

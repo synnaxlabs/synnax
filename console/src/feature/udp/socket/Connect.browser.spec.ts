@@ -20,7 +20,7 @@ import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
-import { CaptureStatuses, setViewport } from "@/testutil";
+import { CaptureStatuses, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -150,7 +150,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should put each address with its port in one row", async () => {
-    await setViewport(1280, 1000);
+    await resizePage(1280, 1000);
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {

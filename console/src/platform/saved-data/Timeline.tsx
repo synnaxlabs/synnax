@@ -70,6 +70,8 @@ export interface TimelineProps extends PropsWithChildren {
   over?: Bar;
   /** The range under the pointer, here or in a list beside the timeline. */
   hovered?: ranger.Key;
+  /** Returns the color of a range. Absent, each range has its own. */
+  colorOf?: (range: PlacedRange) => string | undefined;
   isDimmed: (range: PlacedRange) => boolean;
   /** What to draw behind the bars, the bars, and what lies over them. */
   behind?: ReactNode;
@@ -96,6 +98,7 @@ export const Timeline = ({
   cursor,
   over,
   hovered,
+  colorOf,
   isDimmed,
   behind,
   bars,
@@ -110,7 +113,7 @@ export const Timeline = ({
   onPointerCancel,
   children,
 }: TimelineProps): ReactElement => {
-  const { layout, size, drawn, resizeRef, surfaceRef } = timeline;
+  const { layout, size, drawn, most, resizeRef, surfaceRef } = timeline;
   const shown = layout.right > layout.left;
   return (
     <Flex.Box y empty full className={CSS.B(B)}>
@@ -141,7 +144,7 @@ export const Timeline = ({
         >
           {shown && (
             <svg width={size.width} height={size.height}>
-              <Axes timeline={timeline} chips={chips}>
+              <Axes timeline={{ layout, most }} chips={chips}>
                 {behind}
                 {over != null && <Over layout={layout} view={over} />}
                 {bars}
@@ -155,6 +158,7 @@ export const Timeline = ({
                 key={bar.range.key}
                 layout={layout}
                 bar={bar}
+                color={colorOf == null ? bar.range.color : colorOf(bar.range)}
                 hovered={bar.range.key === hovered}
                 dimmed={isDimmed(bar.range)}
               />

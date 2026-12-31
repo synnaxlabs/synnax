@@ -109,6 +109,10 @@
     padding: 0.5rem 2rem 1rem;
 }
 
+.console-channel-overview__effects {
+    padding: 0 2rem 1rem;
+}
+
 .console-channel-overview__confirm {
     padding: 0.5rem 0 1rem 2rem;
 }
