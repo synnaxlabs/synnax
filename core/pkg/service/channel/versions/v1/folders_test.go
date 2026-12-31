@@ -28,7 +28,7 @@ import (
 var _ = Describe("NewFolderHandleMigration", func() {
 	const (
 		host    node.Key = 1
-		metrics          = string(v1.MetricsHandle)
+		metrics          = v1.MetricsHandle
 	)
 	var (
 		db     *gorp.DB

@@ -713,7 +713,7 @@ struct SignalScan {
         std::vector<std::string> names;
         names.reserve(channels.size());
         for (const auto &ch: channels)
-            names.push_back(ch.name);
+            names.push_back(ch.handle);
         if (!channels.empty()) {
             api->signal_channels = channels;
             api->signals = std::make_shared<SignalQueue>();

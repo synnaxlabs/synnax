@@ -64,6 +64,9 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
   return <Resolved />;
 };
 
+const getTriggerName = (entry: unknown): string | undefined =>
+  isChannel(entry) ? channel.displayName(entry) : undefined;
+
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
@@ -82,6 +85,7 @@ const withDefaults = <P extends { className?: string }>(
   props?: P,
 ) => ({
   renderIcon: renderTriggerIcon,
+  getName: getTriggerName,
   renderHaulPreview,
   canDropItem: ({ key }: Haul.Item) => matches(key as channel.Key) !== false,
   ...props,

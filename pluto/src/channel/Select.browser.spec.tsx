@@ -128,6 +128,43 @@ describe("Channel select", () => {
     });
   });
 
+  describe("a channel with no name", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    const create = async (): Promise<channel.Channel> => {
+      const handle = `ch_${id.create()}`;
+      const ch = await client.channels.create({
+        handle,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      expect(ch.name).toBe("");
+      return ch;
+    };
+
+    it("should show the handle in the single select", async () => {
+      const { key, handle } = await create();
+      const c = await render(
+        <Channel.SelectSingle value={key} onChange={vi.fn()} allowNone />,
+        { wrapper: Wrapper },
+      );
+      await expect.poll(() => triggerText(c.container)).toBe(handle);
+      expect(
+        c.container.querySelector(`[aria-label="Clear ${handle}"]`),
+      ).not.toBeNull();
+    });
+
+    it("should show the handle in the multiple select", async () => {
+      const { key, handle } = await create();
+      const c = await render(
+        <Channel.SelectMultiple value={[key]} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(handle, { exact: true })).toBeVisible();
+    });
+  });
+
   describe("paths", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });

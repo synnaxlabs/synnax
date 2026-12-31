@@ -124,7 +124,9 @@ describe("Rename", () => {
     });
     expect(save).toHaveBeenCalledOnce();
     expect(getInput().value).toEqual("tank");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
     await expect(handle.result()).resolves.toEqual("tank");
   });
 

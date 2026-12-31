@@ -312,10 +312,10 @@ describe("writes to a json channel", () => {
   const SAMPLE = { valve: "open", limits: [1, 2] };
   const create = (
     key: channel.Key,
-    name: channel.Path,
+    handle: string,
     dataType: DataType,
   ): channel.Payload =>
-    channel.payloadZ.parse({ key, name, dataType, leaseholder: 1, virtual: true });
+    channel.payloadZ.parse({ key, handle, dataType, leaseholder: 1, virtual: true });
   const channels = new Map([
     [KEY, create(KEY, "state", DataType.JSON)],
     [FLOAT_KEY, create(FLOAT_KEY, "pressure", DataType.FLOAT32)],

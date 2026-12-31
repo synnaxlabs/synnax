@@ -797,17 +797,18 @@ describe("Channel.Overview", () => {
   });
 
   it("should show the new channel when the tab changes to it", async () => {
+    const refusal = "Name must be at most 1024 characters long";
     const [a, b] = await Promise.all([
       createVirtualChannel(client),
       createVirtualChannel(client),
     ]);
     const { setTabResource } = await renderOverview(a.key);
     const input = await findName();
-    await fill(input, "");
-    await screen.findByText("Name is required");
+    await fill(input, "a".repeat(1025));
+    await screen.findByText(refusal);
     await setTabResource(channel.resourceID(b.key));
     await waitFor(async () => expect((await findName()).value).toBe(b.name));
-    expect(screen.queryByText("Name is required")).toBeNull();
+    expect(screen.queryByText(refusal)).toBeNull();
   });
 
   it("should say that the channel was deleted", async () => {

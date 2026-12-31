@@ -73,6 +73,17 @@ describe("Select.Multiple", () => {
     expect(c.getByRole("listbox", { name })).toBeTruthy();
   });
 
+  it("should name each tag with getName", () => {
+    const { SelectMultiple } = createSelectMultiple(["1", "2"]);
+    const c = render(
+      <SelectMultiple
+        triggerProps={{ getName: (e) => `The ${(e as TestEntry).name}` }}
+      />,
+    );
+    expect(c.getByText("The First Item")).toBeTruthy();
+    expect(c.getByText("The Second Item")).toBeTruthy();
+  });
+
   it("should show the missing text of a tag whose key names no item", () => {
     const { SelectMultiple } = createSelectMultiple(["1", "gone"]);
     const c = render(
