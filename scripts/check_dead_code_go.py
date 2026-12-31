@@ -54,7 +54,7 @@ GENERATED = (".gen.go", ".pb.go")
 """The endings of the names of generated files. Oracle writes the Go files of each
 schema, also of one that only other languages use."""
 PLUGINS = ".custom-gcl.yaml"
-ROOTS = "_deadcoderoots"
+ROOTS = "_dead_code_roots"
 """The name prefix of the temporary folder of the `main` package that imports the
 plugins. The `go` tool leaves a folder that starts with `_` out of `./...`."""
 

@@ -28,7 +28,7 @@ from check_dead_code_go import (
 
 FAKE_DEADCODE = """#!/usr/bin/env bash
 echo "$GOOS deadcode $*" >> ../calls.txt
-cat _deadcoderoots*/main.go >> ../roots.txt 2>/dev/null
+cat _dead_code_roots*/main.go >> ../roots.txt 2>/dev/null
 cat "dead-$GOOS.json" 2>/dev/null || cat dead.json
 """
 FAKE_GO = f"""#!/usr/bin/env bash
@@ -38,7 +38,7 @@ if [ "$1" = install ]; then
   chmod +x "$GOBIN/deadcode"
 elif [[ "$*" == *'.Name'* ]]; then
   cat mains.txt 2>/dev/null || echo ex.com/main
-  for roots in _deadcoderoots*/; do
+  for roots in _dead_code_roots*/; do
     [ ! -d "$roots" ] || echo "ex.com/${{roots%/}}"
   done
 elif [[ "$*" == *-deps* ]]; then
@@ -286,7 +286,7 @@ class TestMain:
         with pytest.raises(SystemExit):
             run(tmp_path)
         calls = (tmp_path / "calls.txt").read_text().splitlines()
-        roots = r"ex\.com/_deadcoderoots\w+"
+        roots = r"ex\.com/_dead_code_roots\w+"
         assert re.fullmatch(
             r"linux deadcode -json -tags= -filter \^github\\\.com/synnaxlabs/ "
             rf"ex\.com/main {roots}",
@@ -302,7 +302,7 @@ class TestMain:
             .read_text()
             .startswith(f"package main\n\nimport (\n{must})")
         )
-        assert not list((tmp_path / "x").glob("_deadcoderoots*"))
+        assert not list((tmp_path / "x").glob("_dead_code_roots*"))
 
     def test_should_fail_on_a_file_no_program_compiles(
         self,
