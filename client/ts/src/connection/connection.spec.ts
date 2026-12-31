@@ -755,6 +755,19 @@ describe("connection", () => {
       expect(checked.details.streamDenied).toBe(true);
     });
 
+    it("should hold connecting on a denied stream until a check names the cluster", () => {
+      const config = createConfig({ requiresStream: true });
+      const denied = apply(config, { type: "stream.denied" });
+      expect(denied.variant).toEqual("loading");
+      expect(denied.message).toEqual("Connecting");
+      expect(denied.details.streamDenied).toBe(true);
+      const info = createInfo();
+      const checked = lifecycle.reduce(denied, { type: "check.success", info }, config);
+      expect(checked.variant).toEqual("warning");
+      expect(checked.message).toEqual("No live updates");
+      expect(checked.details.clusterKey).toEqual(info.clusterKey);
+    });
+
     it("should reconnect when the Core stops answering a denied connection", () => {
       const config = createConfig({ requiresStream: true, escalateAfter: 2 });
       const denied = apply(
@@ -1780,6 +1793,23 @@ describe("connection", () => {
       expect(ensured).not.toHaveBeenCalled();
       unary.setLicense("ok");
       await expect.poll(() => ensured.mock.calls.length, POLL).toBeGreaterThan(0);
+      await client.close();
+    });
+
+    it("should know its cluster once connected when the denial comes before the first check", async () => {
+      const unary = mockUnary(() => {
+        client.notify({ type: "stream.denied" });
+        return TimeStamp.now();
+      });
+      const client: connection.Client = createClient(
+        unary,
+        { requiresStream: true },
+        FAST_RETRY,
+        TimeSpan.hours(1),
+      );
+      const { variant, details } = await client.connect(TimeSpan.seconds(5));
+      expect(variant).toEqual("warning");
+      expect(details.clusterKey).toEqual("test-cluster");
       await client.close();
     });
 

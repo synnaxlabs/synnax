@@ -19,6 +19,7 @@ import {
 import { Dialog } from "@/dialog";
 import { Menu } from "@/menu";
 import { CONTEXT_TARGET } from "@/menu/types";
+import { useHoldKeys } from "@/select/scope";
 
 type MenuProp = NonNullable<Menu.ContextMenuProps["menu"]>;
 
@@ -32,6 +33,7 @@ const TriggerMenu = ({ ref, menu }: TriggerMenuProps): ReactElement => {
   const { open } = contextMenu;
   useImperativeHandle(ref, () => open);
   const { visible, close } = Dialog.useContext();
+  useHoldKeys(contextMenu.visible);
   return (
     <Menu.ContextMenu
       {...contextMenu}

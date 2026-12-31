@@ -64,6 +64,7 @@ fn main() {
         release::updater_check_latest,
         release::updater_download,
         release::updater_install,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -75,6 +76,7 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
         tls_proxy_failure,
@@ -103,7 +105,7 @@ fn main() {
     let builder = builder.plugin(tls_proxy::plugin(&proxy));
     #[cfg(target_os = "macos")]
     let mut relaunch = relaunch::Relaunch::default();
-    builder
+    let builder = builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
         .plugin(prevent)
@@ -116,13 +118,15 @@ fn main() {
                 let _ = win.set_focus();
             }
         }))
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    #[cfg(feature = "desktop")]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    builder
         .setup(|app| {
             // It takes up to a second at the first start, so the window does not wait.
             let dir = app.path().app_local_data_dir();
@@ -153,7 +157,7 @@ fn main() {
             // The .deb registers the app's scheme in its desktop file, but an AppImage
             // installs none, so it registers the scheme itself. A host without the
             // desktop tools only loses links to the app.
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "desktop"))]
             if std::env::var_os("APPIMAGE").is_some() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(e) = app.deep_link().register_all() {

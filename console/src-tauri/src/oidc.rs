@@ -7,15 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The loopback redirect of an OpenID Connect login: the Console listens on a port of
-//! 127.0.0.1 that only this machine reaches, and the browser returns the
-//! authorization code to it.
+//! The machine side of an OpenID Connect login: its random values, and its loopback
+//! redirect. The Console listens on a port of 127.0.0.1 that only this machine reaches,
+//! and the browser returns the authorization code to it.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use desktop::background::Background;
+use openssl::error::ErrorStack;
+use openssl::hash::{MessageDigest, hash};
+use openssl::rand::rand_priv_bytes;
+use serde::Serialize;
 
 /// How long a login waits for the browser to return.
 const TIMEOUT: Duration = Duration::from_secs(300);
@@ -82,6 +90,49 @@ impl Loopback {
             .await
             .map_err(|e| e.to_string())?
     }
+}
+
+/// The random values of one login.
+#[derive(Serialize)]
+pub struct Secrets {
+    /// Proves to the provider that the Console that started the login finishes it.
+    verifier: String,
+    /// The S256 challenge of the verifier, which the login address carries.
+    challenge: String,
+    /// Ties the redirect to the login.
+    state: String,
+}
+
+impl Secrets {
+    fn generate() -> Result<Self, ErrorStack> {
+        let verifier = random()?;
+        Ok(Self {
+            challenge: challenge_of(&verifier)?,
+            verifier,
+            state: random()?,
+        })
+    }
+}
+
+/// Returns 32 random bytes as base64url.
+fn random() -> Result<String, ErrorStack> {
+    let mut bytes = [0; 32];
+    rand_priv_bytes(&mut bytes)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Returns the S256 code challenge of the verifier, as RFC 7636 defines it.
+fn challenge_of(verifier: &str) -> Result<String, ErrorStack> {
+    let digest = hash(MessageDigest::sha256(), verifier.as_bytes())?;
+    Ok(URL_SAFE_NO_PAD.encode(digest))
+}
+
+/// Returns new random values for one login. Waits for the FIPS module, and fails with
+/// its error when it did not load.
+#[tauri::command]
+pub async fn oidc_secrets(openssl: tauri::State<'_, Background<()>>) -> Result<Secrets, String> {
+    openssl.get().await.map_err(|e| e.to_string())?;
+    Secrets::generate().map_err(|e| e.to_string())
 }
 
 /// Listens on a free port of 127.0.0.1 and returns it. A later call replaces the
@@ -219,6 +270,71 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    use serde_json::Value;
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+    use tauri::webview::InvokeRequest;
+
+    #[test]
+    fn makes_the_challenge_of_rfc_7636() {
+        assert_eq!(
+            challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").unwrap(),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    /// Returns what a page gets for each of two `oidc_secrets` commands.
+    fn invoke_twice(openssl: Background<()>) -> [Result<Value, Value>; 2] {
+        let app = mock_builder()
+            .manage(openssl)
+            .invoke_handler(tauri::generate_handler![oidc_secrets])
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let page = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        [(); 2].map(|()| {
+            let request = InvokeRequest {
+                cmd: "oidc_secrets".into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: page.url().unwrap(),
+                body: InvokeBody::default(),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.into(),
+            };
+            get_ipc_response(&page, request).map(|body| body.deserialize().unwrap())
+        })
+    }
+
+    #[test]
+    fn makes_new_secrets_for_each_login() {
+        let [first, second] = invoke_twice(Background::run(|| Ok(()))).map(Result::unwrap);
+        let text = |secrets: &Value, key: &str| secrets[key].as_str().unwrap().to_string();
+        assert_eq!(
+            text(&first, "challenge"),
+            challenge_of(&text(&first, "verifier")).unwrap()
+        );
+        let values = [
+            text(&first, "verifier"),
+            text(&first, "state"),
+            text(&second, "verifier"),
+            text(&second, "state"),
+        ];
+        for (i, value) in values.iter().enumerate() {
+            assert_eq!(URL_SAFE_NO_PAD.decode(value).unwrap().len(), 32);
+            assert!(!values[..i].contains(value));
+        }
+    }
+
+    #[test]
+    fn makes_no_secrets_without_the_fips_module() {
+        let openssl = Background::run(|| Err(std::io::Error::other("no module")));
+        for result in invoke_twice(openssl) {
+            assert_eq!(result.unwrap_err(), "no module");
+        }
+    }
 
     fn get(port: u16, target: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();

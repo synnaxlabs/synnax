@@ -10,12 +10,13 @@
 import { DataType, TimeSpan, TimeStamp, video } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
-import { getIconButton, pickOption } from "@/testutil";
+import { createTestRange } from "@/platform/range/testutil";
+import { getIconButton, openContextMenu, pickOption } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -62,10 +63,7 @@ describe("Video toolbar", () => {
   });
 
   it("should select a range, and say Live without one", async () => {
-    const range = await client.ranges.create({
-      name: uniqueName("fire"),
-      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
-    });
+    const range = await createTestRange(client);
     const { key } = await renderVideo(Toolbar);
     fireEvent.click(await screen.findByText("Live"));
     const dialog = await screen.findByRole("dialog");
@@ -83,16 +81,34 @@ describe("Video toolbar", () => {
   });
 
   it("should list Live under the ranges, and go back to it", async () => {
-    const range = await client.ranges.create({
-      name: uniqueName("fire"),
-      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
-    });
+    const range = await createTestRange(client);
     const { key } = await renderVideo(Toolbar, { video: { range: range.key } });
     fireEvent.click(await screen.findByText(range.name));
     fireEvent.click(await screen.findByRole("option", { name: "Live" }));
     await waitFor(async () =>
       expect((await createTestClient().videos.retrieve(key)).range).toBeUndefined(),
     );
+  });
+
+  it("should open the range menu on the chosen range", async () => {
+    const range = await createTestRange(client);
+    await renderVideo(Toolbar, { video: { range: range.key } });
+    await screen.findByText(range.name);
+    await openContextMenu(range.name);
+    expect(await screen.findByRole("menuitem", { name: "Labels" })).toBeTruthy();
+  });
+
+  it("should open the range menu on a range in the list, not on Live, and close the list once an item acts", async () => {
+    const range = await createTestRange(client);
+    await renderVideo(Toolbar, { video: { range: range.key } });
+    fireEvent.click(await screen.findByText(range.name));
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "Live" }));
+    await act(async () => {});
+    expect(screen.queryByRole("menu")).toBeNull();
+    const list = screen.getByRole("listbox");
+    await openContextMenu(() => within(list).getByText(range.name));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Favorite" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("should list the newest range first", async () => {
