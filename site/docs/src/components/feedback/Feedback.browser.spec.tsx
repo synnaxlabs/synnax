@@ -55,6 +55,13 @@ describe("feedback", () => {
     expect(screen.getByRole("dialog", { name: "Feedback" })).toBeDefined();
   });
 
+  it("names its message field and its close button", () => {
+    open();
+    expect(screen.getByRole("textbox", { name: "Feedback" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("disables send until every field is filled", () => {
     const send = open();
     expect(disabled(send)).toBe(true);

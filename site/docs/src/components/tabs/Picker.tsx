@@ -26,6 +26,8 @@ export interface Option {
 export interface PickerProps {
   /** The query key the picker shares with the tab blocks on the page. */
   query: string;
+  /** Names the menu for screen readers. */
+  label: string;
   options: Option[];
 }
 
@@ -40,7 +42,7 @@ const content = ({ icon, name }: Option): ReactElement => (
  * Renders a menu of choices for a query key on the server. The tabs script in
  * `@/components/tabs/sync` applies a choice to every block that shares the key.
  */
-export const Picker = ({ query, options }: PickerProps): ReactElement => {
+export const Picker = ({ query, label, options }: PickerProps): ReactElement => {
   const menu = useId();
   return (
     <Flex.Box
@@ -65,6 +67,8 @@ export const Picker = ({ query, options }: PickerProps): ReactElement => {
         id={menu}
         className="docs-picker__menu styled-scrollbar"
         popover="auto"
+        role="listbox"
+        aria-label={label}
         direction="y"
         bordered
         rounded

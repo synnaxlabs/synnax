@@ -137,6 +137,7 @@ export const Form = (): ReactElement => {
               variant="text"
               size="small"
               textColor={8}
+              aria-label="Close"
               onClick={close}
             >
               <Icon.Close />
@@ -159,6 +160,7 @@ export const Form = (): ReactElement => {
               <Input.Text
                 {...p}
                 area
+                aria-label="Feedback"
                 maxLength={50000}
                 placeholder="What can we improve?"
                 autoFocus
