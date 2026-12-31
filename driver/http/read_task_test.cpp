@@ -2009,7 +2009,8 @@ TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
             synnax::icd::JSONPayload{
                 .fields = {field<synnax::icd::FloatJSONField>("/value")},
             },
-            {{.key = key++, .name = path, .data_type = x::telem::FLOAT64_T}}
+            {{.key = key++, .name = path, .data_type = x::telem::FLOAT64_T}},
+            Sent{}
         );
         ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
         cfg.endpoints.push_back(ep.endpoint);
