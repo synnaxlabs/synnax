@@ -317,13 +317,23 @@ also come as they were recorded.
 
 ## Export to CSV
 
-The Core writes the CSV file, so your code never holds the whole export in memory:
+Export the samples of a time range to a CSV file. The Core writes the file, so your code
+never holds the whole export in memory.
 
-<Client.Tabs
-  unavailable={{
-    console: "To export a CSV file in the Console, see Export data under Ranges.",
-  }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Right-click the channels or the folders in the
+   [channels toolbar](/reference/channels#channels-in-the-console) and select **Download
+   data**.
+2. Choose the time, and set **Format** to **CSV**.
+3. Click **Download**, then choose where to save the file.
+
+You can also start from a range or a line plot. See
+[Export data](/reference/ranges/export).
+
+  </Fragment>
 
   <Fragment slot="python">
 
@@ -364,23 +374,33 @@ A channel name or a text cell that a spreadsheet would run as a formula has a `'
 front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
 [Export a range](/reference/ranges/export) for the full rule.
 
-To export fewer samples, give a stride as the `reduction`. An export does not take a
-limit. A virtual channel stores no samples, so it makes the export fail.
+To export fewer samples, give a stride as the `reduction`, or set the **Downsample
+factor** in the Console. An export does not take a limit. A virtual channel stores no
+samples, so it makes the export fail.
 
-A file holds each channel in one unit: its own, or the `unit` that you name. An export
-of samples that do not convert to it fails and names both units.
+A file holds each channel in one unit: its own, or in code, the `unit` that you name. An
+export of samples that do not convert to it fails and names both units.
 
 <Divider.Divider x />
 
 ## Export to TDMS
 
-Export samples to an NI TDMS file:
+Export the samples of a time range to an NI TDMS file.
 
-<Client.Tabs
-  unavailable={{
-    console: "To export a TDMS file in the Console, see Export data under Ranges.",
-  }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Right-click the channels or the folders in the
+   [channels toolbar](/reference/channels#channels-in-the-console) and select **Download
+   data**.
+2. Choose the time, and set **Format** to **TDMS**.
+3. Click **Download**, then choose where to save the file.
+
+You can also start from a range or a line plot. See
+[Export data](/reference/ranges/export).
+
+  </Fragment>
 
   <Fragment slot="python">
 
