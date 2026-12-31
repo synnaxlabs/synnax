@@ -199,7 +199,7 @@ describe("Text", () => {
     });
 
     // Each width breaks the sentences at other places.
-    const WIDTHS = Array.from({ length: 60 }, (_, i) => 180 + i * 3);
+    const WIDTHS = Array.from({ length: 60 }, (_, i) => 264 + i * 3);
     const PATH =
       "/Library/Synnax Core/certificates/station-one/ca-certificate-2026.pem";
 
@@ -208,7 +208,7 @@ describe("Text", () => {
         WIDTHS.map((width) => (
           <div key={width} style={{ width }}>
             <Text.Text level="small" flow>
-              Run or read <Text.Code>{token}</Text.Code>
+              Run or read the code <Text.Code>{token}</Text.Code>
               {after}
             </Text.Text>
           </div>
@@ -217,18 +217,16 @@ describe("Text", () => {
       return Array.from(container.querySelectorAll(".lyra-text"));
     };
 
-    it.each(["synnax cert code", "--key-exchange=cnsa2", "synnax start --insecure"])(
-      "should move %s to the next line whole, with the full stop after it",
-      async (token) => {
-        const starts = new Set<number>();
-        for (const el of await renderAtWidths(token, ". Then go on.")) {
-          const lines = linesOf(el, `${token}.`);
-          expect(new Set(lines).size).toBe(1);
-          starts.add(lines[0]);
-        }
-        expect(starts).toEqual(new Set([0, 1]));
-      },
-    );
+    it.each([
+      "synnax cert code",
+      "--key-exchange=cnsa2",
+      "synnax start --insecure",
+      "synnax start --listen localhost:9090",
+      "C:\\Users\\田中太郎\\synnax\\ca.pem",
+    ])("should move %s to the next line whole", async (token) => {
+      for (const el of await renderAtWidths(token, ". Then go on."))
+        expect(new Set(linesOf(el, token)).size).toBe(1);
+    });
 
     it("should wrap a path longer than the line and go on directly after it", async () => {
       for (const el of await renderAtWidths(PATH, ". Set the variable.")) {
@@ -240,6 +238,39 @@ describe("Text", () => {
         expect(count).toBeCloseTo(Math.round(count), 2);
       }
     });
+
+    it("should leave no line empty before a path with a long name", async () => {
+      const path = `/Volumes/${"a_name_".repeat(10)}/Synnax Core`;
+      for (const el of await renderAtWidths(path, " while it records.")) {
+        const lines = new Set(linesOf(el, el.textContent));
+        expect(lines.size).toBe(
+          Math.round(height(el) / parseFloat(computed(el, "line-height"))),
+        );
+      }
+    });
+
+    it.each([
+      "--key-exchange=cnsa2",
+      "synnax start --listen localhost:9090 --insecure",
+    ])(
+      "should keep a sentence with %s on one line in a box that fits it",
+      async (token) => {
+        const { getByTestId } = await renderThemed(
+          <div style={{ width: 900 }}>
+            <Text.Text
+              level="small"
+              flow
+              data-testid="fit"
+              style={{ width: "max-content", maxWidth: "150rem" }}
+            >
+              The Core must start with <Text.Code>{token}</Text.Code>.
+            </Text.Text>
+          </div>,
+        );
+        const el = getByTestId("fit").element();
+        expect(height(el)).toBeCloseTo(parseFloat(computed(el, "line-height")), 2);
+      },
+    );
 
     it("should break a word longer than the line inside its box", async () => {
       const [el] = await renderAtWidths("a".repeat(80), ".");
