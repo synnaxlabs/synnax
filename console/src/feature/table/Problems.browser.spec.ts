@@ -230,8 +230,13 @@ describe("Table problems", () => {
   });
 
   it("should show no count while a person edits the table", async () => {
-    await setup(2, { editable: true });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const { store, key } = await setup(2);
+    // The view knows its problems now, so only the edit can hide the count.
+    const count = await findCount();
+    act(() => {
+      store.dispatch(Session.Table.setEditable({ key, editable: true }));
+    });
+    await expect.poll(() => count.isConnected).toBe(false);
     expect(screen.queryByRole("button", { name: COUNT })).toBeNull();
   });
 });

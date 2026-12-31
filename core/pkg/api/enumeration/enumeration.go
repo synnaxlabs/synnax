@@ -229,10 +229,10 @@ type ReplaceRequest struct {
 	To enumeration.Key `json:"to"`
 }
 
-var _ bind.Copy = ReplaceRequest{}
+var _ bind.Reads = ReplaceRequest{}
 
-// Sources implements bind.Copy. The subject needs retrieve on To even when nothing uses
-// From.
+// Sources implements bind.Reads. The subject needs retrieve on To even when nothing
+// uses From.
 func (r ReplaceRequest) Sources() []resource.ID {
 	return []resource.ID{enumeration.ResourceID(r.To)}
 }

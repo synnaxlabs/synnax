@@ -96,6 +96,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Cluster: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -132,8 +143,8 @@ class Client:
     ) -> Cluster | list[Cluster]:
         """Retrieves Kafka clusters. With no arguments, retrieves every cluster.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and a cluster must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and a cluster must match every field.
 
         :param key: Retrieves the one cluster with this key.
         :param where: A filter tree that the clusters must also match.
@@ -143,8 +154,8 @@ class Client:
         :param after: Retrieves the clusters strictly past this position in their order.
         :param include_status: Whether to populate the status of each cluster.
         :param one: Returns one cluster for any filter.
-        :returns: One cluster for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of clusters.
+        :returns: One cluster for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of clusters.
         :raises NotFoundError: If one cluster is wanted and none matches.
         :raises MultipleFoundError: If one cluster is wanted and more than one matches.
         """

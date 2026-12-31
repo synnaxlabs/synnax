@@ -221,9 +221,11 @@ export const ChannelList = ({
 export const RangeList = ({ refs }: { refs: ranger.Ref[] }): ReactElement | null => {
   const keys = refs.flatMap((r) => (r.variant === "key" ? [r.key] : []));
   const { data } = Ranger.useResultMultiple(keys.length > 0 ? { keys } : null);
-  const resolve = PColor.useResolve();
+  const colors = PColor.useValues(data?.map((r) => r.color) ?? []);
   if (refs.length === 0) return null;
-  const byKey = new Map(data?.map((r) => [r.key, r]));
+  const byKey = new Map(
+    data?.map(({ key, name }, i) => [key, { name, color: colors[i] }]),
+  );
   const shown = refs.slice(0, SHOWN);
   return (
     <Flex.Box y gap={0}>
@@ -231,10 +233,7 @@ export const RangeList = ({ refs }: { refs: ranger.Ref[] }): ReactElement | null
         if (ref.variant === "key") {
           const range = byKey.get(ref.key);
           return (
-            <Entry
-              key={ref.key}
-              icon={<Icon.Range {...Icon.tint(resolve(range?.color))} />}
-            >
+            <Entry key={ref.key} icon={<Icon.Range {...Icon.tint(range?.color)} />}>
               {range?.name ?? ""}
             </Entry>
           );
