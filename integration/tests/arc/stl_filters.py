@@ -154,30 +154,17 @@ class StlFilters(ArcCase):
         lines = [f"{f.input} -> math.{f.call} -> {f.output}" for f in self.flows]
         self.arc_source = "\n".join(["import math", *lines, ""])
         self.subscribe_channels = [flow.output for flow in self.flows]
-        for flow in self.flows:
-            # Each input has its own stamps, so each needs its own index.
-            index = self.client.channels.create(
-                name=f"{flow.input}_time",
-                data_type=sy.DataType.TIMESTAMP,
-                is_index=True,
-            )
-            self.client.channels.create(
-                name=flow.input, data_type=sy.DataType.FLOAT64, index=index.key
-            )
-        create_channels(
-            self.client,
-            [(name, sy.DataType.FLOAT64) for name in self.subscribe_channels],
-        )
+        names = [flow.input for flow in self.flows] + self.subscribe_channels
+        create_channels(self.client, [(name, sy.DataType.FLOAT64) for name in names])
         super().setup()
 
     def _write(self, flow: Flow, start: sy.Timestamp) -> None:
-        time = f"{flow.input}_time"
         with self.client.open_writer(
-            start=start, channels=[time, flow.input], enable_auto_commit=True
+            start=start, channels=[flow.input], enable_auto_commit=True
         ) as w:
             for part in (slice(0, FIRST_FRAME), slice(FIRST_FRAME, None)):
                 stamps = [start + offset for offset in flow.offsets[part]]
-                w.write({time: stamps, flow.input: flow.values[part]})
+                w.write({"time": stamps, flow.input: flow.values[part]})
 
     def _verify(self, flow: Flow, since: sy.Timestamp) -> None:
         got: list[float] = []
