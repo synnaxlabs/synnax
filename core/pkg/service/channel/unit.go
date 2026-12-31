@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
@@ -279,7 +280,7 @@ func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
 		}
 	}
 	h := fnv.New32a()
-	h.Write([]byte(text))
+	lo.Must(h.Write([]byte(text)))
 	size := uint32(high-low) + 1
 	start := h.Sum32() % size
 	for i := range size {
