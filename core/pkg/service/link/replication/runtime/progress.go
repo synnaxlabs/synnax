@@ -232,7 +232,7 @@ func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			for _, p := range r.all() {
-				p.unsaved.Store(true)
+				p.end(ch.Key)
 			}
 		}
 	}
