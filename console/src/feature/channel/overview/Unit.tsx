@@ -213,7 +213,10 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   // The cached channel takes the unit before the Core answers.
   const next = draft === ch.unit ? null : draft;
   return (
-    <RecordPage.Field name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}>
+    <RecordPage.Field
+      name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}
+      draft={next != null}
+    >
       <div className={CSS.BE("record-page", "field-value")}>
         <Input.Text
           value={next ?? ch.unit}

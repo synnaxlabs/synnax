@@ -970,6 +970,23 @@ var _ = Describe("Writer", func() {
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			})
 
+			It("Should leave out a calculation that only writes the channel", func(
+				ctx SpecContext,
+			) {
+				c := MustSucceed(output(ctx, "written", "return whole + whole"))
+				retrieve := channels.NewRetrieve().Where(channel.MatchKeys(c.Output))
+				var out channel.Channel
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "psi", nil)
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(out.UnitText()).To(Equal("psi"))
+				effects, _ := MustSucceed2(svc.MoveChanges(
+					ctx, node.DB, out, "V",
+					func(resource.ID) bool { return true },
+				))
+				Expect(effects).To(BeEmpty())
+			})
+
 			It("Should name a calculation that takes only whole numbers", func(
 				ctx SpecContext,
 			) {

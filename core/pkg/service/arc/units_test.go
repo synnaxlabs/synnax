@@ -31,6 +31,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/query"
@@ -1169,7 +1170,10 @@ var _ = Describe("Units", func() {
 			) {
 				ch := input(ctx, "mc_input", dt)
 				key := create(ctx, arc.TypeAutomation, "mc_arc", source)
-				used(ctx, key, ch.Key())
+				Eventually(func() []channel.Key {
+					b := retrieveArc(ctx, key).Base()
+					return slices.Concat(b.Reads, b.Writes)
+				}).Should(ContainElement(ch.Key()))
 				Expect(svc.MoveChanges(ctx, ch, text)).To(matcher)
 				By("Changing nothing")
 				Expect(units(ctx, key)).To(BeEmpty())
@@ -1195,7 +1199,42 @@ var _ = Describe("Units", func() {
 				))))),
 			Entry("the unit that the channel has", telem.Int16T,
 				"mc_input > 50 -> au_out", "psi", BeEmpty()),
+			Entry("a program that writes a unit that does not convert", telem.Float64T,
+				"au_plain * 2 -> mc_input", "V", BeEmpty()),
+			Entry("a program that writes only whole numbers", telem.Int16T,
+				"import time\n\nfunc three() i16 { return 3 }\n"+
+					"time.interval(1s) -> three() -> mc_input",
+				"bar", changes(SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Line", BeEquivalentTo(4)),
+				))),
+			Entry("a program that writes a whole number as any type", telem.Int16T,
+				"3 -> mc_input", "bar", BeEmpty()),
 		)
+
+		It("Should not say again that a broken Arc is refused", func(ctx SpecContext) {
+			ch := input(ctx, "mc_broken", telem.Int16T)
+			key := create(ctx, arc.TypeAutomation, "mc_breaking", "import time\n\n"+
+				"func odd() bool { return mc_broken % i16(2) == i16(1) }\n"+
+				"time.interval(1s) -> odd() -> au_out\n")
+			used(ctx, key, ch.Key())
+			doc := textOf(retrieveArc(ctx, key).Base()).Doc
+			client := crdt.New(2)
+			client.Load(doc.Inserts, doc.Deletes)
+			end := len([]rune(textOf(retrieveArc(ctx, key).Base()).Materialize().Raw))
+			var edits []arc.Action
+			for _, op := range client.Insert(end, "mc_missing -> au_out") {
+				edits = append(edits, arc.NewInsertCharAction(arc.InsertCharPayload{
+					ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
+				}))
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, key, edits...)
+			})).To(Succeed())
+			Expect(svc.MoveChanges(ctx, ch, "bar")).To(changes(
+				HaveField("Refused", BeFalse()),
+			))
+		})
 
 		It("Should leave out an Arc that skipped the samples before", func(
 			ctx SpecContext,

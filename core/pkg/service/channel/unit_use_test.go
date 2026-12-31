@@ -172,6 +172,15 @@ var _ = Describe("Units of a program", func() {
 				[]channel.UnitUse{{Channel: a, Unit: ignored}},
 				"skips each new sample, since V does not convert to psi"),
 		)
+
+		It("Should give a program with no unit every sample", func() {
+			none := in("")
+			volts := none
+			volts.Unit = later + 1
+			volts.Units = map[channel.UnitKey]string{0: "psi", later: "", volts.Unit: "V"}
+			uses := []channel.UnitUse{{Channel: a, Unit: later}}
+			Expect(channel.SkippedSamples(none, volts, follows, uses)).To(BeNil())
+		})
 	})
 
 	Describe("FirstUnits", func() {
