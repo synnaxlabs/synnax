@@ -187,7 +187,7 @@ const RetentionRule = ({
   const applied = follows && above == null ? NO_RULE : draft;
   const { colors, nameOf } = useLook(applied);
 
-  const { source, error, retry } = useSource(scope?.channels);
+  const { source, version, error, retry } = useSource(scope?.channels);
   const { stored, ranges = [] } = source ?? {};
   // What a rule deletes changes with the channels and with the ranges around it.
   const around = `${scope?.channels.join()} ${SavedData.hashRanges(ranges)}`;
@@ -196,6 +196,7 @@ const RetentionRule = ({
       ? null
       : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around} ${planned.valueOf()}`,
     async () => await loadPlan(client!, target, scope!, current, planned),
+    { version },
   );
   const { starts: next } = plan.value ?? {};
   const now = useNow((now) => {

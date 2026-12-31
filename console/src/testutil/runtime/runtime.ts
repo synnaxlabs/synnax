@@ -21,13 +21,13 @@ export interface EngineRef {
   coreSelectable?: boolean;
   /** Overrides TLS_PROXY when set, to drive the CNSA 2.0 branches. */
   tlsProxy?: string;
-  /** Overrides TLS_PROXY_ERROR when set, to drive a proxy that did not start. */
+  /** Overrides getTLSProxyError when set, to drive a proxy that did not start. */
   tlsProxyError?: Runtime.TLSProxyError;
 }
 
 /**
  * Mocks the `Runtime` namespace of `@/session/runtime`, so that ENGINE, CORE_EMBEDDED,
- * CORE_SELECTABLE, TLS_PROXY, TLS_PROXY_ERROR, and isMainWindow read the ref on each
+ * CORE_SELECTABLE, TLS_PROXY, getTLSProxyError, and isMainWindow read the ref on each
  * call. Every other export stays real. A browser mock reads each export of a module
  * once, so only a namespace property can change between tests. vi.mock factories run
  * before imports: create the ref with vi.hoisted, and load this helper with a dynamic
@@ -53,8 +53,10 @@ export const mockRuntimeEngine = async (
       get TLS_PROXY() {
         return ref.tlsProxy ?? original.TLS_PROXY;
       },
-      get TLS_PROXY_ERROR() {
-        return ref.tlsProxyError ?? original.TLS_PROXY_ERROR;
+      getTLSProxyError: () => ref.tlsProxyError ?? original.getTLSProxyError(),
+      useTLSProxyError: () => {
+        const error = original.useTLSProxyError();
+        return ref.tlsProxyError ?? error;
       },
       isMainWindow: () => original.isMainWindow(ref.engine),
     },

@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { label } from "@synnaxlabs/client";
-import { Ranger } from "@synnaxlabs/pluto";
-import type { TimeRange } from "@synnaxlabs/x";
-import { useState } from "react";
+import type { label, ranger } from "@synnaxlabs/client";
+import { Ranger, Synnax } from "@synnaxlabs/pluto";
+import { destructor, type TimeRange } from "@synnaxlabs/x";
+import { useEffect, useRef, useState } from "react";
 
 import type { DrawnRange } from "@/platform/saved-data/layout";
 
@@ -21,8 +21,35 @@ export interface LabeledRange extends DrawnRange {
 export interface RangesResult {
   /** Absent until they load. */
   ranges?: LabeledRange[];
+  /**
+   * Changes with the ranges, and again when the Core saves a change that this client
+   * already shows. An answer that the Core works out from its own ranges is old after
+   * each.
+   */
+  version: string;
   error?: Error;
 }
+
+/**
+ * Counts the changes to the ranges, and each save of one by the Core. A range that left
+ * still counts, because the Core can save the change that took it out later.
+ */
+const useChanges = (ranges?: ranger.Range[]): number => {
+  const client = Synnax.use();
+  const [count, setCount] = useState(0);
+  const seen = useRef(new Set<ranger.Key>());
+  useEffect(() => ranges?.forEach(({ key }) => seen.current.add(key)), [ranges]);
+  useEffect(() => {
+    if (client == null) return;
+    const handleChange = (key: ranger.Key): void => {
+      if (seen.current.has(key)) setCount((n) => n + 1);
+    };
+    const offSet = client.ranges.onSet(({ key }) => handleChange(key));
+    const offDelete = client.ranges.onDelete(handleChange);
+    return () => destructor.unwind(offSet, offDelete);
+  }, [client]);
+  return count;
+};
 
 /** Reads the ranges in the time, and follows each change. No time reads nothing. */
 export const useRangesIn = (time?: TimeRange): RangesResult => {
@@ -33,15 +60,16 @@ export const useRangesIn = (time?: TimeRange): RangesResult => {
   // that what is drawn from it does too.
   const [last, setLast] = useState(near.data);
   if (near.data != null && near.data !== last) setLast(near.data);
-  if (near.variant === "error") return { error: near.status.details.error };
-  return {
-    ranges: (near.data ?? last)?.map(({ key, name, timeRange, labels = [] }) => ({
-      key,
-      name,
-      timeRange,
-      labels,
-    })),
-  };
+  const changes = useChanges(near.data);
+  const ranges = (near.data ?? last)?.map(({ key, name, timeRange, labels = [] }) => ({
+    key,
+    name,
+    timeRange,
+    labels,
+  }));
+  const version = `${changes} ${hashRanges(ranges ?? [])}`;
+  if (near.variant === "error") return { version, error: near.status.details.error };
+  return { ranges, version };
 };
 
 /** @returns a text that changes when a range comes, goes, or changes. */
