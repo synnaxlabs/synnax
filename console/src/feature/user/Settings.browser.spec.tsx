@@ -356,7 +356,7 @@ describe("User.KeySettings", () => {
     await createTestAuthClient({ apiKey: token }).sessions.retrieve();
     await renderAs(as, <User.KeySettings />);
     const row = await screen.findByLabelText(unused.name);
-    expect(within(row).getByText("No recorded use")).toBeTruthy();
+    expect(within(row).getByTitle("No recorded use").textContent).toBe("-");
     const { lastUsed } = await client.auth.apiKeys
       .retrieve([key.subject])
       .then((keys) => keys.find((k) => k.key === key.key)!);
@@ -365,7 +365,7 @@ describe("User.KeySettings", () => {
     const usedRow = within(screen.getByLabelText(key.name));
     // The key was created on the same day, so the date shows more than once.
     expect(usedRow.getAllByText(used).length).toBeGreaterThan(0);
-    expect(usedRow.queryByText("No recorded use")).toBeNull();
+    expect(usedRow.queryByTitle("No recorded use")).toBeNull();
   });
 
   it("should delete an API key from its menu after confirming", async () => {

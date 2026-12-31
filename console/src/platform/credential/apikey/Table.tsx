@@ -27,9 +27,9 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Created", width: "22rem" },
-  { name: "Last used", width: "22rem" },
-  { name: "Expires", width: "22rem" },
+  { name: "Created", width: "18rem" },
+  { name: "Last used", width: "18rem" },
+  { name: "Expires", width: "18rem" },
   { name: "Live sessions", width: "14rem" },
   Collection.MENU_COLUMN,
 ];
@@ -65,7 +65,9 @@ const Expires = ({ expires }: Pick<auth.apiKey.APIKey, "expires">): ReactElement
 
 const LastUsed = ({ lastUsed }: Pick<auth.apiKey.APIKey, "lastUsed">): ReactElement =>
   lastUsed == null ? (
-    <Text.Text color={9}>No recorded use</Text.Text>
+    <Text.Text color={9} title="No recorded use">
+      -
+    </Text.Text>
   ) : (
     <DateText time={lastUsed} />
   );
