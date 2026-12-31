@@ -267,9 +267,20 @@ def key_ids(client: sy.Synnax) -> set[UUID]:
     return {k.key for k in client.auth.api_keys.retrieve()}
 
 
+# What a login calls. The forwarder below sends a request only to one of these paths.
+LOGIN_PATHS = (
+    "/api/v1/connectivity/check",
+    "/api/v1/auth/session/create",
+    "/api/v1/auth/session/delete",
+    "/api/v1/auth/api-key/create",
+    "/api/v1/auth/api-key/retrieve",
+    "/api/v1/auth/api-key/delete",
+)
+
+
 class RefusingCore:
-    """Forwards each request to the Core at host and port, and refuses those to the
-    endpoints in `refused`.
+    """Forwards each request of a login to the Core at host and port, and refuses those
+    to the endpoints in `refused`.
     """
 
     host = "127.0.0.1"
@@ -283,19 +294,20 @@ class RefusingCore:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                if any(self.path.rstrip("/").endswith(e) for e in refused):
+                [path] = [p for p in LOGIN_PATHS if p == self.path.rstrip("/")]
+                if any(path.endswith(e) for e in refused):
                     err = {"type": sy.AccessDenied.TYPE, "data": "refused"}
-                    self._answer(400, "application/json", json.dumps(err).encode())
+                    self._answer(400, json.dumps(err).encode())
                     return
                 core = http.client.HTTPConnection(host, port, timeout=10)
-                core.request("POST", self.path, body, dict(self.headers))
+                core.request("POST", f"{path}/", body, dict(self.headers))
                 res = core.getresponse()
-                self._answer(res.status, res.getheader("Content-Type", ""), res.read())
+                self._answer(res.status, res.read())
                 core.close()
 
-            def _answer(self, status: int, content_type: str, body: bytes) -> None:
+            def _answer(self, status: int, body: bytes) -> None:
                 self.send_response(status)
-                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
