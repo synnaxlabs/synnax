@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -139,7 +140,7 @@ var _ = Describe("Editor guard checks", func() {
 				src := textOf(a.Base())
 				doc := crdt.New(9)
 				doc.Load(src.Doc.Inserts, src.Doc.Deletes)
-				deletes := doc.Delete(0, doc.Len())
+				deletes := doc.Delete(0, utf8.RuneCountInString(doc.String()))
 				inserts := insertCharActions(doc.Insert(0, edited))
 				acts := make([]arc.Action, 0, len(deletes)+len(inserts))
 				for _, d := range deletes {

@@ -10,6 +10,8 @@
 package text_test
 
 import (
+	"unicode/utf8"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
@@ -66,8 +68,9 @@ var _ = Describe("EditDocument", func() {
 		typed := crdt.New(session)
 		inserts, deletes := seeded.Snapshot()
 		typed.Load(inserts, deletes)
-		typed.Insert(typed.Len(), " + dd")
-		typed.Delete(typed.Len()-1, 1)
+		end := utf8.RuneCountInString(typed.String())
+		typed.Insert(end, " + dd")
+		typed.Delete(end+4, 1)
 		inserts, deletes = typed.Snapshot()
 		doc = text.Document{Inserts: inserts, Deletes: deletes}
 		src = typed.String()
