@@ -34,9 +34,8 @@ import (
 )
 
 // expectStarted waits until tsk runs, and fails with the reason that a failed start
-// gives. The message does not say that a task runs, since an Arc whose stages wait for
-// a
-// trigger replaces it with "Idle".
+// gives. It does not read the message, since an Arc whose stages wait for a trigger
+// replaces it with "Idle".
 func expectStarted(
 	ctx context.Context,
 	n testutil.Node,
