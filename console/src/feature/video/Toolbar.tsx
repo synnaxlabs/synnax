@@ -20,6 +20,7 @@ import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/plu
 import { DataType, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Sift } from "@/feature/sift";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
@@ -42,9 +43,19 @@ const LIVE_FOOTER = (
   </Select.Item>
 );
 
-const RangeMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
-  <Range.ContextMenu keys={keys} />
-);
+const RangeMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
+  const range = Ranger.useResult({ key: keys[0] }).data;
+  return (
+    <Range.ContextMenu
+      keys={keys}
+      extraMenuItems={
+        range != null && (
+          <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
+        )
+      }
+    />
+  );
+};
 
 const rangeMenu = Component.renderProp(RangeMenu);
 

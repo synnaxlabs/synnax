@@ -61,7 +61,7 @@
   or the range, after a confirm. An item that acts closes the list too. Esc closes only
   the menu, and the search keeps the focus. A window of time beside the ranges is not a
   range, so it has no menu. A select in a modal has no menu, because Open would open a
-  tab behind the modal.
+  tab behind the modal, and a picker inside a menu has none either.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
