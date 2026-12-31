@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnitKey } from "@/channel/types.gen";
+import { ValidationError } from "@/errors";
 
 /** The entry of a channel's units for the samples from before it had a unit. */
 export const UNLABELED_UNIT: UnitKey = 0;
@@ -60,8 +61,8 @@ const hash = (text: string): number => {
  *
  * @param units - The units that a channel has had.
  * @param text - The new unit, in the form that the Core stores.
- * @returns the entry that the new unit takes. The Core refuses a unit when no entry is
- * left.
+ * @returns the entry that the new unit takes.
+ * @throws {ValidationError} if no entry is left, as the Core does.
  */
 export const nextUnit = (units: Record<UnitKey, string>, text: string): UnitKey => {
   const keys = keysOf(units);
@@ -74,6 +75,9 @@ export const nextUnit = (units: Record<UnitKey, string>, text: string): UnitKey 
   }
   const size = high - low + 1;
   let offset = hash(text) % size;
-  for (let i = 0; i < size && low + offset in units; i++) offset = (offset + 1) % size;
-  return low + offset;
+  for (let i = 0; i < size; i++) {
+    if (!(low + offset in units)) return low + offset;
+    offset = (offset + 1) % size;
+  }
+  throw new ValidationError("the channel has had too many units");
 };
