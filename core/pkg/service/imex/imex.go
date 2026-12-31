@@ -75,17 +75,18 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
 // whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
-	reason := "is newer than this Core supports"
-	if given < supported {
-		reason = "is not one that an export wrote"
-	}
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"%s version %d %s (latest: %d)", typ, given, reason, supported,
-		),
-		"version",
+	err := errors.Wrapf(
+		validate.ErrValidation,
+		"this Core supports %q up to version %d, and the file has version %d",
+		typ, supported, given,
 	)
+	if given < supported {
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"no export wrote %q at version %d, which the file has", typ, given,
+		)
+	}
+	return validate.PathedError(err, "version")
 }
 
 // Ladder lifts a body stamped at any version a type has exported to the type's current
@@ -586,9 +587,9 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
-	// Directory is the Arc directory that holds a new Arc of a file of a tree, or zero
-	// for the root directory. The importers of other types ignore it.
-	Directory resource.ID
+	// Folder is the Arc folder that holds a new Arc of a file of a tree, or zero
+	// for the root folder. The importers of other types ignore it.
+	Folder resource.ID
 	// Tree reports that the envelope is a file of a tree. Each of its links holds the
 	// key of a stored record, and a record of a type that both a project and the Core
 	// can hold is in the project Parent, or global when Parent is zero. Without it, a

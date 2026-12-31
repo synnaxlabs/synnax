@@ -319,6 +319,12 @@ func (t Type) IsFixedWidth() bool {
 	}
 }
 
+// IsHandle reports whether a compiled function takes and gives a value of the type as a
+// 32-bit handle to it. A value of such a type has no fixed size.
+func (t Type) IsHandle() bool {
+	return t.Kind == KindString || t.Kind == KindSeries
+}
+
 // Density returns the size in bytes of the primitive type.
 func (t Type) Density() int {
 	switch t.Kind {

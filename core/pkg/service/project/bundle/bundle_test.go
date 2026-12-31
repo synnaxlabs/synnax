@@ -21,7 +21,7 @@ import (
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
@@ -645,13 +645,13 @@ var _ = Describe("Import", func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(res.Base().Name).To(Equal("Startup"))
 		Expect(textOf(res.Base()).Materialize().Raw).To(Equal("x := 1"))
-		var root directory.Directory
-		Expect(arcSvc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		Expect(arcSvc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(root.Name).To(Equal("Arcs"))
-		Expect(res.Base().Directory).To(HaveValue(Equal(root.Key)))
+		Expect(res.Base().Folder).To(HaveValue(Equal(root.Key)))
 	})
 
 	It("Should reject a bundle whose Arc name is taken", func(ctx SpecContext) {
@@ -708,6 +708,20 @@ var _ = Describe("Import", func() {
 		))
 	})
 
+	It("Should reject a panel that shows one file twice", func(ctx SpecContext) {
+		files := zip.Files{
+			"manifest.json": bundleManifest("Twice"),
+			"Metrics.json":  bundleLog("Metrics"),
+			"Controls.json": bundlePanel("Metrics.json", "Metrics.json"),
+		}
+		Expect(importFiles(ctx, files, "Fallback.zip")).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				`"Controls.json": duplicate resource in panel tree`,
+			)),
+		))
+	})
+
 	It("Should reject a panel referencing a file outside the bundle", func(
 		ctx SpecContext,
 	) {
@@ -744,6 +758,13 @@ var _ = Describe("Decode", func() {
 			zip.Files{"manifest.json": []byte(
 				`{"version":0,"type":"project","name":"Old"}`,
 			)}, "unsupported manifest version 0"),
+		Entry("a member of no known type",
+			zip.Files{
+				"manifest.json": []byte(
+					`{"version":1,"type":"project","name":"Unknown"}`,
+				),
+				"Notes.json": []byte(`{"notes":"none"}`),
+			}, `"Notes.json": type: file does not match any known resource format`),
 		Entry("two members whose names compare equal case-folded",
 			zip.Files{
 				"manifest.json": []byte(
@@ -770,8 +791,10 @@ var _ = Describe("Decode", func() {
 			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
 		).Error().
 			To(SatisfyAll(
-				MatchError(ContainSubstring("project version 2")),
-				MatchError(ContainSubstring("newer than this Core supports")),
+				MatchError(
+					ContainSubstring(`this Core supports "project" up to version`),
+				),
+				MatchError(ContainSubstring("the file has version 2")),
 			))
 	})
 
@@ -787,6 +810,12 @@ var _ = Describe("Decode", func() {
 		Expect(svc.Decode(ended, files, "Fallback.zip", readAll, nil)).Error().
 			To(MatchError(context.Canceled))
 		Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
+	})
+
+	It("Should name the manifest that does not decode", func(ctx SpecContext) {
+		files := zip.Files{"manifest.json": []byte("not json")}
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll, nil)).Error().
+			To(MatchError(HavePrefix(`"manifest.json": `)))
 	})
 
 	It("Should reject a member that does not decode to an envelope", func(
@@ -829,7 +858,7 @@ var _ = Describe("Decode", func() {
 		).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("Metrics.json")),
-				MatchError(ContainSubstring("newer than this Core supports")),
+				MatchError(ContainSubstring("and the file has version")),
 			))
 	})
 
@@ -847,7 +876,7 @@ var _ = Describe("Decode", func() {
 		).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("Metrics.json")),
-				MatchError(ContainSubstring("newer than this Core supports")),
+				MatchError(ContainSubstring("and the file has version")),
 			))
 	})
 })

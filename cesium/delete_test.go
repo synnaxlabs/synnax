@@ -353,7 +353,9 @@ var _ = Describe("Delete", func() {
 							cut,
 							func(key cesium.ChannelKey, _ int) cesium.HistoryChange {
 								return cesium.HistoryChange{
-									Key: key, TimeRange: span(12, 15),
+									Key:       key,
+									TimeRange: span(12, 15),
+									Kind:      cesium.HistoryDeleted,
 								}
 							},
 						)))

@@ -200,7 +200,7 @@ const Connect = ({
     rack,
   });
   return (
-    <Device.ConnectFrame>
+    <Device.ConnectFrame fullHeight={Device.CONNECT_FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>

@@ -220,7 +220,7 @@ func NewPicks(opts PlanOptions) (Picks, error) {
 	if len(invalid) > 0 {
 		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s is not a choice",
+			"%q is not a choice",
 			opts.Picks[slices.MinFunc(invalid, resource.ID.Compare)],
 		)
 	}

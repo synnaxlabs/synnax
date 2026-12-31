@@ -855,10 +855,10 @@ var _ = Describe("Service", func() {
 				),
 			).Error().
 				To(MatchError(ContainSubstring(fmt.Sprintf(
-					"version: versioned_test version %d is newer than this Core supports "+
-						"(latest: %d): validation error",
-					arcversions.Latest+1,
+					"version: this Core supports \"versioned_test\" up to version %d, "+
+						"and the file has version %d: validation error",
 					arcversions.Latest,
+					arcversions.Latest+1,
 				))))
 		})
 
@@ -1323,7 +1323,9 @@ var _ = Describe("Service", func() {
 			Expect(decoding.Decode(
 				ctx, arcversions.Latest+1, msgpack.EncodedJSON{},
 			)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
-				"decode_test version %d is newer than this Core supports",
+				"this Core supports \"decode_test\" up to version %d, and the file "+
+					"has version %d",
+				arcversions.Latest,
 				arcversions.Latest+1,
 			))))
 		})

@@ -104,7 +104,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should save the trimmed remote that the checkbox turns on", async () => {
     const { result } = await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    fireEvent.change(await screen.findByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(await screen.findByLabelText(/^Host/), {
       target: { value: " 10.0.0.7\n" },
     });
     commitFieldInput(portInputs()[1], "5031");
@@ -170,19 +170,16 @@ describe("UDP.Socket.useConnectModal", () => {
     );
   });
 
-  it("should show port 0 with no remote on the port field", async () => {
+  it("should ask for a local port when the device has no remote", async () => {
     await openNew();
     pressSubmit();
-    await expectFieldError(
-      screen.getByPlaceholderText("Any"),
-      "Local port is required when the device has no remote",
-    );
+    await expectFieldError(screen.getByPlaceholderText("Any"), "Port is required");
   });
 
   it("should show a remote host that is not a host on its field", async () => {
     await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    const host = await screen.findByPlaceholderText("192.168.1.20");
+    const host = await screen.findByLabelText(/^Host/);
     fireEvent.change(host, { target: { value: "plc:502" } });
     commitFieldInput(portInputs()[1], "5031");
     pressSubmit();
@@ -195,7 +192,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should show a blank remote host on its field", async () => {
     await openNew();
     fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
-    const host = await screen.findByPlaceholderText("192.168.1.20");
+    const host = await screen.findByLabelText(/^Host/);
     fireEvent.change(host, { target: { value: "  " } });
     commitFieldInput(portInputs()[1], "5031");
     pressSubmit();
@@ -298,7 +295,7 @@ describe("UDP.Socket.useConnectModal", () => {
     },
   );
 
-  it("should make each port field only as wide as the top port", async () => {
+  it("should make each port field narrow and fit the top port", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const created = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: created.key }], {

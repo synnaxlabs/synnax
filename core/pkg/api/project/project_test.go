@@ -302,7 +302,7 @@ var _ = Describe("Import", func() {
 		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring("and the file has version")),
 		)))
 	})
 	It("Should not resolve a path to a channel the importer cannot retrieve", func(

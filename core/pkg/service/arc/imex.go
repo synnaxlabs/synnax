@@ -137,7 +137,7 @@ type RetiredIndexes struct {
 // The Write puts the Arc of a file of a tree in the project and the directory of opts,
 // or changes the Arc opts.Record, and gives the Arc the task of the file. A file older
 // than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
-// From any other file, it makes a new global Arc in the root directory, with no task.
+// From any other file, it makes a new global Arc in the root folder, with no task.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {

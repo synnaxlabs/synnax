@@ -311,10 +311,7 @@ const changes = (set: string, del: string): resource.Channels => ({ set, delete:
 // A null entry is a type with no change channels, whose searches do not stay current.
 const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   arc: changes(arc.SET_CHANNEL_NAME, arc.DELETE_CHANNEL_NAME),
-  arc_directory: changes(
-    arc.directory.ACTION_CHANNEL_NAME,
-    arc.directory.DELETE_CHANNEL_NAME,
-  ),
+  arc_folder: changes(arc.folder.ACTION_CHANNEL_NAME, arc.folder.DELETE_CHANNEL_NAME),
   builtin: null,
   calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
@@ -580,6 +577,7 @@ export default class Synnax extends framer.Client {
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       replayable: (target, error, params) => this.conn.retries(target, error, params),
+      sizeLimit: (target) => this.conn.sizeLimit(target),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -785,6 +783,8 @@ export default class Synnax extends framer.Client {
       cache,
       channels: this.channels.store,
       statuses: this.statuses,
+      lookUpChannels: async (lookups, project) =>
+        await this.channels.lookUp(lookups, { project }),
       closing: this.closing.signal,
       findMismatch: createMismatchFinder({
         connection: this.conn,

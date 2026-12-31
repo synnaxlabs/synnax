@@ -129,6 +129,24 @@ cc_test(
 )
 
 cc_test(
+    name = "flow_series_test",
+    srcs = ["flow_series_test.cpp"],
+    data = ["//arc/testdata:flow_series"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        "//arc/cpp/runtime/testutil:compile",
+        "//arc/cpp/runtime/testutil:harness",
+        "//client/cpp/testutil",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
     name = "host_functions_test",
     srcs = ["host_functions_test.cpp"],
     data = ["//arc/testdata:host_functions"],

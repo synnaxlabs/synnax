@@ -316,16 +316,8 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		return s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Keys...)).
-			Exec(ctx, snap)
-	}); err != nil {
+	channels, err := s.readableChannels(ctx, subject, req.Keys)
+	if err != nil {
 		return ReadResponse{}, err
 	}
 	// The read opens many iterators, and a channel can get another unit between two.
@@ -379,6 +371,28 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// readableChannels returns the channels of keys. It returns an error wrapping
+// access.ErrDenied when subject may not retrieve all of them.
+func (s *Service) readableChannels(
+	ctx context.Context,
+	subject resource.ID,
+	keys channel.Keys,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.enforceRetrieve(ctx, snap, subject, keys); err != nil {
+			return err
+		}
+		return s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
 }
 
 // untimedIn returns the distinct keys of untimed that keys holds.
@@ -778,7 +792,8 @@ type WriterConfig struct {
 	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
-	// key. A channel with no entry takes its data type at the open.
+	// key. A channel with no entry takes its data type at the open. A built-in channel
+	// takes only its own data type.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// Units names the unit of the samples that the writer writes to a channel of Keys,
 	// by key. A channel with no entry takes the unit that it has at the open. The units
