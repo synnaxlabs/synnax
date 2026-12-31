@@ -34,12 +34,14 @@ const path = deep.path<Values>();
 interface FixtureProps {
   value: tls.Transport;
   onChange: (values: Values) => void;
+  mode?: Form.Mode;
 }
 
-const Fixture = ({ value, onChange }: FixtureProps): ReactElement => {
+const Fixture = ({ value, onChange, mode }: FixtureProps): ReactElement => {
   const form = Form.use({
     schema,
     values: { transport: value },
+    mode,
     onChange: ({ values }) => onChange(values),
   });
   return (
@@ -131,5 +133,17 @@ describe("TLS.EncryptionField", () => {
     await waitFor(() => expect(lastValues(onChange).transport).toEqual(SYSTEM_ROOTS));
     expect(await screen.findByText("No certificate")).toBeTruthy();
     expect(schema.safeParse(lastValues(onChange)).success).toBe(true);
+  });
+
+  it("should keep the client certificate of a form in preview", async () => {
+    const onChange = vi.fn<(v: Values) => void>();
+    const { wrapper } = await createConsoleWrapper({ client: createTestClient() });
+    const value = { ...SYSTEM_ROOTS, clientCertificate: uuid.create() };
+    render(<Fixture value={value} onChange={onChange} mode="preview" />, { wrapper });
+    fireEvent.keyDown(await screen.findByText("Certificate not found"), {
+      key: "Delete",
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText("Certificate not found")).toBeTruthy();
   });
 });

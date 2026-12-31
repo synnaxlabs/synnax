@@ -60,7 +60,7 @@ const SecurityFields = (): ReactElement => {
   const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
   const handleAuth = (type: mqtt.broker.AuthType) =>
-    set(path.auth, type === "none" ? { type } : { type, username: "", password: "" });
+    set(path.auth, type === "none" ? { type } : { type, username: "" });
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>

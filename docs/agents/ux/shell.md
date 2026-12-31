@@ -40,9 +40,13 @@
 - Each panel tab is 180 px wide, whatever its name. The tabs of a full strip shrink
   together to 120 px, then the strip scrolls. At 120 px, a tab still shows its icon and
   the start of its name.
-- A dashed border marks the tab of a draft panel at every width, selected or not. It
-  takes no room and keeps the panel's own icon. The dashes are gray step 9, because a
-  lighter gray has a contrast under 3:1 with the tab.
+- A dashed border marks the tab of a draft panel at every width, selected or not, and
+  keeps the panel's own icon. The dashes are about as quiet as the borders of the other
+  tabs: the same gray while the tab is selected, and one step up, gray step 6, while it
+  is not. They are 1 px thick, because a dash gets shorter as its border gets thinner,
+  so a quiet gray is hard to see in the 0.5 px border of a sharp screen. Rejected:
+  stronger dashes, because they stand out more than the selected tab; and stripes or
+  dots behind the name.
 - The "Draft" badge shows beside the name and says what the dashes mean. When a full
   strip makes the tab narrower than about 146 px, the badge goes and the name takes its
   room. A screen reader always gets "Draft" after the name.
