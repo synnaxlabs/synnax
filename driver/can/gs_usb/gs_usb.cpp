@@ -395,7 +395,7 @@ public:
             return check_found(0, adapter);
         return x::errors::Error(
             type,
-            describe(adapter) + ": failed to " + op + ": " + err.data()
+            "Interface " + describe(adapter) + ": failed to " + op + ": " + err.data()
         );
     }
 };
@@ -551,7 +551,8 @@ public:
         if (!nominal.has_value())
             return x::errors::Error(
                 transport::CONFIG_ERROR,
-                this->name + " cannot run at " + std::to_string(bus.bitrate) +
+                "Interface " + this->name + " cannot run at " +
+                    std::to_string(bus.bitrate) +
                     " bit/s. Change the bitrate of the bus."
             );
         this->timings = {{REQUEST_TIMING, encode_timing(*nominal)}};

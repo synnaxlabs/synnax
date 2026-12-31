@@ -456,6 +456,16 @@ var _ = Describe(
 							opts,
 						),
 					)
+				case apiimpact.MoveToTierChange:
+					p = MustSucceed(
+						layer.Tree.Plan(
+							ctx,
+							db,
+							layer.Tree.MoveToTier(v.Channels, v.Groups, v.Project),
+							nil,
+							opts,
+						),
+					)
 				case apiimpact.UngroupGroupsChange:
 					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil, nil))
 				case apiimpact.DeleteGroupsChange:
@@ -539,6 +549,20 @@ var _ = Describe(
 						return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
 							Groups: []group.Key{x.f.Key},
 							Parent: &x.g.Key,
+						}}
+					},
+				),
+				Entry("for a move of a channel out of the folder to Global",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+							Channels: []channel.Key{x.ch.Key()},
+						}}
+					},
+				),
+				Entry("for a move of a folder out of the folder to Global",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+							Groups: []group.Key{x.g.Key},
 						}}
 					},
 				),

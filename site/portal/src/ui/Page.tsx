@@ -70,6 +70,7 @@ export const Page = ({
             id={titleID}
             className="portal-page__title"
             level="h2"
+            defaultEl="h1"
             color={11}
             value={title}
             onChange={onTitleChange}
@@ -82,7 +83,7 @@ export const Page = ({
           )}
         </Flex.Box>
         {actions != null && (
-          <Flex.Box x align="center" gap="small">
+          <Flex.Box x align="center" gap="small" wrap>
             {actions}
           </Flex.Box>
         )}
@@ -104,7 +105,7 @@ export interface SectionProps extends PropsWithChildren {
 export const Section = ({ title, actions, children }: SectionProps): ReactElement => (
   <Flex.Box y gap="medium" full="x">
     <Flex.Box x justify="between" align="center" gap="medium">
-      <Text.Text level="h4" color={11}>
+      <Text.Text level="h4" el="h2" color={11}>
         {title}
       </Text.Text>
       {actions}
@@ -129,7 +130,7 @@ export const Empty = ({
 }: EmptyProps): ReactElement => (
   <Panel align="center" gap="small" className="portal-empty">
     {icon != null && <Tile>{icon}</Tile>}
-    <Text.Text level="h5" color={11}>
+    <Text.Text level="h5" el="p" color={11}>
       {message}
     </Text.Text>
     {description != null && (

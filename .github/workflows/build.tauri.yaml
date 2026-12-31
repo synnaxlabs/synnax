@@ -94,7 +94,10 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VITE_DESKTOP: ${{ inputs.desktop }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      APP: ${{ inputs.desktop && 'Synnax Desktop' || 'Synnax' }}
+      # The name that Tauri gives the bundles. On macOS, the Console keeps Synnax.app.
+      APP:
+        ${{ inputs.desktop && 'Synnax Desktop' || startsWith(matrix.os, 'windows') &&
+        'Synnax Console' || 'Synnax' }}
       PRODUCT: ${{ inputs.desktop && 'desktop' || 'console' }}
       OS_NAME: ${{ startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
       EXECUTABLE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
@@ -381,15 +384,31 @@ jobs:
             exit 1
           fi
 
+      # The name of the Console comes from InfoPlist.strings, which Tauri only copies.
+      - name: Check the name (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        env:
+          EXPECTED: ${{ inputs.desktop && 'Synnax Desktop' || 'Synnax Console' }}
+        run: |
+          SHOWN=$(osascript -l JavaScript -e 'ObjC.import("Foundation")' -e \
+            'function run(argv) {
+              return $.NSFileManager.defaultManager.displayNameAtPath(argv[0]).js
+            }' "$PWD/$BUNDLE_DIR/macos/${APP}.app")
+          if [ "$SHOWN" != "$EXPECTED" ]; then
+            echo "::error::macOS shows the app as \"$SHOWN\", not \"$EXPECTED\"."
+            exit 1
+          fi
+
       - name: Stage bundles
         if: inputs.stage != 'compile'
         env:
           APP_VERSION: ${{ steps.config.outputs.app_version }}
         run: |
           # GitHub rewrites a space in a release asset name, so the staged names have
-          # none. The updater manifest points at these names. The .sig files of the
-          # throwaway key stay out.
-          NAME="${APP// /-}"
+          # none. The updater manifest and the download page point at these names, so
+          # the files of the Console stay Synnax_*. The .sig files of the throwaway key
+          # stay out.
+          if [ "$PRODUCT" = desktop ]; then NAME=Synnax-Desktop; else NAME=Synnax; fi
           mkdir -p bundles
           stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
           if [ "$OS_NAME" = "macos" ]; then

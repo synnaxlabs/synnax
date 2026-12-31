@@ -21,24 +21,16 @@ export const Facts = ({ children }: PropsWithChildren): ReactElement => (
 export interface FactProps {
   label: string;
   value: string;
-  /** code shows the value in a monospace face, for keys and hashes. */
-  code?: boolean;
 }
 
 /** Fact is one labeled value in {@link Facts}. */
-export const Fact = ({ label, value, code = false }: FactProps): ReactElement => (
+export const Fact = ({ label, value }: FactProps): ReactElement => (
   <Flex.Box y gap="tiny" className="portal-fact">
     <Text.Text level="small" color={9}>
       {label}
     </Text.Text>
-    {code ? (
-      <Text.Text level="p" variant="code" color={10} overflow="fade">
-        {value}
-      </Text.Text>
-    ) : (
-      <Text.Text level="h5" weight={500} color={11} overflow="fade">
-        {value}
-      </Text.Text>
-    )}
+    <Text.Text level="h5" el="p" weight={500} color={11} overflow="fade">
+      {value}
+    </Text.Text>
   </Flex.Box>
 );
