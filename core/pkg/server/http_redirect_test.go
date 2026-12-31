@@ -19,10 +19,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	servertestutil "github.com/synnaxlabs/synnax/pkg/server/testutil"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -34,11 +32,7 @@ import (
 var _ = Describe("HttpRedirect", func() {
 	It("Should redirect HTTP requests to HTTPS", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
+		prov := secureProvider(fs)
 		src := MustSucceed(file.NewSource(fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
@@ -94,11 +88,7 @@ var _ = Describe("HttpRedirect", func() {
 		var b *server.Server
 		BeforeEach(func() {
 			fs := xfs.NewMem()
-			testutil.GenerateCerts(fs)
-			prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-				FS:       fs,
-				Insecure: new(false),
-			}))
+			prov := secureProvider(fs)
 			src := MustSucceed(file.NewSource(fs,
 				"/usr/local/synnax/certs/node.crt",
 				"/usr/local/synnax/certs/node.key",

@@ -24,6 +24,7 @@ import { type FC, type PropsWithChildren, type ReactElement, useState } from "re
 import { beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { Project } from "@/project";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Text } from "@/text";
 
@@ -76,7 +77,7 @@ const renderFields = async ({
     const [item, setItem] = useState({ value: initial, color: initialColor });
     ({ value, color } = item);
     return (
-      <Text.ProjectProvider value={project}>
+      <Project.DocumentProvider value={project}>
         <Text.LookFields
           name="Title"
           value={item.value}
@@ -85,7 +86,7 @@ const renderFields = async ({
           onChange={(value, color = item.color) => setItem({ value, color })}
           onColorChange={(color) => setItem({ ...item, color })}
         />
-      </Text.ProjectProvider>
+      </Project.DocumentProvider>
     );
   };
   const inside = as == null ? wrapper : await createAsyncSynnaxWrapper({ client: as });

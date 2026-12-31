@@ -266,6 +266,46 @@ var _ = Describe("Copies of old data files", func() {
 		Expect(errs.sent()).To(BeEmpty())
 	})
 
+	DescribeTable("Should keep the copy of a clock that repeats stamps raw, and read "+
+		"from inside it as before",
+		func(ctx SpecContext, each int) {
+			// The groups of equal stamps cross the edges of the blocks.
+			stamps := make([]telem.TimeStamp, oldSamples)
+			jitter := rand.New(rand.NewPCG(1, 2))
+			var last telem.TimeStamp
+			for i := range stamps {
+				if i == 0 || (i+1)%each == 0 {
+					last = stamp((i+1)/each) + telem.TimeStamp(jitter.IntN(1e8))
+				}
+				stamps[i] = last
+			}
+			writeAt(stamps, len(stamps))
+			var (
+				middle = stamps[3*blockSamples+77]
+				edge   = stamps[4*blockSamples]
+				parts  = []telem.TimeRange{
+					middle.Range(telem.TimeStampMax),
+					edge.Range(telem.TimeStampMax),
+					telem.TimeStamp(0).Range(middle),
+				}
+			)
+			db, closeDB := open(ctx, nil)
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, keys...)
+			}).Should(HaveEach(1))
+			held := bytesIn(ctx, db, keys, parts...)
+			closeDB()
+			db, _ = open(ctx, roomy)
+			Eventually(olds).Should(BeEmpty())
+			Expect(bytesIn(ctx, db, keys, parts...)).To(Equal(held))
+			Expect(segmentSizes(disk, oldIndex)).
+				To(ConsistOf(BeNumerically(">", 8*oldSamples)))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+		Entry("twice", 2),
+		Entry("ten times", 10),
+	)
+
 	It("Should copy data that no method shrinks raw, and try to pack the copy once",
 		func(ctx SpecContext) {
 			noise()

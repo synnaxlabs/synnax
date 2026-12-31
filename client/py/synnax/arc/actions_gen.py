@@ -131,12 +131,12 @@ class ForgetCharsPayload(BaseModel):
     ids: list[crdt.ID] = Field(default_factory=list)
 
 
-class SetDirectoryPayload(BaseModel):
-    """Moves the Arc into the directory with the given key. The root Arcs directory
-    holds the Arcs at the top level.
+class SetFolderPayload(BaseModel):
+    """Moves the Arc into the folder with the given key. The root Arcs folder holds the
+    Arcs at the top level.
     """
 
-    directory: UUID
+    folder: UUID
 
 
 # Replaces the Arc's name, or the value at a path in the graph's node inputs.
@@ -211,9 +211,9 @@ class ForgetCharsAction(BaseModel):
     forget_chars: ForgetCharsPayload
 
 
-class SetDirectoryAction(BaseModel):
-    type: Literal["set_directory"] = "set_directory"
-    set_directory: SetDirectoryPayload
+class SetFolderAction(BaseModel):
+    type: Literal["set_folder"] = "set_folder"
+    set_folder: SetFolderPayload
 
 
 class SetAction(BaseModel):
@@ -249,7 +249,7 @@ Action = Annotated[
     | InsertCharAction
     | DeleteCharAction
     | ForgetCharsAction
-    | SetDirectoryAction
+    | SetFolderAction
     | SetAction
     | RemoveAction
     | InsertAction
@@ -302,8 +302,8 @@ def forget_chars(payload: ForgetCharsPayload) -> ForgetCharsAction:
     return ForgetCharsAction(forget_chars=payload)
 
 
-def set_directory(payload: SetDirectoryPayload) -> SetDirectoryAction:
-    return SetDirectoryAction(set_directory=payload)
+def set_folder(payload: SetFolderPayload) -> SetFolderAction:
+    return SetFolderAction(set_folder=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

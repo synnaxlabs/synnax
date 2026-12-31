@@ -9,17 +9,21 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The width fits the five digits of the top port, the padding of the input, and 1rem
-   of slack. The input sets it, because ch takes the font of the element it is on. */
+/* The width fits "Port is required" under the input, so that error moves nothing. */
 .console-port-input {
     flex-grow: 0;
 
     & input {
-        width: calc(5ch + 4rem);
+        width: 16rem;
     }
 }
 
 /* A form section sets a numeric to the control width of the container around it. */
 :has(> .console-port-input) {
     --pluto-control-width: fit-content;
+}
+
+/* A longer message wraps under the input instead of widening the column. */
+:has(> * > .console-port-input) {
+    width: min-content;
 }

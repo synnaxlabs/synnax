@@ -90,11 +90,12 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
-  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
-  clears the bore and stops motion. The tint eases between values over 250 ms. A
-  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
-  on an empty line and on a line with no data.
+- A line shows its medium. Every medium tints the bore at 10% at rest. A pipe with no
+  color tints in the gray of its walls, as a tank does. While it moves, liquid tints the
+  bore at 40%, and gas and two phase at 35% and 65% of that. Empty clears the bore and
+  stops motion. The tint eases between values over 250 ms. A fitting, a valve, or a pump
+  does not read its line's contents, so its 10% tint stays on an empty line and on a
+  line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks,
   and the badge of its pipe says why ("Why data is lost").
@@ -254,16 +255,20 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. When
-  another item is there, they take the free end of the name. They follow the name when a
-  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
-  ground is solid, and a click on one goes to the symbol.
+- The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
+  away from the symbol: before the name, or after it when the name is on the right of
+  the symbol. When another item is there, they take the free end of the name. They
+  follow the name when a person moves it. They take no room, so a badge that comes or
+  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A symbol whose channel was deleted shows a yellow badge with an X, with no clock and
+  no unknown badge for the same channel. Its hover panel says "Deleted channel" and to
+  pick another one. Rejected: a gray "Deleted channel" text under the symbol, a dashed
+  circle, which reads as the stale clock at 12 px, and a trash icon.
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
@@ -298,11 +303,11 @@
   timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
-- A pipe that lost data shows one badge, however many lines and tees make it: stale,
-  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
-  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
-  data too.
+- A pipe that lost data shows one badge for each problem, stale, unknown, or deleted,
+  however many lines and tees make it. The badges sit in the middle of the longest
+  straight stretch of the lines that lost data, on a solid ground, and the hover panel
+  gives the reason. Where no stretch is 60 px long, it shows none when a symbol at the
+  end of a line lost data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still
@@ -365,7 +370,10 @@
 - A setpoint and a select show the last command in the field, and the state that the
   device reports beside it. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
-  read as another number. A change of type widens a column that is too narrow.
+  read as another number. A setpoint shows its state only where a typed number of six
+  characters also fits whole beside Set, and its units only where that number fits whole
+  beside them. Both widths follow the size of its text. A change of type widens a column
+  that is too narrow.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
@@ -373,6 +381,23 @@
 - A switch rests its knob in the middle while its state is not known, and a click asks
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
+
+## Units
+
+- A unit on a screen is part of the schematic, table, or plot, and only a person who can
+  edit it can change it. A pick changes only that readout, cell, or axis, never the
+  channel. In view mode a unit is plain text.
+- A readout, gauge, tank, setpoint, or cell follows the unit of its channel, which the
+  form shows as Auto. The list holds only the units that the channel converts to, by
+  their symbol and full name. A channel with no known unit has a free text field, and
+  its text converts nothing.
+- A pick converts the redline, the range, and the nominal rate of the item in the same
+  edit and the same undo, so its color and level stay.
+- A number that does not convert shows in its own unit, with no level and no redline.
+- A converted number always shows its unit, also in a narrow cell and beside a
+  sparkline, where other numbers leave it out. This exception waits for a ruling.
+- The right-click menu shows Units only when the selected items convert to one another.
+- The unit of a plot axis: `plots.md`.
 
 ## Readouts
 
@@ -1132,6 +1157,11 @@
 - Selection and resize grips follow the symbol's body. The opposite grip stays put
   during a resize. A moving part keeps room for its travel. Effects such as sound waves
   leave the grips in place, and labels stay clear of the effects.
+- Symbols and lines stay sharp at every zoom. In WebKit, one element with its own
+  drawing layer blurs the whole view above 100%, so a magnified schematic has none. No
+  part that a symbol shows, such as the caret of a select, sets `will-change`, and a
+  part that calls for seconds, such as the control icon, animates its color, never its
+  opacity or transform.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,

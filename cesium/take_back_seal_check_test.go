@@ -30,15 +30,9 @@ import (
 // isLogFull matches the error of an entry that the log file has no room for.
 var isLogFull = MatchError(ContainSubstring("log file is full"))
 
-// commitSeconds writes the stamps of seconds to the clock of keys, and the seconds as
-// values to each other key of keys, then commits and syncs, so the commit goes to the
-// log as its own entry.
-func commitSeconds(
-	ctx context.Context,
-	w *cesium.Writer,
-	keys []cesium.ChannelKey,
-	seconds ...telem.TimeStamp,
-) error {
+// secondsFrame holds the stamps of seconds on the clock of keys, and the seconds as
+// int64 values on each other key of keys.
+func secondsFrame(keys []cesium.ChannelKey, seconds ...telem.TimeStamp) cesium.Frame {
 	values := make([]int64, len(seconds))
 	for i, s := range seconds {
 		values[i] = int64(s)
@@ -48,7 +42,18 @@ func commitSeconds(
 	for i := 1; i < len(keys); i++ {
 		series[i] = telem.NewSeries(values)
 	}
-	if _, _, err := w.Write(ctx, telem.MultiFrame(keys, series), nil); err != nil {
+	return telem.MultiFrame(keys, series)
+}
+
+// commitSeconds writes the secondsFrame of keys, then commits and syncs, so the commit
+// goes to the log as its own entry.
+func commitSeconds(
+	ctx context.Context,
+	w *cesium.Writer,
+	keys []cesium.ChannelKey,
+	seconds ...telem.TimeStamp,
+) error {
+	if _, _, err := w.Write(ctx, secondsFrame(keys, seconds...), nil); err != nil {
 		return err
 	}
 	if _, _, err := w.Commit(ctx, nil); err != nil {

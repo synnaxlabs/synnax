@@ -21,6 +21,7 @@ import { CSS } from "@/css";
 import { Colors } from "@/enumeration/Colors";
 import { OptionMenu, useHasOptionMenu } from "@/enumeration/Edit";
 import { Flux } from "@/flux";
+import { Project } from "@/project";
 
 const ListItem = ({
   itemKey,
@@ -85,17 +86,19 @@ export interface SelectSingleProps
       "name"
     > {}
 
+/** Picks an enumeration. In a document, it leaves out those of other projects. */
 export const SelectSingle = ({
   filter,
   query,
   ...rest
 }: SelectSingleProps): ReactElement => {
+  const usable = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Synnax) => client.enumerations,
     {
       name: "enumerations",
       query: query === null ? null : { order: { field: "name" }, ...query },
-      filter,
+      filter: (e) => usable(e) && (filter == null || filter(e)),
     },
   );
   const hasMenu = useHasOptionMenu();

@@ -203,7 +203,7 @@ class Line(BaseModel):
 
 
 class Rule(BaseModel):
-    """Is a horizontal or vertical annotation line drawn over the plot.
+    """Is a horizontal or vertical line drawn over the plot.
 
     Attributes:
         key: Is the unique rule identifier within the line plot.
@@ -337,6 +337,9 @@ class YAxis(BaseModel):
             locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
+        units: Is the unit that the axis draws in, such as psi. The bounds of the axis
+            and the positions of its rules are in it. Empty follows the first channel of
+            the axis.
     """
 
     key: YAxisKey
@@ -351,6 +354,7 @@ class YAxis(BaseModel):
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = Field(default=75, ge=15, allow_inf_nan=False)
+    units: str = ""
 
 
 class XAxis(BaseModel):
@@ -368,6 +372,9 @@ class XAxis(BaseModel):
             locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
+        units: Is the unit that the axis draws in, such as psi. The bounds of the axis
+            and the positions of its rules are in it. Empty follows the first channel of
+            the axis.
         kind: Is what the axis plots against.
     """
 
@@ -383,6 +390,7 @@ class XAxis(BaseModel):
     bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = Field(default=75, ge=50, allow_inf_nan=False)
+    units: str = ""
     kind: XAxisKind = Field(default_factory=lambda: TimeXAxisKind(type="time"))
 
 
@@ -440,7 +448,7 @@ class LinePlot(BaseModel):
         axes: Bundles per-axis configuration.
         lines: Holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
-        rules: Holds annotation rules drawn over the plot.
+        rules: Holds the rules drawn over the plot.
         group: Is the group the line plot sits in, if any.
         project: Is the project that holds the line plot.
     """

@@ -47,7 +47,7 @@ export const createTauriDeps = (
   onOpenURL: onOpenUrl,
 });
 
-/** Page is the part of a browser page that holds a web link. */
+/** Page is the part of a browser page that holds a link. */
 export interface Page {
   location: Pick<Location, "href">;
   history: Pick<History, "replaceState">;
