@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, semver } from "@synnaxlabs/x";
+import { compare, errors, semver } from "@synnaxlabs/x";
 
 import { AccessDeniedError, LinkReleaseError } from "@/errors";
 import type { installation } from "@/installation";
@@ -225,6 +225,14 @@ export const planUpdate = async (
   return sortUpdates([...found.values()]);
 };
 
-/** @returns the Cores in the order in which they must update. */
+/**
+ * @returns the Cores in the order in which they must update: the farthest first, and by
+ * name, as the Core sorts its links, where several are equally far.
+ */
 export const sortUpdates = (cores: PlannedCore[]): PlannedCore[] =>
-  cores.toSorted((a, b) => b.path.length - a.path.length);
+  cores.toSorted(
+    (a, b) =>
+      b.path.length - a.path.length ||
+      compare.text(a.name, b.name) ||
+      compare.text(a.key, b.key),
+  );

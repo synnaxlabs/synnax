@@ -575,9 +575,23 @@ describe("updateInOrder", () => {
 });
 
 describe("sortUpdates", () => {
+  const at = (name: string, ...path: string[]): link.PlannedCore =>
+    plan(new ScriptedCore(name, OLD), path);
+
+  it("should sort equally far Cores by name, and keep its own Core last", () => {
+    const cores = [
+      at("Central"),
+      at("Valves", "1"),
+      at("engine", "2"),
+      at("Zeta", "1", "4"),
+      at("Turbines", "3"),
+    ];
+    const want = ["Zeta", "engine", "Turbines", "Valves", "Central"];
+    for (const given of [cores, cores.toReversed()])
+      expect(link.sortUpdates(given).map(({ name }) => name)).toEqual(want);
+  });
+
   it("should put a Core before the Cores on its path", () => {
-    const at = (name: string, ...path: string[]): link.PlannedCore =>
-      plan(new ScriptedCore(name, OLD), path);
     const sorted = link.sortUpdates([at("own"), at("b", "1"), at("c", "1", "2")]);
     expect(sorted.map(({ name }) => name)).toEqual(["c", "b", "own"]);
   });
