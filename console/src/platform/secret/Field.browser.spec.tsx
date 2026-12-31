@@ -152,14 +152,19 @@ describe("Secret.Field", () => {
     within(option).getByText(Validity.describeSecret(s));
   });
 
-  it.each(["error", "warning"] as const)(
-    "shows its %s status on its border, not on its icon or its name",
-    async (status) => {
+  it.each([
+    { status: "error", showHelpText: false },
+    { status: "warning", showHelpText: false },
+    { status: "error", showHelpText: true },
+    { status: "warning", showHelpText: true },
+  ] as const)(
+    "shows its $status on its border only, with help text $showHelpText",
+    async ({ status, showHelpText }) => {
       const s = await createSecret(client, created);
       const { wrapper } = await createConsoleWrapper({ client });
       const colorsWith = async (shown?: "error" | "warning"): Promise<string[]> => {
         render(
-          <Input.Item showLabel={false} showHelpText={false} status={shown}>
+          <Input.Item showLabel={false} showHelpText={showHelpText} status={shown}>
             <Secret.Select
               value={s.key}
               onChange={() => {}}
@@ -171,10 +176,15 @@ describe("Secret.Field", () => {
           { wrapper },
         );
         const trigger = await findDialogTriggerByText(s.name);
-        if (shown != null)
-          expect(computed(trigger, "border-top-color")).toBe(
-            resolve(`var(--pluto-${shown}-z)`),
-          );
+        const border = (): string => computed(trigger, "border-top-color");
+        if (shown != null) {
+          const statusColor = resolve(`var(--pluto-${shown}-z)`);
+          expect(border()).toBe(statusColor);
+          act(() => trigger.focus());
+          expect(border()).toBe(resolve("var(--pluto-gray-l7)"));
+          act(() => trigger.blur());
+          expect(border()).toBe(statusColor);
+        }
         const all = [trigger, ...trigger.querySelectorAll("*")];
         const colors = all.map((el) => computed(el, "color"));
         cleanup();
@@ -184,6 +194,27 @@ describe("Secret.Field", () => {
       expect(await colorsWith(status)).toEqual(plain);
     },
   );
+
+  it("shows no status on a preview over its help text", async () => {
+    const s = await createSecret(client, created);
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(
+      <Input.Item status="error" helpText="Bad">
+        <Secret.Select
+          value={s.key}
+          onChange={() => {}}
+          defaultName=""
+          rack={0}
+          allowNone={false}
+          preview
+        />
+      </Input.Item>,
+      { wrapper },
+    );
+    const name = await screen.findByText(s.name);
+    const trigger = name.closest(".lyra-dialog__trigger");
+    expect(trigger?.className).not.toContain("lyra--status");
+  });
 
   it("shows no prompt to pick a secret in preview", async () => {
     await renderField("", { mode: "preview" });
@@ -417,6 +448,7 @@ describe("Secret.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
   });
 
