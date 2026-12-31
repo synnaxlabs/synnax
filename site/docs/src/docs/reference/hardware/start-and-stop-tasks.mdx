@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start a task to read from or write to hardware. Stop it to release the device. Synnax
@@ -33,7 +33,7 @@ Before you start, you need:
    the task did not use its current configuration and Driver, such as for a new or
    edited task or after a start that failed, the tooltip reads **Deploy and start**.
 
-The Console checks the configuration, and Synnax creates the channels that the task
+The Console checks the configuration, and the Core creates the channels that the task
 needs. The status at the bottom of the tab changes to "Started task". If it shows a
 warning or an error, see [Troubleshoot hardware](/reference/hardware/troubleshooting).
 

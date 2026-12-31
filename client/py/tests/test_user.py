@@ -147,6 +147,14 @@ class TestUserClient:
         retrieved = client.users.retrieve(key=user.key)
         assert retrieved.name == "Thomas Jefferson"
 
+    def test_set_disabled(self, client: sy.Synnax, new_user: sy.user.User) -> None:
+        """Should disable a user and enable them again."""
+        user = client.users.create(user=new_user)
+        client.users.set_disabled(user.key, True)
+        assert client.users.retrieve(key=user.key).disabled
+        client.users.set_disabled(user.key, False)
+        assert not client.users.retrieve(key=user.key).disabled
+
     def test_dispatch(self, client: sy.Synnax, new_user: sy.user.User) -> None:
         """Should apply actions to a user."""
         user = client.users.create(user=new_user)

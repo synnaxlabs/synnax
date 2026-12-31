@@ -102,9 +102,9 @@ describe("LoadPoints", () => {
     [
       "a cell without its pair",
       "volts,psi\n1,10\n2,\n3,30\n",
-      "psi has an empty cell where volts has not",
+      '"psi" has an empty cell where "volts" has not',
     ],
-    ["one column", "volts\n1\n2\n", "points.csv needs two columns of numbers"],
+    ["one column", "volts\n1\n2\n", '"points.csv" needs two columns of numbers'],
   ])("should refuse a file with %s", async (_, contents, message) => {
     await openTable();
     await load(contents);

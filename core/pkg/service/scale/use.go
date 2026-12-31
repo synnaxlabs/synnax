@@ -107,9 +107,9 @@ func (s *Service) HashReferences[C any](
 	}
 }
 
-// CheckReferences returns the config.ServiceConfig.CheckReferences of a config of type
-// C, which calls CheckUnits. usesOf returns the uses by its enabled channels.
-func (s *Service) CheckReferences[C any](
+// CheckUnitsOf returns the config.ServiceConfig.CheckUnits of a config of type C, which
+// calls CheckUnits. usesOf returns the uses by its enabled channels.
+func (s *Service) CheckUnitsOf[C any](
 	usesOf func(*C) []Use,
 ) func(context.Context, gorp.Snapshot, *C) error {
 	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {

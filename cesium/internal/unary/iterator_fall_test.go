@@ -265,6 +265,26 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 		},
 		entries,
 	)
+
+	// The search for 3 s falls on the sample at 4 s, past the first range, though the
+	// range ends after 3 s.
+	It("Should seek past a range that ends after the bounds start and gives no sample",
+		func(ctx SpecContext) {
+			it := fall{
+				stamps: []telem.TimeStamp{1, 3, 2, 4},
+				ranges: [][2]int{{0, 2}, {2, 4}},
+			}.open(false, unary.IteratorConfig{
+				Bounds: (3 * telem.SecondTS).Range(5 * telem.SecondTS),
+			})
+			Expect(it.SeekFirst(ctx)).To(BeTrue())
+			Expect(it.SeekGE(ctx, 3*telem.SecondTS)).To(BeTrue())
+			Expect(it.Next(ctx, unary.AutoSpan)).To(BeTrue())
+			Expect(it.Value().Get(2).Series[0].Data).To(
+				Equal(telem.NewSeriesV[int64](4).Data),
+			)
+			Expect(it.Close()).To(Succeed())
+		},
+	)
 })
 
 var _ = Describe("Chunked reads of a clock that fails", func() {

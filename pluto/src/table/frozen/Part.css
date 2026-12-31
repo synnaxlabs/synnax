@@ -11,34 +11,26 @@
 
 /*
  * The levels of the frame, from the back: the cells that scroll (0) and their lines (1),
- * the back (2), the cells (3), and the lines (4) of what stays in view on one axis, the
- * same for the corner (5 to 7), the letters and numbers (8 to 10), and a move (11).
+ * then the back, the cells, and the lines of the frozen columns (2 to 4), of the frozen
+ * rows (5 to 7), and of their corner (8 to 10). Over them are the letters and numbers
+ * (11 to 13), and a move (14). The content of a merged cell is level with the lines.
  */
 .pluto-table-part {
     /* In the flow, it makes WebKit drop frames in the first scroll of a table. */
     position: absolute;
-    z-index: 1;
+    z-index: calc(var(--pluto-table-level) + 1);
     grid-area: 1 / 1;
     place-self: start;
     pointer-events: none;
 
     &.pluto-table-part--frozen {
         position: sticky;
-        z-index: 4;
-    }
-
-    &.pluto-table-part--corner {
-        z-index: 7;
     }
 
     /* Hides the cells that scroll under a cell with no fill, or with a clear one. */
     &.pluto-table-part--back {
-        z-index: 2;
+        z-index: calc(var(--pluto-table-level) - 1);
         background: var(--pluto-gray-l0);
-
-        &.pluto-table-part--corner {
-            z-index: 5;
-        }
     }
 }
 

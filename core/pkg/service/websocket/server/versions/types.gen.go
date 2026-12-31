@@ -16,12 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions/v0"
 // Key uniquely identifies a WebSocket server.
 type Key = v0.Key
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels = v0.ReadChannels
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel = v0.WriteChannel
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

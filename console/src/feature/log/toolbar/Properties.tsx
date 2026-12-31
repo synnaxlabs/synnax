@@ -18,6 +18,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/platform/css";
 
 const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 9 };
+const DEFAULT_TIMESTAMP_PRECISION = log.logZ.shape.timestampPrecision.parse(undefined);
 
 export const Properties = (): ReactElement => {
   const key = Log.useKey();
@@ -26,7 +27,6 @@ export const Properties = (): ReactElement => {
   const timestampsHidden = Log.useIsHidingTimestamps();
   const timestampPrecision = Log.useTimestampPrecision();
   const timeZone = Log.useTimeZone();
-  const project = Log.useProject();
   const textStyle = Log.useTextStyle();
   const textColor = Log.useTextColor();
   const themeTextColor = Theming.use().colors.gray.l11;
@@ -67,7 +67,7 @@ export const Properties = (): ReactElement => {
           <Input.Numeric
             value={timestampPrecision}
             onChange={handlePrecisionChange}
-            resetValue={0}
+            resetValue={DEFAULT_TIMESTAMP_PRECISION}
             bounds={TIMESTAMP_PRECISION_BOUNDS}
             integer
             disabled={!hasEditPermission || timestampsHidden}
@@ -90,7 +90,6 @@ export const Properties = (): ReactElement => {
       </Input.Item>
       <Text.LookFields
         name="Text"
-        project={project}
         value={textStyle}
         color={textColor}
         fallback={themeTextColor}

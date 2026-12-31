@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A TCP read task reads the messages that a device sends on a TCP connection and records
@@ -74,9 +74,9 @@ one device behind a gateway.
    crossed out.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. It names the channel
+The Core creates a channel for each field that the task reads. It names the channel
 after the device, the position of the entry, and the field, such as `Analyzer_1_o2`.
-After the task creates the channel, you can rename it in the **Channel** field.
+After the task creates the channel, you can rename it in **Name**.
 
 To read more than one message in an entry, select the entry and click **Add message**.
 
@@ -85,7 +85,8 @@ To read more than one message in an entry, select the entry and click **Add mess
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -127,7 +128,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, tcp } from "@synnaxlabs/client";

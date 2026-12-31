@@ -234,10 +234,12 @@ import {
 } from "react-icons/pi";
 import {
   RiDashboardFill,
+  RiMergeCellsHorizontal,
   RiProgress1Line,
   RiProgress4Line,
   RiProgress8Line,
   RiSettings3Fill,
+  RiSplitCellsHorizontal,
 } from "react-icons/ri";
 import { RxComponentBoolean, RxReset } from "react-icons/rx";
 import {
@@ -712,6 +714,8 @@ export const MoveToMainWindow = wrapSVGIcon(MdOutlineWebAsset, "move-to-main-win
 export const SplitX = wrapSVGIcon(VscSplitHorizontal, "split-x");
 export const SplitY = wrapSVGIcon(VscSplitVertical, "split-y");
 export const AutoFitWidth = wrapSVGIcon(TbArrowAutofitWidth, "auto-fit-width");
+export const MergeCells = wrapSVGIcon(RiMergeCellsHorizontal, "merge-cells");
+export const UnmergeCells = wrapSVGIcon(RiSplitCellsHorizontal, "unmerge-cells");
 export const Commit = wrapSVGIcon(MdCommit, "commit");
 export const Snooze = wrapSVGIcon(IoNotificationsOff, "snooze");
 export const Log = wrapSVGIcon(FaStream, "log");
@@ -958,6 +962,8 @@ const icons = {
   SplitX,
   SplitY,
   AutoFitWidth,
+  MergeCells,
+  UnmergeCells,
   Commit,
   Snooze,
   Log,

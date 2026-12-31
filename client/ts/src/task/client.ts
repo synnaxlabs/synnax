@@ -55,6 +55,15 @@ import {
   type StatusOpener,
 } from "@/task/hold";
 import {
+  changedTasks,
+  type ChangeSourceOptions,
+  changeSourceReq,
+  changeSourceReqZ,
+  type SourceChange,
+  type SourceChanges,
+  sourceChangesZ,
+} from "@/task/source";
+import {
   type ChannelSlot,
   type Command,
   commandZ,
@@ -503,7 +512,13 @@ export interface ClientConfig {
   unary: UnaryClient;
   framer: framer.Client;
   cache: query.Cache;
+  channels: query.Table<channel.Key, channel.Channel>;
   statuses: status.Client;
+  /** Finds the channel of each lookup, in order. Reads each path in the project. */
+  lookUpChannels: (
+    lookups: channel.Lookup[],
+    project?: project.Lookup,
+  ) => Promise<channel.Payload[]>;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
   /** Finds a Driver on another minor than the Core. Without it, none is found. */
@@ -512,10 +527,32 @@ export interface ClientConfig {
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
+/**
+ * @returns each text in the config, which holds the keys of the records that it names.
+ * A number key is unique only within its type, so it is left out.
+ */
+const textsIn = (config: unknown): string[] => {
+  if (typeof config === "string") return [config];
+  if (typeof config !== "object" || config === null) return [];
+  return Object.values(config).flatMap(textsIn);
+};
+
 interface Parsed {
   schema: z.ZodType;
   tasks: WeakMap<Task, Task | undefined>;
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
+}
+
+/**
+ * The last answer of the Core about the channel slots of a task.
+ * @internal
+ */
+export interface ChannelSlots {
+  key: Key;
+  /** The config that the answer is about. */
+  config: unknown;
+  /** The slots by path, with its segments joined as {@link deep.get} takes them. */
+  slots: Record<string, ChannelSlot>;
 }
 
 /**
@@ -532,6 +569,18 @@ export class Client extends query.Retriever<
 > {
   /** The task record table; injected into sibling clients at wiring. */
   readonly store: query.Table<Key, Omit<Task, "status">>;
+  /**
+   * The places in the config of a stored task that hold the key of a channel, or null
+   * when the config does not name its device yet. Each slot carries the name of the
+   * channel that a deploy makes for it, the data type of its channel after the next
+   * deploy, and the data types that its channel can have. The path of a slot is the
+   * path of the {@link set} that changes it. The Core computes the slots. An answer
+   * stays until the next one that has slots, and a delete of the task drops it. An
+   * answer follows the edits of a task that the client holds.
+   * @internal
+   */
+  readonly channelSlots: query.Retrieves<Key, ChannelSlots | null>;
+  private readonly slotAnswers: query.Table<Key, ChannelSlots>;
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
@@ -552,6 +601,12 @@ export class Client extends query.Retriever<
       fetch: async (keys) => await this.fetchThrough(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    // The slots show in forms of the tasks, so a failure names the tasks.
+    const slotAnswers = cache.createTable<Key, ChannelSlots>({ name: store.name });
+    store.subscribe((event) => {
+      if (event.variant === "delete") slotAnswers.evict(event.key);
+    });
+    const encodeAll = actions.createEncodeAll(reduceAll, encode);
     // Every write to a task reaches the client as actions, the config hash included.
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
       store,
@@ -563,7 +618,7 @@ export class Client extends query.Retriever<
         const { next, inverse, targets } = reduceAll(payload, acts);
         return { next: next === payload ? task : this.sugar(next), inverse, targets };
       },
-      encode: (task, action) => encode(task.payload, action),
+      encode: (task, acts) => encodeAll(task.payload, acts),
       createOf: (action) => {
         const created = createOf(action);
         if (created == null) return undefined;
@@ -661,6 +716,15 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.slotAnswers = slotAnswers;
+    this.channelSlots = cache.queries<Key, ChannelSlots | null, Key, ChannelSlots>({
+      name: "channel slots",
+      table: slotAnswers,
+      keyOf: (key) => key,
+      fetch: async (key) => await this.fetchChannelSlots(key),
+      compose: (records) => records[0] ?? null,
+      triggers: [this.createSlotTrigger()],
+    });
     this.dispatcher = dispatcher;
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
@@ -769,6 +833,72 @@ export class Client extends query.Retriever<
     return await this.retrieve(key);
   }
 
+  /**
+   * Changes where channels get their values, or where outputs send them: to another
+   * place on the same device, or on another device of the same type. A channel keeps
+   * its name, its data, and every plot and schematic that shows it. The Core makes all
+   * the changes or none, so channels can take the places of each other. A running
+   * task uses the old source until its next start.
+   *
+   * On another device, a channel joins the task that uses the device. When no task
+   * does, it gets a new task with the same settings, or its task changes its device if
+   * all the channels of the task go there.
+   * @returns the entries that moved, and the tasks that the Core made or emptied.
+   * @throws {NotFoundError} if a channel does not exist.
+   * @throws {MultipleFoundError} if several projects hold a channel at a path, and no
+   * project is given.
+   * @throws {PathError} at `changes.<index>` if an address is in use or does not fit
+   * the channel, or if no device has the name.
+   */
+  async changeSource(
+    changes: SourceChange | SourceChange[],
+    options: ChangeSourceOptions = {},
+  ): Promise<SourceChanges> {
+    const all = array.toArray(changes);
+    const channels = await this.cfg.lookUpChannels(
+      all.map((c) => c.channel),
+      options.project,
+    );
+    const res = await this.cfg.unary.send(
+      "/task/change-source",
+      changeSourceReq(
+        all,
+        channels.map(({ key }) => key),
+        options,
+      ),
+      changeSourceReqZ,
+      sourceChangesZ,
+    );
+    if (options.dryRun === true) return res;
+    await this.store.retrieve(changedTasks(res), { refresh: true });
+    if (options.deploy === true) await this.redeploy(res);
+    return res;
+  }
+
+  /**
+   * Restarts the running tasks that a change of source touches, so that it takes
+   * effect.
+   * @throws if a Driver refuses a stop or a start, or does not answer in time.
+   */
+  async redeploy({
+    stop,
+    deploy,
+  }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
+    // One after the other: a task lets go of a channel before the next one takes it.
+    const commands = [
+      ...stop.map((task) => ({ task, type: "stop" })),
+      ...deploy.map((task) => ({ task, type: "start" })),
+    ];
+    for (const command of commands)
+      throwIfFailed(
+        await this.executeCommandSync({
+          ...command,
+          timeout: COMMAND_DEADLINE,
+          statusDataZ: z.unknown(),
+        }),
+      );
+  }
+
   /** Sends a provision, then reads the stored task into the cache. */
   private async sendProvision<Z extends z.ZodType>(
     req: z.input<Z>,
@@ -782,29 +912,6 @@ export class Client extends query.Retriever<
     );
     await this.store.retrieve([task.key], { refresh: true });
     return task.key;
-  }
-
-  /**
-   * Reads the places in the config of a stored task that hold the key of a channel.
-   * Each slot carries the name of the channel that the next deploy makes for it, and
-   * the data types that its channel can have. The path of a slot is the path of the
-   * {@link set} that changes it. The Core computes the slots at each call.
-   * @returns the slots, or none when the config is not ready to deploy.
-   * @throws {NotFoundError} if no task has the key.
-   */
-  async retrieveChannelSlots(key: Key): Promise<ChannelSlot[]> {
-    const { tasks } = await this.cfg.unary.send(
-      "/task/retrieve",
-      { where: { key: { eq: key } }, includeChannelSlots: true },
-      retrieveRequestZ,
-      retrieveResZ(),
-    );
-    if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
-    const [task] = tasks as Payload[];
-    return (task.channelSlots ?? []).map((slot) => ({
-      ...slot,
-      path: decodePath(task, slot.path),
-    }));
   }
 
   /**
@@ -1263,6 +1370,72 @@ export class Client extends query.Retriever<
     this.store.ingest(task, { since, seq });
     if (task.status != null && !this.holdsLocal(task.key))
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
+  }
+
+  /**
+   * @returns a trigger that reads the channel slots of a task again after each change
+   * that can give a slot another name or data type: to the stored task, to a channel,
+   * which can take or free a name, or to a record that the config names, such as a
+   * device or an ICD.
+   */
+  private createSlotTrigger(): query.Trigger<Key, Key> {
+    const { cache, channels } = this.cfg;
+    const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
+      // The config holds the key of its task, which is the key of each answer too.
+      const namedIn = (config: unknown): ReadonlySet<record.Key> =>
+        new Set(textsIn(config).filter((text) => text !== key));
+      let stored = this.store.get(key);
+      let named = namedIn(stored?.config);
+      const stops = [
+        this.store.subscribe((event) => {
+          const value = event.variant === "set" ? event.value : undefined;
+          // The Core gives the hash, so a config edit counts once the Core stores it.
+          const isSame =
+            value?.configHash === stored?.configHash &&
+            value?.channelGroup === stored?.channelGroup;
+          stored = value;
+          if (isSame || value == null) return;
+          named = namedIn(value.config);
+          onEvent("refetch");
+        }, key),
+        channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        cache.onRecordChange((changed) => {
+          if (named.has(changed)) onEvent("refetch");
+        }),
+      ];
+      // An answer from before the subscription is served with no read, and can be old.
+      if (this.slotAnswers.has(key)) onEvent("refetch");
+      return () => stops.forEach((stop) => stop());
+    };
+    return { attach, version: () => this.store.version() };
+  }
+
+  /** @returns the key when slotAnswers holds an answer after the read. */
+  private async fetchChannelSlots(key: Key): Promise<Key[]> {
+    return await this.slotAnswers.track(async (since) => {
+      const { tasks } = await this.cfg.unary.send(
+        "/task/retrieve",
+        { where: { key: { eq: key } }, includeChannelSlots: true },
+        retrieveRequestZ,
+        retrieveResZ(),
+      );
+      if (tasks.length === 0) throw new NotFoundError(`task ${key} not found`);
+      const [task] = tasks as Payload[];
+      const slots = (task.channelSlots ?? []).map((slot) => {
+        const path = decodePath(task, slot.path);
+        return [path.join(deep.SEPARATOR), { ...slot, path }] as const;
+      });
+      // The answer can come after the task is deleted.
+      if (slots.length > 0 && this.store.status(key) !== "tombstoned")
+        this.slotAnswers.ingest(
+          key,
+          { key, config: task.config, slots: Object.fromEntries(slots) },
+          { since },
+        );
+      return this.slotAnswers.has(key) ? [key] : [];
+    });
   }
 
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {

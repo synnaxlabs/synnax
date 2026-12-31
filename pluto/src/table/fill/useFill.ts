@@ -12,9 +12,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
+import { useSingleDispatch } from "@/table/dispatch";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
 import { describeMissing, findByName } from "@/table/names";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
 
 export interface FillOptions extends Extent {
   /** The cells to repeat. */

@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An Arc automation does not run from top to bottom. Synnax turns the code into a graph,
@@ -197,9 +197,10 @@ A runtime error has no code and no line number. Examples are an integer division
 and an index outside a series.
 
 When a part of the automation has an error, Synnax drops the output of that part for the
-cycle, shows a warning, and keeps running. This is the same on the Core and on a Driver.
-A cycle that uses its whole loop budget stops the automation with **Program ran too
-long**. See [limits](/reference/control/arc/reference/statements#limits).
+cycle, shows a warning, and keeps running. A function whose argument has an error does
+not run in that cycle. This is the same on the Core and on a Driver. A cycle that uses
+its whole loop budget stops the automation with **Program ran too long**. See
+[limits](/reference/control/arc/reference/statements#limits).
 
 A failed `status.set` or `ranges` call also shows a warning.
 

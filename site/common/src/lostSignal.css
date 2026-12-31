@@ -80,7 +80,7 @@
 }
 
 .lost-signal--paused .lost-signal__live {
-    color: var(--site-muted-color);
+    color: var(--pluto-gray-l9);
 }
 
 .lost-signal--paused .lost-signal__live-dot {

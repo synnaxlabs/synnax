@@ -70,10 +70,6 @@ export interface Addition {
   fields: icd.FieldKey[];
 }
 
-/** @returns the key of a record of topic in the read properties of a device. */
-export const sourceKey = (topic: string, recordKey: string): string =>
-  `${topic}#${recordKey}`;
-
 /** @returns the messages of an ICD, by its key. */
 export type MessagesOf = (icdKey: icd.Key) => icd.Message[];
 

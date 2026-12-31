@@ -47,10 +47,12 @@ const (
 )
 
 var (
+	// errConnectionDown is the cause of errNotConnected. errors.Is matches every
+	// temporary error to errNotConnected, but only errNotConnected to
+	// errConnectionDown.
+	errConnectionDown = errors.New("broker is not connected")
 	// errNotConnected is a temporary error: the connection connects again on its own.
-	errNotConnected = errors.Mark(
-		errors.New("broker is not connected"), driver.ErrTemporary,
-	)
+	errNotConnected = errors.Mark(errConnectionDown, driver.ErrTemporary)
 	// errBrokerTimeout is the temporary error of a broker that does not answer an
 	// operation in time.
 	errBrokerTimeout = errors.Mark(
@@ -746,6 +748,11 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 	}
 	token := client.Subscribe(filter, qos, nil)
 	if err := wait(ctx, token, c.operationTimeout); err != nil {
+		// The next connect subscribes to every filter, also when the connection closes
+		// during this subscribe.
+		if ctx.Err() == nil && errors.Is(err, errConnectionDown) {
+			return nil
+		}
 		return err
 	}
 	c.mu.Lock()
@@ -781,14 +788,24 @@ func (a *attachment) publish(
 	return nil
 }
 
-// close removes the attachment and the subscriptions that no other attachment uses.
-// It reports whether the connection has no attachments left.
-func (a *attachment) close() (unused bool) {
+// detach removes the attachment from its connection. It reports whether the connection
+// has no attachments left.
+func (a *attachment) detach() (unused bool) {
+	c := a.conn
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.mu.attachments, a)
+	return len(c.mu.attachments) == 0
+}
+
+// unsubscribe removes the subscriptions that no other attachment uses. The caller does
+// not hold the lifecycle lock, so an edit of the broker can end the session that the
+// unsubscribe waits on.
+func (a *attachment) unsubscribe() {
 	c := a.conn
 	c.subscribing.Lock()
 	defer c.subscribing.Unlock()
 	c.mu.Lock()
-	delete(c.mu.attachments, a)
 	var orphaned []string
 	for filter := range a.filters {
 		sub := c.mu.subs[filter]
@@ -807,23 +824,26 @@ func (a *attachment) close() (unused bool) {
 		}
 	}
 	client := c.mu.client
-	unused = len(c.mu.attachments) == 0
 	c.mu.Unlock()
-	if len(orphaned) > 0 && client != nil && !unused {
-		token := client.Unsubscribe(orphaned...)
-		if err := waitTimeout(token, c.operationTimeout); err != nil {
-			c.ins.L.Warn("failed to unsubscribe", zap.Error(err))
-		}
+	if len(orphaned) == 0 || client == nil {
+		return
 	}
-	return unused
+	err := waitTimeout(client.Unsubscribe(orphaned...), c.operationTimeout)
+	// The next connect subscribes only to the filters that remain.
+	if err != nil && !errors.Is(err, errConnectionDown) {
+		c.ins.L.Warn("failed to unsubscribe", zap.Error(err))
+	}
 }
 
 // subscribeRefused is the lowest return code of a subscription that the broker refused.
 const subscribeRefused = 0x80
 
 // refusedFilters returns the filters that the broker refused in the answer to a
-// completed subscribe token.
+// completed subscribe token of a session.
 func refusedFilters(token paho.Token) set.Set[string] {
+	if d, ok := token.(*requestDelivery); ok {
+		token = d.token
+	}
 	subToken, ok := token.(*paho.SubscribeToken)
 	if !ok {
 		panic(fmt.Sprintf("subscribe token is a %T", token))
@@ -865,17 +885,18 @@ func waitSubscribe(ctx context.Context, token paho.Token, timeout time.Duration)
 
 type session struct {
 	paho.Client
-	// timeout bounds the wait of each publish for the broker.
+	// timeout bounds the wait of each publish, subscribe, and unsubscribe for the
+	// broker.
 	timeout time.Duration
 	lost    chan error
-	// ended closes when the connection drops or close runs.
+	// ended closes when the connection drops or end runs.
 	ended chan struct{}
-	end   func()
-	// over is the token of a publish that the session ended under.
+	// end does not wait for the calls that run in the client. A client that closes
+	// during a call can block it for the write timeout, which would delay a reconnect
+	// or an edit of the broker.
+	end func()
+	// over is the token of a call that the session ended under.
 	over *delivery
-	// calls is read-held for each publish. close write-holds it for good, so close
-	// returns after the last Paho call, and later publishes end at once.
-	calls sync.RWMutex
 }
 
 func newSession(
@@ -909,15 +930,16 @@ func (s *session) Publish(
 	retained bool,
 	payload any,
 ) paho.Token {
-	if !s.calls.TryRLock() {
+	select {
+	case <-s.ended:
 		return s.over
+	default:
 	}
 	var (
 		d      = &delivery{done: make(chan struct{})}
 		queued = make(chan struct{})
 	)
 	go func() {
-		defer s.calls.RUnlock()
 		defer close(d.done)
 		// A drop during this call can block it for the write timeout of the client, or
 		// leave its token incomplete for good.
@@ -942,9 +964,82 @@ func (s *session) Publish(
 	}
 }
 
-func (s *session) close() {
-	s.end()
-	s.calls.Lock()
+// Subscribe implements paho.Client. Its token ends as the token of SubscribeMultiple
+// does.
+func (s *session) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	return s.request([]string{topic}, func() paho.Token {
+		return s.Client.Subscribe(topic, qos, callback)
+	})
+}
+
+// SubscribeMultiple implements paho.Client. Its token ends with errNotConnected when
+// the session ends before the broker answers. A subscribe that the session ends under
+// can run on in the client for the write timeout.
+func (s *session) SubscribeMultiple(
+	filters map[string]byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	return s.request(slices.Collect(maps.Keys(filters)), func() paho.Token {
+		return s.Client.SubscribeMultiple(filters, callback)
+	})
+}
+
+// Unsubscribe implements paho.Client. Its token ends as the token of SubscribeMultiple
+// does.
+func (s *session) Unsubscribe(filters ...string) paho.Token {
+	return s.request(filters, func() paho.Token {
+		return s.Client.Unsubscribe(filters...)
+	})
+}
+
+// request returns a token for call, which subscribes the client to filters or
+// unsubscribes it from them.
+func (s *session) request(filters []string, call func() paho.Token) paho.Token {
+	d := &requestDelivery{done: make(chan struct{})}
+	// The client stays connected after it refuses an invalid filter. It applies the
+	// same check to the filters of an unsubscribe.
+	if err := (&packets.SubscribePacket{Topics: filters}).Validate(); err != nil {
+		d.err = err
+		close(d.done)
+		return d
+	}
+	queued := make(chan struct{})
+	go func() {
+		defer close(d.done)
+		timer := time.NewTimer(s.timeout)
+		defer timer.Stop()
+		token := call()
+		close(queued)
+		select {
+		case <-token.Done():
+			if d.err = token.Error(); d.err == nil {
+				d.token = token
+				return
+			}
+		case <-s.ended:
+			d.err = errNotConnected
+			return
+		case <-timer.C:
+			d.err = errBrokerTimeout
+			return
+		}
+		// The client fails the token of a broken connection before the session ends.
+		select {
+		case <-s.ended:
+			d.err = errNotConnected
+		case <-timer.C:
+		}
+	}()
+	select {
+	case <-queued:
+		return d
+	case <-s.ended:
+		return s.over
+	}
 }
 
 type delivery struct {
@@ -954,6 +1049,13 @@ type delivery struct {
 }
 
 var _ paho.Token = (*delivery)(nil)
+
+// requestDelivery is the token of a subscribe or unsubscribe.
+type requestDelivery struct {
+	// token is the token of the client. It is set only when the broker answered.
+	token paho.Token
+	delivery
+}
 
 // Wait implements paho.Token.
 func (d *delivery) Wait() bool {
@@ -1155,9 +1257,13 @@ func (p *pool) refresh(
 func (p *pool) release(key broker.Key, a *attachment) {
 	conn := a.conn
 	conn.lifecycle.Lock()
-	defer conn.lifecycle.Unlock()
-	if a.close() {
+	unused := a.detach()
+	if unused {
 		p.discard(key, conn)
+	}
+	conn.lifecycle.Unlock()
+	if !unused {
+		a.unsubscribe()
 	}
 }
 
@@ -1260,7 +1366,7 @@ func open(
 	disconnect = func() {
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
-		client.close()
+		client.end()
 	}
 	token := client.Connect()
 	select {

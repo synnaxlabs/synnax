@@ -15,8 +15,10 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -50,6 +52,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
+	// Throttle holds the answers of repeated wrong current passwords.
+	//
+	// [REQUIRED]
+	Throttle *throttle.Throttle
 	// RBAC checks access on the user whose password another caller creates or sets.
 	//
 	// [REQUIRED]
@@ -69,6 +75,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.User = override.Nil(c.User, other.User)
+	c.Throttle = override.Nil(c.Throttle, other.Throttle)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.RootUsername = override.String(c.RootUsername, other.RootUsername)
 	return c
@@ -81,6 +88,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)
 	v.NotNil("user", c.User)
+	v.NotNil("throttle", c.Throttle)
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
@@ -92,6 +100,7 @@ type Service struct {
 	password     *password.Service
 	user         *user.Service
 	access       *rbac.Service
+	throttle     *throttle.Throttle
 	rootUsername string
 }
 
@@ -107,6 +116,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		password:     cfg.Password,
 		user:         cfg.User,
 		access:       cfg.RBAC,
+		throttle:     cfg.Throttle,
 		rootUsername: cfg.RootUsername,
 	}, nil
 }
@@ -123,7 +133,7 @@ type CreateRequest struct {
 // when the password method is off or the subject is not a user, an error wrapping
 // access.ErrDenied when the caller cannot create and update another user,
 // [auth.ErrPasswordExists] when the user already has a password, and [auth.ErrBusy]
-// when too many hashes run at once.
+// when too many hashes run at once and the subject is the caller.
 func (s *Service) PrepareCreate(
 	ctx context.Context,
 	req CreateRequest,
@@ -135,7 +145,9 @@ func (s *Service) PrepareCreate(
 	if err != nil {
 		return password.Hash{}, err
 	}
+	hash := s.password.Hash
 	if caller := apiauth.GetSubject(ctx); subject != caller {
+		hash = s.password.HashQueued
 		// The binder checks the same access when it stores the password. Each hash is
 		// slow, so a denied caller costs none.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -163,7 +175,7 @@ func (s *Service) PrepareCreate(
 	}); err != nil {
 		return password.Hash{}, err
 	}
-	return s.password.Hash(ctx, req.Password)
+	return hash(ctx, req.Password)
 }
 
 func (s *Service) assertNoPassword(
@@ -178,7 +190,7 @@ func (s *Service) assertNoPassword(
 		return err
 	}
 	if exists {
-		return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+		return errors.Wrapf(auth.ErrPasswordExists, "subject %s", subject)
 	}
 	return nil
 }
@@ -206,7 +218,7 @@ func (s *Service) Create(
 		return struct{}{}, err
 	}
 	if !exists {
-		return struct{}{}, errors.Wrapf(query.ErrNotFound, "%s", subject)
+		return struct{}{}, errors.Wrapf(query.ErrNotFound, "subject %s", subject)
 	}
 	if err = s.assertNoPassword(ctx, tx, subject); err != nil {
 		return struct{}{}, err
@@ -243,8 +255,8 @@ type SetResponse struct {
 // another's. It returns [auth.ErrInvalidCredentials] for a wrong current password,
 // access.ErrDenied when the caller cannot update the user, a validation error when the
 // password method is off or the subject is not a user, [auth.ErrBusy] when too many
-// hashes run at once, and an error wrapping query.ErrNotFound when the caller has no
-// password.
+// hashes run at once and the caller sets its own, and an error wrapping
+// query.ErrNotFound when the caller has no password.
 func (s *Service) PrepareSet(
 	ctx context.Context,
 	req SetRequest,
@@ -268,7 +280,7 @@ func (s *Service) PrepareSet(
 		}); err != nil {
 			return password.Hash{}, err
 		}
-		return s.password.Hash(ctx, req.Password)
+		return s.password.HashQueued(ctx, req.Password)
 	}
 	var current password.Password
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -283,7 +295,16 @@ func (s *Service) PrepareSet(
 		Username: current.Username,
 		Password: req.CurrentPassword,
 	}
-	return s.password.HashProven(ctx, proof, req.Password)
+	var hash password.Hash
+	err = s.throttle.Check(
+		freighter.MDFromContext(ctx),
+		current.Username,
+		func() (err error) {
+			hash, err = s.password.HashProven(ctx, proof, req.Password)
+			return err
+		},
+	)
+	return hash, err
 }
 
 // Set stores the password that PrepareSet hashed for the caller or another user, and
@@ -315,10 +336,22 @@ func (s *Service) Set(
 		return SetResponse{}, err
 	}
 	w := s.auth.NewWriter(tx)
-	if err := w.RevokeCredential(ctx, current.Key); err != nil {
+	own := apiauth.GetSession(ctx)
+	replaced := own.Credential == current.Key
+	if replaced {
+		// The caller gets a new session, so its other requests in flight log in again.
+		if err := w.Delete(ctx, own.Key); err != nil {
+			return SetResponse{}, err
+		}
+	}
+	if err := w.RevokeCredential(
+		ctx,
+		auth.EndReasonPasswordChanged,
+		current.Key,
+	); err != nil {
 		return SetResponse{}, err
 	}
-	if apiauth.GetSession(ctx).Credential != current.Key {
+	if !replaced {
 		return SetResponse{}, nil
 	}
 	session, token, err := w.Open(ctx, subject, current.Key)

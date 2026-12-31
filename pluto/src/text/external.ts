@@ -9,6 +9,7 @@
 
 export * from "@/text/Editor";
 export { ColorField, type FieldProps, SizeField, WeightField } from "@/text/Fields";
+export * from "@/text/FormFields";
 export * from "@/text/library";
 export * from "@/text/LookFields";
 export * from "@/text/Picker";

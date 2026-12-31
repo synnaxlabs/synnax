@@ -68,6 +68,27 @@ std::pair<std::unique_ptr<Loop>, x::errors::Error> create_and_start(
     return create_and_start(create_config(mode, interval));
 }
 
+/// @brief a thread that waits once on a loop and records that the wait returned.
+class Waiter {
+public:
+    /// @brief true once the wait has returned.
+    std::atomic<bool> woke_up = false;
+
+    /// @brief starts a thread that waits once on loop.
+    explicit Waiter(Loop &loop):
+        thread([this, &loop] {
+            loop.wait(this->breaker);
+            this->woke_up = true;
+        }) {}
+
+    /// @brief blocks until the wait has returned.
+    void join() { this->thread.join(); }
+
+private:
+    x::breaker::Breaker breaker;
+    std::thread thread;
+};
+
 /// @brief Test timing constants.
 namespace test_timing {
 /// @brief Time to wait for a thread to start waiting before signaling.
@@ -147,20 +168,14 @@ TEST(LoopTest, CreateAndDestroy) {
 TEST(LoopTest, Wake_EventDriven) {
     const auto loop = ASSERT_NIL_P(create_and_start(ExecutionMode::EVENT_DRIVEN));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
 
     loop->wake();
 
     waiter.join();
-    ASSERT_TRUE(woke_up.load());
+    ASSERT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Test that Loop wakes up on timer expiration.
@@ -264,19 +279,13 @@ TEST(LoopTest, HybridMode) {
 
     const auto loop = ASSERT_NIL_P(create_and_start(config));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for((10 * x::telem::MICROSECOND).chrono());
     loop->wake();
 
     waiter.join();
-    ASSERT_TRUE(woke_up.load());
+    ASSERT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Test multiple create/destroy cycles.
@@ -486,21 +495,15 @@ TEST(WatchTest, WatchWakesWait_NotifierSignaled) {
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
-    EXPECT_FALSE(woke_up.load());
+    EXPECT_FALSE(waiter.woke_up.load());
 
     notifier->signal();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Both wake() and watched notifier should wake wait().
@@ -631,19 +634,13 @@ TEST(WatchTest, WatchSameNotifierTwice_StillWakes) {
     ASSERT_TRUE(loop->watch(*notifier));
     ASSERT_TRUE(loop->watch(*notifier));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
     notifier->signal();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
 }
 
 /// @brief Simulates runtime restart: watch, use, then watch again on same notifier.
@@ -760,22 +757,16 @@ TEST(BreakerCancellationTest, EventDriven_ReturnsWithinTimeout) {
 TEST(WakeTest, Wake_UnblocksWait) {
     const auto loop = ASSERT_NIL_P(create_and_start(ExecutionMode::EVENT_DRIVEN));
 
-    std::atomic<bool> woke_up{false};
-    x::breaker::Breaker breaker;
-
-    std::thread waiter([&]() {
-        loop->wait(breaker);
-        woke_up.store(true);
-    });
+    Waiter waiter(*loop);
 
     std::this_thread::sleep_for(test_timing::THREAD_STARTUP.chrono());
-    EXPECT_FALSE(woke_up.load());
+    EXPECT_FALSE(waiter.woke_up.load());
 
     const auto sw = x::telem::Stopwatch();
     loop->wake();
     waiter.join();
 
-    EXPECT_TRUE(woke_up.load());
+    EXPECT_TRUE(waiter.woke_up.load());
     EXPECT_LE(sw.elapsed(), test_timing::THREAD_STARTUP);
 }
 

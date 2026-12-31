@@ -9,6 +9,7 @@
 
 import { type dimensions, direction, type xy } from "@synnaxlabs/x";
 
+import { CSS } from "@/css";
 import { offsetOf, type Sizes } from "@/table/sizing";
 
 /** The first columns (x) and rows (y) of a table, which stay in view. */
@@ -58,11 +59,20 @@ export const staysOf = ({ count }: Frozen, at: xy.XY): Stays => ({
   y: at.y < count.y,
 });
 
+/** The level at which the cells of a part draw. */
+export const LEVEL = CSS.variable("table-level");
+
+/**
+ * @returns the level of the cells of a part. Their lines, and the content of a merged
+ * cell, are one level up. What hides the cells that scroll under them is one down.
+ */
+export const levelOf = ({ x, y }: Stays): number => 3 * Number(x) + 6 * Number(y);
+
 /** @returns the parts of a table, from the back to the front. The first one scrolls. */
 export const partsOf = ({ count: { x, y } }: Frozen): Stays[] => [
   { x: false, y: false },
-  ...(y > 0 ? [{ x: false, y: true }] : []),
   ...(x > 0 ? [{ x: true, y: false }] : []),
+  ...(y > 0 ? [{ x: false, y: true }] : []),
   ...(x > 0 && y > 0 ? [{ x: true, y: true }] : []),
 ];
 

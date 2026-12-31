@@ -125,17 +125,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_ethercat_typed_slaves",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var devices []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "ethercat"), nil
-					})),
-				&devices,
-			).Exec(ctx, tx); err != nil {
+			devices, err := cfg.Legacy.RetrieveMake(ctx, tx, "ethercat")
+			if err != nil {
 				return err
 			}
 			var renames device.Renames
@@ -145,7 +136,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			for _, d := range devices {
 				var r legacyRow
 				if err := device.Decode(d, &r.props); err != nil {
-					if err = m.drop(ctx, d, err.Error()); err != nil {
+					if err = m.drop(ctx, d, err); err != nil {
 						return err
 					}
 					continue
@@ -184,7 +175,7 @@ type move struct {
 }
 
 // drop drops d and deletes it from the legacy table.
-func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+func (m move) drop(ctx context.Context, d device.Device, reason error) error {
 	if err := device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason); err != nil {
 		return err
 	}
@@ -213,7 +204,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err); err != nil {
 				return err
 			}
 		}
@@ -350,7 +341,7 @@ func (m move) slave(
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.drop(ctx, r.Device, err.Error())
+		return false, m.drop(ctx, r.Device, err)
 	}
 	m.renames.Add(next.ResourceID(), r.Name, next.Name)
 	r.Name = next.Name

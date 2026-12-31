@@ -25,6 +25,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -35,6 +37,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -853,6 +857,24 @@ var _ = Describe("Hash slots", func() {
 			auth.ErrBusy,
 		),
 		Entry(
+			"with the context error for a queued hash when the context ends",
+			func(ctx context.Context) error {
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				_, err := svc.HashQueued(cancelled, "the-new-password")
+				return err
+			},
+			context.Canceled,
+		),
+		Entry(
+			"with the limit for a queued hash of a password that breaks it",
+			func(ctx context.Context) error {
+				_, err := svc.HashQueued(ctx, "short")
+				return err
+			},
+			validate.ErrValidation,
+		),
+		Entry(
 			"with the limit for a new password that breaks it",
 			func(ctx context.Context) error {
 				_, err := svc.Hash(ctx, "short")
@@ -940,6 +962,101 @@ var _ = Describe("Default hash slots", func() {
 		close(blocking.release)
 		for range slots {
 			Eventually(results).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+		}
+	})
+})
+
+// waitingContext reports to waits each time a call starts to wait on it.
+type waitingContext struct {
+	context.Context
+	waits chan struct{}
+}
+
+func (c waitingContext) Done() <-chan struct{} {
+	c.waits <- struct{}{}
+	return c.Context.Done()
+}
+
+var _ = Describe("Queued hashes", func() {
+	var (
+		blocking blockingAEAD
+		svc      *password.Service
+		name     string
+		logins   chan error
+		hashes   chan error
+	)
+	login := func(ctx context.Context) {
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.Authenticate(ctx, proof(name, "synnax-password"))
+			logins <- err
+		}()
+	}
+	open := func(ctx context.Context, wait time.Duration) {
+		GinkgoHelper()
+		blocking = blockingAEAD{
+			AEAD:    aead,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			Cipher:              blocking,
+			DB:                  db,
+			WeakHashes:          new(true),
+			MaxConcurrentHashes: 1,
+			HashWait:            wait,
+		}))
+		name = uuid.New().String()
+		alice := subject()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
+		})).To(Succeed())
+		logins, hashes = make(chan error, 2), make(chan error, 20)
+	}
+	hashAll := func(ctx context.Context) {
+		for range cap(hashes) {
+			go func() {
+				defer GinkgoRecover()
+				_, err := svc.HashQueued(ctx, "the-new-password")
+				hashes <- err
+			}()
+		}
+	}
+	It("Should wait longer than a login does", func(ctx SpecContext) {
+		open(ctx, time.Millisecond)
+		login(ctx)
+		Eventually(blocking.entered).Should(Receive())
+		hashAll(ctx)
+		login(ctx)
+		Eventually(logins).Should(Receive(MatchError(auth.ErrBusy)))
+		Expect(hashes).To(BeEmpty())
+		close(blocking.release)
+		Eventually(logins).Should(Receive(BeNil()))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
+	})
+	It("Should let a login pass the hashes that wait", func(ctx SpecContext) {
+		open(ctx, time.Hour)
+		login(ctx)
+		Eventually(blocking.entered).Should(Receive())
+		waiting := waitingContext{Context: ctx, waits: make(chan struct{}, 100)}
+		hashAll(waiting)
+		// The first hash waits for its turn and then for the slot.
+		for range cap(hashes) + 1 {
+			Eventually(waiting.waits).Should(Receive())
+		}
+		login(waiting)
+		Eventually(waiting.waits).Should(Receive())
+		blocking.release <- struct{}{}
+		Eventually(logins).Should(Receive(BeNil()))
+		Eventually(blocking.entered).Should(Receive())
+		Expect(len(hashes)).To(BeNumerically("<=", 1))
+		close(blocking.release)
+		Eventually(logins).Should(Receive(BeNil()))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
 		}
 	})
 })
@@ -1119,13 +1236,19 @@ var _ = Describe("Hash upgrade", func() {
 })
 
 var _ = Describe("Service with FIPS", func() {
-	var svc *password.Service
+	var (
+		svc  *password.Service
+		logs *observer.ObservedLogs
+	)
 	BeforeEach(func(ctx SpecContext) {
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:     aead,
-			DB:         db,
-			FIPS:       new(true),
-			WeakHashes: new(true),
+			Instrumentation: ins,
+			Cipher:          aead,
+			DB:              db,
+			FIPS:            new(true),
+			WeakHashes:      new(true),
 		}))
 	})
 	It("Should hash new passwords with PBKDF2 and HMAC-SHA-512", func(ctx SpecContext) {
@@ -1173,23 +1296,33 @@ var _ = Describe("Service with FIPS", func() {
 			Expect(storedHash(ctx, svc, alice)).To(Equal(old))
 		})
 	})
-	It("Should refuse a bcrypt hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
-		createHash(ctx, db, subject(), name, hash)
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
-	It("Should refuse an Argon2id hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		createHash(ctx, db, subject(), name, argon2idHash(8, 1))
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
+	DescribeTable("Should refuse an old hash as it refuses an unknown username",
+		func(ctx SpecContext, stored func() []byte) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, stored())
+			// The text and not only the kind of the error must be the same.
+			same := SatisfyAll(
+				MatchError(auth.ErrInvalidCredentials),
+				MatchError(auth.ErrInvalidCredentials.Error()),
+			)
+			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().To(same)
+			Expect(logs.Len()).To(BeZero())
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(same)
+			Expect(logs.All()).To(ConsistOf(SatisfyAll(
+				HaveField("Message", ContainSubstring("FIPS mode does not accept")),
+				WithTransform(
+					observer.LoggedEntry.ContextMap,
+					HaveKeyWithValue("username", name),
+				),
+			)))
+		},
+		Entry("bcrypt", func() []byte {
+			return MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+		}),
+		Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+	)
 })
 
 var _ = Describe("Hash encryption", func() {

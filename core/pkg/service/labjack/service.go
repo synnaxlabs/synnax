@@ -210,9 +210,14 @@ func (s *Service) readServiceConfig(
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: &config.Placement[*ReadConfig]{
+			Place:        placer{svc: s}.read,
+			Sharing:      config.SharedAcrossTasks,
+			SameTerminal: placer{svc: s}.sameTerminal,
+		},
 		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_read",
@@ -237,8 +242,8 @@ func (s *Service) readServiceConfig(
 			func(c *ReadConfig) *device.Key { return c.Device },
 			scaledInputs,
 		),
-		CheckReferences: s.scales.CheckReferences(scaledInputs),
-		HashedTables:    hashedTables(),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledInputs),
+		HashedTables: hashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -252,6 +257,7 @@ func (s *Service) readServiceConfig(
 			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
 		},
 		ValidateEntry: validateRead,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 
@@ -337,9 +343,14 @@ func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: &config.Placement[*WriteConfig]{
+			Place:        placer{svc: s}.write,
+			Sharing:      config.NotShared,
+			SameTerminal: placer{svc: s}.sameTerminal,
+		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_write",
@@ -358,8 +369,8 @@ func (s *Service) writeServiceConfig(
 			func(c *WriteConfig) *device.Key { return c.Device },
 			scaledOutputs,
 		),
-		CheckReferences: s.scales.CheckReferences(scaledOutputs),
-		HashedTables:    hashedTables(),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledOutputs),
+		HashedTables: hashedTables(),
 		ImportEntry: taskversions.ImportReplaced(
 			cfg.Status, cfg.Instrumentation,
 			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },

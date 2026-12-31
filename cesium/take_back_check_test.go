@@ -69,14 +69,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 	Describe("History", func() {
 		// frame holds the samples at seconds, each with its second as its value.
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				values[i] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			})
+			return secondsFrame(keys, seconds...)
 		}
 		values := func(ctx context.Context) []int64 {
 			GinkgoHelper()

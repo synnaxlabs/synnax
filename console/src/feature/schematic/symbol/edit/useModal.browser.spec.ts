@@ -11,7 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color } from "@synnaxlabs/x";
@@ -30,7 +30,6 @@ import {
   getListItem,
   getListOf,
   getOverlayHandles,
-  getPaintDialog,
   getPaintHex,
   getPreviewHitBoxes,
   getPreviewShape,
@@ -67,6 +66,7 @@ import {
   interceptFilePicker,
   openContextMenu,
   openSubmenu,
+  pickOption,
   queryIcon,
 } from "@/testutil";
 
@@ -175,17 +175,17 @@ const percent = (zoom: number): string => `${Math.round(zoom * 100)}%`;
 const ZOOM_STEP = 1.2;
 
 const findNameInput = (): HTMLInputElement =>
-  screen.getByPlaceholderText<HTMLInputElement>("Symbol name");
+  screen.getByLabelText<HTMLInputElement>("Symbol name");
 
 // expectWhole waits for the inspector of the whole drawing.
 const expectWhole = async (): Promise<void> => {
-  await screen.findByPlaceholderText("Symbol name");
+  await screen.findByLabelText("Symbol name");
 };
 
 // expectPart waits for the inspector of the part with name.
 const expectPart = async (name: string): Promise<void> =>
   await waitFor(() =>
-    expect(screen.getByPlaceholderText<HTMLInputElement>("Part name").value).toBe(name),
+    expect(screen.getByLabelText<HTMLInputElement>("Part name").value).toBe(name),
   );
 
 // expectHeading waits for the inspector of a state, command, handle, or selection.
@@ -271,7 +271,7 @@ const getPaint = (label: string): HTMLElement =>
 // openPaint opens the paint of label, and returns its dialog.
 const openPaint = async (label: string) => {
   fireEvent.click(getPaint(label));
-  return within(await waitFor(getPaintDialog));
+  return within(await screen.findByRole("dialog", { name: `Options for ${label}` }));
 };
 
 const getCheckbox = (label: string): HTMLInputElement =>
@@ -281,7 +281,8 @@ const getCheckbox = (label: string): HTMLInputElement =>
 // the item of name.
 const findPartAction = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(within(getInspector()).getByRole("button", { name: "More" }));
-  return await screen.findByRole("menuitem", { name });
+  const menu = await screen.findByRole("dialog", { name: "Part actions" });
+  return await within(menu).findByRole("menuitem", { name });
 };
 
 describe("Schematic.Symbol.Edit.useModal", () => {
@@ -765,6 +766,49 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       return { symbol, handle };
     };
 
+    // getInspectorBody returns the part of the inspector that scrolls.
+    const getInspectorBody = () => {
+      const box = getInspectorSection("Look").closest<HTMLElement>(
+        ".console-symbol-inspector__body",
+      );
+      assertDefined(box, "the section is in no inspector body");
+      return box;
+    };
+
+    // scrollToEnd scrolls box down, and fails when its content fits.
+    const scrollToEnd = (box: HTMLElement) => {
+      box.scrollTop = box.scrollHeight;
+      expect(box.scrollTop).toBeGreaterThan(0);
+    };
+
+    it("should scroll the fields of the inspector under a header that holds still", async () => {
+      await openEditModal();
+      const line = getInspectorSection("Look");
+      const box = getInspectorBody();
+      const name = within(getInspector()).getByDisplayValue("Part 1");
+      const { top } = name.getBoundingClientRect();
+      const { fits, scrolls } = scrollGaps(line, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
+      scrollToEnd(box);
+      expect(name.getBoundingClientRect().top).toBe(top);
+    });
+
+    it("should show the fields from the top when another part is selected", async () => {
+      await openEditModal();
+      addItem("part");
+      await keepNewName();
+      await expectPart("Part 2");
+      // Too short for the fields of either part.
+      getInspector().style.height = "200px";
+      scrollToEnd(getInspectorBody());
+      await selectTreeItem("Part 1");
+      await expectPart("Part 1");
+      expect(getInspectorBody().scrollTop).toBe(0);
+      // The fields of this part scroll too, so 0 is not for lack of room.
+      scrollToEnd(getInspectorBody());
+    });
+
     const retrieveStoredCommands = async (key: schematic.Key) =>
       (await createTestClient().schematics.retrieve(key)).nodes.map(({ config }) =>
         config.variant === "symbol" ? config.commands : undefined,
@@ -871,6 +915,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           value: { type: "fixed", value: color.construct("#ff0000") },
         });
       });
+    });
+
+    it("offers a global symbol no color of a project", async () => {
+      const project = await client.projects.create({ name: uniqueName("project") });
+      const [shared, owned] = await client.colors.create([
+        { name: uniqueName("color"), light: "#00FF00" },
+        { name: uniqueName("color"), light: "#0000FF", project: project.key },
+      ]);
+      await openEditModal();
+      const paint = await openPaint("Stroke");
+      fireEvent.click(paint.getByRole("menuitem", { name: "Color" }));
+      fireEvent.click(await paint.findByText("Library"));
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: owned.name })).toBeNull();
     });
 
     it("bands a stroke in the theme of the preview", async () => {
@@ -1008,9 +1066,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     };
 
     const expectClosed = async (): Promise<void> => {
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Symbol name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Symbol name")).toBeNull());
       expect(screen.queryByText("Discard unsaved edits?")).toBeNull();
     };
 
@@ -1091,9 +1147,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(findNameInput().value).toBe(renamed);
       closeEditor();
       fireEvent.click(await waitFor(() => findButton("Discard")));
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Symbol name")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText("Symbol name")).toBeNull());
       expect((await retrieveStored(symbol.key)).name).toBe(symbol.name);
     });
 
@@ -2020,11 +2074,8 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         states: [{ ...createState(), key: "fault", name: "Fault" }],
       });
       await selectData("Fault");
-      const options = await openSelect("Enumeration", getInspector());
-      fireEvent.change(screen.getByPlaceholderText("Search enumerations..."), {
-        target: { value: enumeration.name },
-      });
-      fireEvent.click(await options.findByRole("option", { name: enumeration.name }));
+      await openSelect("Enumeration", getInspector());
+      await pickOption(enumeration.name, "Search enumerations...");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
         expect((await retrieveStored(symbol.key)).data.states).toEqual([
@@ -2371,7 +2422,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await awaitTextEditingElement();
       const inspector = within(getInspector());
       expect(inspector.queryByRole("heading", { name: "Command 1" })).toBeNull();
-      expect(inspector.getByPlaceholderText("Symbol name")).toBeDefined();
+      expect(inspector.getByLabelText("Symbol name")).toBeDefined();
     });
 
     it("starts a fixed value at the default of a new state", async () => {
@@ -2911,6 +2962,18 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#b");
       expect(await expectHeading("B")).toBeDefined();
       expect(within(getInspector()).getByText("In no part")).toBeDefined();
+    });
+
+    it("should keep the place of the actions on a shape when they start to scroll", async () => {
+      await openDrawing(TWO_RECTS);
+      await clickShape("#b");
+      await expectHeading("B");
+      const [item] = within(getInspector()).getAllByRole("menuitem");
+      const box = item.closest<HTMLElement>(".console-symbol-inspector__actions");
+      assertDefined(box, "the item is in no list of actions");
+      const { fits, scrolls } = scrollGaps(item, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
     });
 
     it("selects the part of a shape clicked with the whole drawing selected", async () => {

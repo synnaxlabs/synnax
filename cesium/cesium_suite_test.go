@@ -10,7 +10,9 @@
 package cesium_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path"
@@ -340,6 +342,24 @@ func logSync(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpSync && strings.HasSuffix(c.Path, ".log")
 }
 
+// logWriteOf returns a Match for a write to a log file that holds marker.
+func logWriteOf(marker []byte) fstestutil.Match {
+	return func(c *fstestutil.Call) bool {
+		return logWrite(c) && bytes.Contains(c.Data, marker)
+	}
+}
+
+// tombstoneWrite returns a Match for the log write of a Tombstone of tr.
+func tombstoneWrite(tr telem.TimeRange) fstestutil.Match {
+	start := binary.LittleEndian.AppendUint64(nil, uint64(tr.Start))
+	return logWriteOf(binary.LittleEndian.AppendUint64(start, uint64(tr.End)))
+}
+
+// segmentRead matches a read of a segment file.
+func segmentRead(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpReadAt && strings.HasSuffix(c.Path, ".seg")
+}
+
 // segmentRemove matches a remove of a segment file.
 func segmentRemove(c *fstestutil.Call) bool {
 	return c.Op == fstestutil.OpRemove && strings.HasSuffix(c.Path, ".seg")
@@ -349,6 +369,15 @@ func segmentRemove(c *fstestutil.Call) bool {
 func removeOf(name string) fstestutil.Match {
 	return func(c *fstestutil.Call) bool {
 		return c.Op == fstestutil.OpRemove && c.Path == name
+	}
+}
+
+// removesIn returns a Match for a remove of the directory of key or of a file below it.
+func removesIn(key cesium.ChannelKey) fstestutil.Match {
+	dir := channelKeyToPath(key)
+	return func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpRemove &&
+			(c.Path == dir || strings.HasPrefix(c.Path, dir+"/"))
 	}
 }
 
@@ -406,6 +435,31 @@ func failNext(disk *fstestutil.Interceptor, match fstestutil.Match, err error) {
 	})
 }
 
+// errSyncRefused is the error of a sync that refuseSync refuses.
+var errSyncRefused = errors.New("sync refused")
+
+// refuseSync makes disk refuse the first sync of the directory dir after each removal
+// of target.
+func refuseSync(disk *fstestutil.Interceptor, dir, target string) {
+	GinkgoHelper()
+	var removed atomic.Bool
+	disk.Add(removeOf(target), func(_ *fstestutil.Call, next func() error) error {
+		err := next()
+		if err == nil {
+			removed.Store(true)
+		}
+		return err
+	})
+	disk.Add(func(c *fstestutil.Call) bool {
+		return c.Op == fstestutil.OpSyncDir && c.Path == dir && removed.Load()
+	}, func(_ *fstestutil.Call, next func() error) error {
+		if removed.Swap(false) {
+			return errSyncRefused
+		}
+		return next()
+	})
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
 // listDir returns the files in dir of fs. A missing dir has none: a DB removes the
@@ -446,3 +500,16 @@ func TestCesium(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// dirNames returns the names in dir, or nil when dir does not exist.
+func dirNames(fsys fs.FS, dir string) ([]string, error) {
+	infos, err := fsys.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	names := make([]string, 0, len(infos))
+	for _, info := range infos {
+		names = append(names, info.Name())
+	}
+	return names, err
+}

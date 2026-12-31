@@ -16,7 +16,6 @@ import {
   location,
   notation,
   type scale,
-  text,
   type TimeSpan,
   TimeStamp,
   xy,
@@ -25,12 +24,14 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
+import { text } from "@/text/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { sparkline } from "@/vis/sparkline/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
+import { unitsLook } from "@/vis/value/aether/sizes";
 
 const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 // How far left of the digits the negative sign draws, as a multiple of the font height.
@@ -56,8 +57,8 @@ const valueState = live.stateZ.extend({
   stalenessColor: color.colorZ.optional(),
   box: box.box,
   telem: telem.numberSourceSpecZ,
-  level: text.levelZ.default("p"),
-  color: color.colorZ.optional(),
+  // look is how the number draws. With no color, it takes one that reads on the fill.
+  look: text.lookZ.default(text.UNLOADED),
   // fill is the color that the host draws behind the text. Absent, the text draws on
   // the theme's background.
   fill: color.colorZ.optional(),
@@ -93,14 +94,22 @@ const valueState = live.stateZ.extend({
       width: z.number().optional(),
       // range is where the number stays, when it is known.
       range: bounds.boundsZ<number>().optional(),
+      // units is the text after the number until a sample says its unit.
       units: z.string().default(""),
+      // optional draws the group only when unitsRequired is true.
+      optional: z.boolean().default(false),
     })
     .optional(),
-  // sparkline draws the recent samples of the value beside it or behind it. It takes no
-  // group.
+  // sparkline draws the recent samples of the value beside it or behind it.
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
+  // units is the text that belongs after the number, as the last sample says it. Absent
+  // before a sample arrives.
+  units: z.string().optional(),
+  // unitsRequired is true when the number is not in the unit of its channel, so a host
+  // with little room still shows the units.
+  unitsRequired: z.boolean().default(false),
   // missing reports why the sparkline has no line after its read: the channel has no
   // samples, or it has only NaN.
   missing: missingZ.optional(),
@@ -114,6 +123,8 @@ type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
 interface Group {
   text: string;
   x: number;
+  /** The width that the number, its units, and the space around them take. */
+  room: number;
   /** The width of the host, which grows past the one it has to hold the group. */
   groupWidth: number;
   /** The part of the host left of the units. */
@@ -121,8 +132,6 @@ interface Group {
 }
 
 const PASSES = [render.UPPER_2D];
-
-const UNITS_WEIGHT = 400;
 
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
@@ -238,6 +247,8 @@ interface Layout extends render.BoxedLayout {
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
+  units?: string;
+  unitsRequired: boolean;
   /** Why the sparkline has no line. Undefined while it has one, or is absent. */
   missing?: Missing;
   /** The width at the right of the sparkline that its marks take. */
@@ -269,6 +280,8 @@ interface InternalState {
   // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
+  // The units that unitsWidth measures. Undefined before the first group.
+  units?: string;
   unitsWidth: number;
   // A text as wide as a group with no width holds.
   widest: string;
@@ -304,12 +317,10 @@ export class Value
       },
     });
     i.textColor = this.pickTextColor();
-    i.fontString = theme.fontString(i.live.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
     const { group } = this.state;
-    i.unitsWidth = this.measureUnits(group?.units ?? "");
+    i.unitsWidth = this.measureUnits(i.units ?? "");
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
@@ -352,8 +363,7 @@ export class Value
   }
 
   private get fontHeight(): number {
-    const { theme } = this.internal.live;
-    return theme.typography[this.state.level].size * theme.sizes.base;
+    return this.state.look.size;
   }
 
   private get textColor(): color.Color {
@@ -373,7 +383,10 @@ export class Value
   private pickTextColor(): color.Color {
     const { theme: t } = this.internal.live;
     const { l0, l11 } = t.colors.gray;
-    const { fill = color.TRANSPARENT, color: c } = this.state;
+    const {
+      fill = color.TRANSPARENT,
+      look: { color: c },
+    } = this.state;
     if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
@@ -394,9 +407,18 @@ export class Value
   private measureUnits(units: string): number {
     if (units.length === 0) return 0;
     const { renderCtx, theme: t } = this.internal.live;
-    const level = text.downLevel(this.state.level);
-    const font = theme.fontString(t, { level, weight: UNITS_WEIGHT });
+    const font = theme.fontString(t, unitsLook(this.state.look.size));
     return renderCtx.text.width(units, font) + t.sizes.base;
+  }
+
+  // changeUnits also drops the room of recent numbers, which were in the last units.
+  private changeUnits(units: string): void {
+    const { internal: i } = this;
+    if (units === i.units) return;
+    i.units = units;
+    i.unitsWidth = this.measureUnits(units);
+    i.recentWhole = new RecentWidth();
+    i.recentExponent = new RecentWidth();
   }
 
   private get groupEdge(): number {
@@ -457,20 +479,22 @@ export class Value
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
     if (width != null && !empty) {
-      const room = total - edges - unitsWidth;
-      for (let p = this.state.precision - 1; p >= 0 && slot.width > room; p--) {
+      const most = total - edges - unitsWidth;
+      for (let p = this.state.precision - 1; p >= 0 && slot.width > most; p--) {
         text = this.format(value, p);
         slot = this.slot(unsigned(text), now);
       }
     }
     const content = slot.width + unitsWidth;
-    const groupWidth = Math.max(total, Math.ceil(content + edges));
+    const room = Math.ceil(content + edges);
+    const groupWidth = Math.max(total, room);
     let start = Math.max(edge, (total - content) / 2);
     if (x === "left") start = side;
     else if (x === "right") start = groupWidth - content - side;
     return {
       text,
       x: start + slot.lead,
+      room,
       groupWidth,
       width: unitsWidth > 0 ? Math.ceil(start + slot.width) : groupWidth,
     };
@@ -487,10 +511,13 @@ export class Value
     const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
-    const value = source.value().data;
+    const { data: value, unit: units, converted, mismatched } = source.value();
+    const unitsRequired = converted === true || mismatched === true;
+    const grouped = groupState != null && (!groupState.optional || unitsRequired);
+    if (grouped) this.changeUnits(units ?? groupState.units);
     const empty = Number.isNaN(value);
     let text = empty ? this.state.placeholder : this.format(value);
-    const group = groupState == null ? null : this.layoutGroup(groupState, value, text);
+    const group = grouped ? this.layoutGroup(groupState, value, text) : null;
     if (group != null) ({ text } = group);
     const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);
@@ -526,7 +553,7 @@ export class Value
       : null;
     const plot = this.internal.sparkline?.layout({
       box: box.construct(topLeft, box.width(b), box.height(b) - footer),
-      number: { width, height: fontHeight + base * 2 },
+      number: { width: group?.room ?? width, height: fontHeight + base * 2 },
       location,
       precision: this.state.precision,
       notation: this.state.notation,
@@ -546,6 +573,8 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
+      units,
+      unitsRequired,
       missing: this.missing,
       gutter: plot?.gutter ?? 0,
     };
@@ -615,15 +644,25 @@ export class Value
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     this.internal.live.continueFade();
-    const { width, groupWidth, missing, gutter } = layout;
+    const { width, groupWidth, units, unitsRequired, missing, gutter } = layout;
     const { state } = this;
     if (
       width === state.width &&
       groupWidth === state.groupWidth &&
+      units === state.units &&
+      unitsRequired === state.unitsRequired &&
       missing === state.missing &&
       gutter === state.gutter
     )
       return;
-    this.setState((p) => ({ ...p, width, groupWidth, missing, gutter }));
+    this.setState((p) => ({
+      ...p,
+      width,
+      groupWidth,
+      units,
+      unitsRequired,
+      missing,
+      gutter,
+    }));
   }
 }

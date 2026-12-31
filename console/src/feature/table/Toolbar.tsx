@@ -18,9 +18,9 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Color, Panel as PPanel, Properties, Table } from "@synnaxlabs/pluto";
+import { Color, Panel as PPanel, Project, Properties, Table } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { Category } from "@/feature/table/category";
 import { Cells } from "@/feature/table/Cells";
@@ -52,7 +52,9 @@ const Internal = (): ReactElement => {
   const name = Table.useName();
   const { editing } = useView();
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
-  const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
+  const cellsByKey = Table.useCells({
+    cellKeys: Table.Merge.useShown({ cellKeys: selectedCellKeys }),
+  });
   const liveCellCount = cellsByKey.size;
   const singleSelectedKey =
     liveCellCount === 1 ? (cellsByKey.keys().next().value ?? null) : null;
@@ -130,6 +132,7 @@ const Internal = (): ReactElement => {
                 <CellForm
                   key={`${singleSelectedKey}:${variant}`}
                   cellKey={singleSelectedKey}
+                  selected={selectedCellKeys}
                 />
               ) : (
                 <MultiCellForm cellKeys={selectedCellKeys} />
@@ -146,13 +149,20 @@ const Internal = (): ReactElement => {
   );
 };
 
+/** Gives the fields of the cells what they read from the table. */
+const Providers = ({ children }: PropsWithChildren): ReactElement => (
+  <Project.DocumentProvider value={Table.useProject()}>
+    <Enumeration.CreatePromptProvider>{children}</Enumeration.CreatePromptProvider>
+  </Project.DocumentProvider>
+);
+
 export const Toolbar: Panel.Toolbar = () => {
   const { key } = PPanel.useTabResource();
   return (
     <Table.Suspended tableKey={key}>
-      <Enumeration.CreatePromptProvider>
+      <Providers>
         <Internal />
-      </Enumeration.CreatePromptProvider>
+      </Providers>
     </Table.Suspended>
   );
 };
@@ -174,9 +184,11 @@ const usePropertiesTab = (): Properties.SelectionProps => {
 
 interface CellFormProps {
   cellKey: string;
+  /** The keys of the cell, and of the cells that it is merged with. */
+  selected: string[];
 }
 
-const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
+const CellForm = ({ cellKey, selected }: CellFormProps): ReactElement => {
   const tabProps = usePropertiesTab();
   const { form } = Table.useCellForm({ cellKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
@@ -191,8 +203,8 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
         fill={resolve(format?.fillColor)}
         fillField={<FillField cellKeys={cellKeys} />}
         alignField={<AlignField cellKeys={cellKeys} />}
-        bordersSection={<BordersSection cellKeys={cellKeys} />}
-        sizeSection={<SizeSection cellKeys={cellKeys} />}
+        bordersSection={<BordersSection cellKeys={selected} />}
+        sizeSection={<SizeSection cellKeys={selected} />}
       />
     </Form.Form>
   );
@@ -224,7 +236,9 @@ interface MultiCellFormProps {
 }
 
 const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
-  const cellsByKey = Table.useCells({ cellKeys });
+  const merges = Table.Merge.use();
+  const shown = Table.Merge.shownOf(merges, cellKeys);
+  const cellsByKey = Table.useCells({ cellKeys: shown });
   const tabProps = usePropertiesTab();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
@@ -254,7 +268,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
   const handleColors = (refs: MultiEdit.ColorRef[], value: color.Ref): void => {
-    const actions = setColors(formats, cellKeys, refs, value);
+    const actions = setColors(formats, merges, cellKeys, refs, value);
     MultiEdit.selection({
       configs: cellsByKey,
       fields: Category.FIELDS,
@@ -266,13 +280,24 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     dispatch(actions);
   };
 
-  // Auto text suits the fill of its cell, so cells all on Auto share one fallback and
-  // read as Auto, not Mixed.
-  const textColors = selection
-    .colors("textColor", (_, key) =>
-      Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
-    )
-    .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const texted = MultiEdit.textedOf(cellsByKey);
+  const textFieldProps: MultiEdit.TextFieldsProps = {
+    values: texted.map(({ config }) => ({
+      ...config,
+      // Auto text suits the fill of its cell, so cells all on Auto share one fallback
+      // and read as Auto, not Mixed.
+      fallback: Table.Cell.colorFallbacks.textColor(
+        theme,
+        resolve(fillOf.get(texted[0].key)),
+      ),
+    })),
+    onChange: (edit) =>
+      dispatch(
+        toActions(
+          texted.map(({ key, config }) => ({ key, base: config, next: edit(config) })),
+        ),
+      ),
+  };
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (selection.has("stalenessTimeout") || selection.has("precision"))
@@ -287,14 +312,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       <Tabs.Content itemKey="style">
         <Form.Sections x>
           <MultiEdit.ColorsSection>
-            {selection.has("textColor") && (
-              <MultiEdit.ColorField
-                label="Text"
-                values={textColors}
-                onChange={(c) => selection.set("textColor", c)}
-              />
-            )}
-            <FillField cellKeys={cellKeys} />
+            <FillField cellKeys={shown} />
             {selection.has("fillColor") && (
               <MultiEdit.ColorField
                 label="Control"
@@ -305,14 +323,25 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
               />
             )}
             <MultiEdit.SelectionColors
-              refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
+              refs={[...configRefs, ...colorRefs(formats, merges, cellKeys)]}
               onChange={handleColors}
             />
           </MultiEdit.ColorsSection>
           <BordersSection cellKeys={cellKeys} />
-          {levels.length > 0 && (
+          {texted.length > 0 && (
             <Form.Section
               title="Text"
+              actions={
+                <MultiEdit.Reach count={texted.length} total={cellsByKey.size} />
+              }
+            >
+              <MultiEdit.TextFields {...textFieldProps} />
+              <AlignField cellKeys={shown} />
+            </Form.Section>
+          )}
+          {levels.length > 0 && (
+            <Form.Section
+              title="Setpoint"
               actions={
                 <MultiEdit.Reach count={levels.length} total={cellsByKey.size} />
               }
@@ -323,15 +352,6 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
                   onChange={(level: text.Level) => selection.set("level", level)}
                 />
               </Input.Item>
-              {selection.has("weight") && (
-                <Input.Item label="Weight" padHelpText={false}>
-                  <Select.Text.Weight
-                    value={MultiEdit.common(selection.values("weight"))}
-                    onChange={(weight: number) => selection.set("weight", weight)}
-                  />
-                </Input.Item>
-              )}
-              <AlignField cellKeys={cellKeys} />
             </Form.Section>
           )}
         </Form.Sections>

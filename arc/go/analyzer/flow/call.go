@@ -258,7 +258,7 @@ func PartialStart(
 		node, "'%s.%s' is inside the stage '%s'", use, member, stage.Name,
 	).WithNote(
 		"sequence steps can be reached at any depth, but a stage must start as a " +
-			"whole. Use " + use,
+			"whole. Use " + use + ".",
 	), true
 }
 
@@ -533,10 +533,14 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 		if isChan {
 			kind, must = codes.ChannelExpected, "must be"
 		}
-		ctx.Diagnostics.Add(kind.Atf(arg.AST,
+		d := kind.Atf(arg.AST,
 			"argument for parameter '%s' of %s '%s' %s a channel",
 			param.Name, noun, name, must,
-		))
+		)
+		if isChan {
+			d = d.WithNote(codes.ChannelNameNote)
+		}
+		ctx.Diagnostics.Add(d)
 		return false
 	}
 	return true

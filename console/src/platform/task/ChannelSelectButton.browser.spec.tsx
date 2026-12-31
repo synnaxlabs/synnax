@@ -34,7 +34,6 @@ const ChannelItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => (
     itemKey={itemKey}
     path={path[itemKey]}
     channel={0}
-    defaultName={itemKey}
     selectable
   >
     {itemKey}
@@ -48,7 +47,6 @@ const renderList = () =>
     <Task.Views.List<Item>
       path={path}
       createChannel={() => null}
-      resolve={() => null}
       listItem={listItem}
       columns={[]}
     />,
@@ -110,7 +108,7 @@ describe("ChannelSelectButton", () => {
       const after = await findButton();
       expect(after).not.toBe(before);
       after.blur();
-      await userEvent.hover(document.body);
+      await userEvent.unhover(document.body);
       await waitFor(() => expect(lookOf(after)).toEqual(look));
       expect(after.getAttributeNames().filter((n) => n.startsWith("aria"))).toEqual(
         attributes.filter((n) => n.startsWith("aria")),

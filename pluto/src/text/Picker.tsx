@@ -9,7 +9,7 @@
 
 import "@/text/Picker.css";
 
-import type { project, text } from "@synnaxlabs/client";
+import type { text } from "@synnaxlabs/client";
 import type { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -19,13 +19,14 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { compare } from "@synnaxlabs/x";
+import { compare, deep } from "@synnaxlabs/x";
 import { type ReactElement, useId, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Project } from "@/project";
 import { SIZE_INPUT_PROPS } from "@/text/Fields";
-import { useLook } from "@/text/library";
+import { type Change, useResolve } from "@/text/library";
 import { useResultList } from "@/text/queries";
 import { CreateItem, type Draft, OptionMenu, useHasOptionMenu } from "@/text/View";
 
@@ -76,9 +77,17 @@ const Option = (props: List.ItemProps<text.Key>): ReactElement | null => {
 
 type Tab = "library" | "custom";
 
+/** The size and the weight that the items share. A part that differs is absent. */
+type Shared = Partial<Draft>;
+
+const MIXED = "Mixed";
+
+const shared = <V,>(values: V[]): V | undefined =>
+  values.every((v) => v === values[0]) ? values[0] : undefined;
+
 interface CustomProps {
-  value: Draft;
-  onChange: (next: Draft) => void;
+  value: Shared;
+  onChange: (next: Shared) => void;
 }
 
 const Custom = ({ value, onChange }: CustomProps): ReactElement => (
@@ -87,14 +96,15 @@ const Custom = ({ value, onChange }: CustomProps): ReactElement => (
       <Input.Numeric
         {...SIZE_INPUT_PROPS}
         value={value.size}
-        onChange={(size: number) => onChange({ ...value, size })}
+        placeholder={MIXED}
+        onChange={(size: number) => onChange({ size })}
       />
     </Input.Item>
     <Input.Item label="Weight" align="start">
       <Select.Text.Weight
         aria-label="Weight"
         value={value.weight}
-        onChange={(weight: number) => onChange({ ...value, weight })}
+        onChange={(weight: number) => onChange({ weight })}
       />
     </Input.Item>
   </Flex.Box>
@@ -103,6 +113,8 @@ const Custom = ({ value, onChange }: CustomProps): ReactElement => (
 interface ContentProps extends CustomProps {
   tab: Tab;
   onTabChange: (tab: Tab) => void;
+  /** The size and the weight that a new style starts on. */
+  draft: Draft;
   onCreate: (key: text.Key) => void;
 }
 
@@ -111,6 +123,7 @@ const Content = ({
   onTabChange,
   value,
   onChange,
+  draft,
   onCreate,
 }: ContentProps): ReactElement | null => {
   const { visible } = Dialog.useContext();
@@ -149,7 +162,7 @@ const Content = ({
         <Custom value={value} onChange={onChange} />
       )}
       <Divider.Divider x className={CSS.BE("text-picker", "divider")} />
-      <CreateItem draft={value} onCreate={onCreate}>
+      <CreateItem draft={draft} onCreate={onCreate}>
         {tab === "library" ? "Create style" : "Save to library"}
       </CreateItem>
     </Flex.Box>
@@ -183,39 +196,49 @@ const Trigger = ({ children, ...rest }: TriggerProps): ReactElement => {
 };
 
 export interface PickerProps extends Pick<Dialog.TriggerProps, "disabled"> {
-  value: text.Ref;
-  /** Called with a named reference for a style, and a fixed one for a custom look. */
-  onChange: (value: text.Ref) => void;
+  /** What each item points at or holds. Must not be empty. */
+  values: text.Ref[];
   /**
-   * The project of the document that holds the text. The Library tab lists the styles
-   * of this project and the global styles.
+   * Called with the style, the size, or the weight that the user picks for every item.
+   * See {@link useApply}.
    */
-  project?: project.Key;
+  onChange: (change: Change) => void;
 }
 
 /**
- * Picks the size and the weight of text: a text style from its Library tab, or two
- * values from its Custom tab. It is off while the style of the value is not loaded.
+ * Picks the size and the weight of the text of one or more items: a text style from its
+ * Library tab, or two values from its Custom tab. It shows Mixed where the items
+ * differ, and it is off while the style of one of them is not loaded. The Library tab
+ * lists the styles that {@link Project.useDocumentFilter} accepts.
  */
 export const Picker = ({
-  value,
+  values,
   onChange,
-  project,
   disabled = false,
 }: PickerProps): ReactElement => {
+  const usable = Project.useDocumentFilter();
   const [picked, setPicked] = useState<Tab>();
-  const tab = picked ?? (value.type === "named" ? "library" : "custom");
+  const allFixed = values.every(({ type }) => type === "fixed");
+  const tab = picked ?? (allFixed ? "custom" : "library");
   const all = useResultList({}).data ?? [];
-  const linked = value.type === "named" ? value.key : undefined;
-  const listed = all.filter((s) => s.project == null || s.project === project);
+  const resolve = useResolve();
+  const looks = values.map((v) => resolve(v));
+  const value: Shared = {
+    size: shared(looks.map((l) => l.size)),
+    weight: shared(looks.map((l) => l.weight)),
+  };
+  const [{ size, weight }] = looks;
+  const listed = all.filter(usable);
   const { data, getItem } = List.useStaticData<text.Key, text.Style>({
     data: listed,
     sort: inOrder,
   });
+  const keys = values.map((v) => (v.type === "named" ? v.key : undefined));
+  const loaded = keys.every((k) => k == null || all.some((s) => s.key === k));
+  const linked = shared(keys);
   const style = all.find(({ key }) => key === linked);
-  const { size, weight } = useLook(value);
-  const look: Draft = { size, weight };
-  const loaded = linked == null || style != null;
+  const same = values.every((v) => deep.equal(v, values[0]));
+  const label = same ? (style?.name ?? describe({ size, weight })) : MIXED;
   const hasOptionMenu = useHasOptionMenu();
   const link = (key: text.Key): void => onChange({ type: "named", key });
   return (
@@ -234,9 +257,7 @@ export const Picker = ({
         closeDialogOnSelect
         keysActive={tab === "library" ? undefined : false}
       >
-        <Trigger disabled={disabled || !loaded}>
-          {style?.name ?? (loaded ? describe(look) : "")}
-        </Trigger>
+        <Trigger disabled={disabled || !loaded}>{loaded ? label : ""}</Trigger>
         <Select.Dialog
           menu={(props) => <OptionMenu {...props} />}
           hasMenu={hasOptionMenu}
@@ -245,8 +266,9 @@ export const Picker = ({
           <Content
             tab={tab}
             onTabChange={setPicked}
-            value={look}
+            value={value}
             onChange={(next) => onChange({ type: "fixed", ...next })}
+            draft={{ size, weight }}
             onCreate={(key) => {
               setPicked("library");
               link(key);

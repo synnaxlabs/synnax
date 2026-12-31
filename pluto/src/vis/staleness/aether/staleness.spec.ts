@@ -647,6 +647,53 @@ describe("staleness", () => {
     });
   });
 
+  // A source notifies when it fails to load or its channel is deleted, with no sample.
+  describe("status", () => {
+    const fail = (leaf: Leaf, status: telem.Result<unknown>["status"]): void => {
+      leaf.source.value = () => ({ data: null, status });
+    };
+
+    it("should not count a failure with no sample as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should not count a delete as an arrival", () => {
+      const { leaf } = mountLive({ timeouts: [5] });
+      vi.advanceTimersByTime(4000);
+      fail(leaf, telem.DELETED_STATUS);
+      leaf.received();
+      vi.advanceTimersByTime(1250);
+      expect(leaf.transitions).toEqual([true]);
+    });
+
+    it("should not count a recovery with a count of 0 as the first sample", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      fail(leaf, { ...telem.LOADING_STATUS, variant: "error" });
+      leaf.received();
+      leaf.source.value = () => ({
+        data: null,
+        status: telem.LOADING_STATUS,
+        appended: 0,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(false);
+    });
+
+    it("should count a sample that arrives with a failure", () => {
+      const { leaf } = mount({ timeouts: [5] });
+      leaf.source.value = () => ({
+        data: null,
+        status: { ...telem.LOADING_STATUS, variant: "error" },
+        appended: 1,
+      });
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
+    });
+  });
+
   describe("appended", () => {
     const append = (leaf: Leaf, appended: number, time: TimeStamp): void => {
       leaf.source.value = () => ({ ...telem.success(null, time), appended });
