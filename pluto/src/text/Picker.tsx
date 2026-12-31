@@ -24,9 +24,9 @@ import { type ReactElement, useId, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Project } from "@/project";
 import { SIZE_INPUT_PROPS } from "@/text/Fields";
 import { type Change, useResolve } from "@/text/library";
-import { useProject } from "@/text/project";
 import { useResultList } from "@/text/queries";
 import { CreateItem, type Draft, OptionMenu, useHasOptionMenu } from "@/text/View";
 
@@ -209,14 +209,14 @@ export interface PickerProps extends Pick<Dialog.TriggerProps, "disabled"> {
  * Picks the size and the weight of the text of one or more items: a text style from its
  * Library tab, or two values from its Custom tab. It shows Mixed where the items
  * differ, and it is off while the style of one of them is not loaded. The Library tab
- * lists the global styles and those of the project that {@link ProjectProvider} gives.
+ * lists the styles that {@link Project.useDocumentFilter} accepts.
  */
 export const Picker = ({
   values,
   onChange,
   disabled = false,
 }: PickerProps): ReactElement => {
-  const project = useProject();
+  const usable = Project.useDocumentFilter();
   const [picked, setPicked] = useState<Tab>();
   const allFixed = values.every(({ type }) => type === "fixed");
   const tab = picked ?? (allFixed ? "custom" : "library");
@@ -228,7 +228,7 @@ export const Picker = ({
     weight: shared(looks.map((l) => l.weight)),
   };
   const [{ size, weight }] = looks;
-  const listed = all.filter((s) => s.project == null || s.project === project);
+  const listed = all.filter(usable);
   const { data, getItem } = List.useStaticData<text.Key, text.Style>({
     data: listed,
     sort: inOrder,

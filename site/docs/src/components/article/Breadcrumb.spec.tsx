@@ -18,15 +18,15 @@ const segments = (url: string, title?: string): string[] => {
 };
 
 describe("Breadcrumb", () => {
-  it("should name a blog post by its title, with its casing", () => {
+  it("should name a page outside the nav by its title, with its casing", () => {
     expect(
-      segments("/blog/ni-cdaq", "Data acquisition and control with an NI cDAQ"),
-    ).toEqual(["Blog", "Data acquisition and control with an NI cDAQ"]);
+      segments("/reference/ni-cdaq", "Data acquisition and control with an NI cDAQ"),
+    ).toEqual(["Reference", "Data acquisition and control with an NI cDAQ"]);
   });
 
   it("should lay out a title as text, not as an icon", () => {
     const { container } = render(
-      <Article.Breadcrumb url="/blog/ni-cdaq" title="Using an NI cDAQ" />,
+      <Article.Breadcrumb url="/reference/ni-cdaq" title="Using an NI cDAQ" />,
     );
     const last = container.querySelector("a:last-of-type");
     expect(last?.classList.contains("lyra--square")).toBe(false);
@@ -52,7 +52,7 @@ describe("Breadcrumb", () => {
 
   it("should throw for a route that has no name", () => {
     expect(() =>
-      render(<Article.Breadcrumb url="/blog/drafts/post" title="Post" />),
-    ).toThrow("no breadcrumb name for /blog/drafts");
+      render(<Article.Breadcrumb url="/reference/drafts/post" title="Post" />),
+    ).toThrow("no breadcrumb name for /reference/drafts");
   });
 });

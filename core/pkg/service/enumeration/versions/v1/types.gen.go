@@ -12,13 +12,17 @@
 package v1
 
 import (
+	"regexp"
 	"strconv"
 
 	v0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is the key of an enumeration.
 type Key = v0.Key
@@ -31,21 +35,26 @@ type Entry = v0.Entry
 type Enumeration struct {
 	// Key is the key of the enumeration.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the enumeration in files, links, and scripts. It is unique in its
+	// project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is the name of the enumeration.
 	Name string `json:"name" msgpack:"name"`
+	// Project is the project that holds the enumeration. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Entries are the states of the enumeration.
 	Entries []Entry `json:"entries" msgpack:"entries"`
 	// Uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
-	// Project is the project that holds the enumeration. Absent when global.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Enumeration) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", e.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(e.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", e.Name)
 	for i := range e.Entries {
 		v.Exec(func() error { return validate.PathedError(e.Entries[i].Validate(), "entries", strconv.Itoa(i)) })

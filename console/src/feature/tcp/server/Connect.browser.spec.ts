@@ -18,6 +18,7 @@ import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,7 +57,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: " fe80::1\n" },
     });
     commitFieldInput(portInput(), "5030");
@@ -121,7 +122,7 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "   " },
     });
     pressSubmit();
@@ -129,10 +130,9 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should put the host and the port in one row", async () => {
+    await resizePage(1280, 1000);
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    const host = (
-      await screen.findByPlaceholderText("192.168.1.20")
-    ).getBoundingClientRect();
+    const host = (await screen.findByLabelText(/^Host/)).getBoundingClientRect();
     const port = portInput().getBoundingClientRect();
     expect(host.top < port.bottom && port.top < host.bottom).toBe(true);
   });
@@ -141,13 +141,13 @@ describe("TCP.Server.useConnectModal", () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const mark = (input: HTMLElement) =>
       input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
-    expect(mark(await screen.findByPlaceholderText("192.168.1.20"))).toBeTruthy();
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
     expect(mark(portInput())).toBeTruthy();
   });
 
   it("should show no port on a new server", async () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
-    await screen.findByPlaceholderText("192.168.1.20");
+    await screen.findByLabelText(/^Host/);
     expect(portInput().value).toBe("");
   });
 
@@ -177,14 +177,42 @@ describe("TCP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
-    fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "10.0.0.7" },
     });
     pressSubmit();
-    expect(await screen.findByText("Port must be between 1 and 65535")).toBeTruthy();
+    expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 
-  it("should be only as wide as the top port", async () => {
+  it("should show a port error on one line under its input and move nothing", async () => {
+    await resizePage(1280, 800);
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
+    await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const host = await screen.findByLabelText(/^Host/);
+    const boxes = (): number[][] =>
+      [host, portInput()].map((input) => {
+        const { left, width } = input.getBoundingClientRect();
+        return [left, width];
+      });
+    const before = boxes();
+    pressSubmit();
+    const message = await screen.findByText("Port is required");
+    expect(boxes()).toEqual(before);
+    const hostError = screen.getByText("Host is required").getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(message);
+    const { left, right, height } = text.getBoundingClientRect();
+    const frame = portInput().closest(".lyra-input")?.getBoundingClientRect();
+    if (frame == null) throw new Error("the port input has no frame");
+    expect(message.getBoundingClientRect().height).toBe(hostError.height);
+    expect(height).toBeLessThanOrEqual(hostError.height);
+    expect(left).toBeGreaterThanOrEqual(frame.left);
+    expect(right).toBeLessThanOrEqual(frame.right);
+  });
+
+  it("should be narrow and fit the top port", async () => {
     const server = await createServer();
     await renderModalOpener(TCP.Server.useConnectModal, [{ deviceKey: server.key }], {
       client,

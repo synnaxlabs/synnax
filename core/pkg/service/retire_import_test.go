@@ -732,7 +732,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(pathsOf(ctx)).To(Equal(before))
 		Expect(warnings(ctx)).To(ContainElement(HaveField("Description", SatisfyAll(
 			ContainSubstring("the time channel `feed_time`"),
-			HaveSuffix("could not create the channel of its times: "+refusal.Error()),
+			HaveSuffix("could not create the channel of its times: name is taken"),
 		))))
 	})
 
@@ -761,7 +761,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			}
 			before := pathsOf(ctx)
 			plan := MustSucceed(session.PlanImport(
-				ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
+				ctx, l.ImEx, l.Channel, l.Resource, n.DB, f, impact.PlanOptions{},
 			))
 			Expect(pathsOf(ctx)).To(Equal(before))
 			entries := lo.KeyBy(plan.Entries, func(e impact.Entry) resource.ID {
@@ -780,7 +780,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 				Expect(entryOf(path).Path).To(BeNil())
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f,
+				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, l.Resource, tx, f,
 					impact.ApplyOptions{Token: plan.Token})
 				return err
 			})).To(Succeed())

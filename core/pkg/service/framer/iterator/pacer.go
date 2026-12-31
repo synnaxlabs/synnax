@@ -263,6 +263,11 @@ type pacerConfig struct {
 	// storedTimes holds the timestamp channels that the stored read sends. One can be
 	// the clock of a calculation, and the pacer does not send its samples again.
 	storedTimes channel.Keys
+	// inputUnits converts the inputs of each of modules, by the position of the module.
+	// Modules can share one.
+	inputUnits []*framer.UnitReader
+	// outputUnits converts the output of the calculations in keep.
+	outputUnits *framer.UnitReader
 	bounds      telem.TimeRange
 	chunkSize   int64
 }
@@ -311,6 +316,8 @@ func (p *pacer) openClocks(ctx context.Context, groups []channel.Keys) error {
 			Keys:      k,
 			Bounds:    p.bounds,
 			ChunkSize: chunk,
+			// Each calculator converts its own inputs.
+			Units: framer.UnitSelection{Stored: true},
 		})
 		if err != nil {
 			return err
@@ -783,7 +790,7 @@ func (p *pacer) nextSpan(
 	for {
 		now, later := split.At(frame.Merge([]framer.Frame{p.pending, out}), end)
 		p.pending = later
-		if err = p.emit(now, &sent, send); err != nil {
+		if err = p.emit(ctx, now, &sent, send); err != nil {
 			return false, err
 		}
 		if p.pass.done || p.reached(end-1) {
@@ -833,7 +840,7 @@ func (p *pacer) nextAuto(
 		}
 	}
 	var sent bool
-	err = p.emit(frame.Merge(outs), &sent, send)
+	err = p.emit(ctx, frame.Merge(outs), &sent, send)
 	return sent, err
 }
 
@@ -875,7 +882,7 @@ func (p *pacer) prev(
 		sent bool
 	)
 	sampled, err := p.readPass(ctx, tr, func(out framer.Frame) error {
-		return p.emit(out, &sent, send)
+		return p.emit(ctx, out, &sent, send)
 	})
 	if err != nil {
 		return false, err
@@ -897,6 +904,7 @@ func (p *pacer) widen(ctx context.Context) error {
 				Keys:      c.keys,
 				Bounds:    p.bounds,
 				ChunkSize: maxClockChunk,
+				Units:     framer.UnitSelection{Stored: true},
 			}); err != nil {
 				return err
 			}
@@ -992,9 +1000,14 @@ func (p *pacer) leadChunks(
 	return chunks, found, nil
 }
 
-// emit sends fr, kept to the requested calculations, and sets sent when it holds
-// samples.
-func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error) error {
+// emit sends fr, kept to the requested calculations and in the units of the read, and
+// sets sent when it holds samples.
+func (p *pacer) emit(
+	ctx context.Context,
+	fr framer.Frame,
+	sent *bool,
+	send func(framer.Frame) error,
+) error {
 	if p.apart {
 		fr = p.withStamps(fr)
 	} else {
@@ -1003,6 +1016,10 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 	}
 	if fr.Count() == 0 {
 		return nil
+	}
+	fr, err := p.cfg.outputUnits.Convert(ctx, fr)
+	if err != nil {
+		return err
 	}
 	*sent = true
 	return send(fr)
@@ -1100,6 +1117,7 @@ func (p *pacer) openCalculators(ctx context.Context, end telem.TimeStamp) error 
 		calc, err := calculator.Open(ctx, calculator.Config{
 			Module: m.Module,
 			Load:   p.load,
+			Units:  p.cfg.inputUnits[i],
 			History: &calculator.History{
 				Numbering: p.numbering,
 				From:      m.from,

@@ -16,7 +16,6 @@ import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { url } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -25,6 +24,7 @@ import {
 } from "react";
 
 import { Shell } from "@/feature/shell";
+import { Address } from "@/platform/address";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
@@ -48,10 +48,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
     check.available != null &&
     check.available.variant !== "breaking";
   const openInfo = Version.useInfoModal();
-  const href =
-    target == null
-      ? undefined
-      : `${target.insecure ? "http" : "https"}://${url.formatAddress(target.host, target.port)}`;
+  const href = target == null ? undefined : Address.toURL(target);
   return (
     <Shell.Frame className={CSS.B("version-mismatch")} connection={target}>
       <Flex.Box

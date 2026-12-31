@@ -57,17 +57,13 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
 
-const RATE_INPUT_PROPS = {
-  endContent: "Hz",
-  unit: "Hz",
-  className: CSS.B("rate-input"),
-} as const;
+const RATE_INPUT_PROPS = { className: CSS.B("rate-input") } as const;
 
 const Properties = () => (
   <>
     <Server.Select />
     <Flex.Box x grow wrap>
-      <PForm.NumericField
+      <Task.Fields.Rate
         path={root.config.rate}
         label="Rate"
         inputProps={RATE_INPUT_PROPS}

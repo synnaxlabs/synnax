@@ -7,6 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/collection/EditedBadge";
 export * from "@/platform/collection/ExpandableItem";
-export * from "@/platform/collection/NameForm";
 export * from "@/platform/collection/Table";

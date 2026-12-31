@@ -205,6 +205,15 @@ class TestTaskClient:
         assert tasks[0].name == t1.name
         assert tasks[1].name == t2.name
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a task with the given handle, and retrieve it by it."""
+        handle = f"t_{uuid4().hex}"
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", handle=handle)
+        )
+        assert task.handle == handle
+        assert client.tasks.retrieve(handle=handle).key == task.key
+
     def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the internal flag of a passed task."""
         task = client.tasks.create(
@@ -1303,6 +1312,29 @@ class TestTaskClient:
             tsk = client.tasks.retrieve(key=tsk.key)
             assert tsk.channel_group == want
 
+    @pytest.mark.parametrize("typed", [False, True])
+    def test_configure_changes_the_handle(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
+    ) -> None:
+        """Should set the handle that the script changed, and keep one that another user
+        set when the script did not."""
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
+        first, second = (f"t_{uuid4().hex}" for _ in range(2))
+        tsk.handle = first
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == first
+        other = client.tasks.retrieve(key=tsk.key)
+        other.handle = second
+        client.tasks.configure(other)
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == second
+
     def test_configure_sends_the_folder_again_after_a_failure(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
@@ -1563,7 +1595,7 @@ class TestTaskClient:
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
-        assert tsk.rack == client.racks.retrieve_embedded_rack("pagerduty").key
+        assert tsk.rack == client.racks.retrieve_embedded("pagerduty").key
 
     def test_configure_rejects_task_no_embedded_rack_runs(
         self, client: sy.Synnax
@@ -1623,7 +1655,7 @@ class TestTaskClient:
         created = client.tasks.create(
             name=f"test {uuid4()}",
             type="tcp_read",
-            rack=client.racks.retrieve_embedded_rack().key,
+            rack=client.racks.retrieve_embedded().key,
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)

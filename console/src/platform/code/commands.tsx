@@ -20,6 +20,8 @@ export const COMMANDS = [
     aliases: ["refactor"],
     icon: <Icon.Rename />,
     keys: ["F2"],
+    job: "Edit",
+    requires: "Click a name in a code editor",
   }),
   Command.create({
     key: Code.FORMAT_COMMAND,
@@ -27,5 +29,7 @@ export const COMMANDS = [
     aliases: ["indent", "beautify", "prettify"],
     icon: <Icon.TextAlign.Left />,
     keys: ["Shift+Alt+F"],
+    job: "Edit",
+    requires: "Click into a code editor",
   }),
 ];

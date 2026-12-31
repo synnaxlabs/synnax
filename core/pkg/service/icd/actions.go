@@ -12,6 +12,7 @@ package icd
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -43,10 +44,11 @@ func (p MovePayload) Handle(ic ICD) (ICD, error) {
 
 // document is the part of an ICD that path actions edit.
 type document struct {
-	Name     string       `json:"name"`
-	Messages []Message    `json:"messages"`
-	Framing  *Framing     `json:"framing,omitzero"`
-	Project  *project.Key `json:"project,omitzero"`
+	Handle   handle.Handle `json:"handle"`
+	Name     string        `json:"name"`
+	Messages []Message     `json:"messages"`
+	Framing  *Framing      `json:"framing,omitzero"`
+	Project  *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the ICD's document. An action outside the
@@ -54,6 +56,7 @@ type document struct {
 func edit(ic ICD, a patch.Action) (ICD, error) {
 	d, err := patch.Edit(
 		document{
+			Handle:   ic.Handle,
 			Name:     ic.Name,
 			Messages: ic.Messages,
 			Framing:  ic.Framing,
@@ -64,7 +67,7 @@ func edit(ic ICD, a patch.Action) (ICD, error) {
 	if err != nil {
 		return ICD{}, err
 	}
-	ic.Name, ic.Messages = d.Name, d.Messages
+	ic.Handle, ic.Name, ic.Messages = d.Handle, d.Name, d.Messages
 	ic.Framing, ic.Project = d.Framing, d.Project
 	return ic, nil
 }

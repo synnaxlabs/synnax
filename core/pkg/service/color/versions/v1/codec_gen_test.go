@@ -18,7 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -39,27 +39,29 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.Named{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
 				Light: color.Color{
-					R: 5,
-					G: 6,
-					B: 7,
-					A: 8,
+					R: 6,
+					G: 7,
+					B: 8,
+					A: 9,
 				},
 				Dark: new(color.Color{
-					R: 10,
-					G: 11,
-					B: 12,
-					A: 13,
+					R: 11,
+					G: 12,
+					B: 13,
+					A: 14,
 				}),
-				Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-				Position: new(string("test_15")),
+				Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Position: new(string("test_16")),
 			}),
 			Entry("zero values", v1.Named{
-				Key:  uuid.Nil(),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Name:   "",
 				Light: color.Color{
 					R: 0,
 					G: 0,
@@ -81,23 +83,24 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeNamed(b *testing.B) {
 	seed := v1.Named{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
 		Light: color.Color{
-			R: 5,
-			G: 6,
-			B: 7,
-			A: 8,
+			R: 6,
+			G: 7,
+			B: 8,
+			A: 9,
 		},
 		Dark: new(color.Color{
-			R: 10,
-			G: 11,
-			B: 12,
-			A: 13,
+			R: 11,
+			G: 12,
+			B: 13,
+			A: 14,
 		}),
-		Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-		Position: new(string("test_15")),
+		Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+		Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+		Position: new(string("test_16")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -117,23 +120,24 @@ func BenchmarkEncodeDecodeNamed(b *testing.B) {
 func FuzzDecodeNamed(f *testing.F) {
 	{
 		seed := v1.Named{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
 			Light: color.Color{
-				R: 5,
-				G: 6,
-				B: 7,
-				A: 8,
+				R: 6,
+				G: 7,
+				B: 8,
+				A: 9,
 			},
 			Dark: new(color.Color{
-				R: 10,
-				G: 11,
-				B: 12,
-				A: 13,
+				R: 11,
+				G: 12,
+				B: 13,
+				A: 14,
 			}),
-			Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
-			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
-			Position: new(string("test_15")),
+			Group:    new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Project:  new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+			Position: new(string("test_16")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -143,8 +147,9 @@ func FuzzDecodeNamed(f *testing.F) {
 	}
 	{
 		seed := v1.Named{
-			Key:  uuid.Nil(),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Name:   "",
 			Light: color.Color{
 				R: 0,
 				G: 0,

@@ -139,6 +139,7 @@ func (m *move) run(ctx context.Context) error {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
 			err = m.svc.Clusters.NewWriter(m.tx).
 				WithRenameIfTaken(true).
+				WithHandlesLater().
 				Create(ctx, &next)
 		}
 	}
@@ -180,7 +181,7 @@ func (m *move) deleteCredentials(ctx context.Context) error {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 // parseBrokers parses each of brokers and drops repeats. It leaves out each broker that

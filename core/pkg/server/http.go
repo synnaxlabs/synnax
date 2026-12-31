@@ -12,9 +12,9 @@ package server
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"strings"
 	"time"
 
@@ -44,10 +44,16 @@ type SecureHTTPBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	ShutdownTimeout time.Duration
-	ins             alamos.Instrumentation
-	handler         http.Handler
-	protocols       http.Protocols
-	servers         httpServers
+	// HSTSMaxAge is how long a browser refuses to connect to the host of the Core
+	// without TLS or with a certificate that it does not trust. The branch sends it
+	// only on a connection that uses TLS.
+	//
+	// [OPTIONAL] - Defaults to zero, which sends no Strict-Transport-Security header.
+	HSTSMaxAge time.Duration
+	ins        alamos.Instrumentation
+	handler    http.Handler
+	protocols  http.Protocols
+	servers    httpServers
 }
 
 var _ Branch = (*SecureHTTPBranch)(nil)
@@ -85,10 +91,7 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	if b.Fallback != nil {
 		mux.Handle("/", b.Fallback)
 	}
-	if ctx.Debug {
-		bindPprof(mux)
-	}
-	b.handler = allowAnyOrigin(mux)
+	b.handler = setSecurityHeaders(allowAnyOrigin(mux), b.HSTSMaxAge)
 	// The TLS multiplexer hands net/http a decrypted connection, so it serves HTTP/2 on
 	// TLS as unencrypted HTTP/2.
 	b.protocols.SetHTTP1(true)
@@ -123,12 +126,21 @@ func (b *SecureHTTPBranch) Stop(ctx context.Context) {
 	b.servers.shutdown(ctx, b.ins)
 }
 
-func bindPprof(mux *http.ServeMux) {
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+// setReferrerPolicy keeps the address of the Core, which can name an internal host,
+// from the sites that a page links to.
+func setReferrerPolicy(h http.Header) { h.Set("Referrer-Policy", "same-origin") }
+
+// setSecurityHeaders sets Referrer-Policy on each response of next. When hstsMaxAge is
+// not zero, it also sets Strict-Transport-Security on each response over TLS.
+func setSecurityHeaders(next http.Handler, hstsMaxAge time.Duration) http.Handler {
+	hsts := fmt.Sprintf("max-age=%d", int64(hstsMaxAge.Seconds()))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setReferrerPolicy(w.Header())
+		if hstsMaxAge != 0 && fhttp.UsesTLS(r) {
+			w.Header().Set("Strict-Transport-Security", hsts)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // corsMethods are the methods that a preflight request may ask for.
