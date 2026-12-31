@@ -66,6 +66,12 @@ class ExpiredToken(AuthError):
     TYPE = AuthError.TYPE + ".expired_token"
 
 
+class UserDisabled(AuthError):
+    """Raised when a right proof belongs to a user that an administrator disabled."""
+
+    TYPE = AuthError.TYPE + ".user_disabled"
+
+
 class SessionEnded(AuthError):
     """Raised when the session a request or stream used has ended."""
 
@@ -277,6 +283,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return InvalidToken(encoded.data)
         if encoded.type.startswith(ExpiredToken.TYPE):
             return ExpiredToken(encoded.data)
+        if encoded.type.startswith(UserDisabled.TYPE):
+            return UserDisabled(encoded.data)
         if encoded.type.startswith(SessionEnded.TYPE):
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):

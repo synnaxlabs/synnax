@@ -1233,6 +1233,16 @@ var _ = Describe("Pass", func() {
 			))
 		})
 
+		It("Should say that the user of the link is disabled", func(ctx SpecContext) {
+			a.guests.fail(auth.ErrUserDisabled)
+			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError("the user of this link is disabled on Core A, so the "+
+					"call was not sent"),
+				Not(MatchError(auth.ErrAuth)),
+			))
+		})
+
 		It("Should say why the login failed", func(ctx SpecContext) {
 			a.guests.fail(validate.ErrValidation)
 			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(

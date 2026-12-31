@@ -30,6 +30,28 @@ const Latest = v0.Version
 var ConfigLadder = imex.Ladder[Config]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "link", Type: "core_link"},
+		{
+			Path:     "sources.*.item.project",
+			Type:     "project",
+			Union:    "sources.*.item.type",
+			Variants: []string{"project"},
+		},
+		{
+			Path:     "sources.*.item.group",
+			Type:     "group",
+			Union:    "sources.*.item.type",
+			Variants: []string{"group"},
+		},
+		{
+			Path:     "sources.*.item.channel",
+			Type:     "channel",
+			Union:    "sources.*.item.type",
+			Variants: []string{"channel"},
+		},
+		{Path: "projects.*.project", Type: "project"},
+	},
 	Decode: decodeConfig,
 }
 

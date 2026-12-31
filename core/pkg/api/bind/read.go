@@ -56,7 +56,7 @@ func Keys[K any](set *filter.Set[K], id func(K) resource.ID) []resource.ID {
 type Snapshot struct {
 	gorp.Snapshot
 	service *Service
-	// granted reports whether the subject's policies let it retrieve a record.
+	// granted reports whether the subject can retrieve a record.
 	granted func(resource.ID) bool
 	rights  rbac.Rights
 }
@@ -66,7 +66,7 @@ func (s Snapshot) Rights() rbac.Rights { return s.rights }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
 func (s Snapshot) Allowed(id resource.ID) bool {
-	return s.granted(id) || s.service.shipped(id)
+	return s.granted(id)
 }
 
 // Seq returns the number of the last commit that the snapshot reads. Each action batch
@@ -125,9 +125,8 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 // for the records it holds. Else the handler returns an error that wraps
 // access.ErrDenied and names the record. A subject that a scope narrows is denied each
 // Held request. retrieve leaves out the other records that the subject cannot retrieve,
-// through Filter or Snapshot.Allowed. Every subject can retrieve the records of
-// ServiceConfig.Shipped. Policies are read once, from the snapshot. An error returns a
-// zero response.
+// through Filter or Snapshot.Allowed. Policies are read once, from the snapshot. An
+// error returns a zero response.
 func Read[RQ, RS freighter.Payload](
 	s *Service,
 	retrieve func(context.Context, Snapshot, RQ) (RS, error),

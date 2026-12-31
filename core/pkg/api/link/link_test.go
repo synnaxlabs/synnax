@@ -10,17 +10,23 @@
 package link_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apilink "github.com/synnaxlabs/synnax/pkg/api/link"
+	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -407,6 +413,68 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, ""))).
 				Error().To(MatchError(validate.ErrValidation))
+		})
+
+		Describe("The secret", func() {
+			var (
+				key link.Key
+				// checked dispatches through a binder that knows where a change sends
+				// a secret, as the one of the Core does.
+				checked freighter.UnaryHandler[apilink.DispatchRequest, struct{}]
+			)
+			BeforeEach(func(ctx SpecContext) {
+				checked = bind.Write(MustSucceed(bind.NewService(bind.ServiceConfig{
+					IdempotencySecret: svc.IdempotencySecret,
+					Holders:           svc.TaskHolders,
+					DB:                db,
+					RBAC:              svc.RBAC,
+					Held:              apiauth.HeldTables(),
+					Vouched:           apisecret.Vouched(svc.Certificate),
+					Redirects:         MustSucceed(svc.SecretRedirects(db)),
+				})), apiSvc.Dispatch)
+				key = createLink(ctx, func(l *link.Link) {
+					l.Route.Variant = link.DialRoute{
+						Address: net.Address{Host: "core-a.example.com"},
+						Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+							ServerTrust: tls.ServerTrust{
+								Variant: tls.SystemRootsServerTrust{},
+							},
+						}}},
+					}
+				}).Key
+				testutil.GrantWrites(ctx, db, svc, u, linkType)
+			})
+			set := func(ctx context.Context, path []string, value any) error {
+				_, err := checked(testutil.AuthedCtx(ctx, u), apilink.DispatchRequest{
+					Key:         key,
+					DispatchKey: "dk-1",
+					Actions: []link.Action{
+						link.NewSetAction(link.SetPayload{Path: path, Value: value}),
+					},
+				})
+				return err
+			}
+
+			DescribeTable("Should need retrieve to change where or how it goes",
+				func(ctx SpecContext, path []string, value any) {
+					Expect(set(ctx, path, value)).To(testutil.Denied(
+						u, access.ActionRetrieve, secret.ResourceID(apiKey),
+					))
+					testutil.GrantRetrieve(ctx, db, svc, u, secret.ResourceID(apiKey))
+					Expect(set(ctx, path, value)).To(Succeed())
+				},
+				Entry("for the address", []string{"route", "address"},
+					map[string]any{"host": "other.example.com"}),
+				Entry("for the certificate checks", []string{"route", "transport"},
+					map[string]any{
+						"type":         "tls",
+						"server_trust": map[string]any{"type": "validation_disabled"},
+					}),
+			)
+
+			It("Should need no access for a new name", func(ctx SpecContext) {
+				Expect(set(ctx, []string{"name"}, "Core C")).To(Succeed())
+			})
 		})
 	})
 

@@ -47,6 +47,66 @@ UnitKey uint16 {
     @key
 }
 
+UnitUse struct {
+    channel Key     {
+        @doc value     "is the channel."
+        @ref kind      use
+        @ref on_delete weak
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+}
+
+UnitChange struct {
+    line    uint32 = 0 {
+        @doc value """
+            is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+            calculation, or the program as a whole.
+        """
+    }
+    message string {
+        @doc value "is what changes, such as that 50psi is 3.44738 bar."
+    }
+    refused bool = false {
+        @doc value "is true when the program does not compile with the change."
+    }
+
+    @cpp omit
+    @doc value """
+        is one place where a program takes other numbers when the unit of a channel
+        changes.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
+UnitEffect struct {
+    record  resource.ID  {
+        @doc value "is the Arc, or the channel that the calculation writes."
+    }
+    name    string       {
+        @doc value "is the name of the record."
+    }
+    changes UnitChange[] {
+        @doc value """
+            is each change in the program of the record, in the order of its text.
+        """
+    }
+
+    @cpp omit
+    @doc value """
+        is a record whose program takes other numbers when the unit of a channel
+        changes.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
 Name = string {
     @doc value """
         is a human-readable name for a channel. It can hold any visible text, but no '.'
@@ -70,6 +130,12 @@ Tombstone struct {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
             a channel deleted from a group or from the top of the Global tier.
+        """
+    }
+    labeled bool         {
+        @doc value """
+            is true when the deleted channel had a unit. The unit on a display that
+            holds the channel is then a real one, not only text.
         """
     }
 
@@ -348,7 +414,6 @@ APIChannel struct {
         @pb number 17
     }
     units       map<UnitKey, string>? {
-        @cpp omit
         @doc value """
             is the text of each unit that the channel has had. Key 0 is for the samples
             from before the channel had a unit. Samples whose unit a repair lost have

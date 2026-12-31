@@ -44,9 +44,18 @@ const (
 	headerCookie               = "Cookie"
 	headerHost                 = "Host"
 	headerOrigin               = "Origin"
+	headerProxyAuthorization   = "Proxy-Authorization"
 	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
 	headerUnencrypted          = "Synnax-Unencrypted"
 )
+
+// holdsCredential reports whether the header with the canonical name key carries a
+// credential. A URL ends up in the logs of proxies, so a query param never sets one.
+func holdsCredential(key string) bool {
+	return key == headerAuthorization ||
+		key == headerCookie ||
+		key == headerProxyAuthorization
+}
 
 func subprotocolToken(header string) (string, bool) {
 	for entry := range strings.SplitSeq(header, ",") {
@@ -60,11 +69,12 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-// DropCredentials removes from r each place where a client can put its session token:
-// the Authorization and Cookie headers, a WebSocket subprotocol, and a query param.
+// DropCredentials removes from r each credential that a client can put in it: in a
+// header, in a WebSocket subprotocol, or in a query param, which this server ignores.
 func DropCredentials(r *http.Request) {
 	r.Header.Del(headerAuthorization)
 	r.Header.Del(headerCookie)
+	r.Header.Del(headerProxyAuthorization)
 	var kept []string
 	for _, header := range r.Header.Values(headerSecWebSocketProtocol) {
 		for entry := range strings.SplitSeq(header, ",") {
@@ -81,8 +91,7 @@ func DropCredentials(r *http.Request) {
 	query := r.URL.Query()
 	for param := range query {
 		name, ok := strings.CutPrefix(param, freighterCtxPrefix)
-		name = http.CanonicalHeaderKey(name)
-		if ok && (name == headerAuthorization || name == headerCookie) {
+		if ok && holdsCredential(http.CanonicalHeaderKey(name)) {
 			query.Del(param)
 		}
 	}
@@ -129,7 +138,11 @@ func parseRequest(
 			if !ok || len(v) == 0 || setByBrowser(name) {
 				continue
 			}
-			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
+			header := http.CanonicalHeaderKey(name)
+			if holdsCredential(header) {
+				continue
+			}
+			if _, set := ctx.Params[header]; !set {
 				ctx.Params[name] = v[len(v)-1]
 			}
 		}

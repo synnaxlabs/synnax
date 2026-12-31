@@ -169,10 +169,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 
 	// DEVICE REPLACE
-	t.NIDeviceReplace = noop.UnaryServer[apinidevice.ReplaceRequest, struct{}]{}
+	t.NIDeviceReplace = noop.UnaryServer[
+		apinidevice.ReplaceRequest,
+		apinidevice.ReplaceResponse,
+	]{}
 	t.LabJackDeviceReplace = noop.UnaryServer[
 		apilabjackdevice.ReplaceRequest,
-		struct{},
+		apilabjackdevice.ReplaceResponse,
 	]{}
 	t.EtherCATSlaveReplace = noop.UnaryServer[
 		apiethercatslave.ReplaceRequest,
@@ -617,6 +620,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ArcDelete = noop.UnaryServer[apiarc.DeleteRequest, struct{}]{}
 	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, apiarc.DispatchResponse]{}
 	t.ArcUpdateTask = noop.UnaryServer[apiarc.UpdateTaskRequest, apiarc.UpdateTaskResponse]{}
+	t.ArcUnitChanges = noop.UnaryServer[apiarc.UnitChangesRequest, apiarc.UnitChangesResponse]{}
 	t.ArcRetrieveFolder = noop.UnaryServer[
 		apiarcfolder.RetrieveRequest,
 		apiarcfolder.RetrieveResponse,

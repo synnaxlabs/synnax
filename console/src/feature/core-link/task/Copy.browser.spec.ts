@@ -434,7 +434,7 @@ describe("Copy form", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: `Open ${target.name}` }),
       );
-      expect(Session.Core.selectSelectedKey(store.getState())).toEqual(there.key);
+      expect(Session.Core.selectSelected(store.getState())?.key).toEqual(there.key);
     });
 
     it("should show how far the copy is while the link is down", async () => {

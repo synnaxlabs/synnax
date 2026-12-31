@@ -54,6 +54,9 @@ type RetiredClock = v3.RetiredClock
 // UnitKey is the number of a unit in the units of its channel.
 type UnitKey = v3.UnitKey
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = v3.UnitUse
+
 // Where is a filter that selects channels.
 type Where = v3.Where
 

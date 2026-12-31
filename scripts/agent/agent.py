@@ -12,9 +12,10 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
-    [--transcript PATH --transcript-key KEY] [--patch DIR --patch-key KEY]
+    [--image PATH]... [--draft] [--dry-run] [--bin PATH] [--recipient KEY]
+    [--sandbox] [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
+    [--resume-minutes N] [--transcript PATH --transcript-key KEY]
+    [--patch DIR --patch-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With

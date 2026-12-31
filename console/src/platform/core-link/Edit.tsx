@@ -68,11 +68,7 @@ const Edit = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
-              <TLS.TransportButtonsField
-                path={path.transport}
-                rack={NO_RACK}
-                name={name}
-              />
+              <TLS.EncryptionField path={path.transport} rack={NO_RACK} name={name} />
             </Form.Section>
           </Form.Sections>
         </Form.Form>
