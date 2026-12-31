@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
@@ -32,6 +33,79 @@ func notWhole(path string) OmegaMatcher {
 				"or role",
 		)),
 	)
+}
+
+func set(path string, value any) policy.Action {
+	return policy.NewSetAction(policy.SetPayload{Path: []string{path}, Value: value})
+}
+
+// refusal is an action that the writer refuses, and the error it returns.
+type refusal struct {
+	name    string
+	action  policy.Action
+	matcher OmegaMatcher
+}
+
+func refusals() []refusal {
+	return []refusal{
+		{
+			"a path outside the editable fields",
+			set("internal", true),
+			MatchError(validate.ErrValidation),
+		},
+		{
+			"a role that does not exist",
+			set("role", uuid.New()),
+			MatchError(ContainSubstring("does not exist")),
+		},
+		{
+			"an empty name",
+			set("name", ""),
+			MatchError(ContainSubstring("required")),
+		},
+		{
+			"a create",
+			policy.NewCreateAction(policy.CreatePayload{}),
+			MatchError(ContainSubstring("only the Core dispatches a policy create")),
+		},
+		{
+			"a set inside the objects",
+			policy.NewSetAction(policy.SetPayload{
+				Path:  []string{"objects", "", "type"},
+				Value: resource.TypeRange,
+			}),
+			notWhole("[objects, , type]"),
+		},
+		{
+			"a remove from the objects",
+			policy.NewRemoveAction(policy.RemovePayload{Path: []string{"objects"}}),
+			notWhole("[objects, ]"),
+		},
+		{
+			"a remove from the actions",
+			policy.NewRemoveAction(policy.RemovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+			notWhole("[actions, retrieve]"),
+		},
+		{
+			"an insert into the objects",
+			policy.NewInsertAction(policy.InsertPayload{
+				Path:  []string{"objects"},
+				Value: resource.ID{Type: resource.TypeTask, Key: "5"},
+			}),
+			notWhole("[objects]"),
+		},
+		{
+			"a move in the actions",
+			policy.NewMoveAction(policy.MovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+			notWhole("[actions]"),
+		},
+	}
 }
 
 var _ = Describe("Dispatch", func() {
@@ -74,11 +148,6 @@ var _ = Describe("Dispatch", func() {
 				Apply(ctx, key, acts...)
 		})
 	}
-	set := func(path string, value any) policy.Action {
-		return policy.NewSetAction(
-			policy.SetPayload{Path: []string{path}, Value: value},
-		)
-	}
 	retrieve := func(ctx context.Context, key policy.Key) policy.Policy {
 		GinkgoHelper()
 		var res policy.Policy
@@ -109,71 +178,14 @@ var _ = Describe("Dispatch", func() {
 
 	DescribeTable(
 		"Should refuse an action and store nothing",
-		func(
-			ctx SpecContext,
-			act policy.Action,
-			matcher OmegaMatcher,
-		) {
-			Expect(dispatch(ctx, p.Key, set("name", "edit ranges"), act)).To(matcher)
+		func(ctx SpecContext, r refusal) {
+			Expect(dispatch(ctx, p.Key, set("name", "edit ranges"), r.action)).
+				To(r.matcher)
 			Expect(retrieve(ctx, p.Key)).To(Equal(p))
 		},
-		Entry(
-			"a path outside the editable fields",
-			set("internal", true),
-			MatchError(validate.ErrValidation),
-		),
-		Entry(
-			"a role that does not exist",
-			set("role", uuid.New()),
-			MatchError(ContainSubstring("does not exist")),
-		),
-		Entry(
-			"an empty name",
-			set("name", ""),
-			MatchError(ContainSubstring("required")),
-		),
-		Entry(
-			"a create",
-			policy.NewCreateAction(policy.CreatePayload{}),
-			MatchError(ContainSubstring("only the Core dispatches a policy create")),
-		),
-		Entry(
-			"a set inside the objects",
-			policy.NewSetAction(policy.SetPayload{
-				Path:  []string{"objects", "", "type"},
-				Value: resource.TypeRange,
-			}),
-			notWhole("[objects, , type]"),
-		),
-		Entry(
-			"a remove from the objects",
-			policy.NewRemoveAction(policy.RemovePayload{Path: []string{"objects"}}),
-			notWhole("[objects, ]"),
-		),
-		Entry(
-			"a remove from the actions",
-			policy.NewRemoveAction(policy.RemovePayload{
-				Path: []string{"actions"},
-				Key:  string(access.ActionRetrieve),
-			}),
-			notWhole("[actions, retrieve]"),
-		),
-		Entry(
-			"an insert into the objects",
-			policy.NewInsertAction(policy.InsertPayload{
-				Path:  []string{"objects"},
-				Value: resource.ID{Type: resource.TypeTask, Key: "5"},
-			}),
-			notWhole("[objects]"),
-		),
-		Entry(
-			"a move in the actions",
-			policy.NewMoveAction(policy.MovePayload{
-				Path: []string{"actions"},
-				Key:  string(access.ActionRetrieve),
-			}),
-			notWhole("[actions]"),
-		),
+		lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+			return Entry(r.name, r)
+		}),
 	)
 
 	It("Should move the policy to another role", func(ctx SpecContext) {

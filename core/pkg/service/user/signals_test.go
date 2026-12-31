@@ -76,7 +76,7 @@ var _ = Describe("Signals", func() {
 			g.Expect(batches).To(ContainElements(matchers...))
 		}, 5*time.Second).Should(Succeed())
 	}
-	set := func(path string, value any) OmegaMatcher {
+	beSet := func(path string, value any) OmegaMatcher {
 		return SatisfyAll(
 			HaveField("Type", "set"),
 			HaveField("Set.Path", Equal([]string{path})),
@@ -123,7 +123,7 @@ var _ = Describe("Signals", func() {
 		})).To(Succeed())
 		expectBatches(acts, SatisfyAll(
 			HaveField("Key", u.Key),
-			HaveField("Actions", HaveExactElements(set("role", holder.Key.String()))),
+			HaveField("Actions", HaveExactElements(beSet("role", holder.Key.String()))),
 		))
 	})
 
@@ -163,14 +163,14 @@ var _ = Describe("Signals", func() {
 			SatisfyAll(
 				HaveField("Key", next.Key),
 				HaveField("Actions", HaveExactElements(
-					set("root_user", true),
-					set("role", holder.Key.String()),
-					set("disabled", false),
+					beSet("root_user", true),
+					beSet("role", holder.Key.String()),
+					beSet("disabled", false),
 				)),
 			),
 			SatisfyAll(
 				HaveField("Key", prev.Key),
-				HaveField("Actions", HaveExactElements(set("root_user", false))),
+				HaveField("Actions", HaveExactElements(beSet("root_user", false))),
 			),
 		)
 	})
@@ -180,11 +180,6 @@ var _ = Describe("Signals", func() {
 		acts := env.OpenStreamer(ctx, "sy_user_action_set")
 		u := create(ctx, "ada")
 		Expect(svctestutil.ReceiveJSON[batch](acts).Key).To(Equal(u.Key))
-		change := func(path string, value any) user.Action {
-			return user.NewSetAction(
-				user.SetPayload{Path: []string{path}, Value: value},
-			)
-		}
 		dispatch := func(dispatchKey string, changes ...user.Action) error {
 			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return users.NewWriter(tx).
@@ -192,16 +187,11 @@ var _ = Describe("Signals", func() {
 					Apply(ctx, u.Key, changes...)
 			})
 		}
-		for _, refused := range []user.Action{
-			change("root_user", true),
-			change("name", ""),
-			change("role", uuid.New()),
-			user.NewCreateAction(user.CreatePayload{User: u}),
-		} {
-			Expect(dispatch("refused", change("name", "grace"), refused)).
-				To(HaveOccurred())
+		for _, r := range refusals() {
+			Expect(dispatch("refused", set("name", "grace"), r.action)).
+				To(r.matcher, r.name)
 		}
-		Expect(dispatch("allowed", change("name", "grace"))).To(Succeed())
+		Expect(dispatch("allowed", set("name", "grace"))).To(Succeed())
 		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
 			HaveField("Key", u.Key),
 			HaveField("DispatchKey", "allowed"),

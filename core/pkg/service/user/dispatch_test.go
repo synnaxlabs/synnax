@@ -15,11 +15,48 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
+
+func set(path string, value any) user.Action {
+	return user.NewSetAction(user.SetPayload{Path: []string{path}, Value: value})
+}
+
+// refusal is an action that the writer refuses, and the error it returns.
+type refusal struct {
+	name    string
+	action  user.Action
+	matcher OmegaMatcher
+}
+
+func refusals() []refusal {
+	return []refusal{
+		{
+			"a path outside the editable fields",
+			set("root_user", true),
+			MatchError(validate.ErrValidation),
+		},
+		{
+			"an empty name",
+			set("name", ""),
+			MatchError(ContainSubstring("name: required")),
+		},
+		{
+			"a role that does not exist",
+			set("role", uuid.New()),
+			MatchError(MatchRegexp(`role: role \S+ does not exist`)),
+		},
+		{
+			"a create",
+			user.NewCreateAction(user.CreatePayload{}),
+			MatchError(ContainSubstring("only the Core dispatches a user create")),
+		},
+	}
+}
 
 var _ = Describe("Dispatch", func() {
 	var u user.User
@@ -30,9 +67,6 @@ var _ = Describe("Dispatch", func() {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, key, acts...)
 		})
-	}
-	set := func(path string, value any) user.Action {
-		return user.NewSetAction(user.SetPayload{Path: []string{path}, Value: value})
 	}
 	retrieve := func(ctx context.Context, key user.Key) user.User {
 		GinkgoHelper()
@@ -48,26 +82,15 @@ var _ = Describe("Dispatch", func() {
 			To(Equal(user.User{Key: u.Key, Name: "b", Role: owner}))
 	})
 
-	DescribeTable("Should refuse an action and store nothing", func(
-		ctx SpecContext,
-		act func() user.Action,
-		matcher OmegaMatcher,
-	) {
-		Expect(dispatch(ctx, u.Key, set("name", "b"), act())).To(matcher)
-		Expect(retrieve(ctx, u.Key)).To(Equal(u))
-	},
-		Entry("a path outside the editable fields", func() user.Action {
-			return set("root_user", true)
-		}, MatchError(validate.ErrValidation)),
-		Entry("an empty name", func() user.Action {
-			return set("name", "")
-		}, MatchError(ContainSubstring("name: required"))),
-		Entry("a role that does not exist", func() user.Action {
-			return set("role", uuid.New())
-		}, MatchError(MatchRegexp(`role: role \S+ does not exist`))),
-		Entry("a create", func() user.Action {
-			return user.NewCreateAction(user.CreatePayload{User: u})
-		}, MatchError(ContainSubstring("only the Core dispatches a user create"))),
+	DescribeTable(
+		"Should refuse an action and store nothing",
+		func(ctx SpecContext, r refusal) {
+			Expect(dispatch(ctx, u.Key, set("name", "b"), r.action)).To(r.matcher)
+			Expect(retrieve(ctx, u.Key)).To(Equal(u))
+		},
+		lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+			return Entry(r.name, r)
+		}),
 	)
 
 	It("Should refuse to change the role of a root user", func(ctx SpecContext) {
