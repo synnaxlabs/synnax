@@ -57,7 +57,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				MatchError(ContainSubstring(message)),
 			))
 		},
-		Entry("a newer version", 99, root, "panel version 99"),
+		Entry("a newer version", 99, root, "and the file has version 99"),
 		Entry("a version before the first file of a panel alone", 5, root,
 			"panel version 5"),
 		Entry("a file with no root", int(versions.Latest), "",
