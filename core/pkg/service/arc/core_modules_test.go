@@ -17,7 +17,7 @@ import (
 	stltestutil "github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
+	arcprogram "github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/status"
 )
@@ -50,7 +50,7 @@ var _ = Describe("Core modules", func() {
 		Expect(membersOf(stltestutil.NewCoreModules())).To(ConsistOf(
 			membersOf(slices.Concat(
 				status.NewSymbols(),
-				program.NewSymbols(),
+				arcprogram.NewSymbols(),
 				ranges.NewSymbols(),
 			)),
 		))

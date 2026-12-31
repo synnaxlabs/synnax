@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Testutil", func() {
@@ -117,17 +118,15 @@ var _ = Describe("Testutil", func() {
 		}
 		DescribeTable("Should return each member with its inputs and outputs",
 			func(module, member string, outputs int, inputs ...any) {
-				mod, ok := lo.Find(
+				mod := MustBeOK(lo.Find(
 					testutil.NewCoreModules(),
 					func(s *symbol.Symbol) bool { return s.Name == module },
-				)
-				Expect(ok).To(BeTrue())
+				))
 				Expect(mod.Kind).To(Equal(symbol.KindModule))
-				m, ok := lo.Find(
+				m := MustBeOK(lo.Find(
 					mod.Children(),
 					func(s *symbol.Symbol) bool { return s.Name == member },
-				)
-				Expect(ok).To(BeTrue())
+				))
 				Expect(m.Kind).To(Equal(symbol.KindFunction))
 				Expect(m.Type.Outputs).To(HaveLen(outputs))
 				Expect(signature(m)).To(Equal(inputs))
