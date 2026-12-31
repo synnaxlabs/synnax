@@ -548,7 +548,6 @@ func (r *run) download(
 ) (err error) {
 	body, err := r.cfg.Remote.Download(ctx, readPath, frameContentType, ReadRequest{
 		Keys: copies, TimeRanges: []telem.TimeRange{tr},
-		Units: framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return err
