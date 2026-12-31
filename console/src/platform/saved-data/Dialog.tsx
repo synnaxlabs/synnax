@@ -12,6 +12,7 @@ import "@/platform/saved-data/Dialog.css";
 import { type ranger, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { List } from "@synnaxlabs/lyra/list";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -118,15 +119,34 @@ export const Total = ({ title, children }: TotalProps): ReactElement => (
   </Flex.Box>
 );
 
+/** One range in the list of {@link RangeLosses}. */
+export interface RangeLine {
+  key: ranger.Key;
+  name: string;
+  /** Absent until the range loads. */
+  timeRange?: TimeRange;
+  /** The color of the range on the timeline. Null for no swatch. */
+  color?: string | null;
+  /** The size of the data that goes. Absent when the range keeps its data. */
+  loss?: string;
+}
+
+const LINE_HEIGHT = 24;
+
 export interface RangeLossesProps extends PropsWithChildren {
-  /** Absent when no range loses data. */
+  /** Absent when no range loses data. The children then say so. */
   heading?: ReactNode;
+  lines: RangeLine[];
+  /** The range under the pointer, here or on the timeline. */
+  hovered?: ranger.Key;
   onHover: (key?: ranger.Key) => void;
 }
 
-/** The ranges that lose data, one {@link RangeLine} for each, or a note with none. */
+/** The ranges that lose data, with the children after the last one. */
 export const RangeLosses = ({
   heading,
+  lines,
+  hovered,
   onHover,
   children,
 }: RangeLossesProps): ReactElement => (
@@ -138,40 +158,53 @@ export const RangeLosses = ({
         <Flex.Box x align="center" justify="between" className={CSS.BE(B, "heading")}>
           {heading}
         </Flex.Box>
-        <div className={CSS.BE(B, "ranges")} onPointerLeave={() => onHover(undefined)}>
-          {children}
-        </div>
+        <List.Frame<ranger.Key>
+          data={lines.map(({ key }) => key)}
+          itemHeight={LINE_HEIGHT}
+          virtual
+        >
+          <List.Scroll
+            className={CSS.BE(B, "ranges")}
+            onPointerLeave={() => onHover(undefined)}
+          >
+            <List.Items<ranger.Key>>
+              {({ key, index, translate }) => (
+                <Line
+                  key={key}
+                  line={lines[index]}
+                  top={translate}
+                  hovered={key === hovered}
+                  onHover={onHover}
+                />
+              )}
+            </List.Items>
+            {children}
+          </List.Scroll>
+        </List.Frame>
       </>
     )}
   </Flex.Box>
 );
 
-export interface RangeLineProps extends PropsWithChildren {
-  rangeKey: ranger.Key;
-  name: string;
-  /** Absent until the range loads. */
-  timeRange?: TimeRange;
-  /** The color of the range on the timeline. Null for no swatch. */
-  color?: string | null;
+interface LineProps extends Pick<RangeLossesProps, "onHover"> {
+  line: RangeLine;
+  /** How far down the list it is, in pixels. */
+  top?: number;
   hovered: boolean;
-  onHover: (key?: ranger.Key) => void;
 }
 
-/** One range in the list, with what happens to its data as the children. */
-export const RangeLine = ({
-  rangeKey,
-  name,
-  timeRange,
-  color,
+const Line = ({
+  line: { key, name, timeRange, color, loss },
+  top,
   hovered,
   onHover,
-  children,
-}: RangeLineProps): ReactElement => (
+}: LineProps): ReactElement => (
   <Flex.Box
     x
     align="center"
     className={CSS.cls(CSS.BE(B, "range"), hovered && CSS.BEM(B, "range", "hovered"))}
-    onPointerEnter={() => onHover(rangeKey)}
+    style={{ top }}
+    onPointerEnter={() => onHover(key)}
   >
     {color !== null && <span className={CSS.BE(B, "swatch")} style={colored(color)} />}
     <Text.Text overflow="fade" className={CSS.BE(B, "name")}>
@@ -182,6 +215,10 @@ export const RangeLine = ({
         <Telem.Text.TimeRange level="small">{timeRange}</Telem.Text.TimeRange>
       </div>
     )}
-    <div className={CSS.BE(B, "size")}>{children}</div>
+    <div className={CSS.BE(B, "size")}>
+      <Text.Text level="small" color={loss == null ? 9 : 11}>
+        {loss ?? "Kept"}
+      </Text.Text>
+    </div>
   </Flex.Box>
 );

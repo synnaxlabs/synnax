@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Breadcrumb as Base } from "@synnaxlabs/lyra/breadcrumb";
+import { Text } from "@synnaxlabs/site-common/text";
 import type { ReactNode } from "react";
 
-import { Text } from "@/components/text";
 import { labelOf } from "@/pages/_nav";
 
 export interface BreadcrumbProps {
@@ -18,8 +18,8 @@ export interface BreadcrumbProps {
   title?: string;
 }
 
-// The top-level sections, which no nav group names.
-const SECTIONS: Record<string, string> = { "/blog": "Blog", "/reference": "Reference" };
+// The top-level section, which no nav group names.
+const SECTIONS: Record<string, string> = { "/reference": "Reference" };
 
 // A fully backticked title shows as code in the last segment.
 const codeTitle = (title?: string): string | null => {
@@ -28,7 +28,7 @@ const codeTitle = (title?: string): string | null => {
   return segments[0].text;
 };
 
-// A page outside the nav, such as a blog post, names its last segment with its title.
+// A page outside the nav names its last segment with its title.
 // Lyra lays out a lone element with no children as an icon, so the title sits in a
 // span. A route with no name fails the build, since a name guessed from the slug loses
 // its casing.
@@ -51,16 +51,18 @@ export const Breadcrumb = ({ url, title }: BreadcrumbProps) => {
   const path = url.slice(1);
   const lastIndex = path.split("/").length - 1;
   return (
-    <Base.Breadcrumb level="small" highlightVariant="last">
-      {Base.mapURLSegments(path, ({ href, index }) => (
-        <Base.Segment href={`/${href}`} key={index}>
-          {code != null && index === lastIndex ? (
-            <code>{code}</code>
-          ) : (
-            segmentName(`/${href}`, index === lastIndex ? title : undefined)
-          )}
-        </Base.Segment>
-      ))}
-    </Base.Breadcrumb>
+    <div className="docs-breadcrumb">
+      <Base.Breadcrumb level="small" highlightVariant="last">
+        {Base.mapURLSegments(path, ({ href, index }) => (
+          <Base.Segment href={`/${href}`} key={index}>
+            {code != null && index === lastIndex ? (
+              <code>{code}</code>
+            ) : (
+              segmentName(`/${href}`, index === lastIndex ? title : undefined)
+            )}
+          </Base.Segment>
+        ))}
+      </Base.Breadcrumb>
+    </div>
   );
 };

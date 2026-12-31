@@ -1195,7 +1195,7 @@ Calculator load_joined(
                       .name = "joined_stamps"}},
             };
             for (const auto &d: extra)
-                all.emplace(d.key, d);
+                all.insert_or_assign(d.key, d);
             std::vector<::arc::stl::channels::Digest> found;
             found.reserve(keys.size());
             for (const auto key: keys)
@@ -1705,6 +1705,79 @@ TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
     EXPECT_EQ(joined_of(frame), std::vector<double>{7});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief returns a channel that reads in psi and has samples in K.
+::arc::stl::channels::Digest
+in_psi(const ::arc::types::ChannelKey key, std::string name, const bool is_virtual) {
+    return {
+        .key = key,
+        .data_type = x::telem::FLOAT64_T,
+        .is_virtual = is_virtual,
+        .name = std::move(name),
+        .unit = 1,
+        .units = {{0, "K"}, {1, "psi"}},
+    };
+}
+
+/// @brief it should hold no stored sample when the newest one is in a unit that does
+/// not convert to the one of the input.
+TEST(CalculatorJoinTest, HoldsNoStoredSampleInAUnitThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Series before(numbers<double>(2, 10)), after(numbers<double>(11, 18));
+    before.unit_key = 1;
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(before, after),
+        {in_psi(B, "b", false)}
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {19 + i * 0.001}, i);
+        calculator.compute(frame);
+        EXPECT_TRUE(joined_of(frame).empty());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+/// @brief it should leave out live samples in a unit that does not convert, warn with
+/// both units, and give its result the unit of the calculated channel.
+TEST(CalculatorJoinTest, LeavesOutLiveSamplesInAUnitThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        nullptr,
+        {in_psi(B, "b", false), in_psi(JOINED, "joined", true)}
+    );
+    const auto compute = [&](const double value, const double s, const int unit) {
+        auto frame = a_frame({1}, {s}, static_cast<std::uint64_t>(s));
+        add(frame, B, B_CLOCK, {value}, {s}, static_cast<std::uint32_t>(s));
+        for (size_t i = 0; i < frame.size(); i++)
+            if (frame.channels->at(i) == B)
+                frame.series->at(i).unit_key = static_cast<std::uint16_t>(unit);
+        calculator.compute(frame);
+        return frame;
+    };
+    const auto frame = compute(7, 1, 1);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{7});
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == JOINED) {
+            EXPECT_EQ(frame.series->at(i).unit_key, 1);
+        }
+    EXPECT_EQ(joined_of(compute(300, 2, 0)), std::vector<double>{7});
+    // The first compute sends that nothing is wrong.
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[0].empty());
+    EXPECT_EQ(
+        heard->missing[1],
+        (common::Warning{
+            "Skipped samples of a channel",
+            "joined left out samples of the channel b (" + std::to_string(B) +
+                "), because they are in K, which does not convert to psi. The stored "
+                "data is complete. Check the unit of the writer that sends them."
+        })
+    );
 }
 
 /// @brief it should load no stamp when the newest stored sample does not convert to the

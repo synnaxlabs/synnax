@@ -243,7 +243,10 @@ export const MultipleTrigger = <
     });
   };
   const showAddButton = variant === "text" && value.length !== 0 && preview !== true;
-  const itemStatus = Input.useItemStatus({});
+  const itemStatus = Input.useItemStatus(
+    {},
+    variant === "outlined" && preview !== true,
+  );
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void =>
     preventEnterWhileOpen(e, visible);
   // A shadow or text trigger reads as its tags, and each part opens it beside itself.
