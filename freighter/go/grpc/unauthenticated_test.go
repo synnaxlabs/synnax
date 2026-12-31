@@ -47,8 +47,7 @@ type partialClient struct {
 }
 
 // beClosed matches the error of a client whose connection the server closed. The code
-// of
-// a reset depends on the platform, so it matches each socket error but a timeout.
+// of a reset depends on the platform, so it matches each socket error but a timeout.
 func beClosed() types.GomegaMatcher {
 	return Or(
 		MatchError(io.EOF),
