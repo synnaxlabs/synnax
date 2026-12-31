@@ -459,27 +459,33 @@ describe("Cache", () => {
       const fixed = (value: string) => ({ type: "fixed", value });
       const inlines = { global: fixed("Carried"), "of-b": fixed("Carried") };
 
-      const setupFetch = (fetch: (keys: string[]) => Promise<Shared[]>) => {
+      type Fetch = (keys: string[]) => Promise<Shared[]>;
+
+      const setupFetch = (...fetches: Fetch[]) => {
         const cache = makeEngine();
-        cache.createTable<string, Shared>({
-          name: "colors",
-          fetch,
-          inline: ({ name, project }) => ({ value: fixed(name), project }),
-        });
+        fetches.forEach((fetch, i) =>
+          cache.createTable<string, Shared>({
+            name: `shared-${i}`,
+            fetch,
+            inline: ({ name, project }) => ({ value: fixed(name), project }),
+          }),
+        );
         return cache;
       };
 
-      it("should ask the Core for it", async () => {
-        const cache = setupFetch(async () => [
-          { key: "global", name: "Global" },
-          { key: "of-b", name: "Of B", project: "b" },
-        ]);
-        const value = [named("global"), named("of-b"), named("unknown")];
-        expect(await cache.fit(value, "a", inlines)).toEqual([
-          named("global"),
-          fixed("Of B"),
-          undefined,
-        ]);
+      it("should ask the Core for it, in each table", async () => {
+        const cache = setupFetch(
+          async () => [
+            { key: "global", name: "Global" },
+            { key: "color-of-a", name: "Color of A", project: "a" },
+            { key: "of-b", name: "Of B", project: "b" },
+          ],
+          async () => [{ key: "style-of-a", name: "Style of A", project: "a" }],
+        );
+        const own = [named("global"), named("color-of-a"), named("style-of-a")];
+        const value = [...own, named("of-b"), named("unknown")];
+        const fitted = await cache.fit(value, "a", inlines);
+        expect(fitted).toEqual([...own, fixed("Of B"), undefined]);
       });
 
       it("should ask only once for a record that the Core gives", async () => {

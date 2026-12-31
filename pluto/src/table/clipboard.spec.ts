@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 import { color, uuid } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ClipboardEvent, createElement, type PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -673,7 +674,11 @@ describe("table clipboard", () => {
       await act(async () =>
         result.current.clipboard.onPaste(makeClipboardEvent({ [MIME]: raw })),
       );
-      const [keys] = onPaste.mock.lastCall ?? [[]];
+      const keys = await waitFor(() => {
+        const { lastCall } = onPaste.mock;
+        assertDefined(lastCall);
+        return lastCall[0];
+      });
       const saved = await waitFor(async () => {
         const saved = await createTestClient().tables.retrieve(key);
         expect(configOf(saved, keys[1])?.variant).toBe("readout");

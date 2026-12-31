@@ -31,7 +31,10 @@ export type Inlines = Record<string, record.Unknown>;
 
 /** Carries the named references in a value from one document to another. */
 export interface References {
-  /** @returns what replaces each named reference in value, for a copy to carry. */
+  /**
+   * @returns what replaces each named reference in value, for a copy to carry. Leaves
+   * out the records that this client does not hold.
+   */
   inlinesIn: (value: unknown) => Inlines;
   /**
    * Returns value as a document of the project can hold it. A reference that the
