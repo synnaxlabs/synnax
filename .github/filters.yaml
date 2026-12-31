@@ -17,6 +17,7 @@
 # runs, so other Core changes do not run them.
 
 actionlint:
+  - "**/*.sh"
   - .github/actionlint.yaml
   - .github/actions/**
   - .github/workflows/**

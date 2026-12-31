@@ -9,11 +9,12 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/color/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
 import "schemas/synnax/versions/text/v0"
 import "schemas/x/versions/color/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -31,6 +32,13 @@ ChannelEntry struct extends v5.ChannelEntry {
 }
 
 Log struct extends v5.Log {
+    key
+    handle              handle.Handle = "" {
+        @doc value """
+            names the log in files, links, and scripts. It is unique in its folder.
+        """
+    }
+    name
     timestamp_precision uint8 = 3 {
         @doc value "is the precision of displayed timestamps (0-9)."
     }
@@ -40,7 +48,7 @@ Log struct extends v5.Log {
     } {
         @doc value "is the size and weight of every line of the log."
     }
-    text_color          color.Ref? {
+    text_color          color.Ref?    {
         @doc value """
             is the color of the text, a named color or a fixed color. Absent uses the
             color of the text style, or else the text color of the theme.

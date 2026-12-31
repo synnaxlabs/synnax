@@ -23,12 +23,15 @@ import type { Label } from "@/label/types.gen";
 
 // The part of a label that path actions edit. It checks shape but not validity: the
 // Core validates, and a form holds an invalid value unsent while the cache shows it.
-const documentZ = z.object({ name: z.string(), color: color.refZ }).strict();
+const documentZ = z
+  .object({ name: z.string(), handle: z.string(), color: color.refZ })
+  .strict();
 
 const applyPath = (state: Draft<Label>, action: patch.Action): HandlerResult => {
   // The snapshot of the color keeps draft proxies out of the inverse.
   const doc: record.Unknown = {
     name: state.name,
+    handle: state.handle,
     color: actions.snapshotDraft(state.color),
   };
   const inverse = patch.apply(doc, action);
@@ -36,6 +39,7 @@ const applyPath = (state: Draft<Label>, action: patch.Action): HandlerResult => 
   const next = zod.parse(documentZ, doc, { label: "label" });
   const path = patch.pathOf(action);
   if (path[0] === "name") state.name = next.name;
+  else if (path[0] === "handle") state.handle = next.handle;
   else state.color = next.color;
   return { inverse, targets: [path.join(".")] };
 };
@@ -49,8 +53,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a label in order. Path actions edit only the label's name and
- * color.
+ * Applies actions to a label in order. Path actions edit only the label's name,
+ * handle, and color.
  * @throws {Error} if the label cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);
