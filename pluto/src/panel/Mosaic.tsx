@@ -24,7 +24,13 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import type { direction } from "@synnaxlabs/x";
-import { type DragEventHandler, memo, type ReactElement, type ReactNode } from "react";
+import {
+  type DragEventHandler,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
 
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
@@ -389,17 +395,21 @@ interface ContentDropProps {
 
 // The shield stays down for a yielding drag, and content renders through a portal, so
 // its drag events never bubble to the leaf. This target takes the drop that no target
-// in the content took.
+// in the content took. It refuses a drag from its own content, so a row dropped back on
+// its list opens nothing.
 const ContentDrop = ({
   tabKey,
   onCreate,
   disabled,
   children,
 }: ContentDropProps): ReactElement => {
+  const draggingRef = Haul.useDraggingRef();
+  const [isSource, setIsSource] = useState(false);
+  Haul.useOnResolve(() => setIsSource(false));
   const dropProps = Haul.useDropTarget({
     type: "Panel.Mosaic.Content",
     key: tabKey,
-    canDrop: ({ items }) => !disabled && filterYielding(items).length > 0,
+    canDrop: ({ items }) => !disabled && !isSource && filterYielding(items).length > 0,
     onDrop: ({ items }) => {
       const created = filterYielding(items);
       onCreate(
@@ -410,7 +420,12 @@ const ContentDrop = ({
     },
   });
   return (
-    <div className={CSS.BE("panel-mosaic", "content-drop")} {...dropProps}>
+    <div
+      className={CSS.BE("panel-mosaic", "content-drop")}
+      {...dropProps}
+      // A native drag, such as one of selected text, hauls nothing and never resolves.
+      onDragStart={() => setIsSource(draggingRef.current.items.length > 0)}
+    >
       {children}
     </div>
   );

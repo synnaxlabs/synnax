@@ -26,7 +26,7 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   type FC,
@@ -1407,6 +1407,32 @@ describe("range/explorer/Explorer drag", () => {
       getBySelector(document, ".pluto-mosaic__leaf"),
     );
     expect(await screen.findByText(probeText(rng.key))).toBeTruthy();
+  });
+
+  it("should open nothing when a row drops back on the explorer", async () => {
+    const rng = await createRange(uniqueName("drag"));
+    const { wrapper } = await createTabWrapper({
+      client,
+      tab: { variant: "view", type: Range.Explorer.TAB_TYPE },
+    });
+    await renderLazy(
+      <HaulProvider>
+        <ProbeMosaic types={["range"]} tabs={Range.Explorer.TABS} />
+      </HaulProvider>,
+      { wrapper },
+    );
+    await search(rng.name);
+    const item = await findSearchedItem(rng.name, rng.name);
+    const content = item.closest(".pluto-panel-mosaic__content-drop");
+    assertDefined(content);
+    const dataTransfer = new DataTransfer();
+    fireEvent.dragStart(item, { dataTransfer });
+    fireEvent.dragEnter(content, { dataTransfer });
+    expect(document.querySelector(".pluto-panel-mosaic__create")).toMatchObject({
+      dataset: { droppable: "true" },
+    });
+    expect(content.hasAttribute("data-droppable")).toBe(false);
+    expect(content.hasAttribute("data-drag-over")).toBe(false);
   });
 
   // The swatch's color picker covers it from a pointer, so the spec fires the event.

@@ -26,7 +26,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type {
   CSSProperties,
   DragEvent,
@@ -355,7 +355,11 @@ const Base = ({
       event,
       items: Range.createHaulItems(range.payload),
       preview: (
-        <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
+        <Ranger.HaulPreview
+          range={range.payload}
+          now={TimeStamp.now()}
+          color={resolve(range.color)}
+        />
       ),
     });
   };

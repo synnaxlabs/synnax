@@ -1249,6 +1249,92 @@ describe("Panel.Mosaic", () => {
       }, ROUND_TRIP);
     });
 
+    describe("a drag that starts in the content of a tab", () => {
+      /** Renders two panes, and drags a row out of the content of the first. */
+      const dragRow = async () => {
+        const [list, other] = [viewTab(), resourceTab()];
+        const p = await createPanel(list, other);
+        await client.panels.dispatch(
+          p.key,
+          panel.splitTab({ key: other.key, direction: "x" }),
+        );
+        const id = resourceID();
+        const raw = JSON.stringify(id);
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        const resolveDroppedTab = vi.fn((key: string): panel.NewTab | undefined =>
+          key === raw ? { variant: "resource", resource: id } : undefined,
+        );
+        const Row = (): ReactElement => {
+          const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-row" });
+          return (
+            <div
+              draggable
+              onDragStart={(event) => startDrag({ event, items, preview: null })}
+              onDragEnd={(event) => onDragEnd(event.nativeEvent)}
+            >
+              row
+            </div>
+          );
+        };
+        const Content = (): ReactElement =>
+          Panel.useTabKey() === list.key ? <Row /> : <TabContentProbe />;
+        let utils!: RenderResult;
+        await act(async () => {
+          utils = render(
+            <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+              <Haul.Provider>
+                <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                  <Panel.Suspended panelKey={p.key}>
+                    <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                      {() => <Content />}
+                    </Panel.Mosaic>
+                  </Panel.Suspended>
+                </Errors.SuspenseBoundary>
+              </Haul.Provider>
+            </Shortcut.Provider>,
+            { wrapper },
+          );
+        });
+        const contentOf = (el: HTMLElement): HTMLElement => {
+          const content = el.closest<HTMLElement>(".pluto-panel-mosaic__content-drop");
+          assert(content != null);
+          return content;
+        };
+        const row = await utils.findByText("row");
+        const own = contentOf(row);
+        const beside = contentOf(await utils.findByText(contentText(other)));
+        const start = () => {
+          fireEvent.dragStart(row, { dataTransfer: new DataTransfer() });
+          fireEvent.dragEnter(own);
+        };
+        const isOpen = async () => {
+          const { root } = await client.panels.retrieve(p.key);
+          return panel.findTabByResource(root, id) != null;
+        };
+        start();
+        return { row, own, beside, start, isOpen, resolveDroppedTab };
+      };
+
+      it("should open its tab in another pane, and nothing when it drops back", async () => {
+        const { row, own, beside, start, isOpen, resolveDroppedTab } = await dragRow();
+        expect(beside.hasAttribute("data-droppable")).toBe(true);
+        expect(own.hasAttribute("data-droppable")).toBe(false);
+        expect(own.hasAttribute("data-drag-over")).toBe(false);
+        fireEvent.dragLeave(own, { relatedTarget: beside });
+        fireEvent.dragEnter(beside);
+        expect(beside.hasAttribute("data-drag-over")).toBe(true);
+        fireEvent.dragLeave(beside, { relatedTarget: own });
+        fireEvent.dragEnter(own);
+        expect(own.hasAttribute("data-drag-over")).toBe(false);
+        fireEvent.drop(own, { dataTransfer: new DataTransfer() });
+        fireEvent.dragEnd(row, { dataTransfer: new DataTransfer() });
+        expect(resolveDroppedTab).not.toHaveBeenCalled();
+        start();
+        fireEvent.drop(beside, { dataTransfer: new DataTransfer() });
+        await waitFor(async () => expect(await isOpen()).toBe(true), ROUND_TRIP);
+      });
+    });
+
     it("should open a tab dropped on the new tab button of a leaf", async () => {
       const shown = resourceTab();
       const p = await createPanel(shown);
