@@ -239,7 +239,7 @@ const Content = () => (
     createChannel={createTag}
     listItem={listItem}
     contextMenuItems={contextMenuItems}
-    folderless
+    foreignNames
   />
 );
 
