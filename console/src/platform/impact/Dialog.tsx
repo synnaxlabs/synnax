@@ -1408,7 +1408,12 @@ const Group = ({
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
       aria-label={title}
     >
-      <Header.Group size="large" open={open} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={open}
+        onOpenChange={setOpen}
+        className={CSS.BE("impact", "heading")}
+      >
         {title}
         <Text.Text level="tiny" color={9}>
           {entries.length}

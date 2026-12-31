@@ -108,8 +108,8 @@ const Body = (props: BodyProps): ReactElement => {
         },
       }}
       stale={staleIndicated ? [config.channel] : []}
-      missing={received || deleted ? [] : [config.channel]}
-      deleted={deleted}
+      missing={received ? [] : [config.channel]}
+      deleted={deleted ? [config.channel] : []}
     >
       <Drawing
         strokeColor={resolve(strokeColor)}

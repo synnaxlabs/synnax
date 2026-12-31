@@ -311,6 +311,8 @@ httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
 imagebuilder
@@ -324,6 +326,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -374,6 +377,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -385,6 +389,7 @@ logtext
 lookback
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
@@ -468,6 +473,7 @@ nolint
 nolintnextline
 nologo
 nonroot
+noownercopy
 norecursedirs
 norestart
 noservice
@@ -845,6 +851,7 @@ webglcontextlost
 webglcontextrestored
 wght
 windir
+winres
 wita
 withcount
 withresolvers
