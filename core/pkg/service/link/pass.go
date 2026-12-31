@@ -38,6 +38,9 @@ const (
 	maxPassedLinks = 8
 	// maxRefusalSize bounds the part of an answer that is read to find a refusal.
 	maxRefusalSize = 4 << 10
+	// bodyReadTimeout bounds the read of the body of a call. The API reads a large body
+	// for as long when the person sends it to the other Core directly.
+	bodyReadTimeout = time.Minute
 	// streamWriteTimeout bounds each write to the stream of a person.
 	streamWriteTimeout = 10 * time.Second
 )
@@ -92,6 +95,16 @@ func (s *Service) Pass(
 	if err := p.refuse(target.EscapedPath()); err != nil {
 		return err
 	}
+	ctl := nethttp.NewResponseController(w)
+	// The read timeout of the server suits small requests, and a document edit is
+	// large.
+	// net/http already waits for the end of the connection when a call has no body, and
+	// a deadline would end the call.
+	if r.ContentLength != 0 {
+		if err := ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout)); err != nil {
+			return err
+		}
+	}
 	g, err := s.enterAsGuest(r.Context(), p, call.Session, isStream(r))
 	if err != nil {
 		return err
@@ -124,7 +137,7 @@ func (s *Service) Pass(
 	// The other Core can answer before the proxy has read the end of the body. An
 	// HTTP/1 server closes the body once an answer begins, and the failed read would
 	// then cut the answer off.
-	if err := nethttp.NewResponseController(w).EnableFullDuplex(); err != nil {
+	if err := ctl.EnableFullDuplex(); err != nil {
 		return err
 	}
 	proxy.ServeHTTP(personWriter{w}, r)
