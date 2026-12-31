@@ -327,7 +327,7 @@ describe("LinePlot legend menu", () => {
     expect(within(menu).queryByText("Labels")).toBeNull();
   });
 
-  it("should keep the menu of the plot off the legend", async () => {
+  it("should open the menu of the plot off the legend", async () => {
     const data = await renderPlot("absolute", TIME_WINDOW);
     await screen.findByText(data.name);
     openPlotMenu();

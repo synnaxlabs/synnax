@@ -23,8 +23,8 @@ export interface MenuProps {
 export type RenderMenu = Component.RenderProp<MenuProps>;
 
 /**
- * MenuProvider gives the context menu of a channel to what shows channels below it, such
- * as the options and the chosen channels of a select, or the legend of a plot.
+ * MenuProvider gives the context menu of a channel to what shows channels below it,
+ * such as the options and the chosen channels of a select, or the legend of a plot.
  */
 export const [MenuProvider, useMenu] = context.create<RenderMenu | null>({
   defaultValue: null,
