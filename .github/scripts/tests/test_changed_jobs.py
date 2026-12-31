@@ -49,8 +49,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
-  fail-fast:
-    runs-on: ubuntu-latest
   ok:
     needs: [alamos-go, changes, client-py, core-image, docs]
     runs-on: ubuntu-latest
@@ -74,7 +72,7 @@ docs:
   - site/docs/**
 """
 
-ALL = ["alamos-go", "changes", "client-py", "core-image", "docs", "fail-fast", "ok"]
+ALL = ["alamos-go", "changes", "client-py", "core-image", "docs", "ok"]
 
 
 def run(ci: str = CI, *, filters: str = FILTERS) -> list[str]:
@@ -100,8 +98,8 @@ class TestWorkflowEdits:
 
     def test_should_select_a_job_added_to_ok(self) -> None:
         ci = CI.replace(
-            "  fail-fast:",
-            "  lint:\n    needs: [changes, core-image]\n  fail-fast:",
+            "  ok:\n",
+            "  lint:\n    needs: [changes, core-image]\n  ok:\n",
         ).replace("needs: [alamos-go,", "needs: [lint, alamos-go,")
         assert run(ci) == ["core-image", "lint"]
 
@@ -122,7 +120,7 @@ class TestWorkflowEdits:
         assert run(ci) == []
 
     def test_should_select_an_added_job(self) -> None:
-        ci = CI.replace("  fail-fast:", "  lint:\n    needs: changes\n  fail-fast:")
+        ci = CI.replace("  ok:\n", "  lint:\n    needs: changes\n  ok:\n")
         assert run(ci) == ["lint"]
 
 
@@ -138,10 +136,6 @@ class TestSharedEdits:
             ("contents: read", "contents: write"),
             ("      go: x", "      go: y"),
             ("  ok:\n", "  ok:\n    if: always()\n"),
-            (
-                "  fail-fast:\n    runs-on: ubuntu-latest",
-                "  fail-fast:\n    runs-on: x",
-            ),
             ("${{ inputs.full == true }}", "${{ inputs.full }}"),
         ],
         ids=[
@@ -151,7 +145,6 @@ class TestSharedEdits:
             "permissions",
             "changes",
             "ok",
-            "fail-fast",
             "anchor",
         ],
     )

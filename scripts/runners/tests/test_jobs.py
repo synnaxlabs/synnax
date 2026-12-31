@@ -48,7 +48,7 @@ class Responses(GitHub):
         super().__init__("1", "")
         self.responses = responses
 
-    def call(self, path: str, *, method: str = "GET") -> dict:
+    def call(self, path: str, *, method: str = "GET", body: dict | None = None) -> dict:
         return self.responses[path]
 
 
@@ -69,7 +69,13 @@ def in_progress_run(*pages: list[dict]) -> Responses:
 
 
 def job(id: int, *, status: str) -> dict:
-    return {"id": id, "status": status, "labels": LABELS, "created_at": CREATED}
+    return {
+        "id": id,
+        "status": status,
+        "conclusion": "success" if status == "completed" else None,
+        "labels": LABELS,
+        "created_at": CREATED,
+    }
 
 
 def delivery(action: str, *, id: int) -> dict:
@@ -211,6 +217,18 @@ class TestJobs:
         pool.release()
         j.resync(sy.TimeStamp.now())
         assert j.queued == {3: WAITING}
+
+    def test_should_give_each_unsuccessful_job_of_a_resync_once(
+        self, client: Client
+    ) -> None:
+        jobs = [
+            {**job(i, status="completed"), "conclusion": conclusion}
+            for i, conclusion in enumerate(("success", "skipped", "failure"))
+        ]
+        j = Jobs(github=in_progress_run(jobs), log=disabled_log(client), pool=Held())
+        j.resync(sy.TimeStamp.now())
+        assert [u["id"] for u in j.drain_unsuccessful()] == [2]
+        assert j.drain_unsuccessful() == []
 
     def test_should_not_restore_a_job_that_finished_during_a_resync(
         self, client: Client

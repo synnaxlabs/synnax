@@ -178,10 +178,9 @@ class TestWorkflow:
         assert job["permissions"]["pull-requests"] in ("read", "write")
 
     def test_should_hold_every_ci_job_that_can_run_code(self) -> None:
-        # Dependency review runs no code of the branch, and Fail fast runs only in a
-        # merge group.
+        # Dependency review runs no code of the branch.
         outside = set(jobs("ci.yaml")) - held("ci.yaml", "changes")
-        assert outside == {"dependency-review", "fail-fast"}
+        assert outside == {"dependency-review"}
 
     def test_should_hold_the_deploy_of_a_preview(self) -> None:
         # Mark and Teardown run only scripts in .github/scripts/, which the agent

@@ -283,7 +283,6 @@ CONSOLE = "Console / Test (ubuntu-latest, 2/3)"
 JOBS = [
     job(CONSOLE, "failure", "2026-12-07T06:20:00Z"),
     job("Core / Test (ubuntu-latest)", "cancelled", "2026-12-07T06:21:31Z"),
-    job("Fail fast", "failure", "2026-12-07T06:21:30Z"),
     job("OK", "failure", "2026-12-07T06:21:35Z"),
 ]
 
@@ -291,16 +290,16 @@ JOBS = [
 class TestFailedJobs:
     """Tests the jobs that the comment names."""
 
-    def test_should_name_a_failed_job_but_not_one_fail_fast_cancelled(self) -> None:
+    def test_should_name_a_failed_job_but_not_one_cancelled_after_it(self) -> None:
         assert failed_jobs(JOBS) == ["Console / Test (ubuntu-latest, 2/3)"]
 
     def test_should_name_a_job_that_timed_out_as_cancelled(self) -> None:
         timeout = job("Integration / driver", "cancelled", "2026-12-07T06:19:00Z")
-        assert "Integration / driver" in failed_jobs([*JOBS, timeout])
+        assert failed_jobs([*JOBS[1:], timeout]) == ["Integration / driver"]
 
     def test_should_ignore_a_cancelled_job_without_a_runner(self) -> None:
         queued = job("Driver / Test", "cancelled", "2026-12-07T06:19:00Z", None)
-        assert "Driver / Test" not in failed_jobs([*JOBS, queued])
+        assert failed_jobs([queued]) == []
 
 
 class TestInfraOnly:
@@ -705,7 +704,7 @@ class TestSweep:
     def test_should_rerun_a_run_where_only_an_infrastructure_job_failed(
         self, attempt: int
     ) -> None:
-        jobs = [job(TURN, "failure", OLD), job("Fail fast", "failure", OLD)]
+        jobs = [job(TURN, "failure", OLD), job("Core / Test", "cancelled", OLD)]
         api = FakeAPI(
             [entry(4, "UNMERGEABLE")], {"sha4": run(id=7, attempt=attempt)}, {7: jobs}
         )

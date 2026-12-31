@@ -11,11 +11,11 @@
 
     python3 rerun_merge_group.py <run_id>
 
-Fail fast cancels a merge group run on its first failed job and dispatches this. A
-flaky job then fails the group, and a person pulls the pull request and adds it again,
-which builds every group behind it again. A rerun of the failed jobs keeps the groups
-behind. The script waits for the run to complete, then reruns its failed jobs when all
-of these are true:
+The runner fleet controller cancels a merge group run on its first failed job and
+dispatches this. A flaky job then fails the group, and a person pulls the pull request
+and adds it again, which builds every group behind it again. A rerun of the failed jobs
+keeps the groups behind. The script waits for the run to complete, then reruns its
+failed jobs when all of these are true:
 
 - The run is a first attempt, so a run is never rerun two times.
 - The queue ref of the run still points at its commit, so the queue did not destroy

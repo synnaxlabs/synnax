@@ -60,18 +60,15 @@ import stable_checks
 from stable_checks import Check
 
 WAIT = timedelta(minutes=10)
-# A CI run attempt of a merge group ends within this time, with a margin over the 360
-# minute timeout of its Fail fast job, which lasts as long as the attempt.
+# A CI run attempt of a merge group ends well within this time.
 STACK_WAIT = timedelta(hours=7)
 FAILED = ("failure", "timed_out")
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
-NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
+NOT_CHECKS = ("OK", "Wake the shepherd")
 # Jobs that run no check, so their failure is a fault of the CI system. A job name is
 # "<job>" or "<workflow job> / <job>".
 INFRA = ("Wait for turn",)
 MAX_ATTEMPTS = 3
-# A job that Fail fast cancels ends after Fail fast saw the failure.
-CANCEL_MARGIN = timedelta(seconds=10)
 QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: "main") {
@@ -295,25 +292,21 @@ def choose(
 
 
 def failed_jobs(jobs: list[Job]) -> list[str]:
-    """Returns the jobs that failed the run: each failed or timed out job, and each
-    cancelled job with a runner that ended before Fail fast cancelled the run, such as
-    a job at its timeout."""
-    ends = [j["completed_at"] for j in jobs if j["name"] == "Fail fast"]
-    stop = ends[0] if ends else None
-    out = []
-    for j in jobs:
-        if j["name"] in NOT_CHECKS:
-            continue
-        if j["conclusion"] in FAILED or (
-            j["conclusion"] == "cancelled"
-            and j["runner_id"]
-            and stop is not None
-            and j["completed_at"]
-            and datetime.fromisoformat(j["completed_at"])
-            < datetime.fromisoformat(stop) - CANCEL_MARGIN
-        ):
-            out.append(j["name"])
-    return out
+    """Returns the jobs that failed the run: each failed or timed out job. A job at its
+    timeout can end as cancelled, and the runner fleet controller then cancels the other
+    jobs, so a run with no failed job returns the cancelled job with a runner that ended
+    first."""
+    jobs = [j for j in jobs if j["name"] not in NOT_CHECKS]
+    failed = [j["name"] for j in jobs if j["conclusion"] in FAILED]
+    cancelled = [
+        j
+        for j in jobs
+        if j["conclusion"] == "cancelled" and j["runner_id"] and j["completed_at"]
+    ]
+    if failed or not cancelled:
+        return failed
+    first = min(cancelled, key=lambda j: datetime.fromisoformat(j["completed_at"]))
+    return [first["name"]]
 
 
 def infra_only(failed: list[str]) -> bool:

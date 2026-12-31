@@ -176,6 +176,39 @@ class TestRuns:
         github.rerun_failed(7)
         assert server.reruns == [7]
 
+    def test_should_cancel_a_run(self, github: GitHub, server: Server) -> None:
+        github.cancel(7)
+        assert server.cancels == [7]
+
+    def test_should_accept_a_cancel_of_a_finished_run(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.failures[f"{API}/repos/{REPO}/actions/runs/7/cancel"] = 409
+        github.cancel(7)
+        assert server.cancels == []
+
+    def test_should_raise_any_other_refusal_of_a_cancel(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.failures[f"{API}/repos/{REPO}/actions/runs/7/cancel"] = 403
+        with pytest.raises(urllib.error.HTTPError):
+            github.cancel(7)
+
+    def test_should_dispatch_a_workflow_on_main(
+        self, github: GitHub, server: Server
+    ) -> None:
+        github.dispatch("merge.rerun.yaml", inputs={"run": "7"})
+        assert server.dispatches == [
+            ("merge.rerun.yaml", {"ref": "main", "inputs": {"run": "7"}})
+        ]
+
+    def test_should_read_the_head_of_a_branch(
+        self, github: GitHub, server: Server
+    ) -> None:
+        server.heads["queue/pr-1"] = "abc"
+        assert github.head("queue/pr-1") == "abc"
+        assert github.head("queue/pr-2") is None
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:

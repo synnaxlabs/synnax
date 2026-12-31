@@ -28,7 +28,7 @@ class Runners(GitHub):
         super().__init__("1", "")
         self.runner = {"name": RUNNER, "status": status, "busy": busy}
 
-    def call(self, path: str, *, method: str = "GET") -> dict:
+    def call(self, path: str, *, method: str = "GET", body: dict | None = None) -> dict:
         assert path == PATH
         return {"runners": [self.runner]}
 
